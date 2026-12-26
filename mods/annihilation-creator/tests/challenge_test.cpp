@@ -220,6 +220,7 @@ void the_obstacles() {
 
 int main() {
     the_catalogue();
+    hostile_files();
     written_and_read_back();
     the_short_form();
     refused();

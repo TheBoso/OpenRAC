@@ -43,6 +43,7 @@ public:
     struct Result {
         std::string text;
         bool won = false;
+        bool shown = false;  // the arena's own panel has said it
     };
     std::optional<Result> take_result();
     const Challenge& challenge() const { return challenge_; }
@@ -51,7 +52,7 @@ public:
     std::string status() const;
 
 private:
-    enum class Phase { Idle, Travel, Prepare, Start, Play, Won, Leave };
+    enum class Phase { Idle, Travel, Prepare, Start, Play, Leave };
 
     struct Waiting {
         Group group;
@@ -121,7 +122,7 @@ private:
     void count_fighters();
     void remove_fighters();
     bool held() const;
-    void finish(std::string result, bool won = false);
+    void finish(std::string result, bool won, bool shown);
     void refuse(std::string why);
     void leave();
     void forget();

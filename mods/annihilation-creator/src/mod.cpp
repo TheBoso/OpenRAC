@@ -307,7 +307,7 @@ void frame() {
         if (state.from_editor && can_open()) {
             state.editor->open();
             state.editor->announce(result->text);
-        } else {
+        } else if (!result->shown) {
             notify(result->text);
         }
         state.from_editor = false;

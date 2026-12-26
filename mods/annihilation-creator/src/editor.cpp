@@ -12,7 +12,7 @@
 namespace annihilation {
 namespace {
 
-const std::string kLetters[] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "abcdefghijklm", "nopqrstuvwxyz", "0123456789 -'!?.,"};
+const std::string kLetters[] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "abcdefghijklm", "nopqrstuvwxyz", "0123456789", " -'!?.,"};
 constexpr int kLetterRows = static_cast<int>(std::size(kLetters));
 
 std::string yes_no(bool value) { return value ? "Yes" : "No"; }
@@ -753,6 +753,8 @@ std::vector<Editor::Row> Editor::text_rows() {
             row.label += here ? "[" + shown + "]" : " " + shown + " ";
         }
         const char letter = letters[static_cast<std::size_t>(column)];
+        // The overlay's small letters look like its capitals.
+        row.note = letter >= 'A' && letter <= 'Z' ? "Capital letters." : letter >= 'a' && letter <= 'z' ? "Small letters." : "";
         row.choose = [this, letter] { type(letter); };
         const int size = static_cast<int>(letters.size());
         row.step = [this, column, size](int by) { column_ = turn(column, by > 0 ? 1 : -1, size); };

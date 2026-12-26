@@ -279,6 +279,31 @@ void sharing() {
     CHECK(!editor.is_open());
 }
 
+// Names of other letters are cut whole, and a challenge without one gets one, however its page is left.
+void names_left_alone() {
+    Desk desk("names");
+    Editor& editor = desk.editor;
+    Challenge named = examples()[0];
+    named.name = "Jos\xC3\xA9";
+    desk.clipboard = format_challenge(named);
+    CHECK(desk.choose("Import from the clipboard") && desk.choose("Name"));
+    editor.type('\b');
+    CHECK(editor.view().title == "Jos_");
+    for (int i = 0; i < 5; ++i) editor.type('\b');
+    editor.close();
+    desk.library.refresh();
+    for (const Entry& entry : desk.library.entries()) CHECK(entry.error.empty() && !entry.challenge.name.empty());
+    editor.open();
+    editor.press(Key::Back);
+    editor.press(Key::Back);
+
+    // The copy's name is cut in the middle of a letter.
+    named.name = std::string(26, 'a') + "\xC3\xA9";
+    desk.clipboard = format_challenge(named);
+    CHECK(desk.choose("Import from the clipboard") && desk.choose("Make a copy"));
+    CHECK(editor.view().title == std::string(26, 'a') + " copy");
+}
+
 void names_of_files() {
     CHECK(file_stem("Robots' Reunion!") == "robots-reunion");
     CHECK(file_stem("../..\\evil") == "evil");
@@ -321,6 +346,7 @@ int main() {
     allies_beside_the_hero();
     looked_for();
     sharing();
+    names_left_alone();
     names_of_files();
     any_buttons();
     return result("editor_test");

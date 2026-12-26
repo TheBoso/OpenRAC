@@ -37,11 +37,14 @@ constexpr gaddr kState = 0x20, kPosition = 0x10, kVars = 0x68, kClass = 0xAA, kY
 constexpr gaddr kHits = 0x98;                   // the shape it is hit by, 0 when nothing can touch it
 constexpr gaddr kRound = 0x9F;                  // the controller's round
 constexpr gaddr kControllerSlot = 4, kSelected = 0x38;  // the terminal's
+constexpr gaddr kOutcome = 0x30, kAllDone = 0x3B;       // and what its panel says of a challenge
+constexpr std::int32_t kWonNoBolts = -1;
+constexpr gaddr kPrevious = 0x94, kTimer = 0x96, kEntered = 0xBE;
 
 // The controller's states (arena_controller_update).
 enum { kRoundSetup = 4, kRoundOpening = 5, kFighting = 6, kRoundOver = 7, kEnding = 8 };
 // The terminal's (arena_terminal_update).
-enum { kWaiting = 1, kMenu = 4, kWatching = 6, kFadeOut = 8, kFadeIn = 9 };
+enum { kWaiting = 1, kMenu = 4, kWatching = 6, kShowing = 7, kFadeIn = 9 };
 
 // A machine's (enemy_l07_spawner_update), and its own fields: how many of each type of the arena's own
 // it lets out, and the mobys its lid waits for while they are inside (enemy_spawner_is_clear).
@@ -96,7 +99,6 @@ constexpr int kTravelTicks = 60 * kTicks;       // for the arena to be free afte
 constexpr int kSettleTicks = kTicks;            // of play before the start
 constexpr int kStartTicks = 20 * kTicks;
 constexpr int kMenuTicks = 2 * kTicks;           // for the terminal's menu to start it
-constexpr int kVictoryTicks = 4 * kTicks;
 constexpr int kWakeTicks = 3;                     // of its own update, which sets it up first
 constexpr int kLostTicks = 2 * kTicks;          // outside before it is taken for lost
 constexpr int kUntouchableTicks = 10 * kTicks;  // before one that nothing can hit is given up
@@ -203,7 +205,6 @@ std::string Arena::status() const {
             if (prepared_ >= classes_.size()) return "";
             return "Fetching " + class_name(classes_[prepared_].oclass) + " (" +
                    std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size()) + ")";
-        case Phase::Won: return "Challenge complete!";
         default: return "";
     }
 }
@@ -761,8 +762,8 @@ void Arena::begin() {
     mod_.info("challenge \"" + challenge_.name + "\" started");
 }
 
-void Arena::finish(std::string result, bool won) {
-    result_ = {std::move(result), won};
+void Arena::finish(std::string result, bool won, bool shown) {
+    result_ = {std::move(result), won, shown};
     phase_ = Phase::Leave;
     ticks_ = 0;
 }
@@ -816,7 +817,7 @@ void Arena::run_round() {
     if (state >= kEnding || state < kRoundSetup) {
         // It ended without us: time, a hit, an empty weapon or the hero's death, after which the arena
         // may be at rest again before this sees it.
-        finish("You lost in round " + std::to_string(round_ + 1) + " of " + std::to_string(challenge_.rounds.size()) + ".");
+        finish("You lost in round " + std::to_string(round_ + 1) + " of " + std::to_string(challenge_.rounds.size()) + ".", false, true);
         return;
     }
     const int round = memory.read<std::uint8_t>(memory.read<gaddr>(arena + kVars) + kRound);
@@ -841,11 +842,18 @@ void Arena::run_round() {
     }
     if (round_ + 1 < static_cast<int>(challenge_.rounds.size())) return;
     // Won. The arena's own ending pays the borrowed challenge's prize and counts it as done in the save,
-    // so the end is ours: its announcer, its clean-up, and then the terminal straight to its fade.
+    // so that is left out: its announcer, its clean-up, and the terminal's panel for a win with no bolts.
     if (const auto announce = mod_.function_at<void (*)(gaddr)>(kAnnounceWin)) announce(arena);
     if (const auto end = mod_.function_at<void (*)(gaddr)>(kChallengeEnd)) end(arena);
-    phase_ = Phase::Won;
-    ticks_ = 0;
+    const gaddr screen = terminal(), says = memory.read<gaddr>(screen + kVars);
+    memory.write<std::int32_t>(says + kOutcome, kWonNoBolts);
+    memory.write<std::uint8_t>(says + kAllDone, 0);
+    // moby_set_state.
+    memory.write<std::uint8_t>(screen + kPrevious, memory.read<std::uint8_t>(screen + kState));
+    memory.write<std::uint8_t>(screen + kState, kShowing);
+    memory.write<std::int16_t>(screen + kTimer, 0);
+    memory.write<std::uint8_t>(screen + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(screen + kEntered) & ~3u));
+    finish("You won! \"" + challenge_.name + "\" complete.", true, true);
 }
 
 void Arena::tick() {
@@ -913,19 +921,14 @@ void Arena::tick() {
                 phase_ = Phase::Play;
                 run_round();
             } else if (ticks_ > kStartTicks) {
-                finish("The arena did not start.");
+                finish("The arena did not start.", false, false);
             }
             break;
         case Phase::Play:
             run_round();
             break;
-        case Phase::Won:
-            if (ticks_ < kVictoryTicks) break;
-            memory.write<std::uint8_t>(terminal() + kState, kFadeOut);
-            finish("You won! \"" + challenge_.name + "\" complete.", true);
-            break;
         case Phase::Leave: {
-            // The terminal shows a defeat, fades out, sends the hero back to itself and opens its menu.
+            // The terminal shows how it ended, fades out, sends the hero back to itself and opens its menu.
             const int state = state_of(terminal());
             if (state == kFadeIn || state == kMenu || state == kWaiting || ticks_ > kStartTicks) leave();
             break;

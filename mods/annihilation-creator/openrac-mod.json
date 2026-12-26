@@ -1,0 +1,24 @@
+{
+  "format": 2,
+  "id": "annihilation-creator",
+  "name": "Annihilation Creator",
+  "version": "0.1.0",
+  "author": "TheBoso",
+  "description": "Make your own Annihilation Nation challenges in the game: pick the enemies from any level, the rounds, the turret, the obstacles and the rules, and share them as JSON.",
+  "license": "MIT",
+  "homepage": "https://github.com/TheBoso/OpenRAC",
+  "api": "1.43",
+  "games": { "rac3": ["pal"] },
+  "settings": [
+    { "key": "open_pad", "name": "Open the editor", "type": "choice", "default": "r3",
+      "choices": [
+        { "value": "r3", "name": "R3" }, { "value": "l3", "name": "L3" }, { "value": "select", "name": "Select" },
+        { "value": "none", "name": "None" }
+      ],
+      "description": "The pad's button that opens and closes the editor, in any level." },
+    { "key": "open_key", "name": "Open the editor (keyboard)", "type": "keybind", "default": "F6", "binds": 1,
+      "description": "The same on the keyboard." },
+    { "key": "prompt", "name": "Prompt at the terminal", "type": "bool", "default": true,
+      "description": "Says so at Annihilation Nation's terminal." }
+  ]
+}

@@ -1,0 +1,14 @@
+// Enemies that wait for something of their own level (a trigger, a leader, a path) before they fight.
+// There is none of it in the arena, so once one has set itself up it is put past the wait.
+#pragma once
+
+#include <openrac/mod.hpp>
+
+namespace annihilation {
+
+// Both do nothing for a class that needs none of it: the first before an enemy's first update, the
+// second once it has had a few.
+void prepare(const openrac::Memory& memory, openrac::gaddr moby, int oclass);
+void wake(const openrac::Memory& memory, openrac::gaddr moby, int oclass);
+
+}  // namespace annihilation

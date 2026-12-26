@@ -1,0 +1,327 @@
+// The editor, by its buttons: a challenge made, changed, exported, imported, played and deleted, and
+// random presses, which must never leave it without a page or make something it cannot read back.
+#include "editor.hpp"
+
+#include <fstream>
+#include <random>
+
+#include "catalogue.hpp"
+#include "check.hpp"
+
+using namespace annihilation;
+namespace fs = std::filesystem;
+
+namespace {
+
+struct Desk {
+    fs::path folder;
+    Library library;
+    std::string clipboard;
+    std::string refusal;
+    std::vector<Challenge> played;
+    Editor editor;
+
+    explicit Desk(const char* name)
+        : folder(fs::temp_directory_path() / "annihilation-creator-test" / name),
+          library((fs::remove_all(folder), folder)),
+          editor(library, EditorHost{
+                              [this](const Challenge& challenge) {
+                                  if (refusal.empty()) played.push_back(challenge);
+                                  return refusal;
+                              },
+                              [this](const std::string& text) {
+                                  clipboard = text;
+                                  return true;
+                              },
+                              [this] { return clipboard; },
+                          }) {
+        editor.open();
+    }
+
+    // The line under the cursor.
+    Line line() {
+        const View view = editor.view();
+        return view.lines.empty() ? Line{} : view.lines[static_cast<std::size_t>(view.cursor)];
+    }
+
+    // Puts the cursor on the line with this label; false when the page has none.
+    bool find(const std::string& label) {
+        const std::size_t count = editor.view().lines.size();
+        for (std::size_t i = 0; i < count; ++i) {
+            if (line().label == label) return true;
+            editor.press(Key::Down);
+        }
+        return line().label == label;
+    }
+
+    bool choose(const std::string& label) {
+        if (!find(label)) return false;
+        editor.press(Key::Choose);
+        return true;
+    }
+};
+
+void a_challenge_from_nothing() {
+    Desk desk("new");
+    Editor& editor = desk.editor;
+    CHECK(editor.view().title == "Annihilation Creator");
+    editor.press(Key::Add);
+    CHECK(editor.view().title == "New challenge");
+
+    // Its name, typed.
+    CHECK(desk.choose("Name"));
+    CHECK(editor.typing());
+    for (int i = 0; i < 40; ++i) editor.type('\b');
+    for (char c : std::string("Big One")) editor.type(c);
+    editor.type('\n');
+    editor.press(Key::Back);
+    CHECK(!editor.typing() && editor.view().title == "Big One");
+
+    // Its second round, a copy of the first, with four more of something else.
+    CHECK(desk.choose("Rounds"));
+    editor.press(Key::Add);
+    CHECK(editor.view().lines.size() == 2 && editor.view().cursor == 1);
+    editor.press(Key::Choose);
+    CHECK(editor.view().title == "Round 2");
+    CHECK(desk.choose("Add an enemy"));
+    CHECK(editor.view().title == "Choose an enemy (8 of 40)");  // on the one that is there
+    CHECK(desk.choose("Mecha-Tyhrranoid"));
+    CHECK(editor.view().title == "Round 2: enemy");
+    // A look goes with its enemy: round the list and back to the game's own, and gone with another enemy.
+    CHECK(desk.find("Look") && desk.line().value == "As the game has it");
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "Robot");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "As the game has it");
+    editor.press(Key::Right);
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "Green");
+    editor.press(Key::Back);
+    CHECK(desk.find("Green Mecha-Tyhrranoid"));
+    editor.press(Key::Choose);
+    CHECK(desk.choose("Enemy"));
+    CHECK(desk.choose("Ninjabot"));
+    CHECK(editor.view().title == "Round 2: enemy" && !desk.find("Look"));
+    CHECK(desk.find("How many"));
+    for (int i = 0; i < 3; ++i) editor.press(Key::Right);
+    CHECK(desk.line().value == "4");
+    editor.press(Key::More);
+    editor.press(Key::More);
+    editor.press(Key::More);
+    editor.press(Key::More);
+    CHECK(desk.line().value == std::to_string(kCountMax));
+    CHECK(desk.find("Size"));
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "x1.05");
+    editor.press(Key::Back);
+    CHECK(desk.find("Middle"));
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "Gun turret");
+    editor.press(Key::Back);
+    editor.press(Key::Less);  // round 2 comes first
+    CHECK(editor.view().cursor == 0 && editor.view().lines[0].value == "44 enemies");
+    editor.press(Key::Back);
+
+    CHECK(desk.choose("Rules"));
+    CHECK(desk.find("Time limit"));
+    editor.press(Key::More);
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "1:10");
+    CHECK(desk.find("Weapon"));
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "Wrench");
+    CHECK(desk.choose("Weapon roulette"));
+    CHECK(desk.find("Weapon") && !desk.line().enabled);
+    editor.press(Key::Back);
+
+    // Out of the page saves it; it is there when the list is read again.
+    editor.press(Key::Back);
+    CHECK(fs::exists(desk.folder / "ann-big-one.json"));
+    CHECK(desk.choose("Big One"));
+    CHECK(desk.choose("Export"));
+    const Challenge shared = parse_challenge(desk.clipboard);
+    CHECK(shared.name == "Big One" && shared.rounds.size() == 2 && shared.rules.time_limit == 70);
+    CHECK(shared.rounds[0].groups.size() == 2 && shared.rounds[0].groups[1].oclass == 0x1619 && shared.rounds[0].groups[1].look == 0);
+
+    CHECK(desk.choose("Play"));
+    CHECK(!editor.is_open() && desk.played.size() == 1 && desk.played[0].name == "Big One");
+    // It opens where it was.
+    editor.open();
+    editor.announce("You won.");
+    CHECK(editor.view().title == "Big One" && editor.view().note == "You won.");
+    desk.refusal = "Not now.";
+    CHECK(desk.choose("Play"));
+    CHECK(editor.is_open() && editor.view().note == "Not now.");
+}
+
+void what_the_arena_has_room_for() {
+    Desk desk("native");
+    Editor& editor = desk.editor;
+    editor.press(Key::Add);
+    CHECK(desk.choose("Rounds") && desk.choose("Round 1") && desk.choose("One-Eyed Tyhrranoid"));
+    CHECK(desk.choose("Enemy") && desk.choose("Bashbot"));
+    CHECK(desk.find("How many"));
+    editor.press(Key::More);
+    CHECK(desk.line().value == "4");
+    CHECK(desk.find("Size") && !desk.line().enabled);
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "x1.00");
+    // Any level's, scenery and all.
+    CHECK(desk.choose("Enemy") && !desk.find("Wooden Crate"));
+    CHECK(desk.find("Show"));
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "Everything" && desk.find("Wooden Crate"));
+    CHECK(desk.find("Planet"));
+    for (int i = 0; i < 3; ++i) editor.press(Key::Right);
+    CHECK(desk.line().value == "Starship Phoenix" && !desk.find("Ninjabot"));
+    CHECK(desk.choose("Wooden Crate"));
+    CHECK(desk.find("Must be defeated") && desk.line().value == "No");
+    CHECK(desk.find("From") && desk.line().value == "Starship Phoenix");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "Marcadia");
+    while (editor.view().title != "New challenge") editor.press(Key::Back);
+    CHECK(desk.find("Play") && !desk.line().enabled);
+    CHECK(editor.view().note == "Round 1 has nothing to defeat.");
+    editor.press(Key::Choose);
+    CHECK(desk.played.empty());
+}
+
+void allies_beside_the_hero() {
+    Desk desk("allies");
+    Editor& editor = desk.editor;
+    editor.press(Key::Add);
+    CHECK(desk.choose("Rounds") && desk.choose("Round 1") && desk.choose("Add an ally"));
+    CHECK(editor.view().title == "Choose an ally (1 of 9)");
+    CHECK(desk.choose("Ranger Node Turret"));
+    CHECK(editor.view().title == "Round 1: ally" && !desk.find("Must be defeated"));
+    CHECK(desk.find("How many"));
+    editor.press(Key::More);
+    CHECK(desk.line().value == std::to_string(kAllyCountMax));
+    editor.press(Key::Back);
+    // The enemies are another list.
+    CHECK(desk.choose("One-Eyed Tyhrranoid"));
+    CHECK(editor.view().title == "Round 1: enemy" && desk.find("Must be defeated"));
+    editor.press(Key::Back);
+    CHECK(desk.find("Ranger Node Turret"));
+    CHECK(editor.view().note == "On your side. From Marcadia.");
+    editor.press(Key::Remove);
+    CHECK(!desk.find("Ranger Node Turret") && desk.find("One-Eyed Tyhrranoid"));
+}
+
+void looked_for() {
+    Desk desk("search");
+    Editor& editor = desk.editor;
+    editor.press(Key::Add);
+    CHECK(desk.choose("Rounds") && desk.choose("Round 1") && desk.choose("One-Eyed Tyhrranoid") && desk.choose("Enemy"));
+    // Typed straight onto the list, as most would spell it: its looks are found too.
+    CHECK(editor.typing() && !editor.writing());
+    for (char c : std::string("tiger ONE eyed tyranoid")) {
+        editor.type(c);
+        CHECK(editor.view().cursor == 3);
+    }
+    CHECK(editor.view().lines.size() == 4 && desk.line().label == "Tiger One-Eyed Tyhrranoid");
+    editor.press(Key::Choose);
+    CHECK(editor.view().title == "Round 1: enemy" && desk.find("Look") && desk.line().value == "Tiger");
+    // Everything is searched, the enemies that fight here first; a class by its number.
+    CHECK(desk.choose("Enemy") && editor.view().lines[0].value == "Type a name");
+    for (char c : std::string("crate")) editor.type(c);
+    CHECK(desk.find("Wooden Crate") && desk.line().value == "Pickup");
+    CHECK(editor.view().note.rfind("Not tried here", 0) == 0);
+    for (int i = 0; i < 5; ++i) editor.press(Key::Remove);
+    for (char c : std::string("1619")) editor.type(c);
+    CHECK(editor.view().lines.size() == 4 && desk.line().label == "Ninjabot");
+    editor.type('z');
+    CHECK(editor.view().lines.size() == 4 && editor.view().cursor == 0 && !editor.view().lines[3].enabled);
+    // The page of letters, for the pad: what it finds shows under them.
+    editor.press(Key::Choose);
+    CHECK(editor.writing() && editor.view().title == "Search: 1619z_" && editor.view().note == "Nothing found.");
+    editor.press(Key::Remove);
+    CHECK(editor.view().note == "1 found: Ninjabot");
+    editor.press(Key::Back);
+    CHECK(desk.line().label == "Ninjabot");
+    editor.press(Key::Choose);
+    CHECK(desk.find("Enemy") && desk.line().value == "Ninjabot" && !desk.find("Look"));
+}
+
+void sharing() {
+    Desk desk("share");
+    Editor& editor = desk.editor;
+    // An example is not changed: what is made of it is the player's own.
+    CHECK(desk.choose("Tyhrranoid Invasion"));
+    CHECK(desk.choose("Export"));
+    CHECK(fs::exists(desk.folder / "ann-tyhrranoid-invasion.json"));
+    editor.press(Key::Back);
+    CHECK(desk.choose("Import from the clipboard"));
+    CHECK(editor.view().title == "Tyhrranoid Invasion");
+    CHECK(fs::exists(desk.folder / "ann-tyhrranoid-invasion-2.json"));
+    editor.press(Key::Back);
+    desk.clipboard = "hello";
+    CHECK(desk.choose("Import from the clipboard"));
+    CHECK(editor.view().title == "Annihilation Creator" && editor.view().note.find("line 1") != std::string::npos);
+
+    // A broken file is listed with what is wrong, and does not open.
+    std::ofstream(desk.folder / "broken.json") << "{";
+    editor.close();
+    editor.open();
+    CHECK(desk.find("broken.json"));
+    CHECK(!desk.line().enabled && !editor.view().note.empty());
+    editor.press(Key::Choose);
+    CHECK(editor.view().title == "Annihilation Creator");
+    editor.press(Key::Remove);
+    CHECK(editor.view().title == "Delete broken.json?" && desk.line().label == "No");
+    editor.press(Key::Choose);
+    CHECK(fs::exists(desk.folder / "broken.json"));
+    CHECK(desk.find("broken.json"));
+    editor.press(Key::Remove);
+    CHECK(desk.choose("Yes"));
+    CHECK(!fs::exists(desk.folder / "broken.json"));
+    editor.press(Key::Back);
+    CHECK(!editor.is_open());
+}
+
+void names_of_files() {
+    CHECK(file_stem("Robots' Reunion!") == "robots-reunion");
+    CHECK(file_stem("../..\\evil") == "evil");
+    CHECK(file_stem("\xE2\x98\x83") == "challenge");
+    CHECK(file_stem("") == "challenge");
+}
+
+void any_buttons() {
+    Desk desk("random");
+    std::mt19937 random(7);
+    for (int i = 0; i < 30000; ++i) {
+        if (!desk.editor.is_open()) desk.editor.open();
+        // Less of Triangle, or it never gets deep.
+        const int key = static_cast<int>(random() % 28);
+        desk.editor.press(key < 10 ? static_cast<Key>(key) : static_cast<Key>(key % 7));
+        if (random() % 4 == 0) desk.editor.type("aeortn \b\b"[random() % 9]);
+        const View view = desk.editor.view();
+        if (!desk.editor.is_open()) continue;
+        CHECK(!view.lines.empty() || !view.title.empty());
+        CHECK(view.cursor >= 0 && view.cursor <= static_cast<int>(view.lines.size()));
+        if (failures) return;
+        // The folder stays small, so the run stays quick.
+        if (i % 2000 == 0) {
+            for (const Entry& entry : desk.library.entries()) desk.library.remove(entry.path);
+        }
+    }
+    desk.library.refresh();
+    for (const Entry& entry : desk.library.entries()) {
+        CHECK(entry.error.empty());
+        if (!entry.error.empty()) std::cerr << "  " << entry.error << "\n";
+    }
+    for (const Challenge& challenge : desk.played) CHECK(problem(challenge).empty());
+}
+
+}  // namespace
+
+int main() {
+    a_challenge_from_nothing();
+    what_the_arena_has_room_for();
+    allies_beside_the_hero();
+    looked_for();
+    sharing();
+    names_of_files();
+    any_buttons();
+    return result("editor_test");
+}

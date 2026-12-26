@@ -1,0 +1,67 @@
+// The hero's own side, as enemies: the turret the Galactic Rangers' nodes raise (auto_turret, 1B29) and
+// a Ranger that fights on his own (galactic_ranger_solo, 1A92). Both are made with
+// OPENRAC_SPAWN_FROM_HOSTILE, which has them look for the hero. The rest is here: they are red, their
+// shots hurt the hero, the hero's hurt them, and the Ranger, who at home shoots everything but the hero
+// and stands where he was put, shoots at the hero and runs about. As the hero's allies they are
+// themselves: only the ground they watch is given them.
+#pragma once
+
+#include <cstdint>
+#include <openrac/mod.hpp>
+#include <random>
+#include <vector>
+
+namespace annihilation {
+
+class Turncoats {
+public:
+    explicit Turncoats(openrac::Mod& mod) : mod_(mod), random_(std::random_device{}()) {}
+
+    static bool is(int oclass);
+    // Whether it stands still by itself before start(), so that its update may run: a Ranger's makes
+    // its upper half.
+    static bool waits(int oclass);
+    // `slot`'s was just made: set up, and waiting.
+    void add(int slot, bool friendly);
+    // It is on the floor: to the fight.
+    void start(int slot);
+    // Each tick. `centre` and `reach`: the floor they may run about on.
+    void tick(const float (&centre)[3], float reach);
+    // The arena has removed them: what is left of them goes too.
+    void remove();
+    // The level they were in is gone.
+    void clear() { all_.clear(); }
+
+private:
+    struct Turncoat {
+        int slot;
+        bool ranger;
+        bool friendly;            // the hero's ally
+        float health;
+        bool started = false;
+        int flash = 0;            // ticks it still shows a hit
+        int dying = 0;            // ticks since its last
+        openrac::gaddr torso = 0; // a Ranger's upper half
+        int was = -1;             // his state the tick before
+        int running = 0;          // ticks he runs on
+        float to[2] = {};         // and where
+    };
+
+    openrac::gaddr moby(int slot) const;
+    Turncoat* find(openrac::gaddr moby);  // but not an ally
+    bool gone(const Turncoat& each) const;
+    void set_state(openrac::gaddr moby, int state, int substate) const;
+    void hits();
+    void turret(Turncoat& each);
+    void ranger(Turncoat& each, const float (&centre)[3], float reach);
+    void shoot(const Turncoat& each);
+    void colour_shots();
+    void drop_torso(const Turncoat& each) const;
+    float random(float from, float to);
+
+    openrac::Mod& mod_;
+    std::mt19937 random_;
+    std::vector<Turncoat> all_;
+};
+
+}  // namespace annihilation

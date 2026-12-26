@@ -1,0 +1,145 @@
+// The in-game editor: its pages, what the buttons do on them and what they show. It knows nothing of
+// the game or of drawing (mod.cpp does both), so its tests press its buttons (tests/editor_test.cpp).
+#pragma once
+
+#include <functional>
+#include <string>
+#include <vector>
+
+#include "challenge.hpp"
+#include "library.hpp"
+
+namespace annihilation {
+
+enum class Key { Up, Down, Left, Right, Less, More, Choose, Add, Remove, Back };
+// The pad: the arrows, L1 and R1 (ten at a time), Cross, Square, Circle and Triangle.
+
+// What the editor asks of the game.
+struct EditorHost {
+    // Starts the challenge; why not, or "" when it does (the editor then closes).
+    std::function<std::string(const Challenge&)> play;
+    std::function<bool(const std::string&)> copy;   // to the system's clipboard
+    std::function<std::string()> paste;             // from it, "" for none
+};
+
+struct Line {
+    std::string label;
+    std::string value;
+    bool enabled = true;
+};
+
+// What is on the screen.
+struct View {
+    std::string title;
+    std::vector<Line> lines;
+    int cursor = 0;             // the line under the cursor
+    std::string note;           // under the list: a description, a problem
+    std::string hint;           // what the buttons do
+};
+
+class Editor {
+public:
+    Editor(Library& library, EditorHost host);
+
+    bool is_open() const { return open_; }
+    void open();
+    // Open on a challenge of the library, or on a new one.
+    void open_on(const Entry& entry);
+    void open_new();
+    void close();
+    void press(Key key);
+    // A character typed on the keyboard ('\b' takes one back): only while `typing`.
+    void type(char c);
+    // Whether letters go into a text: on the page of letters, and on a list that can be searched.
+    bool typing() const { return writing() || is_on(Page::Pick); }
+    bool writing() const { return is_on(Page::Text); }
+    View view();
+
+    // Shown at the top of the list until the next press: how the last challenge ended.
+    void announce(std::string message) { message_ = std::move(message); }
+
+private:
+    enum class Page { Library, Challenge, Rules, Rounds, Round, Group, Pick, Text, Confirm };
+
+    struct Place {
+        Page page;
+        int cursor = 0;
+    };
+
+    struct Row {
+        std::string label;
+        std::string value;
+        bool enabled = true;
+        std::string note;
+        std::function<void()> choose;
+        std::function<void(int)> step;
+        std::function<void()> remove;
+        std::function<void(int)> move;   // moves the row up or down its list
+    };
+
+    // A line of the list that enemies and allies are chosen from.
+    struct Found {
+        int oclass;
+        int level;
+        int look;     // 0: none asked for
+        bool tried;   // known to fight here, or to stand by the hero
+        std::string name, value;
+    };
+
+    bool is_on(Page page) const { return open_ && !stack_.empty() && stack_.back().page == page; }
+
+    std::vector<Row> rows();
+    std::vector<Row> library_rows();
+    std::vector<Row> challenge_rows();
+    std::vector<Row> rules_rows();
+    std::vector<Row> rounds_rows();
+    std::vector<Row> round_rows();
+    std::vector<Row> group_rows();
+    std::vector<Row> pick_rows();
+    std::vector<Row> text_rows();
+    std::vector<Row> confirm_rows();
+    std::string title();
+
+    void go(Page page, int cursor = 0) { stack_.push_back({page, cursor}); }
+    void back();
+    bool save();
+    void edit(const Challenge& challenge, const std::filesystem::path& path);
+    void write_text(std::string* text, int most);
+    void ask(std::string question, std::function<void()> yes);
+    void pick(int oclass, int level, int look = 0);
+    void open_list();
+    const std::vector<Found>& found();
+    void add();
+    void add_group(bool ally);
+    void add_groups(std::vector<Row>& list, bool ally);
+    Round& round() { return challenge_.rounds[static_cast<std::size_t>(round_)]; }
+    // Of the side the page is about.
+    std::vector<Group>& side() { return ally_ ? round().allies : round().groups; }
+    Group& group() { return side()[static_cast<std::size_t>(group_)]; }
+    int most(const Group& group);
+
+    Library& library_;
+    EditorHost host_;
+    bool open_ = false;
+    std::vector<Place> stack_;
+    std::string message_;
+
+    Challenge challenge_;
+    std::filesystem::path path_;
+    bool changed_ = false;
+    int round_ = 0;
+    int group_ = 0;
+    bool ally_ = false;         // whether group_ is one of the round's allies
+    std::string search_;        // the list to choose from: what is looked for,
+    int show_ = 0;              // 0 the tried ones, 1 everything, then the kinds,
+    int planet_ = 0;            // and the level, 0 for any
+    std::string found_for_;     // what found_ answers
+    std::vector<Found> found_;
+    std::string* text_ = nullptr;
+    int text_most_ = 0;
+    int column_ = 0;            // the letter chosen on a row of them
+    std::string question_;
+    std::function<void()> yes_;
+};
+
+}  // namespace annihilation

@@ -1,0 +1,89 @@
+// What a challenge can send in: every moby class of the campaign with the levels that have it, the
+// enemies among them by name, and the arena's own fighters, weapons and levels.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace annihilation {
+
+inline constexpr int kArenaLevel = 7;
+
+// How the arena itself fields one of its own fighters: a type of its wave record (0 to 6) or a boss,
+// and the most it has room for at once.
+struct Native {
+    int oclass;
+    int type;   // the wave record's count (2 + type), or -1
+    int boss;   // 0 Scorpio, 1 the Twins, or -1
+    int most;
+};
+
+struct Enemy {
+    int oclass;
+    int level;         // the level it is taken from by default
+    bool boss = false;
+};
+
+// Someone on the hero's side.
+struct Ally {
+    int oclass;
+    int level;
+    bool fights;       // false: good company
+};
+
+// Another look of an enemy: a class of the game's made for it, which it wears.
+struct Look {
+    int base;          // the enemy's class
+    int oclass;        // the look's; the enemy's own class for the look it has at first
+    const char* name;  // "Tiger"
+};
+
+struct Weapon {
+    int item;          // -1: any
+    const char* name;
+};
+
+// The enemies known to fight in the arena, its own first.
+const std::vector<Enemy>& enemies();
+const Enemy* find_enemy(int oclass);
+
+// Those who can come to the hero's side.
+const std::vector<Ally>& allies();
+const Ally* find_ally(int oclass);
+
+// The arena's own fighters, or nullptr for a class it does not field.
+const Native* find_native(int oclass, int level);
+
+// Whether the class runs its own level's story, and so cannot be brought in. The lists below leave it out.
+bool is_story(int oclass);
+
+// The levels (campaign numbers) that have a model for the class, in order; empty for a class that does
+// not exist.
+std::vector<int> levels_with(int oclass);
+bool has_class(int oclass, int level);
+// Every class but the looks of others: the enemies first, each kind by name.
+const std::vector<int>& classes();
+
+// The looks an enemy can be given, its first one first; empty for one that has only that.
+std::vector<Look> looks_of(int oclass);
+// The look of class `look` of an enemy, or nullptr.
+const Look* find_look(int oclass, int look);
+// The level a look is read from, for an enemy of `level`.
+int look_level(int look, int level);
+
+// A class's name (tools/names.txt), and what sort of thing it is: "Enemy", "Scenery" ...
+std::string class_name(int oclass);
+const char* class_kind(int oclass);
+// The kinds `classes` has, in its order.
+const std::vector<std::string>& class_kinds();
+// "16BD"
+std::string class_number(int oclass);
+
+const std::vector<int>& campaign_levels();
+const char* level_name(int level);
+
+const std::vector<Weapon>& weapons();
+const char* weapon_name(int item);
+
+}  // namespace annihilation

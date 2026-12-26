@@ -1,0 +1,116 @@
+# Annihilation Creator
+
+Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's Up Your Arsenal (PAL).
+
+- Rounds of enemies from **any level**, mixed as you like, with the arena's own fighters and bosses.
+- 40 enemies chosen and tried, Galactic Rangers and their node turrets among them, turned on you.
+- **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
+- **Allies** who fight or stand beside you.
+- Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
+  and its obstacles fixed, set round by round or at random.
+- Challenges are JSON files, and copy and paste as text.
+
+## Install
+
+It needs an OpenRAC with mod interface **1.43** and `moby_spawn_from`, and your own PAL disc. Add the
+mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on.
+
+## Play
+
+Go to Annihilation Nation's terminal. The arena's own Challenges menu has new lines past the game's:
+**Create a challenge**, your challenges, and the examples. Up from the first line goes straight to them.
+Cross plays one. **R3** or **F6** opens the editor, on the challenge under the cursor or, in any
+level, on the list (both can be changed in the mod's settings).
+
+## The editor
+
+| Button | |
+|---|---|
+| Arrows or left stick | up and down the list; left and right change a value |
+| L1, R1 | ten at a time; on a round, move it up or down |
+| Cross, Triangle | choose, back |
+| Square | add: a challenge, a round (a copy of the one under the cursor), an enemy |
+| Circle | delete |
+
+Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
+its enemies, then its allies, the items and the obstacles; an enemy's page has its level, its look, how
+many, when they come, their size, and whether they must be defeated.
+
+Enemies and allies are chosen from a list:
+
+- **Search**: type on the keyboard and the list follows, or press Cross on the line for a page of
+  letters. It finds names, looks, kinds and class numbers ("tiger", "ranger turret", "boss", "16BD"),
+  and does not mind how "Tyhrranoid" is spelled. Circle takes a letter back, Enter chooses.
+- **Show**: those that are known to work in the arena, everything, or one kind.
+- **Planet**: only what one level has, taken from there.
+
+A search looks through every moby of the campaign. Those that are not "Tried here" have **not** been
+tried: many do nothing, some cannot be hit, and some may stop the game. Say no to "Must be defeated" for
+scenery.
+
+## Share
+
+**Export** writes the challenge's file and copies it as text; **Import from the clipboard** takes such
+a text. The files are in `%LOCALAPPDATA%\openrac\mod-data\annihilation-creator\challenges`: put one
+there, and it is in the list.
+
+```json
+{
+  "format": "openrac-annihilation-challenge",
+  "version": 1,
+  "name": "Two Planets",
+  "rules": { "time_limit": 120, "weapon": "Any", "turret": "rounds", "obstacles": "rounds", "max_alive": 12 },
+  "rounds": [
+    {
+      "items": "crates",
+      "obstacles": { "centre": "turret", "spinning_traps": true, "shock_traps": false },
+      "enemies": [
+        { "class": "16BD", "count": 6, "look": "Tiger" },
+        { "class": "1625", "level": 5, "count": 2, "delay": 5, "scale": 1.5 }
+      ],
+      "allies": [ { "class": "1A92", "count": 2 } ]
+    }
+  ]
+}
+```
+
+| Member | Values | Left out |
+|---|---|---|
+| `rules.time_limit` | seconds, 0 none, up to 1800 | 0 |
+| `rules.no_damage`, `health_drain`, `weapon_roulette` | true, false | false |
+| `rules.weapon` | a weapon's name as in the editor, `"Any"` | `"Any"` |
+| `rules.turret` | `"rounds"`, `"always"`, `"never"` | `"rounds"` |
+| `rules.obstacles` | `"rounds"`, `"fixed"`, `"shuffle"`, `"off"` | `"rounds"` |
+| `rules.max_alive` | 1 to 24: other levels' enemies at once | 12 |
+| `items` | `"none"`, `"crates"`, `"special"` | `"none"` |
+| `obstacles.centre` | `"off"`, `"pedestal"`, `"turret"` | `"off"` |
+| `class` | the moby's class in hexadecimal | needed |
+| `level` | 1 to 36 | its usual level |
+| `count` | 1 to 40; an ally 1 to 6 | needed |
+| `delay` | 0 to 60 seconds after the round starts | 0 |
+| `scale` | 0.25 to 4 | 1 |
+| `look` | a look's name as in the editor, `"Default"` as the game has it | `"Default"` |
+| `required` | whether the round waits for them (enemies only) | true for the tried enemies |
+
+At most 100 rounds, 10 kinds of enemy and 4 of ally in a round. A name the mod does not know is an
+error that says where it is.
+
+## What to know
+
+- The arena runs a custom challenge in place of one of its own (number 8), whose record comes back at
+  the end. It pays no prize and marks nothing in the save.
+- Enemies of other levels leave no bolts and no experience, and their own sounds are not heard.
+- The arena's fighters come from its pools, so a round has room for only so many (the editor says).
+- PAL only: NTSC-U has no table of its levels' classes in the port yet.
+
+## Build
+
+`CMakeLists.txt` says how. `ctest` runs the tests of the file format and of the editor, without the
+game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
+`src/mobys_data.inc` from it and the disc.
+
+## Credits
+
+Up Your Arsenal is by Insomniac Games; this holds none of its data. What the arena's code does was read
+in [rac3-decomp](https://github.com/OpenRAC/rac3-decomp). `src/json.hpp` and `src/json.cpp` come from
+TheBoso's Possession mod. MIT license.

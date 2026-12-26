@@ -1,0 +1,1037 @@
+# What each moby class is, by what it looks like and does: class, kind, name. gen_mobys.py puts them in
+# src/mobys_data.inc. The kinds: E enemy, B boss, C character, V vehicle or ship, W weapon or gadget,
+# I pickup or crate, M machine or mechanism, S scenery, P shot or effect, H nothing to see (it runs
+# something of its level's), L another look of an enemy (the enemy's own entry offers it).
+0001 H Level Helper A
+0002 H Level Helper B
+000B M Weapon Vendor
+000D I Bolt
+000E I Hex Nut
+000F I Star Nut
+0010 I Cog
+0011 I Spring
+0012 I Valve Bolt
+0013 I Bolt Cluster
+0047 W OmniWrench
+0057 C Clank (Asteroid Belt)
+0070 P Explosion Dome
+0079 P Bomb Sphere
+007A P Debris Chip
+00A6 H Crate Respawner
+00AD W Charge Boots
+00C0 W Bomb Glove
+00D0 W Hypershot
+00D1 P Hypershot Claw
+0100 P Vehicle Missile
+0165 P Broken Metal Piece
+0166 P Shiny Metal Piece
+01AC P Falling Feather
+01AE S Green Crystal Bush
+01F4 I Wooden Crate
+01F5 I Nanotech Crate
+01F6 I Metal Crate
+01F7 I Bolt Multiplier Crate
+01F8 I Inferno Crate
+01F9 I Explosive Crate
+01FA I Jackpot Crate
+01FF I Ammo Crate
+0259 W Clank (Backpack)
+025F W Heli-Pack
+0260 W Hydro-Pack
+0261 W Thruster-Pack
+027D V Giant Clank
+027F H Light Source
+02F6 M Versa-Target
+0307 P Energy Ring Effect
+0323 M Versa-Target (Hidden)
+03A6 P Toy Rocket
+03EF P Flat Effect A
+043E P Asteroid Debris
+046E I Titanium Bolt
+0477 M Gadgetron Sign Ball
+047A W Heli-Pack Rotor
+04A8 P Explosion Dome (Large)
+04B4 P White Sphere
+050A W Black Helmet
+052A P Ice Block
+061C C Florana Bird
+0828 P Dark Bomb
+085F P Charge Orb
+08C4 I Sewer Crystal
+0947 E Water Ambusher Fish
+0952 M Green Gravity Switch
+0961 M Gadgebot Lift
+0964 C Gadgebot
+0972 M Gadgebot Pad
+097A M Gadgebot Bridge
+09A9 P Storm Ball
+09B9 M Glowing Platform (Obani)
+09EA M Elevator
+0A5C P Blue Shield
+0A72 P Homing Fireball
+0A73 W Black Boots
+0A82 P Small Missile
+0A9B P Plasma Coil Ball
+0ABE P Cone Wave
+0AE0 I Ammo (Grey)
+0B10 M Strand Obstacle
+0B2E P Lava Blob
+0B57 M Bolt Crank
+0B7F P Fireball
+0C60 M Green Teleporter
+0C61 M Old Lift Rail
+0CDB I Ammo (Flat)
+0D02 P Lightning Barrier
+0D54 V Brown Starfighter
+0E64 P Bouncer Canister
+0E70 W Red Boots
+0E96 C Arena Spectators
+0E9D M Clock Face
+0E9F M Clock Hour Hand
+0EA0 M Clock Minute Hand
+0EA1 S White Dish
+0EA7 P Energy Bolt
+0ECE P Bouncer Bomblet
+0EF9 S Domed Building
+0F05 M Launch Pad
+0F51 M Blue Teleporter
+0F67 S Snowman
+0F7A P Battledrone Shot
+107C V Turboslider (Black)
+107E V Hovership
+1092 P Corkscrew Rocket
+10C6 H Invisible Helper 10C6
+10D4 W Armour Piece (Shoulder)
+10D5 W Armour Piece (Back)
+10D6 W Armour Piece (Arm)
+10D8 W Twin Thruster
+10DA W Gun Barrel
+10DE W Rocket Tube
+10E3 W Red Visor
+10E5 W Red Spike
+10E9 M Light Ring
+10F3 C Sewer Crystal Buyer
+10FB P Contact Sparks
+112E P Energy Tube
+112F M Blue Generator
+1172 H Grey Block
+1192 P Red Shield
+1235 M Nanotech Cabinet
+1238 M Yellow Lamp
+1245 H Level Helper C
+1247 H Level Helper D
+127C H Camera Trigger
+1290 V Light Blue Starfighter
+1330 H Ship Flight Path
+134B V Pizza Delivery Ship
+134E M Museum Info Sign
+1351 M Conveyor (Vid-Comic)
+1363 C Captain Qwark (Vid-Comic)
+1366 W Miniturret
+1367 W Megaturret
+1373 E Chainblade Thug
+1397 E Spiked Beam Tank (Vid-Comic)
+1398 E Blue Mine Crawler (Vid-Comic)
+15A5 P Red Rocket
+15A6 C Galactic Ranger (Scene)
+15AC P Fade Effect
+15AD P Fireball Rocket
+15AF I Thrown Crate
+15B7 M Hanging Platform (Vid-Comic)
+15C2 M Crusher (Vid-Comic)
+15C7 P Bomb (Vid-Comic)
+15CA S Turret Base
+15D0 S Teal Panel
+15D3 E Grey Mine Crawler (Vid-Comic)
+15D4 E Hover Tank (Museum)
+15D5 P Red and Blue Torpedo
+15D9 S Big Gear
+15DA S Black Block
+15DB P Striped Missile
+15E2 P Striped Shell
+15F2 I Qwark Token
+15F4 P Guided Striped Rocket
+15F7 S Floor Fan (Daxx)
+15F9 B Blue Turret Boss (Vid-Comic)
+15FA B Yellow Leaper Boss (Vid-Comic)
+1601 E Purple Gunner (Vid-Comic)
+1605 E Orange Turret (Vid-Comic)
+1607 M Green Pressure Switch
+160E E Fur Beast (Museum)
+1610 E Soldier Bot Upper Half
+1615 M Swaying Fan
+1618 M Daxx Door
+1619 E Ninjabot
+161A V White Freighter
+161D S Girder Tower
+161E E Flame Hovertank
+1621 E Ninja Thug (Museum)
+1625 E Soldier Bot
+1626 V Hovertaxi
+1628 V Orange Cargo Ship
+162B E Sharpshooter
+162D S Rock Barricade
+162E M Moving Platform (Starport)
+1631 M Curved Platform (Starport)
+163A S Computer Console
+163C S Radio Mast (Twin)
+163D S Radio Mast
+163E S Test Barrel
+1641 S Lizard Statue
+1643 M Cable Car Frame
+1644 E Robo-Rat (Vid-Comic)
+1645 S Long Rail
+1647 M Boat Lift Frame
+1648 S Glass Dome (Koros)
+1649 E Screaming Skull (Vid-Comic)
+164A S Green Glass Column
+164D S Glass Pane (Curved)
+164E S Glass Pane (Long)
+164F S Glass Pane (Wide)
+1651 M Starport Shutter
+1652 S Starport Barrier
+1656 E Zombie Pirate Thrower (Vid-Comic)
+165B S Glass Arc
+165C V Yellow Mining Ship
+165E B Skeletal Worm Boss (Vid-Comic)
+1663 E Snapping Turtle (Museum)
+1666 E Dropship Shooter
+1668 B Pirate Skull Boss (Vid-Comic)
+166A M Bronze Door (Left)
+166D M Bronze Door (Right)
+1671 M Round Platform (Daxx)
+1677 I Weapon Canister (Vid-Comic)
+1678 I Bomb Canister (Vid-Comic)
+1679 P Fat Missile (Vid-Comic)
+167A S Glass Cylinder Wall
+167E B Captain Blackstar (Vid-Comic)
+167F S Glass Ring Floor
+1680 S Glass Disc
+1681 S Octagon Pad (Daxx)
+1682 M Circuit Board Panel
+1684 S Tower Top (Daxx)
+1685 S Glass Tank (Framed)
+1686 S Glass Tank (Wide)
+1687 S Glass Tank (Piped)
+1688 S Hanging Vines
+1689 S Glass Tank (Slim)
+168A S Hanging Lantern (Daxx)
+168F S Koros Generator
+1690 S Desk Lamp (Koros)
+1691 S Street Lamp (Koros)
+1692 S Laundry Line
+1695 M Blue Orb (Obani)
+1696 S Starport Locker
+1699 E Megabot
+169B E Megabot Upper Half
+169C P Lobbed Rocket
+169E P Ninjabot Blade
+169F S Metal Ramp
+16A0 S Beach Table
+16A1 S Beach Chair
+16A2 S Beach Umbrella
+16A7 E Giant Mosquito (Vid-Comic)
+16AC M Vent Turret Base
+16AD E Florana Native
+16AE S Glass Shelter
+16AF S Glass Walkway
+16B0 S Glass Mound
+16B2 H Test Floor
+16BB S Glass Floor
+16BD E One-Eyed Tyhrranoid
+16BF M Tether Bolt
+16C6 V Docked Red Fighter
+16C7 S Bronze Pipe Ring
+16C8 S Mossy Boulder
+16C9 P Target Ring
+16CA E Battledrone
+16CB C Jungle Qwark
+16CC S Green Portal Disc
+16CF M Daxx Window Door
+16D3 S Curved Panel
+16D9 C Florana Villager
+16E4 E Two-Eyed Tyhrranoid
+16E5 E Three-Eyed Tyhrranoid
+16EF S Pirate Flag
+16F0 S Red Target
+16F2 E Blue Gunner (Vid-Comic)
+16F3 E Purple Launcher (Vid-Comic)
+16F4 P Thrown Tyre Bomb (Vid-Comic)
+16F5 E Gyro Gunship (Vid-Comic)
+16FA E Swamp Monster
+1720 M Flame Jet (Vid-Comic)
+1723 E Claw Spawner (Vid-Comic)
+173B C Tyhrranoid Disguise
+173F I Flamethrower Canister (Vid-Comic)
+1743 P Throwing Knife
+1745 M Belt Platform (Vid-Comic)
+1747 P Mortar Shell
+174A E Hazmat Spitter (Vid-Comic)
+174B P Slime Glob (Vid-Comic)
+1751 M Refractor Walker
+1754 S Street Post (Marcadia)
+1756 S Wooden Door
+175A C Captain Qwark (Starport)
+175C P Native's Boomerang
+175F E Small Slime (Vid-Comic)
+1760 E Medium Slime (Vid-Comic)
+1761 E Large Slime (Vid-Comic)
+1769 E Arena Ninjabot
+176D M Log Roller (Vid-Comic)
+176E M Lift (Vid-Comic)
+1770 S Paved Floor
+1808 V Grey Starfighter
+1838 W Sword Hilt
+1839 W Sword Blade A
+183A W Sword Blade B
+183B W Sword Blade C
+183C W Sword Tip
+184D P Bouncing Bomb
+1853 P Agents of Doom Pod
+1854 C Agent of Doom (Arena)
+1856 P Energy Shot
+185A P Nitro Charge
+185F P Red Glow Shield
+1860 M Laser Receiver
+1867 P Disc Blade
+186B P Rift
+186D P Holoshield
+1872 I Crate Carrier
+1873 P RY3NO Missile
+1881 P N90 Bullet
+188A P Infector Bomb
+1893 P Agent Comet
+1894 P Annihilator Missile
+1897 P Spiked Mine
+1899 P Infector Blob (Small)
+189B C Duck (V4)
+18A2 E Mecha-Tyhrranoid
+18A6 M Tipping Platform (Florana)
+18AD E Tyhrranoid Saucer
+18AE S Wall Lamp
+18AF M Swinging Platform (Florana)
+18B1 S Metal Cabinet (Vid-Comic)
+18B2 C Clank (Tuxedo)
+18B5 S Metal Awning
+18BD M Spiked Hammer Trap
+18C0 M Beam Emitter
+18C2 M Florana Vent
+18C5 P Skull Shot (Vid-Comic)
+18C6 M Swaying Platform (Florana)
+18C9 M Dark Walkway
+18CA M Lit Floor Section
+18D9 M Roller Conveyor (Vid-Comic)
+18DA S Qwark Poster
+18DD S Glowing Arch
+18DE C Ranger Patroller
+18E0 S Glowing Tunnel
+18E2 M Vid-Comic Console
+18E3 H Transport Point
+18E4 S Green Circuit Door
+18E9 H Moving Record A
+18EB S Glowing Arch (Rear)
+18EC M VR Challenge Spawner
+18F9 W Red Cannon
+18FB W Bomb Glove (Model)
+18FE W Blunderbuss
+1900 S Phoenix Floor Panel A
+1901 S Phoenix Floor Panel B
+1903 E Flying Knife (Vid-Comic)
+1907 S Wooden Shutter (Vid-Comic)
+1909 S Particle Tower (Vid-Comic)
+190A S Blue Mech (Museum)
+190C S White Mech (Museum)
+1910 M Hinged Cover
+1911 C Ranger Upper Half (Phoenix)
+191D M Light Cube (Veldin)
+191F M Hatch Grate (Round)
+1920 M Hatch Grate (Square)
+1921 P Ground Mark A
+1923 P Ground Mark B
+1925 P Ground Mark C
+192F M Refractor Target (Floor)
+1930 M Refractor Target (Wall)
+1931 M Refractor Target (Socket)
+1932 M Laser Emitter
+1936 H VR Course
+1937 M Laser Emitter (Socket)
+193F M Green Gem Emitter (Vid-Comic)
+1940 S Domed House (Marcadia)
+1941 M Hologram Vendor Pad
+1943 S Stone Pillar (Marcadia)
+1944 C Jungle Qwark (Follower)
+1945 H Invisible Helper 1945
+1946 E Robo-Crab (Vid-Comic)
+1948 S Glass Tank Shell
+194A M Quarter Door A
+194B M Quarter Door B
+194E W Refractor
+195B C Captain Qwark (Final Battle)
+195C C Captain Qwark (Smoking Jacket)
+195E E Gladiator
+195F S Hologram Floor A
+1960 P Bomb (Veldin)
+1961 S Hologram Floor B
+1963 C Skidd McMarx (Aquatos)
+1965 C Big Al (Lab Coat)
+1967 E Large Amoeboid
+1968 E Medium Amoeboid
+1969 E Small Amoeboid
+1974 I Ring Boss Canister (Vid-Comic)
+1976 S Flaming Boulder (Florana)
+197A E Crash-Test Sprayer (VR)
+197B E Crash-Test Lunger (VR)
+197C E Crash-Test Lobber (VR)
+197E M Arena Fire Tile
+197F M Arena Trap Tile
+1980 M Arena Swing Handle
+1982 M Arena Sliding Block
+1985 S Dark Wall Panel (Vid-Comic)
+1987 M VR Challenge Pad
+1990 S Hologram Ring
+199A B Biobliterator (Legs)
+199B B Biobliterator (Body)
+199C B Biobliterator (Arms)
+199F E Aquatos Mutant
+19A0 H Flame Burst Zone
+19B1 V Ranger Dropship
+19B6 P Pirate Skull Bomb (Vid-Comic)
+19B7 M Hangar Platform (Vid-Comic)
+19B9 M Hover Platform (Vid-Comic)
+19BD E Laserbot
+19BE E Bashbot
+19BF M Phoenix Hinged Cover
+19C1 C Ranger Upper Half
+19C2 E Armoured Aquatos Mutant
+19C6 E Jet Robot
+19C9 V Giant Clank (White)
+19CB E Searchlight Drone
+19CD M Green Teleporter (Phoenix)
+19CE S Veldin Glass A
+19CF S Veldin Glass B
+19D1 B Doctor Nefarious (Vid-Comic)
+19D2 E Hover Drone
+19D3 M Arena Gun Turret
+19D4 S Glass Ring (Aquatos)
+19D5 S Glass Ring Floor (Aquatos)
+19D6 S Split Ring (Aquatos)
+19D8 H Arena Controller
+19DA E Beam Turret Tower
+19DB E Fire Wasp
+19DF B Momma Tyhrranoid
+19E0 M Light Ring (Holostar)
+19E7 M Arena Enemy Machine
+19E9 S Seaweed Stalk
+19EB S Ice Block (Vid-Comic)
+19EC E Purple Rocketeer (Vid-Comic)
+19ED S Net Floor
+19F1 E Tyhrranoid Gun Pod
+19F2 C Sasha (Obani)
+19FB P Rocket (Vid-Comic)
+1A0A B Giant Klunk
+1A13 B Dropship Boss (Daxx)
+1A17 V Turboslider
+1A18 B Scorpio
+1A19 E Shell Cannon (Tyhrranosis)
+1A1C B The Twins
+1A1F B Arena Beast
+1A26 S Robot Pirate (Museum)
+1A28 M Aquatos Lift Car
+1A2E S Glass Cylinder (Aquatos)
+1A2F M Pyramid Code Terminal
+1A3A S Shell Hut (Tyhrranosis)
+1A3C M Buzzer Button
+1A3F M Rib Bridge
+1A40 P Water Splash A
+1A42 M Curved Door (Left)
+1A43 S White Banner A
+1A44 S White Banner B
+1A46 M Curved Door (Right)
+1A4A M Arena Floor Tile
+1A4E C Tyhrranoid Doorman
+1A50 P Rock Debris
+1A51 P Water Splash B
+1A52 P Water Sheet
+1A53 S Veldin Rock (Explosive)
+1A54 S Veldin Rock
+1A55 S Veldin Rock Shard
+1A5A S Shell Roof
+1A5D M Valve Door (Aquatos)
+1A5E M Sliding Door (Aquatos)
+1A5F M Glass Door (Aquatos)
+1A60 M Sliding Shelf
+1A64 P White Flash
+1A66 M Collapsing Tile (Arena)
+1A6A M Tyhrranoid Hatch A
+1A6B H Arena Round Controller
+1A76 P Water Fan
+1A77 P Force Field
+1A78 V Blue Gunship
+1A79 M Blue Vault Door
+1A82 M Aquatos Pod
+1A83 M Floor Button
+1A84 M Rising Wall (Tyhrranosis)
+1A85 H Hover Drone (Arena Intro)
+1A86 S Metal Strip
+1A87 S Blue Wall (Veldin)
+1A88 E Mylon Turret
+1A89 S Yellow Railing
+1A8C M Tyhrranoid Hatch B
+1A8D M Red Alarm Light
+1A8E M Laser Gate Emitter
+1A8F S Speeder Statue
+1A90 V Ratchet's Fighter
+1A92 E Galactic Ranger
+1A94 I Dissolving Canister
+1A98 P Slime Grenade
+1A99 S Pipe Ring (Aquatos)
+1A9A E Zombie Pirate (Vid-Comic)
+1A9B H Bashbot (Arena Intro)
+1A9C P Obani Timed Bomb
+1A9D M Objective Arrow
+1A9E S Crystal Container (Sewers)
+1A9F P Arena Saw Blade
+1AA0 C Monkey (Skrunch)
+1AA2 W Purple Rifle
+1AB2 I Qwark Token (Vid-Comic)
+1AB4 V Small Ranger Dropship
+1AB5 W Banana Launcher
+1AB6 I Loose Shell
+1AB7 I Banana
+1AB8 E Qwark's Guard
+1ACF M Arena Floor Button
+1AD0 M Hacker Turret Node
+1AD2 W Mutant's Eyes
+1AD5 M Mounted Turret
+1ADA C Agent of Doom
+1ADB H Laserbot (Arena Intro)
+1ADE E Egg Dome (Tyhrranosis)
+1ADF W Hacker
+1AE0 M Hacker Terminal
+1AE1 S Glass Wall (Obani)
+1AE5 P White Splash
+1AE6 C Galactic Ranger (Squad)
+1AED M Truck Platform A (Vid-Comic)
+1AEE E Twin Cannon (Tyhrranosis)
+1AEF M Truck Platform B (Vid-Comic)
+1AF9 S Rilgar Antenna
+1AFA S Rilgar Ruin A
+1AFB S Rilgar Ruin B
+1AFD B Doctor Nefarious
+1B01 V Submarine
+1B10 P Teleport Flash
+1B16 M Riveted Platform (Vid-Comic)
+1B18 S Hologram Arcs A
+1B19 S Hologram Arcs B
+1B1C M Swinging Slab (Vid-Comic)
+1B1D S Haunted Lift A (Vid-Comic)
+1B21 S Haunted Lift B (Vid-Comic)
+1B23 M Sliding Rib Bridge
+1B27 C Skrunch (Tyhrranosis)
+1B28 M Spinning Blades (Asteroid Belt)
+1B29 E Ranger Node Turret
+1B2C E Homing Mine (Aquatos)
+1B30 I Red Qwark Token (Vid-Comic)
+1B34 M Aquatos Generator
+1B35 P Laser Bolt
+1B36 H Ninjabot (Arena Intro)
+1B39 E Four-Eyed Tyhrranoid
+1B3B M Gravity Platform (Obani)
+1B3E M Rising Column (Holostar)
+1B3F W Arena Dagger
+1B43 S Ladder Bridge (Obani)
+1B44 S Obani Light Panel A
+1B45 S Obani Light Panel B
+1B46 S Obani Light Panel C
+1B47 S Obani Dish
+1B48 S Obani Dish Group
+1B49 S Director's Chair (Green)
+1B4C W Refractor (Display)
+1B4D M Holdable Base
+1B58 C Captain Qwark (Phoenix)
+1B5B C Ninjabot Bomber (Museum)
+1B5C W Black Wrench
+1B5D E Small Sewer Amoeboid
+1B5E E Medium Sewer Amoeboid
+1B5F E Large Sewer Amoeboid
+1B62 P Air Strike Rocket
+1B63 S Kerwan Window
+1B64 C Skidd McMarx (Phoenix)
+1B65 C Sasha (Phoenix)
+1B66 C Helga
+1B6A E Attack Helicopter
+1B6C E Shock Droid
+1B6D S Obani Floating Lamp
+1B75 C Galactic Ranger (Phoenix)
+1B76 S Bridge Chair
+1B7A S Ceiling Fan
+1B7D S Yellow Canopy A
+1B80 S Yellow Canopy B
+1B82 W Shadow Wrench
+1B87 S Yellow Canopy C
+1B89 V Movie Sports Car
+1B8E P Light Bridge Section
+1B90 V Black Buggy
+1B92 H Gravity Centre
+1B93 H Obani Platform Helper
+1B96 C Ratchet Bomber (Museum)
+1B97 C Jungle Qwark Bomber (Museum)
+1B99 S Spinning Painted Moon
+1B9A C Reptile Bomber (Museum)
+1B9B P Round Bomb (Museum)
+1B9D S Grey Cylinder
+1B9E S Grey Beam
+1BA0 L Robot One-Eyed Tyhrranoid
+1BA2 L Robot Three-Eyed Tyhrranoid
+1BA3 L Robot Four-Eyed Tyhrranoid
+1BA5 I Large Bolt and Nut
+1BA6 M Swing Gate (Left)
+1BA7 M Swing Gate (Right)
+1BA8 H Obani Sparkle Sound
+1BA9 M Obani Teleport Block
+1BAA M Studio Flap
+1BAC S Rubble Pile
+1BAD M Obani Blue Disc
+1BAE S Marcadia Barricade
+1BAF H Invisible Helper 1BAF
+1BB0 M Lamp Switch
+1BB1 V Red Monorail Engine
+1BB2 M Strand Holder
+1BB3 V Kerwan Cruise Ship
+1BB5 V Red Monorail Car
+1BB6 E Rocket Tank (Holostar)
+1BB7 E Battle Tank (Holostar)
+1BBE H Invisible Helper 1BBE
+1BBF C Movie Director
+1BC1 S Veldin Boulder
+1BC2 S Obani Screen
+1BC3 C Duck
+1BC4 S Tribal Mask (Museum)
+1BC5 B Courtney Gears
+1BC7 E Holostar Blade
+1BCC S Obani Holo Screen A
+1BCD S Obani Holo Screen B
+1BCE S Obani Holo Screen C
+1BD1 C Big Al
+1BD2 C Skidd McMarx (Obani)
+1BD3 C Skrunch
+1BD4 S Stone Blocks (Holostar)
+1BD5 I Electric Canister (Vid-Comic)
+1BD6 H Grey Cube A
+1BD7 H Grey Cube B
+1BD8 S Glass Walkway (Obani)
+1BD9 B Giant Movie Monster
+1BDA P Electric Arc Ball
+1BDB M Pink Fan (Obani)
+1BDC E Scoutbot
+1BDF M Obani Cage
+1BE1 M Studio Lift
+1BE2 S Florana Lights
+1BE3 E Movie Swordsbot
+1BE6 P Lava Arc
+1BE8 S Glass Dome (Starport)
+1BEA M Obani Tipping Bridge
+1BEB S Studio Glass Panel
+1BED E Hover Shocker (Obani)
+1BF3 M Rising Block A
+1BF4 P Orange Rocket
+1BF5 E Rocket Turret
+1BF6 E Obani Trooper
+1BF8 P Energy Dome
+1BFD I Wooden Crate (Vid-Comic)
+1BFF M Flying Fire Engine (Holostar)
+1C00 M Flying Sports Car (Holostar)
+1C01 S Hangar Tube
+1C02 M Studio Train
+1C03 M Studio Train (Long)
+1C04 P Hacker Shot
+1C06 M Hacker Blocker
+1C08 E Machine Gunner
+1C0C P Tyhrranosis Rocket
+1C0D P Purple Shards
+1C12 C Robot Skidd
+1C13 E Hooded Blade Assassin
+1C15 E Assassin Launcher
+1C17 P Turret Rocket
+1C18 E Courtney's Backup Dancer
+1C1A E Robo-Wasp
+1C1B S Engine Block (Vid-Comic)
+1C1C P Lobbed Bomb (Vid-Comic)
+1C1E M Collapsing Deck A
+1C1F M Collapsing Deck B
+1C20 M Collapsing Deck (Curved)
+1C21 S Wooden Deck
+1C22 S Kerwan Planter
+1C23 S Studio Tile
+1C24 M Arena Turning Wall
+1C25 H Phoenix Attack Controller
+1C26 S Falling Tile A
+1C27 S Falling Tile B
+1C28 M Kerwan Bridge
+1C29 C Skidd McMarx (Waiting)
+1C2A S Breakable Tile
+1C2B S Ice Sheet (Long)
+1C2C S Ice Sheet (Round)
+1C32 P Glint
+1C33 P Fire Shot
+1C34 P Pulsing Ring
+1C3E M Hacker Ring Segment
+1C3F M Hacker Ring
+1C40 M Hacker Tunnel
+1C41 P Obani Force Field
+1C46 V Gold Hover Car
+1C47 V Qwark's Shuttle
+1C49 V Red Hover Car
+1C4B E Gun Emplacement
+1C4D V Green Hover Car
+1C4E V Qwark Airship
+1C50 M Aquatos Hatch
+1C51 S Florana Lights (Broken)
+1C52 S Wooden Shutter (Broken)
+1C53 S Dark Wall Panel B (Vid-Comic)
+1C54 S Pipe Bank
+1C58 S Dark Shard
+1C59 I Duck Egg
+1C5D S Dark Cube
+1C5F H Obani Floor Hazard
+1C65 W Holoshield Glove
+1C66 M Mine Train (Vid-Comic)
+1C6C P Courtney's Homing Shot
+1C6E M Tyhrranosis Lift
+1C70 I Master Plan Disc
+1C77 S Cut Cable Post
+1C7A H Obani Floor Helper
+1C7B H Kerwan Floor Helper
+1C7C I Striped Barrel (Vid-Comic)
+1C7D I Valve Barrel (Vid-Comic)
+1C7E W Qwark's Blaster (Vid-Comic)
+1C7F I Blue Capsule
+1C80 S Tribal Mask (Florana)
+1C81 P Arena Mortar Shell
+1C83 M Enemy Spawner Tower (Vid-Comic)
+1C86 S Studio Monitor
+1C87 V Phoenix Fighter
+1C88 H Escape Alarm
+1C8A C Florana Bird (Flying)
+1C8C H Emitter A
+1C8E W Four-Eyed's Backpack
+1C8F H Escape Explosions
+1C91 H Arena Petal Lift
+1C93 V Metal Moon Station
+1CA0 M Arena Yellow Platform
+1CA1 M Arena Gate
+1CA3 S Floating Ice
+1CAA V Parked Phoenix Fighter
+1CAF B Doctor Nefarious (Arrival)
+1CB0 S Kerwan Street Lamp
+1CB1 S Kerwan Street Lamp (Broken)
+1CB4 W Red Blaster
+1CB6 M Stone Slab Door
+1CB7 S Ice Wall
+1CB8 P Quantum Whip Wave
+1CBA S Aquatos Reactor
+1CBB S Aquatos Reactor (Broken)
+1CBC S Aquatos Intake Fan
+1CBF S Marcadia Brazier
+1CC4 M Shock Trap
+1CC7 S Hull Section A
+1CC8 S Hull Section B
+1CC9 S Stone Pedestal
+1CCA S Museum Desk
+1CCB S Organ Pipe Plant (Tyhrranosis)
+1CCC S Egg Lamp (Tyhrranosis)
+1CCF M Spinning Blades (Aquatos)
+1CD2 M Rocky Lift (Crash Site)
+1CD3 S Marcadia Wall Light
+1CD4 S Marcadia Sign
+1CD8 S Marcadia Shield Statue
+1CDE S Marcadia Planter
+1CE1 S Florana Altar
+1CE2 S Arena Emblem
+1CE7 S Tyhrranosis Barrel
+1CE9 S Glass Ring (Thick)
+1CEB S Aquatos Saucer Hub
+1CEC S Aquatos Pipe Cluster
+1CED S Studio Bollard (Tall)
+1CEE S Studio Bollard (Lamp)
+1CEF S Studio Stool
+1CF0 S Hanging Chain Lamps
+1CF1 S Studio Base A
+1CF2 S Studio Base B
+1CF3 S Chain Lamp Ends
+1CF7 H Force Field Zone
+1CF8 M Shuttle Platform
+1CF9 M Sliding Round Deck
+1CFF S Palm Tree
+1D24 S Kerwan Capsule
+1D25 S Kerwan Capsule (Broken)
+1D29 P Klunk's Missile
+1D2A S Crashed Hull Wall
+1D2B S Water Heater Robot
+1D2D H Arena Floor Helper
+1D34 M Sealed Door (Mylon)
+1D37 P Drop Missile
+1D3D M Mylon Floor Block
+1D3E C Blitz Duck
+1D3F M Arena Rope Handle
+1D42 S Hologram Fragments
+1D44 S Nefarious Control Throne
+1D45 S Green Brain Dome
+1D48 H Phoenix Helper A
+1D49 H Phoenix Helper B
+1D4A C Doctor Nefarious (Fading)
+1D4C M Spinning Trap
+1D4D I Trophy: Skill A
+1D4E I Trophy: Skill B
+1D4F I Trophy: Skill C
+1D50 I Trophy: Skill D
+1D51 I Trophy: Skill E
+1D52 I Trophy: Skill F
+1D53 I Trophy: Skill G
+1D54 I Trophy: Skill H
+1D55 I Trophy: Skill I
+1D56 S Trophy Stand: Bolt
+1D57 S Trophy Stand: Ring
+1D58 S Trophy Stand: Sphere
+1D59 S Trophy Stand: Phoenix
+1D5A S Trophy Stand: Turret
+1D5B S Trophy Stand: Crystal
+1D5C I Rounded Nut
+1D5D I Wing Nut
+1D60 M Museum Teleporter
+1D61 S Orange Bunker
+1D62 H Asteroid Helper
+1D64 S Ice Block (Intact)
+1D65 S Ice Block (Cracked)
+1D66 S Ice Block (Broken)
+1D67 S Ice Monster Shell
+1D68 S Ice Shell
+1D6B M Arena Weapon Wheel
+1D6D M Arena Side Channel
+1D6E S Robot Knight Statue
+1D72 M Mylon Round Lift
+1D73 M Arena Round Lift
+1D74 H Grey Cube C
+1D75 C Ranger Spider Mech
+1D79 M Arena Shutter (Large)
+1D7A M Arena Shutter (Small)
+1D7B M Gadgetron Post
+1D7E M Green Eye Panel
+1D81 I Torn Cargo Crate
+1D84 P Homing Rocket
+1D85 P Homing Missile (Final)
+1D86 I Torn Cargo Box
+1D87 E Asteroid Belt Turret
+1D88 L Blue Hover Drone
+1D89 L Dark Bashbot
+1D8A L Purple Laserbot
+1D8B L Black Arena Ninjabot
+1D8C L Green Gladiator
+1D8D P Lava Orb
+1D8E P Bubble
+1D8F M Phoenix Monitor
+1D92 S Snow Pile
+1D94 V Yellow Mining Ship (Flying)
+1D95 M Retracting Floor
+1D99 M Phoenix Paint Station
+1D9A V Qwark's Shuttle (Landing)
+1D9F M Rotating Laser
+1DA1 S Sewer Grate (Bent)
+1DA4 M Moving Laser
+1DCE P RY3NO Missile (V2)
+1DCF S Escape Seat A
+1DD0 S Escape Seat B
+1DD1 S Escape Seat C
+1DD2 S Escape Seat D
+1DD3 S Escape Seat E
+1DD7 S Tyhrranosis Coffin
+1DDB I Blue Data Core
+1DE6 M Hacker Terminal (Aquatos)
+1DE7 M Bolt Toll Booth
+1DED C Courtney Gears (Scene)
+1DEE C Doctor Nefarious (Hologram)
+1DF2 S Orange Floor Plate
+1DF3 V Studio Trailer
+1DF4 S Asteroid Ramp
+1DF5 M Rising Block B
+1DF7 M Hanging Cargo (Vid-Comic)
+1DF8 P Nefarious Energy Ball
+1DFF E Nefarious Megabot
+1E00 E Nefarious Megabot Upper Half
+1E02 E Nefarious Soldier Bot
+1E05 P Infector Blob
+1E09 W Megabot's Rocket Pod
+1E0B I Smashed Cargo Crate
+1E0D S Round Hatch (Veldin)
+1E14 S Sewer Grate
+1E15 S Qwark's Suit on a Rack
+1E16 P Falling Ice Chunk
+1E22 S Cracked Walkway
+1E26 E Hover Camera Drone
+1E2D S Teal Screen
+1E30 S Robo-Rat (Museum)
+1E31 S Zombie Pirate (Museum)
+1E32 S Robo-Crab (Museum)
+1E33 S Robo-Wasp (Museum)
+1E3A M Orange Power Cell
+1E3D S Round Hatch (Open)
+1E3F S Qwark Memorial
+1E40 S Wall Screen (Daxx)
+1E42 S Wall Screen (Smashed)
+1E44 S Hide Fan (Florana)
+1E46 S Florana Stone
+1E48 S Florana Lamp Tower
+1E49 S Studio Spotlight
+1E4A S Microphone Stand
+1E4E S Florana Globe Lamp
+1E50 S Hanging Lamp (Daxx)
+1E51 S Hanging Lamp (Broken)
+1E52 P Ice Chunk
+1E58 S Tyhrranosis Horn
+1E5C S Hologram Capsule
+1E5D S Wall Heater (Daxx)
+1E5E S Wall Heater (Broken)
+1E5F M Mylon Conveyor
+1E60 M Asteroid Teleport Pad
+1E6C M Arena Big Screen
+1E6F P Rocket Head
+1E71 M Obani Control Desk
+1E73 C Skrunch (Phoenix)
+1E74 S Arena Swivel Lamp
+1E75 M Slot Machine
+1E76 V Drill Pod
+1E79 I Vid-Comic Exit Token
+1E80 S Water Heater Robot (Broken)
+1E84 S Desk Lamp (Daxx)
+1E85 S Desk Lamp (Broken)
+1E87 S Blue Gunner (Museum)
+1E88 S Florana Wall Piece
+1E8B S Studio Screen
+1E8C S Camera Crane
+1E8D S Veldin Wall Piece
+1E8E S Asteroid Globe
+1E8F S Asteroid Desk Lamp
+1E90 P Air Jet
+1E91 S Phoenix Light (Broken)
+1E96 S Phoenix Light
+1E97 S Phoenix Pipe
+1E98 S Phoenix Pipe (Broken)
+1E99 S Phoenix Console
+1E9A S Phoenix Console (Broken)
+1E9C S Phoenix Screen
+1E9D S Phoenix Screen (Broken)
+1E9E S Phoenix Pump
+1E9F S Phoenix Pump (Broken)
+1EA0 S Phoenix Glass Corner
+1EA1 S Beehive (Explosive)
+1EA2 S Beehive (Broken)
+1EA3 S Green Dumbbell
+1EA5 P Tyhrranoid Missile
+1EA6 S Daxx Golf Ball Pod
+1EA7 S Daxx Golf Ball Pod (Broken)
+1EA9 S Nefarious Pod
+1EAA S Starport Floor Light
+1EAB S Starport Floor Light (Broken)
+1EAC S Spiked Lamp (Crash Site)
+1EAD S Spiked Lamp (Broken)
+1EAE S Nefarious Pod (Broken)
+1EAF S Tyhrranosis Flower
+1EB1 S Starport Round Vent
+1EB2 S Starport Round Vent (Broken)
+1EB3 S Starport Spiked Lamp
+1EB5 S Starport Broken Dome
+1EB6 S Mylon Gas Tanks
+1EB7 S Starport Sprayer
+1EB9 S Starport Tank
+1EBA S Starport Tank (Broken)
+1EBB S Starport Light Tray
+1EBC M Security Camera
+1EBD S Glowing Mushroom
+1EBE S Starport Light Tray (Broken)
+1EBF S Aquatos Walkway
+1EC0 S Mylon Gas Tanks (Broken)
+1EC1 S Orange Dome Lamp (Broken)
+1EC2 S Starport Lantern
+1EC3 S Orange Dome Lamp
+1EC4 P Glow Shot
+1EC5 S Nefarious Lamp
+1EC6 S Spinning Wheel A
+1EC7 S Spinning Wheel B
+1EC9 S Broken Wheel A
+1ECA S Broken Wheel B
+1ECB S Starport Glass Pane A
+1ECC S Starport Glass Pane B
+1ECD S Mylon Beacon Pole
+1ECE S Mylon Bowl
+1ECF S Phoenix Punch Bag
+1ED0 S Phoenix Punch Bag (Broken)
+1ED4 S Obani Lamp
+1ED5 S Obani Lamp (Broken)
+1ED6 S Obani Claw Lamp
+1ED7 S Obani Claw Lamp (Broken)
+1ED8 L Tiger One-Eyed Tyhrranoid
+1ED9 L Tiger Mecha-Tyhrranoid
+1EDA L Tiger Tyhrranoid Saucer
+1EDB S Mylon Bowl (Broken)
+1EDC S Obani Bollard
+1EDD S Obani Bollard (Broken)
+1EDE P Green Water Wall
+1EDF S Nefarious Lamp (Broken)
+1EE0 S Tyhrranosis Funnel
+1EE1 S Obani Glass Arc
+1EE2 S Ceiling Light Strip
+1EE3 S Ceiling Light Strip (Broken)
+1EE7 S Movie Camera
+1EE8 S Dead Tree
+1EEA S Ice Rubble
+1EEB H Phoenix Helper C
+1EEC S Woven Shell Wall
+1EED S Asteroid Domed Hatch
+1EEE S Asteroid Domed Hatch (Broken)
+1EEF S Hologram Puddle
+1EF0 S Phoenix Screen B
+1EF4 S Tyhrranosis Stump Lamp
+1EF5 S Studio Stump Block
+1EF9 C Qwark in a Tutu
+1EFB S Kerwan Saucer Roof
+1EFC S Kerwan Glass Bowl
+1EFD S Kerwan Light Rods
+1EFE S Red Security Camera
+1F02 L Green Mecha-Tyhrranoid
+1F03 L Robot Mecha-Tyhrranoid
+1F04 L Tiger Three-Eyed Tyhrranoid
+1F05 L Dark Robot Three-Eyed Tyhrranoid
+1F07 L Dark Robot Four-Eyed Tyhrranoid
+1F08 L Robot Tyhrranoid Saucer
+1F09 S Blue Mascot (Museum)
+1F0A S White Rhino (Museum)
+1F0B S Robo-Dog (Museum)
+1F0D S Round Crystal Window
+1F0E S Tyhrranosis Boulder
+1F10 M Museum Terminal
+1F1D S Obani Dish Group B
+1F21 C Monkey (Phoenix)
+1F22 S Marcadia Shield Statue (Broken)
+1F24 M Museum Info Sign (Green)
+1F25 S Marcadia Black Sail
+1F27 S Beach Telescope
+1F36 S Bridge Chair (Turning)
+1F3A C Ratchet (Infernox Look)
+1F4B I Armour Pack (Green)
+1F4C I Armour Pack (Purple)
+1F56 V Qwark's Shuttle Hull
+1F57 S Aquatos Instrument Desk
+1F59 H Obani Helper
+1F5C V Nefarious Cruiser
+1F5D I Titanium Bolt (Vid-Comic)
+1F6B C Clank (Tuxedo, Scene)
+1F70 W Nano-Pak Gadget
+1F75 S Laser Stage (Scene)
+1F76 S Command Centre (Scene)
+1F77 S Nefarious Machine (Scene)
+1F79 W Charge Boots Wheel
+1F7A I Nano-Pak
+1F7B H Hidden Helper A
+1F7C H Hidden Helper B
+1F88 H Grey Cube D
+1F89 H Hidden Wall (Daxx)

@@ -1,0 +1,209 @@
+// The challenge model: its JSON read, written and refused, its limits, and the catalogue behind it.
+#include "challenge.hpp"
+
+#include <set>
+
+#include "catalogue.hpp"
+#include "check.hpp"
+
+using namespace annihilation;
+
+namespace {
+
+// What parse_challenge says is wrong with `text`, "" for nothing.
+std::string complaint(const std::string& text) {
+    try {
+        parse_challenge(text);
+        return "";
+    } catch (const ChallengeError& error) {
+        return error.what();
+    }
+}
+
+bool mentions(const std::string& text, const std::string& part) { return text.find(part) != std::string::npos; }
+
+std::string file(const std::string& rounds, const std::string& more = "") {
+    return R"({"format": "openrac-annihilation-challenge", "version": 1, "name": "Test", )" + more + R"("rounds": )" +
+           rounds + "}";
+}
+
+void the_catalogue() {
+    std::set<int> seen;
+    for (const Enemy& enemy : enemies()) {
+        CHECK(seen.insert(enemy.oclass).second);
+        CHECK(has_class(enemy.oclass, enemy.level));
+        if (!has_class(enemy.oclass, enemy.level)) std::cerr << "  " << class_name(enemy.oclass) << "\n";
+        const std::string kind = class_kind(enemy.oclass);
+        CHECK(kind == "Enemy" || kind == "Boss" || kind == "Character");
+        // Each look is a class of some level, with a name of its own, and is not listed as a moby.
+        std::set<std::string> names;
+        for (const Look& look : looks_of(enemy.oclass)) {
+            CHECK(!levels_with(look.oclass).empty() && names.insert(look.name).second);
+            CHECK(has_class(look.oclass, look_level(look.oclass, enemy.level)));
+            CHECK((look.oclass == look.base) == (std::string(class_kind(look.oclass)) != "Look"));
+        }
+    }
+    for (const Ally& ally : allies()) CHECK(has_class(ally.oclass, ally.level) && find_ally(ally.oclass));
+    CHECK(find_look(0x16BD, 0x1ED8) && !find_look(0x16BD, 0x1F04) && looks_of(0x1619).empty());
+    CHECK(look_level(0x1BA0, 4) == 4 && look_level(0x1ED8, 4) == 12);
+    CHECK(class_name(0x16BD) == "One-Eyed Tyhrranoid");
+    CHECK(class_name(0x01F4) == "Wooden Crate");
+    CHECK(class_name(0x3FFF) == "Moby 3FFF");
+    CHECK(levels_with(0x3FFF).empty());
+    CHECK(!has_class(0x16BD, 0) && !has_class(0x16BD, 99) && !has_class(0x16BD, 7));
+    for (int level : campaign_levels()) {
+        CHECK(*level_name(level) != 0);
+    }
+    // Florana's boss runs its level's story.
+    CHECK(is_story(0x16CB) && !has_class(0x16CB, 2) && levels_with(0x16CB).empty() && !is_story(0x16BD));
+    // Everything to choose from: each once, enemies first, no looks and none of those that cannot come.
+    CHECK(std::set<int>(classes().begin(), classes().end()).size() == classes().size() && classes().size() > 900);
+    CHECK(std::string(class_kind(classes().front())) == "Enemy" && class_kinds().front() == "Enemy");
+    for (int oclass : classes()) CHECK(!levels_with(oclass).empty() && std::string(class_kind(oclass)) != "Look");
+    CHECK(find_native(0x19D2, 7) && !find_native(0x19D2, 4) && !find_native(0x16BD, 7));
+}
+
+void written_and_read_back() {
+    for (Challenge challenge : examples()) {
+        CHECK(problem(challenge).empty());
+        challenge.rules.time_limit = 90;
+        challenge.rules.weapon = 71;
+        challenge.rules.turret = TurretMode::Always;
+        challenge.rounds[0].groups[0].scale = 1.35f;
+        challenge.rounds[0].groups[0].required = false;
+        Group ally;
+        ally.oclass = 0x1A92;
+        ally.count = 2;
+        ally.required = false;
+        challenge.rounds[1].allies = {ally};
+        challenge.rounds[0].groups[0].look = looks_of(challenge.rounds[0].groups[0].oclass).empty()
+                                                 ? 0 : looks_of(challenge.rounds[0].groups[0].oclass).back().oclass;
+        challenge.description = "Quotes \" and \\ and \xC3\xA9";
+        const std::string text = format_challenge(challenge);
+        const Challenge again = parse_challenge(text);
+        CHECK(format_challenge(again) == text);
+        CHECK(again.name == challenge.name && again.description == challenge.description);
+        CHECK(again.rounds.size() == challenge.rounds.size());
+        CHECK(again.rules.weapon == 71 && again.rules.turret == TurretMode::Always);
+        CHECK(again.rounds[1].allies.size() == 1 && again.rounds[1].allies[0].count == 2 && again.rounds[0].allies.empty());
+        CHECK(!again.rounds[1].allies[0].required);
+        CHECK(again.rounds[0].groups[0].look == challenge.rounds[0].groups[0].look);
+        CHECK(again.rounds[0].groups[0].scale == 1.35f && !again.rounds[0].groups[0].required);
+    }
+}
+
+void the_short_form() {
+    // Only a class and a count are needed: the rest has its usual value.
+    const Challenge read = parse_challenge(file(R"([{"enemies": [{"class": "0x16bd", "count": 3}, {"class": 500, "count": 1}]}])"));
+    CHECK(read.rounds[0].groups[0].oclass == 0x16BD && read.rounds[0].groups[0].level == 4);
+    CHECK(read.rounds[0].groups[0].required && read.rounds[0].groups[0].look == 0);
+    const Challenge tiger = parse_challenge(file(R"([{"enemies": [{"class": "16BD", "count": 1, "look": "Tiger"}]}])"));
+    CHECK(tiger.rounds[0].groups[0].look == 0x1ED8 && group_name(tiger.rounds[0].groups[0]) == "Tiger One-Eyed Tyhrranoid");
+    // A crate is nobody to defeat unless the file says so.
+    CHECK(read.rounds[0].groups[1].oclass == 0x1F4 && !read.rounds[0].groups[1].required);
+    CHECK(read.rules.weapon == -1 && read.rules.max_alive == 12);
+}
+
+void refused() {
+    CHECK(mentions(complaint(""), "line 1"));
+    CHECK(mentions(complaint("{}"), "not an Annihilation Nation challenge"));
+    CHECK(mentions(complaint("[]"), "must be an object"));
+    CHECK(mentions(complaint(R"({"format": "openrac-annihilation-challenge", "version": 2, "name": "a", "rounds": []})"), "newer"));
+    CHECK(mentions(complaint(file("{}")), "rounds: must be a list"));
+    CHECK(mentions(complaint(file("[{}]")), "rounds[0].enemies: is missing"));
+    CHECK(mentions(complaint(file("[]", R"("colour": 1, )")), "colour: is not known"));
+    const auto enemy = [](const std::string& members) { return file(R"([{"enemies": [{)" + members + "}]}]"); };
+    CHECK(mentions(complaint(enemy(R"("count": 1)")), "class: is missing"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD")")), "count: is missing"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BX", "count": 1)")), "must be a moby class"));
+    CHECK(mentions(complaint(enemy(R"("class": "", "count": 1)")), "must be a moby class"));
+    CHECK(mentions(complaint(enemy(R"("class": "0x", "count": 1)")), "must be a moby class"));
+    CHECK(mentions(complaint(enemy(R"("class": -4, "count": 1)")), "must be a moby class"));
+    CHECK(mentions(complaint(enemy(R"("class": "3FFF", "count": 1)")), "no level"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "level": 7, "count": 1)")), "has no One-Eyed"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 0)")), "from 1 to 40"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1.5)")), "from 1 to 40"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1e99)")), "from 1 to 40"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "scale": 9)")), "0.25 to 4"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "look": "Dark robot")")), "\"Default\", \"Organic\", \"Tiger\", \"Robot\""));
+    CHECK(mentions(complaint(enemy(R"("class": "1619", "count": 1, "look": 3)")), "one of \"Default\" for a Ninjabot"));
+    const auto ally = [](const std::string& members) { return file(R"([{"enemies": [], "allies": [{"class": "1A92", )" + members + "}]}]"); };
+    CHECK(mentions(complaint(ally(R"("count": 7)")), "rounds[0].allies[0].count: must be a whole number from 1 to 6"));
+    CHECK(mentions(complaint(ally(R"("count": 1, "required": true)")), "required: is not known"));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"weapon": "Banana"}, )")), "rules.weapon"));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"turret": true}, )")), "\"rounds\", \"always\", \"never\""));
+    CHECK(mentions(complaint(file("[]", R"("author": "a\nb", )")), "control character"));
+    CHECK(mentions(complaint(file("[]", R"("author": ")" + std::string(99, 'a') + R"(", )")), "longer"));
+    std::string many = "[";
+    for (int i = 0; i <= kRoundsMax; ++i) many += std::string(i ? "," : "") + R"({"enemies": []})";
+    CHECK(mentions(complaint(file(many + "]")), "more than 100"));
+}
+
+void what_can_be_played() {
+    Challenge challenge = new_challenge();
+    CHECK(problem(challenge).empty());
+    challenge.rounds.push_back(Round{});
+    CHECK(mentions(problem(challenge), "Round 2 has nothing"));
+    Group scenery;
+    scenery.oclass = 0x1F4;
+    scenery.required = false;
+    challenge.rounds[1].groups = {scenery};
+    CHECK(mentions(problem(challenge), "nothing to defeat"));
+    challenge.rounds.clear();
+    CHECK(mentions(problem(challenge), "no rounds"));
+
+    // The arena's own come from pools of a few.
+    Round round;
+    Group bash;
+    bash.oclass = 0x19BE;
+    bash.level = 7;
+    bash.count = 5;
+    round.groups = {bash};
+    challenge.rounds = {round};
+    CHECK(native_room(challenge.rounds[0], challenge.rounds[0].groups[0]) == 4);
+    CHECK(mentions(problem(challenge), "more of Bashbot than"));
+    challenge.rounds[0].groups[0].count = 4;
+    CHECK(problem(challenge).empty());
+    challenge.rounds[0].groups.push_back(bash);
+    CHECK(native_room(challenge.rounds[0], challenge.rounds[0].groups[1]) == 0);
+    Group scorpio = bash, twins = bash;
+    scorpio.oclass = 0x1A18;
+    twins.oclass = 0x1A1C;
+    scorpio.count = twins.count = 1;
+    scorpio.required = false;  // the arena waits for it all the same
+    challenge.rounds[0].groups = {scorpio};
+    CHECK(problem(challenge).empty());
+    challenge.rounds[0].groups = {scorpio, twins};
+    CHECK(mentions(problem(challenge), "two of the arena's bosses"));
+}
+
+void the_obstacles() {
+    Challenge challenge = new_challenge();
+    challenge.rounds.push_back(challenge.rounds[0]);
+    challenge.rounds[0].obstacles = {kCentreTurret, true, false};
+    challenge.rounds[1].obstacles = {1, false, true};
+    const auto last = [](int below) { return below - 1; };
+    CHECK(obstacles_for(challenge, 1, last) == challenge.rounds[1].obstacles);
+    challenge.rules.obstacles = ObstacleMode::Fixed;
+    CHECK(obstacles_for(challenge, 1, last) == challenge.rounds[0].obstacles);
+    challenge.rules.turret = TurretMode::Never;
+    CHECK((obstacles_for(challenge, 1, last) == Obstacles{0, true, false}));
+    challenge.rules.obstacles = ObstacleMode::Shuffle;
+    CHECK((obstacles_for(challenge, 1, last) == Obstacles{0, true, true}));
+    challenge.rules.obstacles = ObstacleMode::Off;
+    CHECK((obstacles_for(challenge, 0, last) == Obstacles{}));
+    challenge.rules.turret = TurretMode::Always;
+    CHECK((obstacles_for(challenge, 0, last) == Obstacles{kCentreTurret, false, false}));
+}
+
+}  // namespace
+
+int main() {
+    the_catalogue();
+    written_and_read_back();
+    the_short_form();
+    refused();
+    what_can_be_played();
+    the_obstacles();
+    return result("challenge_test");
+}

@@ -1,0 +1,158 @@
+// Annihilation Nation running a custom challenge (Up Your Arsenal PAL, level 7).
+//
+// The arena runs it itself: its controller and terminal are given a challenge of ours in place of one of
+// their own, so the fades, the round counter, the timer, the rules, its own fighters, the items and the
+// obstacles are the game's. This adds what the game's rounds cannot hold, the enemies of other levels:
+// each round it makes them, and holds the round until they are gone. The addresses' names are the
+// decomp's (arena_controller_update and its neighbours).
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <map>
+#include <openrac/mod.hpp>
+#include <optional>
+#include <random>
+#include <set>
+#include <string>
+#include <vector>
+
+#include "challenge.hpp"
+#include "turncoats.hpp"
+
+namespace annihilation {
+
+class Arena {
+public:
+    explicit Arena(openrac::Mod& mod) : mod_(mod), turncoats_(mod), random_(std::random_device{}()) {}
+
+    // Starts the challenge, after the flight to Annihilation Nation when it is not loaded. Returns why
+    // it cannot, or "".
+    std::string start(const Challenge& challenge);
+    // After each of the game's frames.
+    void tick();
+    // Puts the game's own tables back and takes the mod's enemies away: the mod is being unloaded.
+    void stop();
+
+    bool busy() const { return phase_ != Phase::Idle; }
+    // Whether the hero stands at the arena's terminal, which waits for him.
+    bool beside_terminal() const;
+    // Whether the terminal's menu is to be told to start: the pad's Cross is held for it.
+    bool wants_start() const { return phase_ == Phase::Start && from_menu_; }
+    // How the last challenge ended, once.
+    struct Result {
+        std::string text;
+        bool won = false;
+    };
+    std::optional<Result> take_result();
+    const Challenge& challenge() const { return challenge_; }
+
+    // For the overlay: "Preparing 2 of 5", or "" in play; and what the round has left.
+    std::string status() const;
+
+private:
+    enum class Phase { Idle, Travel, Prepare, Start, Play, Won, Leave };
+
+    struct Waiting {
+        Group group;
+        int ticks;       // until it may come in
+    };
+    // An enemy on its way in: the game's update of it stands still until it lands.
+    struct Leap {
+        int ticks = 0;      // how long it takes, 0 for one that is in already
+        int done = 0;       // below 0 while it waits its turn
+        float height = 0;   // of the arc over the arena's live rim
+        float from[3] = {}, to[3] = {};
+    };
+    struct Fighter {
+        int slot;
+        int oclass;
+        bool required;
+        bool ally = false;
+        int machine = -1;   // the one it stands in, waiting for its lid
+        openrac::gaddr update = 0;  // what runs it, while it is held
+        Leap leap;          // its way from there to the floor
+        int outside = 0;    // ticks it has been out of the arena
+        int untouchable = 0;  // and that nothing could hit it
+        int wake_in = 0;    // ticks until it is told to fight
+    };
+    // One of the six machines at the arena's edge that roll in, open and let the enemies out.
+    struct Machine {
+        bool ours = false;             // it runs for our enemies now, not for the arena's own
+        int ticks = 0;                 // since it was sent
+        std::vector<Waiting> load;     // who it lets out when it opens
+        std::vector<int> out;          // their slots, once it has
+    };
+
+    openrac::gaddr moby(int slot) const;
+    openrac::gaddr terminal() const;
+    openrac::gaddr controller() const;
+    int state_of(openrac::gaddr moby) const;
+    bool in_arena_level() const;
+    void begin();
+    bool in_menu() const;
+    void write_tables();
+    void restore_tables();
+    void start_round(int round);
+    void run_round();
+    void dress_natives();
+    void undress_natives();
+    void send_machines();
+    void run_machines();
+    void open_machine(Machine& machine, openrac::gaddr at);
+    void release_machine(Machine& machine, openrac::gaddr at);
+    openrac::gaddr machine_at(std::size_t index) const;
+    // Makes one of `group` at `position`, and returns its slot, -1 when it cannot be made.
+    int make(const Group& group, const float (&position)[3], bool ally = false);
+    void call_allies();
+    void leap(Fighter& fighter, const float (&to)[3], float height, int ticks, int wait);
+    void run_leaps();
+    void hold(Fighter& fighter);
+    void land(Fighter& fighter);
+    void drop(const Group& group);
+    void wake_fighters();
+    void keep_inside();
+    void count_fighters();
+    void remove_fighters();
+    bool held() const;
+    void finish(std::string result, bool won = false);
+    void refuse(std::string why);
+    void leave();
+    void forget();
+
+    openrac::Mod& mod_;
+    Turncoats turncoats_;
+    std::mt19937 random_;
+    Phase phase_ = Phase::Idle;
+    Challenge challenge_;
+    std::uint32_t loads_ = 0;
+    int ticks_ = 0;                       // in this phase
+    int round_ = -1;
+    int rounds_seen_ = 0;
+    // What to read in before the start: each class, and each look one is given.
+    struct Wanted {
+        int oclass, level, look;
+        bool operator==(const Wanted& o) const { return oclass == o.oclass && level == o.level && look == o.look; }
+    };
+    std::vector<Wanted> classes_;
+    std::size_t prepared_ = 0;
+    std::vector<Waiting> waiting_;
+    std::vector<Waiting> allies_;  // of the hero's, who have not come yet
+    std::vector<Fighter> fighters_;
+    std::array<Machine, 6> machines_;
+    // The looks of the arena's own fighters: those the round still owes, by class; who is in the fight; and
+    // the class of each one changed, which it gets back.
+    std::map<int, std::vector<int>> looks_;
+    std::set<int> natives_in_;
+    std::map<int, int> undressed_;
+    std::set<std::pair<int, float>> big_;  // (class, scale) of those too big for a machine
+    bool from_menu_ = false;              // the terminal's menu was up at the start
+    Result result_;
+    bool result_ready_ = false;
+    bool tables_ours_ = false;
+    std::uint8_t row_[16] = {};
+    std::uint8_t seen_ = 0;
+    int weapon_lent_ = -1;
+};
+
+}  // namespace annihilation

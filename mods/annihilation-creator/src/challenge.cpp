@@ -1,0 +1,459 @@
+#include "challenge.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <initializer_list>
+
+#include "catalogue.hpp"
+#include "json.hpp"
+
+namespace annihilation {
+namespace {
+
+// The most of the arena's own fighters one round releases: its six spawners take four each, and the
+// game goes round five of them.
+constexpr int kNativeGround = 20;
+
+const char* const kItems[] = {"none", "crates", "special"};
+const char* const kModes[] = {"rounds", "fixed", "shuffle", "off"};
+const char* const kCentre[] = {"off", "pedestal", "turret"};
+const char* const kTurret[] = {"rounds", "always", "never"};
+constexpr const char* kOwnLook = "Default";
+
+[[noreturn]] void fail(const std::string& where, const std::string& what) {
+    throw ChallengeError(where.empty() ? what : where + ": " + what);
+}
+
+// One JSON object being read: its members by name, and a complaint about any that is not known.
+class Reader {
+public:
+    Reader(const json::Value& value, std::string where) : value_(value), where_(std::move(where)) {
+        if (!value.is_object()) fail(where_, "must be an object");
+    }
+
+    std::string at(const char* key) const { return where_.empty() ? key : where_ + "." + key; }
+
+    const json::Value* get(const char* key, bool required = false) {
+        known_.push_back(key);
+        const json::Value* found = value_.find(key);
+        if (!found && required) fail(at(key), "is missing");
+        return found;
+    }
+
+    void text(const char* key, std::string& out, int most) {
+        const json::Value* found = get(key);
+        if (!found) return;
+        if (!found->is_string()) fail(at(key), "must be a text");
+        if (static_cast<int>(found->text().size()) > most)
+            fail(at(key), "is longer than " + std::to_string(most) + " characters");
+        for (unsigned char c : found->text())
+            if (c < 32 || c == 127) fail(at(key), "holds a control character");
+        out = found->text();
+    }
+
+    void flag(const char* key, bool& out) {
+        const json::Value* found = get(key);
+        if (!found) return;
+        if (!found->is_bool()) fail(at(key), "must be true or false");
+        out = found->as_bool();
+    }
+
+    void number(const char* key, int& out, int least, int most, bool required = false) {
+        const json::Value* found = get(key, required);
+        if (!found) return;
+        const auto whole = found->is_number() ? found->as_int64() : std::nullopt;
+        if (!whole || *whole < least || *whole > most)
+            fail(at(key), "must be a whole number from " + std::to_string(least) + " to " + std::to_string(most));
+        out = static_cast<int>(*whole);
+    }
+
+    template <std::size_t N>
+    void choice(const char* key, int& out, const char* const (&values)[N]) {
+        const json::Value* found = get(key);
+        if (!found) return;
+        std::string list;
+        for (std::size_t i = 0; i < N; ++i) {
+            if (found->is_string() && found->text() == values[i]) {
+                out = static_cast<int>(i);
+                return;
+            }
+            list += (i ? ", \"" : "\"") + std::string(values[i]) + "\"";
+        }
+        fail(at(key), "must be one of " + list);
+    }
+
+    void done() const {
+        for (const json::Member& member : value_.members())
+            if (std::find(known_.begin(), known_.end(), member.key) == known_.end())
+                fail(at(member.key.c_str()), "is not known (line " + std::to_string(member.line) + ")");
+    }
+
+private:
+    const json::Value& value_;
+    std::string where_;
+    std::vector<std::string> known_;
+};
+
+int read_class(const json::Value& value, const std::string& where) {
+    if (const auto whole = value.is_number() ? value.as_int64() : std::nullopt)
+        if (*whole > 0 && *whole < 0x4000) return static_cast<int>(*whole);
+    if (value.is_string()) {
+        const std::string& text = value.text();
+        const std::size_t start = text.rfind("0x", 0) == 0 || text.rfind("0X", 0) == 0 ? 2 : 0;
+        int number = 0;
+        const std::size_t digits = text.size() - start;
+        if (digits > 0 && digits <= 4) {
+            for (std::size_t i = start; i < text.size(); ++i) {
+                const char c = text[i];
+                const int digit = c >= '0' && c <= '9'   ? c - '0'
+                                  : c >= 'a' && c <= 'f' ? c - 'a' + 10
+                                  : c >= 'A' && c <= 'F' ? c - 'A' + 10
+                                                         : -1;
+                if (digit < 0) {
+                    number = -1;
+                    break;
+                }
+                number = number * 16 + digit;
+            }
+            if (number > 0 && number < 0x4000) return number;
+        }
+    }
+    fail(where, "must be a moby class, such as \"16BD\"");
+}
+
+// `ally`: on the hero's side, where nobody has to be defeated.
+Group read_group(const json::Value& value, const std::string& where, bool ally) {
+    Reader reader(value, where);
+    Group group;
+    group.oclass = read_class(*reader.get("class", true), reader.at("class"));
+    reader.get("name");  // written for people; the class decides
+    const std::vector<int> levels = levels_with(group.oclass);
+    if (is_story(group.oclass)) fail(reader.at("class"), class_number(group.oclass) + " is part of its level's story and cannot come");
+    if (levels.empty()) fail(reader.at("class"), "no level of the campaign has class " + class_number(group.oclass));
+    const Enemy* enemy = find_enemy(group.oclass);
+    const Ally* known = find_ally(group.oclass);
+    group.level = ally && known ? known->level : enemy ? enemy->level : levels.front();
+    reader.number("level", group.level, 1, 36);
+    if (!has_class(group.oclass, group.level))
+        fail(reader.at("level"), "level " + std::to_string(group.level) + " has no " + class_name(group.oclass));
+    reader.number("count", group.count, 1, ally ? kAllyCountMax : kCountMax, true);
+    reader.number("delay", group.delay, 0, kDelayMax);
+    group.required = enemy != nullptr && !ally;
+    if (!ally) reader.flag("required", group.required);
+    if (const json::Value* scale = reader.get("scale")) {
+        if (!scale->is_number() || !(scale->as_double() >= 0.25 && scale->as_double() <= 4.0))
+            fail(reader.at("scale"), "must be a number from 0.25 to 4");
+        group.scale = static_cast<float>(scale->as_double());
+    }
+    if (const json::Value* look = reader.get("look"); look && !(look->is_string() && look->text() == kOwnLook)) {
+        std::string list = std::string("\"") + kOwnLook + "\"";
+        for (const Look& each : looks_of(group.oclass)) {
+            if (look->is_string() && look->text() == each.name) group.look = each.oclass;
+            list += std::string(", \"") + each.name + "\"";
+        }
+        if (group.look == 0) fail(reader.at("look"), "must be one of " + list + " for a " + class_name(group.oclass));
+    }
+    reader.done();
+    return group;
+}
+
+Round read_round(const json::Value& value, const std::string& where) {
+    Reader reader(value, where);
+    Round round;
+    int items = 0;
+    reader.choice("items", items, kItems);
+    round.items = static_cast<Items>(items);
+    if (const json::Value* obstacles = reader.get("obstacles")) {
+        Reader inside(*obstacles, reader.at("obstacles"));
+        inside.choice("centre", round.obstacles.centre, kCentre);
+        inside.flag("spinning_traps", round.obstacles.inner);
+        inside.flag("shock_traps", round.obstacles.outer);
+        inside.done();
+    }
+    const auto side = [&reader](const char* key, std::vector<Group>& groups, int most, bool ally) {
+        const json::Value* list = reader.get(key, !ally);
+        if (!list) return;
+        if (!list->is_array()) fail(reader.at(key), "must be a list");
+        if (list->size() > static_cast<std::size_t>(most)) fail(reader.at(key), "has more than " + std::to_string(most) + " kinds");
+        for (std::size_t i = 0; i < list->size(); ++i)
+            groups.push_back(read_group((*list)[i], reader.at(key) + "[" + std::to_string(i) + "]", ally));
+    };
+    side("enemies", round.groups, kGroupsMax, false);
+    side("allies", round.allies, kAllyKindsMax, true);
+    reader.done();
+    return round;
+}
+
+Rules read_rules(const json::Value& value) {
+    Reader reader(value, "rules");
+    Rules rules;
+    reader.number("time_limit", rules.time_limit, 0, kTimeMax);
+    reader.flag("no_damage", rules.no_damage);
+    reader.flag("health_drain", rules.health_drain);
+    reader.flag("weapon_roulette", rules.weapon_roulette);
+    int turret = 0;
+    reader.choice("turret", turret, kTurret);
+    rules.turret = static_cast<TurretMode>(turret);
+    reader.number("max_alive", rules.max_alive, 1, kAliveMax);
+    int mode = 0;
+    reader.choice("obstacles", mode, kModes);
+    rules.obstacles = static_cast<ObstacleMode>(mode);
+    if (const json::Value* weapon = reader.get("weapon")) {
+        bool found = false;
+        for (const Weapon& known : weapons())
+            if (weapon->is_string() && weapon->text() == known.name) {
+                rules.weapon = known.item;
+                found = true;
+            }
+        if (!found) fail("rules.weapon", "is not a weapon's name (\"Any\", \"Shock Blaster\" ...)");
+    }
+    reader.done();
+    return rules;
+}
+
+json::Value object(std::initializer_list<std::pair<const char*, json::Value>> members) {
+    json::Value value = json::Value::object();
+    for (const auto& member : members) value.set(member.first, member.second);
+    return value;
+}
+
+// Two decimals, which is all the editor steps by.
+double rounded(float value) { return std::round(static_cast<double>(value) * 100.0) / 100.0; }
+
+json::Value write_groups(const std::vector<Group>& groups, bool ally) {
+    json::Value list = json::Value::array();
+    for (const Group& group : groups) {
+        const Look* look = find_look(group.oclass, group.look);
+        json::Value each = object({
+            {"class", class_number(group.oclass)},
+            {"name", class_name(group.oclass)},
+            {"level", group.level},
+            {"count", group.count},
+            {"delay", group.delay},
+            {"scale", rounded(group.scale)},
+            {"look", look ? look->name : kOwnLook},
+        });
+        if (!ally) each.set("required", group.required);
+        list.push_back(each);
+    }
+    return list;
+}
+
+Group group(int oclass, int count, int delay = 0) {
+    Group made;
+    made.oclass = oclass;
+    made.level = find_enemy(oclass)->level;
+    made.count = count;
+    made.delay = delay;
+    return made;
+}
+
+}  // namespace
+
+Challenge parse_challenge(std::string_view text) {
+    json::Value document;
+    try {
+        document = json::parse(text);
+    } catch (const json::Error& error) {
+        throw ChallengeError(error.what());
+    }
+    Reader reader(document, "");
+    const json::Value* format = reader.get("format");
+    if (!format || !format->is_string() || format->text() != kFormatName)
+        fail("", std::string("not an Annihilation Nation challenge (no \"format\": \"") + kFormatName + "\")");
+    int version = 0;
+    reader.number("version", version, 1, 1000000, true);
+    if (version > kFormatVersion) fail("version", "made by a newer version of this mod");
+
+    Challenge challenge;
+    challenge.name.clear();
+    reader.text("name", challenge.name, kNameMax);
+    if (challenge.name.empty()) fail("name", "is missing");
+    reader.text("author", challenge.author, kNameMax);
+    reader.text("description", challenge.description, kTextMax);
+    if (const json::Value* rules = reader.get("rules")) challenge.rules = read_rules(*rules);
+    const json::Value* rounds = reader.get("rounds", true);
+    if (!rounds->is_array()) fail("rounds", "must be a list");
+    if (rounds->size() > static_cast<std::size_t>(kRoundsMax))
+        fail("rounds", "has more than " + std::to_string(kRoundsMax));
+    for (std::size_t i = 0; i < rounds->size(); ++i)
+        challenge.rounds.push_back(read_round((*rounds)[i], "rounds[" + std::to_string(i) + "]"));
+    reader.done();
+    return challenge;
+}
+
+std::string format_challenge(const Challenge& challenge) {
+    const Rules& rules = challenge.rules;
+    json::Value rounds = json::Value::array();
+    for (const Round& round : challenge.rounds) {
+        rounds.push_back(object({
+            {"items", kItems[static_cast<int>(round.items)]},
+            {"obstacles", object({
+                              {"centre", kCentre[round.obstacles.centre]},
+                              {"spinning_traps", round.obstacles.inner},
+                              {"shock_traps", round.obstacles.outer},
+                          })},
+            {"enemies", write_groups(round.groups, false)},
+            {"allies", write_groups(round.allies, true)},
+        }));
+    }
+    return json::dump(object({
+                          {"format", kFormatName},
+                          {"version", kFormatVersion},
+                          {"name", challenge.name},
+                          {"author", challenge.author},
+                          {"description", challenge.description},
+                          {"rules", object({
+                                        {"time_limit", rules.time_limit},
+                                        {"no_damage", rules.no_damage},
+                                        {"health_drain", rules.health_drain},
+                                        {"weapon_roulette", rules.weapon_roulette},
+                                        {"weapon", weapon_name(rules.weapon)},
+                                        {"turret", kTurret[static_cast<int>(rules.turret)]},
+                                        {"obstacles", kModes[static_cast<int>(rules.obstacles)]},
+                                        {"max_alive", rules.max_alive},
+                                    })},
+                          {"rounds", rounds},
+                      }),
+                      2) + "\n";
+}
+
+int native_room(const Round& round, const Group& group) {
+    const Native* native = find_native(group.oclass, group.level);
+    if (!native) return kCountMax;
+    int same = 0, ground = 0;
+    for (const Group& other : round.groups) {
+        if (&other == &group) continue;
+        const Native* fighter = find_native(other.oclass, other.level);
+        if (!fighter) continue;
+        if (fighter->oclass == native->oclass) same += other.count;
+        if (fighter->type >= 0 && fighter->type < 6) ground += other.count;
+    }
+    int room = native->most - same;
+    if (native->type >= 0 && native->type < 6) room = std::min(room, kNativeGround - ground);
+    return std::max(room, 0);
+}
+
+Obstacles obstacles_for(const Challenge& challenge, int index, const std::function<int(int)>& random) {
+    Obstacles made;
+    switch (challenge.rules.obstacles) {
+        case ObstacleMode::Rounds: made = challenge.rounds[static_cast<std::size_t>(index)].obstacles; break;
+        case ObstacleMode::Fixed: made = challenge.rounds[0].obstacles; break;
+        case ObstacleMode::Shuffle:
+            made.centre = random(3);
+            made.inner = random(2) != 0;
+            made.outer = random(2) != 0;
+            break;
+        case ObstacleMode::Off: break;
+    }
+    if (challenge.rules.turret == TurretMode::Always) made.centre = kCentreTurret;
+    if (challenge.rules.turret == TurretMode::Never && made.centre == kCentreTurret) made.centre = 0;
+    return made;
+}
+
+std::string group_name(const Group& group) {
+    const Look* look = find_look(group.oclass, group.look);
+    return look ? std::string(look->name) + " " + class_name(group.oclass) : class_name(group.oclass);
+}
+
+int enemy_count(const Round& round) {
+    int count = 0;
+    for (const Group& group : round.groups) count += group.count;
+    return count;
+}
+
+std::string problem(const Challenge& challenge) {
+    if (challenge.rounds.empty()) return "It has no rounds.";
+    for (std::size_t i = 0; i < challenge.rounds.size(); ++i) {
+        const Round& round = challenge.rounds[i];
+        const std::string where = "Round " + std::to_string(i + 1) + " ";
+        bool required = false;
+        int bosses = 0;
+        for (const Group& group : round.groups) {
+            const Native* native = find_native(group.oclass, group.level);
+            // The arena counts its own fighters whatever the file says.
+            required = required || group.required || native;
+            if (native && native->boss >= 0) ++bosses;
+            if (native && group.count > native_room(round, group))
+                return where + "has more of " + class_name(group.oclass) + " than the arena keeps.";
+        }
+        if (!required) return where + "has nothing to defeat.";
+        if (bosses > 1) return where + "has two of the arena's bosses.";
+    }
+    return "";
+}
+
+Challenge new_challenge() {
+    Challenge challenge;
+    Round round;
+    round.groups.push_back(group(0x16BD, 4));
+    challenge.rounds.push_back(round);
+    return challenge;
+}
+
+const std::vector<Challenge>& examples() {
+    static const std::vector<Challenge> made = [] {
+        std::vector<Challenge> list;
+
+        Challenge invasion;
+        invasion.name = "Tyhrranoid Invasion";
+        invasion.author = "OpenRAC";
+        invasion.description = "The organic ones, the tigers, and then the robots.";
+        invasion.rounds.resize(4);
+        invasion.rounds[0].groups = {group(0x16BD, 6)};
+        invasion.rounds[1].groups = {group(0x16BD, 4), group(0x16E5, 2, 3)};
+        invasion.rounds[1].groups[0].look = 0x1ED8;
+        invasion.rounds[1].groups[1].look = 0x1F04;
+        invasion.rounds[1].obstacles.inner = true;
+        invasion.rounds[2].groups = {group(0x16E5, 4), group(0x16BD, 4, 5)};
+        invasion.rounds[2].items = Items::Crates;
+        invasion.rounds[2].obstacles.centre = 1;
+        invasion.rounds[3].groups = {group(0x18A2, 1), group(0x16BD, 6, 6)};
+        for (Group& each : invasion.rounds[3].groups) each.look = each.oclass == 0x18A2 ? 0x1F03 : 0x1BA0;
+        invasion.rounds[3].items = Items::Special;
+        list.push_back(invasion);
+
+        Challenge robots;
+        robots.name = "Robots' Reunion";
+        robots.author = "OpenRAC";
+        robots.description = "The arena's own fighters meet their relatives. No turret to help.";
+        robots.rules.turret = TurretMode::Never;
+        robots.rules.obstacles = ObstacleMode::Shuffle;
+        robots.rounds.resize(3);
+        robots.rounds[0].groups = {group(0x19D2, 6), group(0x1619, 2)};
+        robots.rounds[1].groups = {group(0x195E, 3), group(0x1625, 3, 4)};
+        robots.rounds[1].items = Items::Crates;
+        robots.rounds[2].groups = {group(0x19BE, 2), group(0x162B, 2), group(0x1619, 3, 5)};
+        list.push_back(robots);
+
+        Challenge mixed;
+        mixed.name = "Galaxy Gathering";
+        mixed.author = "OpenRAC";
+        mixed.description = "Several planets in every round.";
+        mixed.rounds.resize(3);
+        mixed.rounds[0].groups = {group(0x16AD, 3), group(0x16BD, 3), group(0x1625, 2, 3)};
+        mixed.rounds[1].groups = {group(0x1969, 2), group(0x1B6C, 2), group(0x1BF6, 2, 4)};
+        mixed.rounds[1].items = Items::Crates;
+        mixed.rounds[2].groups = {group(0x1E02, 3), group(0x1AB8, 2), group(0x1B29, 2, 3)};
+        mixed.rounds[2].items = Items::Special;
+        list.push_back(mixed);
+
+        Challenge mutiny;
+        mutiny.name = "Ranger Mutiny";
+        mutiny.author = "OpenRAC";
+        mutiny.description = "Some of the Galactic Rangers have changed sides. Not all of them.";
+        mutiny.rounds.resize(3);
+        mutiny.rounds[0].groups = {group(0x1A92, 3)};
+        mutiny.rounds[1].groups = {group(0x1B29, 2), group(0x1A92, 3, 4)};
+        mutiny.rounds[1].items = Items::Crates;
+        mutiny.rounds[2].groups = {group(0x16BD, 6), group(0x1A92, 3, 3), group(0x16E5, 2, 6)};
+        mutiny.rounds[2].allies = {group(0x1A92, 2)};
+        mutiny.rounds[2].allies[0].required = false;
+        mutiny.rounds[2].items = Items::Special;
+        list.push_back(mutiny);
+        return list;
+    }();
+    return made;
+}
+
+}  // namespace annihilation

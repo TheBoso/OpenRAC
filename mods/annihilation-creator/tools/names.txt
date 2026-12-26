@@ -394,7 +394,7 @@
 199C B Biobliterator (Arms)
 199F E Aquatos Mutant
 19A0 H Flame Burst Zone
-19B1 V Ranger Dropship
+19B1 E Tyhrranoid Dropship
 19B6 P Pirate Skull Bomb (Vid-Comic)
 19B7 M Hangar Platform (Vid-Comic)
 19B9 M Hover Platform (Vid-Comic)
@@ -429,12 +429,12 @@
 19F2 C Sasha (Obani)
 19FB P Rocket (Vid-Comic)
 1A0A B Giant Klunk
-1A13 B Dropship Boss (Daxx)
+1A13 B Daxx Dropship
 1A17 V Turboslider
 1A18 B Scorpio
 1A19 E Shell Cannon (Tyhrranosis)
 1A1C B The Twins
-1A1F B Arena Beast
+1A1F B The Twins (second)
 1A26 S Robot Pirate (Museum)
 1A28 M Aquatos Lift Car
 1A2E S Glass Cylinder (Aquatos)
@@ -494,7 +494,7 @@
 1AA0 C Monkey (Skrunch)
 1AA2 W Tyhrranoid Cannon
 1AB2 I Qwark Token (Vid-Comic)
-1AB4 V Small Ranger Dropship
+1AB4 V Small Tyhrranoid Dropship
 1AB5 W Banana Launcher
 1AB6 I Loose Shell
 1AB7 I Banana

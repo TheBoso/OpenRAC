@@ -2,8 +2,8 @@
 // a Ranger that fights on his own (galactic_ranger_solo, 1A92). Both are made with
 // OPENRAC_SPAWN_FROM_HOSTILE, which has them look for the hero. The rest is here: they are red, their
 // shots hurt the hero, the hero's hurt them, and the Ranger, who at home shoots everything but the hero
-// and stands where he was put, shoots at the hero and runs about. As the hero's allies they are
-// themselves: only the ground they watch is given them.
+// and stands where he was put, shoots at the hero and walks round them, shooting as he goes. As the
+// hero's allies they are themselves: only the ground they watch is given them.
 #pragma once
 
 #include <cstdint>
@@ -22,7 +22,7 @@ public:
     // its upper half.
     static bool waits(int oclass);
     // `slot`'s was just made: set up, and waiting.
-    void add(int slot, bool friendly);
+    void add(int slot, bool friendly, int health);
     // It is on the floor: to the fight.
     void start(int slot);
     // Each tick. `centre` and `reach`: the floor they may run about on; `extent`: how far the arena goes.
@@ -40,12 +40,15 @@ private:
         bool ranger;
         bool friendly;            // the hero's ally
         float health;
+        int most;                 // what it began with
         bool started = false;
         int flash = 0;            // ticks it still shows a hit
         int dying = 0;            // ticks since its last
         openrac::gaddr torso = 0; // a Ranger's upper half
         int was = -1;             // his state the tick before
-        int running = 0;          // ticks he runs on
+        int running = 0;          // ticks he walks on
+        int next_shot = 0;        // and until he fires on the way
+        float twist = 0;          // how far his upper half is turned from his legs
         float to[2] = {};         // and where
     };
 
@@ -56,8 +59,11 @@ private:
     void hits();
     void turret(Turncoat& each);
     void ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach);
-    void shoot(const Turncoat& each, const float (&centre)[3], const float (&extent)[3]);
-    void colour_shots();
+    bool plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach);
+    void walk(Turncoat& each, const openrac_pose& hero, bool seen, const float (&centre)[3], const float (&extent)[3]);
+    void twist(Turncoat& each, float angle);
+    void shoot(const Turncoat& each, float yaw, const float (&centre)[3], const float (&extent)[3]);
+    void see_to_shots();
     void drop_torso(const Turncoat& each) const;
     float random(float from, float to);
 

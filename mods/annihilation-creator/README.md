@@ -3,9 +3,11 @@
 Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's Up Your Arsenal (PAL).
 
 - Rounds of enemies from **any level**, mixed as you like, with the arena's own fighters and bosses.
-- 40 enemies chosen and tried, Galactic Rangers and their node turrets among them, turned on you.
+- Enemies chosen and tried from every planet: Galactic Rangers and their node turrets, turned on you;
+  Tyhrranoid dropships that shoot, with a crew that jumps out; and bosses (Dr. Nefarious, Courtney
+  Gears, Giant Klunk, the Daxx dropship, and the arena's own).
 - **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
-- **Allies** who fight or stand beside you.
+- **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -34,7 +36,11 @@ level, on the list (both can be changed in the mod's settings).
 
 Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
 its enemies, then its allies, the items and the obstacles; an enemy's page has its level, its look, how
-many, when they come, their size, and whether they must be defeated.
+many, their health, when they come, their size, and whether they must be defeated.
+
+**Health** starts at what the game gives the enemy on that level, and choosing the line puts that back.
+An enemy on your side is no tougher than it was against you: some fall at the first hit, and more health
+keeps them there.
 
 Enemies and allies are chosen from a list:
 
@@ -89,6 +95,7 @@ there, and it is in the list.
 | `count` | 1 to 40; an ally 1 to 6 | needed |
 | `delay` | 0 to 60 seconds after the round starts | 0 |
 | `scale` | 0.25 to 4 | 1 |
+| `health` | 1 to 30000, `"Default"` as the game has it on that level | `"Default"` |
 | `look` | a look's name as in the editor, `"Default"` as the game has it | `"Default"` |
 | `required` | whether the round waits for them (enemies only) | true for the tried enemies |
 
@@ -107,7 +114,7 @@ error that says where it is.
 
 `CMakeLists.txt` says how. `ctest` runs the tests of the file format and of the editor, without the
 game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
-`src/mobys_data.inc` from it and the disc.
+`src/mobys_data.inc` from it and the disc, and `src/health_data.inc`, the enemies' own health.
 
 ## Credits
 

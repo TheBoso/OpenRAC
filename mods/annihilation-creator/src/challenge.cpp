@@ -130,6 +130,8 @@ Group read_group(const json::Value& value, const std::string& where, bool ally) 
     const std::vector<int> levels = levels_with(group.oclass);
     if (is_story(group.oclass)) fail(reader.at("class"), class_number(group.oclass) + " is part of its level's story and cannot come");
     if (levels.empty()) fail(reader.at("class"), "no level of the campaign has class " + class_number(group.oclass));
+    if (ally && sides_with_nobody(group.oclass))
+        fail(reader.at("class"), "a boss is nobody's ally: " + class_name(group.oclass) + " can only be an enemy");
     const Enemy* enemy = find_enemy(group.oclass);
     const Ally* known = find_ally(group.oclass);
     group.level = ally && known ? known->level : enemy ? enemy->level : levels.front();
@@ -144,6 +146,12 @@ Group read_group(const json::Value& value, const std::string& where, bool ally) 
         if (!scale->is_number() || !(scale->as_double() >= 0.25 && scale->as_double() <= 4.0))
             fail(reader.at("scale"), "must be a number from 0.25 to 4");
         group.scale = static_cast<float>(scale->as_double());
+    }
+    const int own_health = default_health(group.oclass, group.level, ally);
+    if (const json::Value* health = reader.get("health"); health && !(health->is_string() && health->text() == kOwnLook)) {
+        if (own_health == 0) fail(reader.at("health"), "cannot be set for a " + class_name(group.oclass));
+        reader.number("health", group.health, 1, kHealthMax);
+        if (group.health == own_health) group.health = 0;
     }
     if (const json::Value* look = reader.get("look"); look && !(look->is_string() && look->text() == kOwnLook)) {
         std::string list = std::string("\"") + kOwnLook + "\"";
@@ -233,6 +241,12 @@ json::Value write_groups(const std::vector<Group>& groups, bool ally) {
             {"scale", rounded(group.scale)},
             {"look", look ? look->name : kOwnLook},
         });
+        if (default_health(group.oclass, group.level, ally) != 0) {
+            if (group.health)
+                each.set("health", group.health);
+            else
+                each.set("health", kOwnLook);
+        }
         if (!ally) each.set("required", group.required);
         list.push_back(each);
     }
@@ -452,6 +466,47 @@ const std::vector<Challenge>& examples() {
         mutiny.rounds[2].allies[0].required = false;
         mutiny.rounds[2].items = Items::Special;
         list.push_back(mutiny);
+
+        Challenge friends;
+        friends.name = "Strange Friends";
+        friends.author = "Annihilation Creator";
+        friends.description = "Tyhrranoids and robots, on your side for once.";
+        friends.rounds.resize(3);
+        friends.rounds[0].groups = {group(0x16BD, 6)};
+        friends.rounds[0].allies = {group(0x16BD, 3)};
+        friends.rounds[1].groups = {group(0x16E5, 3), group(0x16BD, 4, 5)};
+        friends.rounds[1].allies = {group(0x195E, 2)};
+        friends.rounds[1].items = Items::Crates;
+        friends.rounds[2].groups = {group(0x1A92, 4), group(0x1B29, 1)};
+        friends.rounds[2].allies = {group(0x18A2, 2), group(0x1A92, 2)};
+        friends.rounds[2].items = Items::Special;
+        for (Round& each : friends.rounds)
+            for (Group& ally : each.allies) ally.required = false;
+        list.push_back(friends);
+
+        Challenge raid;
+        raid.name = "Air Raid";
+        raid.author = "Annihilation Creator";
+        raid.description = "Dropships, and whoever they bring.";
+        raid.rounds.resize(3);
+        raid.rounds[0].groups = {group(0x19B1, 1)};
+        raid.rounds[1].groups = {group(0x19B1, 1), group(0x16BD, 4, 4)};
+        raid.rounds[1].items = Items::Crates;
+        raid.rounds[2].groups = {group(0x19B1, 2), group(0x16E5, 2, 6)};
+        raid.rounds[2].items = Items::Special;
+        list.push_back(raid);
+
+        Challenge bosses;
+        bosses.name = "Boss Rush";
+        bosses.author = "Annihilation Creator";
+        bosses.description = "One after the other. Give them more health if they fall too fast.";
+        for (const int boss : {0x1A1C, 0x1BC5, 0x1A0A, 0x1A13, 0x1AFD}) {
+            Round round;
+            round.groups = {group(boss, 1)};
+            round.items = Items::Crates;
+            bosses.rounds.push_back(round);
+        }
+        list.push_back(bosses);
         return list;
     }();
     return made;

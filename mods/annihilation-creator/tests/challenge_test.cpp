@@ -45,6 +45,7 @@ void the_catalogue() {
         }
     }
     for (const Ally& ally : allies()) CHECK(has_class(ally.oclass, ally.level) && find_ally(ally.oclass));
+    for (const Enemy& enemy : enemies()) CHECK(fights_beside(enemy.oclass) != enemy.boss && sides_with_nobody(enemy.oclass) == enemy.boss);
     CHECK(find_look(0x16BD, 0x1ED8) && !find_look(0x16BD, 0x1F04) && looks_of(0x1619).empty());
     CHECK(look_level(0x1BA0, 4) == 4 && look_level(0x1ED8, 4) == 12);
     CHECK(class_name(0x16BD) == "One-Eyed Tyhrranoid");
@@ -91,10 +92,12 @@ void written_and_read_back() {
         challenge.rules.turret = TurretMode::Always;
         challenge.rounds[0].groups[0].scale = 1.35f;
         challenge.rounds[0].groups[0].required = false;
+        challenge.rounds[0].groups[0].health = 77;
         Group ally;
         ally.oclass = 0x1A92;
         ally.count = 2;
         ally.required = false;
+        ally.health = 90;
         challenge.rounds[1].allies = {ally};
         challenge.rounds[0].groups[0].look = looks_of(challenge.rounds[0].groups[0].oclass).empty()
                                                  ? 0 : looks_of(challenge.rounds[0].groups[0].oclass).back().oclass;
@@ -105,8 +108,9 @@ void written_and_read_back() {
         CHECK(again.name == challenge.name && again.description == challenge.description);
         CHECK(again.rounds.size() == challenge.rounds.size());
         CHECK(again.rules.weapon == 71 && again.rules.turret == TurretMode::Always);
-        CHECK(again.rounds[1].allies.size() == 1 && again.rounds[1].allies[0].count == 2 && again.rounds[0].allies.empty());
+        CHECK(again.rounds[1].allies.size() == 1 && again.rounds[1].allies[0].count == 2 && again.rounds[0].allies.size() == challenge.rounds[0].allies.size());
         CHECK(!again.rounds[1].allies[0].required);
+        CHECK(again.rounds[0].groups[0].health == 77 && again.rounds[1].allies[0].health == 90 && again.rounds[1].groups[0].health == 0);
         CHECK(again.rounds[0].groups[0].look == challenge.rounds[0].groups[0].look);
         CHECK(again.rounds[0].groups[0].scale == 1.35f && !again.rounds[0].groups[0].required);
     }
@@ -119,6 +123,12 @@ void the_short_form() {
     CHECK(read.rounds[0].groups[0].required && read.rounds[0].groups[0].look == 0);
     const Challenge tiger = parse_challenge(file(R"([{"enemies": [{"class": "16BD", "count": 1, "look": "Tiger"}]}])"));
     CHECK(tiger.rounds[0].groups[0].look == 0x1ED8 && group_name(tiger.rounds[0].groups[0]) == "Tiger One-Eyed Tyhrranoid");
+    // Each level's have their own health, and one given that is as good as none given.
+    CHECK(default_health(0x1625, 5) == 16 && default_health(0x1625, 14) == 115 && default_health(0x16BD, 4) == 1);
+    CHECK(default_health(0x1F4, 4) == 0 && default_health(0x1A92, 4) == default_health(0x1A92, 4, true) && default_health(0x1B29, 4, true) == 0);
+    const Challenge tough = parse_challenge(file(R"([{"enemies": [{"class": "1625", "count": 1, "health": 200},
+        {"class": "1625", "count": 1, "health": 16}, {"class": "1625", "count": 1, "health": "Default"}]}])"));
+    CHECK(tough.rounds[0].groups[0].health == 200 && tough.rounds[0].groups[1].health == 0 && tough.rounds[0].groups[2].health == 0);
     // A crate is nobody to defeat unless the file says so.
     CHECK(read.rounds[0].groups[1].oclass == 0x1F4 && !read.rounds[0].groups[1].required);
     CHECK(read.rules.weapon == -1 && read.rules.max_alive == 12);
@@ -145,11 +155,19 @@ void refused() {
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1.5)")), "from 1 to 40"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1e99)")), "from 1 to 40"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "scale": 9)")), "0.25 to 4"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "health": 0)")), "1 to 30000"));
+    CHECK(mentions(complaint(enemy(R"("class": "1F4", "count": 1, "health": 5)")), "cannot be set for a"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "look": "Dark robot")")), "\"Default\", \"Organic\", \"Tiger\", \"Robot\""));
     CHECK(mentions(complaint(enemy(R"("class": "1619", "count": 1, "look": 3)")), "one of \"Default\" for a Ninjabot"));
     const auto ally = [](const std::string& members) { return file(R"([{"enemies": [], "allies": [{"class": "1A92", )" + members + "}]}]"); };
     CHECK(mentions(complaint(ally(R"("count": 7)")), "rounds[0].allies[0].count: must be a whole number from 1 to 6"));
     CHECK(mentions(complaint(ally(R"("count": 1, "required": true)")), "required: is not known"));
+    // An enemy can be an ally, a boss cannot.
+    const auto friendly = [](const char* oclass) {
+        return file(std::string(R"([{"enemies": [], "allies": [{"count": 1, "class": ")") + oclass + "\"}]}]");
+    };
+    CHECK(parse_challenge(friendly("18A2")).rounds[0].allies[0].oclass == 0x18A2);
+    CHECK(mentions(complaint(friendly("1A18")), "nobody's ally") && mentions(complaint(friendly("1A13")), "nobody's ally"));
     CHECK(mentions(complaint(file("[]", R"("rules": {"weapon": "Banana"}, )")), "rules.weapon"));
     CHECK(mentions(complaint(file("[]", R"("rules": {"turret": true}, )")), "\"rounds\", \"always\", \"never\""));
     CHECK(mentions(complaint(file("[]", R"("author": "a\nb", )")), "control character"));

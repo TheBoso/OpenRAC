@@ -18,6 +18,16 @@ const Moby kMobys[] = {
 #include "mobys_data.inc"
 };
 
+struct Health {
+    int oclass, level, health;
+};
+
+const Health kHealths[] = {
+#include "health_data.inc"
+    // Those that no level gives one, as they start with.
+    {0x1663, 24, 1}, {0x18AD, 1, 4}, {0x1BC7, 23, 75}, {0x1BF5, 12, 30},
+};
+
 // What the kinds are called, in the order they are listed.
 constexpr struct {
     char kind;
@@ -75,6 +85,11 @@ const std::vector<Enemy> kEnemies = {
     {0x1C4B, 12},
     {0x1A92, 4},
     {0x1B29, 4},
+    {0x19B1, 1},
+    {0x1A13, 5, true},
+    {0x1A0A, 16, true},
+    {0x1BC5, 21, true},
+    {0x1AFD, 20, true},
 };
 
 const std::vector<Ally> kAllies = {
@@ -180,6 +195,18 @@ const Ally* find_ally(int oclass) {
     return nullptr;
 }
 
+bool sides_with_nobody(int oclass) {
+    const Enemy* enemy = find_enemy(oclass);
+    const Moby* moby = find_moby(oclass);
+    return (enemy && enemy->boss) || (moby && moby->kind == 'B');
+}
+
+bool fights_beside(int oclass) {
+    if (const Ally* ally = find_ally(oclass)) return ally->fights;
+    const Moby* moby = find_moby(oclass);
+    return (find_enemy(oclass) || (moby && moby->kind == 'E')) && !sides_with_nobody(oclass);
+}
+
 const Native* find_native(int oclass, int level) {
     if (level != kArenaLevel) return nullptr;
     for (const Native& native : kNative)
@@ -253,6 +280,15 @@ const Look* find_look(int oclass, int look) {
     for (const Look& each : kLooks)
         if (each.base == oclass && each.oclass == look) return &each;
     return nullptr;
+}
+
+int default_health(int oclass, int level, bool ally) {
+    if (oclass == 0x1A92) return kRangerHealth;
+    if (oclass == 0x1B29) return ally ? 0 : kNodeTurretHealth;
+    if (const Ally* known = find_ally(oclass); ally && known && !known->fights) return 0;
+    for (const Health& each : kHealths)
+        if (each.oclass == oclass && each.level == level) return each.health;
+    return 0;
 }
 
 int look_level(int look, int level) {

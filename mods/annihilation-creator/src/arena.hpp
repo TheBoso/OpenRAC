@@ -17,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "bosses.hpp"
 #include "challenge.hpp"
 #include "turncoats.hpp"
 
@@ -24,7 +25,7 @@ namespace annihilation {
 
 class Arena {
 public:
-    explicit Arena(openrac::Mod& mod) : mod_(mod), turncoats_(mod), random_(std::random_device{}()) {}
+    explicit Arena(openrac::Mod& mod) : mod_(mod), bosses_(mod), turncoats_(mod), random_(std::random_device{}()) {}
 
     // Starts the challenge, after the flight to Annihilation Nation when it is not loaded. Returns why
     // it cannot, or "".
@@ -70,6 +71,7 @@ private:
         int oclass;
         bool required;
         bool ally = false;
+        int level = 0;
         int machine = -1;   // the one it stands in, waiting for its lid
         openrac::gaddr update = 0;  // what runs it, while it is held
         Leap leap;          // its way from there to the floor
@@ -77,6 +79,11 @@ private:
         int untouchable = 0;  // and that nothing could hit it
         int wake_in = 0;    // ticks until it is told to fight
         int part = -1;      // what it holds, a moby of its own
+        int health = 0;     // the round's for it, 0 its own
+        int ride = -1;      // the slot of what it rides in,
+        int seat = 0;       // the joint of that it sits on,
+        openrac::gaddr hits = 0;  // and the shape it is hit by, which it has not there
+        bool pooled = false;  // one of the arena's own on its own: it does not die but waits to be used again
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
@@ -87,6 +94,7 @@ private:
     };
 
     openrac::gaddr moby(int slot) const;
+    void choose_sides();
     openrac::gaddr terminal() const;
     openrac::gaddr controller() const;
     int state_of(openrac::gaddr moby) const;
@@ -99,6 +107,7 @@ private:
     void lend_weapon(bool on);
     void start_round(int round);
     void run_round();
+    void set_health(openrac::gaddr moby, int health) const;
     void dress_natives();
     void undress_natives();
     void send_machines();
@@ -116,7 +125,10 @@ private:
     void run_leaps();
     void hold(Fighter& fighter);
     void land(Fighter& fighter);
-    void drop(const Group& group);
+    void drop(const Group& group, bool ally = false);
+    void board(int ship, bool required, bool ally);
+    void carry_crews();
+    void send_out(Fighter& fighter);
     void wake_fighters();
     void keep_inside();
     void count_fighters();
@@ -128,6 +140,7 @@ private:
     void forget();
 
     openrac::Mod& mod_;
+    Bosses bosses_;
     Turncoats turncoats_;
     std::mt19937 random_;
     Phase phase_ = Phase::Idle;
@@ -147,9 +160,13 @@ private:
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;
     std::array<Machine, 6> machines_;
-    // The looks of the arena's own fighters: those the round still owes, by class; who is in the fight; and
-    // the class of each one changed, which it gets back.
-    std::map<int, std::vector<int>> looks_;
+    // The looks and health of the arena's own fighters: those the round still owes, by class; who is in the
+    // fight; and the class and the health of each one changed, which it gets back.
+    struct Dress {
+        int look, health;
+    };
+    std::map<int, std::vector<Dress>> looks_;
+    std::map<int, int> healths_;
     std::set<int> natives_in_;
     std::map<int, int> undressed_;
     std::set<std::pair<int, float>> big_;  // (class, scale) of those too big for a machine

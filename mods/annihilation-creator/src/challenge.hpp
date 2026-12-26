@@ -22,6 +22,7 @@ inline constexpr int kAlliesAlive = 10;     // with those left of earlier rounds
 inline constexpr int kAliveMax = 24;        // other levels' enemies in the arena at once
 inline constexpr int kTimeMax = 1800;       // seconds
 inline constexpr int kDelayMax = 60;        // seconds
+inline constexpr int kHealthMax = 30000;    // the game's own most powerful has 8500
 inline constexpr int kNameMax = 32;
 inline constexpr int kTextMax = 200;
 // More than any challenge within the limits takes as text: anything longer is not one.
@@ -46,6 +47,7 @@ struct Group {
     int count = 1;
     int delay = 0;          // seconds after the round starts
     float scale = 1.0f;     // times its own size
+    int health = 0;         // 0: its own (catalogue.hpp, default_health)
     int look = 0;           // the class whose look it has (catalogue.hpp, Look), 0 as the game has it
     bool required = true;   // the round waits for them to die
 };

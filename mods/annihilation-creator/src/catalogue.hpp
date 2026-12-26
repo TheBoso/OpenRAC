@@ -48,9 +48,14 @@ struct Weapon {
 const std::vector<Enemy>& enemies();
 const Enemy* find_enemy(int oclass);
 
-// Those who can come to the hero's side.
+// Those who are on the hero's side at home. Enemies can be too.
 const std::vector<Ally>& allies();
 const Ally* find_ally(int oclass);
+// Whether one of these fights the enemies on the hero's side: every enemy does but the bosses, whose fights
+// are made for the hero alone.
+bool fights_beside(int oclass);
+// Whether it can only be an enemy.
+bool sides_with_nobody(int oclass);
 
 // The arena's own fighters, or nullptr for a class it does not field.
 const Native* find_native(int oclass, int level);
@@ -71,6 +76,12 @@ std::vector<Look> looks_of(int oclass);
 const Look* find_look(int oclass, int look);
 // The level a look is read from, for an enemy of `level`.
 int look_level(int look, int level);
+
+// The health the game gives one of `level`'s, 0 for a class that has none or, on the hero's side, does not
+// lose any.
+int default_health(int oclass, int level, bool ally = false);
+// What the mod gives the hero's own side, whose health at home is made for its battles there.
+inline constexpr int kRangerHealth = 40, kNodeTurretHealth = 60;
 
 // A class's name (tools/names.txt), and what sort of thing it is: "Enemy", "Scenery" ...
 std::string class_name(int oclass);

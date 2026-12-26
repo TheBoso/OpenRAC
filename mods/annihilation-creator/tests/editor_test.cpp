@@ -2,6 +2,7 @@
 // random presses, which must never leave it without a page or make something it cannot read back.
 #include "editor.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <random>
 
@@ -84,7 +85,7 @@ void a_challenge_from_nothing() {
     editor.press(Key::Choose);
     CHECK(editor.view().title == "Round 2");
     CHECK(desk.choose("Add an enemy"));
-    CHECK(editor.view().title == "Choose an enemy (8 of 40)");  // on the one that is there
+    CHECK(editor.view().title == "Choose an enemy (8 of " + std::to_string(enemies().size()) + ")");  // on the one that is there
     CHECK(desk.choose("Mecha-Tyhrranoid"));
     CHECK(editor.view().title == "Round 2: enemy");
     // A look goes with its enemy: round the list and back to the game's own, and gone with another enemy.
@@ -110,6 +111,17 @@ void a_challenge_from_nothing() {
     editor.press(Key::More);
     editor.press(Key::More);
     CHECK(desk.line().value == std::to_string(kCountMax));
+    // The Ninjabot's own health is there to begin with: from it by steps, back to it by choosing.
+    CHECK(desk.find("Health") && desk.line().value == "20");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "25");
+    editor.press(Key::More);
+    CHECK(desk.line().value == "75");
+    editor.press(Key::Choose);
+    CHECK(desk.line().value == "20");
+    editor.press(Key::Less);
+    editor.press(Key::Less);
+    CHECK(desk.line().value == "1");
     CHECK(desk.find("Size"));
     editor.press(Key::Right);
     CHECK(desk.line().value == "x1.05");
@@ -163,6 +175,7 @@ void what_the_arena_has_room_for() {
     CHECK(desk.find("How many"));
     editor.press(Key::More);
     CHECK(desk.line().value == "4");
+    CHECK(desk.find("Health") && desk.line().enabled && desk.line().value == "8");
     CHECK(desk.find("Size") && !desk.line().enabled);
     editor.press(Key::Right);
     CHECK(desk.line().value == "x1.00");
@@ -191,7 +204,13 @@ void allies_beside_the_hero() {
     Editor& editor = desk.editor;
     editor.press(Key::Add);
     CHECK(desk.choose("Rounds") && desk.choose("Round 1") && desk.choose("Add an ally"));
-    CHECK(editor.view().title == "Choose an ally (1 of 9)");
+    // Those who are at home, and every enemy but the bosses.
+    const auto fighters = std::count_if(enemies().begin(), enemies().end(), [](const Enemy& each) { return !each.boss; });
+    CHECK(editor.view().title == "Choose an ally (1 of " + std::to_string(static_cast<int>(allies().size()) + fighters) + ")");
+    CHECK(!desk.find("Scorpio"));
+    CHECK(desk.choose("Three-Eyed Tyhrranoid"));
+    CHECK(editor.view().title == "Round 1: ally" && !desk.find("Must be defeated"));
+    CHECK(desk.choose("Ally"));
     CHECK(desk.choose("Ranger Node Turret"));
     CHECK(editor.view().title == "Round 1: ally" && !desk.find("Must be defeated"));
     CHECK(desk.find("How many"));

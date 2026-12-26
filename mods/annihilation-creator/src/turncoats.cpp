@@ -10,7 +10,7 @@ using openrac::gaddr;
 
 constexpr int kTurret = 0x1B29, kRanger = 0x1A92, kTorso = 0x19C1;
 // A moby.
-constexpr gaddr kMobys = 0x001DF41C, kMobysEnd = 0x001DF424, kMobySize = 0x100;
+constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100;
 constexpr gaddr kPosition = 0x10, kState = 0x20, kScale = 0x2C, kMode = 0x34, kLight = 0x38, kVars = 0x68,
                 kColour = 0x78, kPrevious = 0x94, kSubstate = 0x95, kTimer = 0x96, kOclass = 0xAA, kOwner = 0xB8,
                 kEntered = 0xBE, kYaw = 0xF8;
@@ -21,19 +21,33 @@ constexpr std::uint16_t kTakesHits = 0x4000;
 constexpr gaddr kTargetAt = 0x0C, kTarget = 0x30, kLookZone = 0x50, kLookRange = 0x54, kFireZone = 0x58,
                 kFireRange = 0x5C, kAimYaw = 0x64, kDamage = 0x6C;
 enum { kTurretOff = 1, kTurretOn = 2 };
-constexpr float kRange = 60.0f, kTurretDamage = 4.0f, kTurretHealth = 60.0f;
+constexpr float kRange = 60.0f, kTurretDamage = 4.0f;
 
 // The Ranger's variables (galactic_ranger_solo_update), and his states.
-constexpr gaddr kHealth = 0x30, kMostHealth = 0x34, kWalkerFlags = 0xA8, kHandedOver = 0x240, kZone = 0x2E0,
+constexpr gaddr kHealth = 0x30, kMostHealth = 0x34, kAimedAt = 0x40, kWalkerFlags = 0xA8, kHandedOver = 0x240, kZone = 0x2E0,
                 kSight = 0x2E4, kFirstZone = 0x2E8, kFirstSight = 0x2EC, kTorsoAt = 0x300, kAimZone = 0x304,
                 kHurtZone = 0x308, kRunLimit = 0x310, kRunHeading = 0x314;
-enum { kNew = 0, kChoosing = 2, kKneeling = 4, kShooting = 10, kKnocked = 12, kWaiting = 13, kRunning = 14 };
+// How his walker speeds up, brakes and how fast it goes at most.
+constexpr gaddr kWalkerFaster = 0x90, kWalkerSlower = 0x94, kWalkerMost = 0x98;
+enum { kNew = 0, kChoosing = 2, kKneeling = 4, kRising = 6, kShooting = 10, kKnocked = 12, kWaiting = 13, kRunning = 14 };
 enum { kFights = 1, kNoPlan = 3 };      // his substates: what he does next, and nothing by himself
-constexpr float kRangerHealth = 40.0f, kRangerDamage = 4.0f;
-constexpr float kRunNear = 8.0f, kRunFar = 16.0f;   // from the hero, where he runs to
-constexpr float kArrived = 1.5f;
-constexpr int kRunTicks = 150;          // before he fights from where he is
+constexpr float kRangerDamage = 4.0f;
+constexpr float kChest = 1.2f;          // over his feet: at home who aims at him aims over his head
 constexpr int kShotTick = 3;            // of the shooting: when the gun kicks
+
+// Between two volleys he may walk a few steps round the hero and shoots as he goes, his upper half turned
+// to the hero: as the Rangers of the multiplayer sieges do, whose legs and gun arm move by themselves.
+constexpr float kStepsNear = 3.0f, kStepsFar = 6.0f, kStepsLeast = 2.0f;
+constexpr float kTooClose = 7.0f, kTooFar = 17.0f;  // from the hero: he backs off to the side, or comes nearer
+constexpr float kArrived = 0.8f;
+constexpr int kWalkTicks = 180;         // before he fights from where he is
+constexpr int kWalkShotTicks = 26, kFirstShotTicks = 16;
+constexpr float kWalkSpeed = 0.05f, kWalkGain = 0.0028f;    // galactic_ranger_update's walk, state 9
+constexpr float kFollowRate = 0.06f;
+constexpr float kTwistMost = 1.7f, kTwistRate = 0.1f, kOnTarget = 0.3f;
+constexpr gaddr kBlend = 0x00445280;    // moby_anim_blend(moby, sequence, keyframe, ticks)
+constexpr gaddr kSequence = 0x43;
+enum { kWalkMoves = 6, kGunMoves = 2 };
 
 // Their shot (galactic_ranger_shot_spawn).
 constexpr gaddr kShotFrom = 0x00, kShotAlong = 0x20, kShotLength = 0x34, kShotAge = 0x38, kShotDamage = 0x3C,
@@ -72,6 +86,9 @@ bool Turncoats::gone(const Turncoat& each) const {
            mod_.memory().read<std::uint16_t>(at + kOclass) != (each.ranger ? kRanger : kTurret);
 }
 
+// The angle `a` as -pi to pi.
+static float turn(float a) { return std::remainder(a, 6.2831853f); }
+
 float Turncoats::random(float from, float to) { return std::uniform_real_distribution<float>(from, to)(random_); }
 
 // As the game's moby_set_state: a state it has not been in yet.
@@ -84,17 +101,17 @@ void Turncoats::set_state(gaddr moby, int state, int substate) const {
     memory.write<std::uint8_t>(moby + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(moby + kEntered) & ~3u));
 }
 
-void Turncoats::add(int slot, bool friendly) {
+void Turncoats::add(int slot, bool friendly, int health) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
     const int oclass = memory.read<std::uint16_t>(at + kOclass);
     if (vars == 0 || !is(oclass)) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(), [slot](const Turncoat& each) { return each.slot == slot; }), all_.end());
-    all_.push_back({slot, oclass == kRanger, friendly, oclass == kRanger ? kRangerHealth : kTurretHealth});
+    all_.push_back({slot, oclass == kRanger, friendly, static_cast<float>(health), health});
     if (!friendly) memory.write<std::uint32_t>(at + kColour, kRed);
     if (oclass == kRanger) {
-        memory.write<float>(vars + kHealth, kRangerHealth);
-        memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(kRangerHealth));
+        memory.write<float>(vars + kHealth, static_cast<float>(health));
+        memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(health));
         for (const gaddr zone : {kZone, kFirstZone, kAimZone, kHurtZone}) memory.write<std::int32_t>(vars + zone, -1);
         for (const gaddr sight : {kSight, kFirstSight}) memory.write<float>(vars + sight, kRange);
         memory.write<std::int32_t>(vars + kHandedOver, 0);
@@ -134,9 +151,10 @@ void Turncoats::hits() {
         const auto flags = memory.read<std::uint32_t>(at + kHitFlags);
         if (victim == 0 || (flags & kFriendly) == 0) continue;
         Turncoat* hit = find(victim);
-        if (!hit && victim != hero) continue;
         const gaddr by = memory.read<gaddr>(at + kHitAttacker);
         const bool ours = by != 0 && memory.read<std::uint16_t>(by + kOclass) == kShot && find(memory.read<gaddr>(by + kOwner));
+        // What their shots hit of the hero's allies is hit by an enemy too.
+        if (!hit && victim != hero && !ours) continue;
         if (hit && !ours) {
             hit->health -= memory.read<float>(at + kHitDamage);
             hit->flash = kFlashTicks;
@@ -168,6 +186,7 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
     const auto& memory = mod_.memory();
     const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
     each.torso = memory.read<gaddr>(vars + kTorsoAt);
+    memory.write<float>(vars + kAimedAt, kChest);
     if (each.friendly && each.started) return;
     if (!each.friendly) memory.write<std::uint32_t>(at + kColour, kRed);
     if (each.torso && !each.friendly) memory.write<std::uint32_t>(each.torso + kColour, kRed);
@@ -182,33 +201,31 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
         --each.flash;
     } else if (state != kKnocked) {
         memory.write<float>(vars + kHealth, std::max(each.health, 0.01f));
-        memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(kRangerHealth));
+        memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(each.most));
     }
     if (each.health <= 0) memory.write<float>(vars + kHealth, 0.01f);
 
     openrac_pose hero{};
     hero.size = sizeof hero;
     const bool seen = mod_.hero_pose(hero);
-    if (state == kShooting && memory.read<std::int16_t>(at + kTimer) == kShotTick && seen) shoot(each, centre, extent);
-    if (state == kKneeling && each.was != kKneeling && seen && random_() % 5 < 3) {
-        // Up, and to another side of the hero.
-        const float round = random(-3.1416f, 3.1416f), away = random(kRunNear, kRunFar);
-        float x = hero.position[0] + std::cos(round) * away - centre[0], y = hero.position[1] + std::sin(round) * away - centre[1];
-        const float out = std::max(1.0f, std::hypot(x, y) / reach);
-        each.to[0] = centre[0] + x / out;
-        each.to[1] = centre[1] + y / out;
-        each.running = kRunTicks;
+    // At home he turns to whom he shoots at before each shot only: he follows the hero here while he kneels
+    // and shoots.
+    if (seen && each.torso && ((state >= kKneeling && state <= kRising) || state == kShooting)) {
+        const float yaw = memory.read<float>(at + kYaw);
+        const float off = turn(std::atan2(hero.position[1] - memory.read<float>(at + kPosition + 4),
+                                          hero.position[0] - memory.read<float>(at + kPosition)) - yaw);
+        memory.write<float>(at + kYaw, turn(yaw + std::clamp(off, -kFollowRate, kFollowRate)));
+    }
+    if (state == kShooting && memory.read<std::int16_t>(at + kTimer) == kShotTick && seen)
+        shoot(each, memory.read<float>(at + kYaw), centre, extent);
+    if (state == kKneeling && each.was != kKneeling && seen && each.torso && random_() % 5 < 2 && plan_walk(each, hero, centre, reach)) {
         memory.write<float>(vars + kRunLimit, 1.0e9f);
         set_state(at, kRunning, kNoPlan);
         state = kRunning;
     }
+    if (state != kRunning && each.twist != 0.0f) twist(each, 0.0f);
     if (state == kRunning) {
-        const float x = each.to[0] - memory.read<float>(at + kPosition), y = each.to[1] - memory.read<float>(at + kPosition + 4);
-        memory.write<float>(vars + kRunHeading, std::atan2(y, x));
-        if (--each.running <= 0 || std::hypot(x, y) < kArrived) {
-            memory.write<std::uint32_t>(vars + kWalkerFlags, memory.read<std::uint32_t>(vars + kWalkerFlags) & ~1u);
-            set_state(at, kChoosing, kFights);
-        }
+        walk(each, hero, seen, centre, extent);
     } else if (state != kKnocked && memory.read<std::uint8_t>(at + kSubstate) == kNoPlan) {
         // Knocked over on the run.
         set_state(at, kChoosing, kFights);
@@ -216,14 +233,81 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
     each.was = state;
 }
 
-// At home his gun stays silent when it is the hero he looks at.
-void Turncoats::shoot(const Turncoat& each, const float (&centre)[3], const float (&extent)[3]) {
+// Picks where he walks to: a few steps to a side of the hero, or nearer when far. False when the arena
+// leaves no room for them.
+bool Turncoats::plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach) {
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(each.slot);
+    const float from[2] = {memory.read<float>(at + kPosition), memory.read<float>(at + kPosition + 4)};
+    const float x = hero.position[0] - from[0], y = hero.position[1] - from[1], away = std::hypot(x, y);
+    const float side = away < kTooClose ? random(1.3f, 1.6f) : away > kTooFar ? random(0.2f, 0.7f) : random(0.8f, 1.4f);
+    const float steps = random(kStepsNear, kStepsFar);
+    float way = random_() % 2 ? side : -side;
+    // The one side, or else the other.
+    for (int i = 0; i < 2; ++i, way = -way) {
+        const float heading = std::atan2(y, x) + way;
+        float to[2] = {from[0] + std::cos(heading) * steps - centre[0], from[1] + std::sin(heading) * steps - centre[1]};
+        const float out = std::max(1.0f, std::hypot(to[0], to[1]) / reach);
+        for (int k = 0; k < 2; ++k) each.to[k] = centre[k] + to[k] / out;
+        each.running = kWalkTicks;
+        each.next_shot = kFirstShotTicks;
+        if (std::hypot(each.to[0] - from[0], each.to[1] - from[1]) >= kStepsLeast) return true;
+    }
+    return false;
+}
+
+// Turns his upper half by `angle` from where his legs point; 0 gives it back.
+void Turncoats::twist(Turncoat& each, float angle) {
+    each.twist = angle;
+    if (!each.torso) return;
+    const int slot = static_cast<int>((each.torso - mod_.memory().read<gaddr>(kMobys)) / kMobySize);
+    std::vector<openrac_joint_offset> joints;
+    if (angle != 0.0f) joints.push_back({0, {0.0f, 0.0f, -std::sin(angle / 2), std::cos(angle / 2)}, {}});
+    mod_.moby_set_joints(slot, joints);
+}
+
+// A tick of his walk. The game's state is a run-up with both halves in step: here his legs walk and his
+// upper half aims and fires.
+void Turncoats::walk(Turncoat& each, const openrac_pose& hero, bool seen, const float (&centre)[3], const float (&extent)[3]) {
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
+    const float from[2] = {memory.read<float>(at + kPosition), memory.read<float>(at + kPosition + 4)};
+    const float x = each.to[0] - from[0], y = each.to[1] - from[1];
+    memory.write<float>(vars + kRunHeading, std::atan2(y, x));
+    if (--each.running <= 0 || std::hypot(x, y) < kArrived || !seen || !each.torso) {
+        memory.write<std::uint32_t>(vars + kWalkerFlags, memory.read<std::uint32_t>(vars + kWalkerFlags) & ~1u);
+        set_state(at, kChoosing, kFights);
+        return;
+    }
+    const auto blend = mod_.function_at<void (*)(gaddr, int, int, int)>(kBlend);
+    if (!blend) return;
+    // The state's first update has set him running.
+    if (each.running < kWalkTicks - 1) {
+        memory.write<float>(vars + kWalkerFaster, kWalkGain);
+        memory.write<float>(vars + kWalkerSlower, kWalkGain);
+        memory.write<float>(vars + kWalkerMost, kWalkSpeed);
+        if (memory.read<std::uint8_t>(at + kSequence) != kWalkMoves) {
+            blend(at, kWalkMoves, 0, 8);
+            blend(each.torso, kGunMoves, 0, 8);
+        }
+    }
+    const float yaw = memory.read<float>(at + kYaw);
+    const float bearing = std::atan2(hero.position[1] - from[1], hero.position[0] - from[0]);
+    const float want = std::clamp(turn(bearing - yaw), -kTwistMost, kTwistMost);
+    twist(each, each.twist + std::clamp(want - each.twist, -kTwistRate, kTwistRate));
+    if (--each.next_shot > 0 || std::fabs(turn(bearing - yaw - each.twist)) > kOnTarget) return;
+    each.next_shot = kWalkShotTicks;
+    blend(each.torso, kGunMoves, 0, 2);
+    shoot(each, yaw + each.twist, centre, extent);
+}
+
+// At home his gun stays silent when it is the hero he looks at. `yaw`: where it points.
+void Turncoats::shoot(const Turncoat& each, float yaw, const float (&centre)[3], const float (&extent)[3]) {
     const auto& memory = mod_.memory();
     openrac_pose hero{};
     hero.size = sizeof hero;
     const gaddr at = moby(each.slot);
     if (!each.torso || !mod_.hero_pose(hero)) return;
-    const float yaw = memory.read<float>(at + kYaw);
     openrac_spawn_from from{};
     from.oclass = kShot;
     from.level = kShotLevel;
@@ -251,14 +335,19 @@ void Turncoats::shoot(const Turncoat& each, const float (&centre)[3], const floa
     memory.write<float>(vars + kShotWidth, 0.65f);
 }
 
-void Turncoats::colour_shots() {
+// The hostile ones' shots are red. The allies' do harm: at home most of a Ranger's are for show, and only
+// near the hero a few are not.
+void Turncoats::see_to_shots() {
     const auto& memory = mod_.memory();
-    const gaddr end = memory.read<gaddr>(kMobysEnd);
-    for (gaddr at = memory.read<gaddr>(kMobys); at < end; at += kMobySize) {
+    // The array ends with one in state 255.
+    for (gaddr at = memory.read<gaddr>(kMobys); memory.read<std::uint8_t>(at + kState) != 0xFF; at += kMobySize) {
         if (memory.read<std::uint16_t>(at + kOclass) != kShot || memory.read<std::uint8_t>(at + kState) >= 0x80) continue;
-        if (!find(memory.read<gaddr>(at + kOwner))) continue;
-        const gaddr vars = memory.read<gaddr>(at + kVars);
-        for (gaddr i = 0; vars != 0 && i < 4; ++i) memory.write<std::uint32_t>(vars + kShotColours + i * 4, kShotRed[i]);
+        const gaddr vars = memory.read<gaddr>(at + kVars), owner = memory.read<gaddr>(at + kOwner);
+        if (vars == 0) continue;
+        if (find(owner))
+            for (gaddr i = 0; i < 4; ++i) memory.write<std::uint32_t>(vars + kShotColours + i * 4, kShotRed[i]);
+        else if (std::any_of(all_.begin(), all_.end(), [&](const Turncoat& each) { return each.friendly && moby(each.slot) == owner; }))
+            memory.write<float>(vars + kShotDamage, kRangerDamage);
     }
 }
 
@@ -285,7 +374,7 @@ void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float r
         else if (!each.friendly)
             turret(each);
     }
-    colour_shots();
+    see_to_shots();
 }
 
 void Turncoats::remove() {

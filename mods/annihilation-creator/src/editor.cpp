@@ -26,6 +26,18 @@ std::string clock(int seconds) {
 
 int clamp(int value, int least, int most) { return std::max(least, std::min(most, value)); }
 
+// The next health up or down: by ones when it is low, by hundreds when it is high, and never past the
+// enemy's own without stopping there.
+int step_health(int health, int by, int own) {
+    for (int i = 0; i < std::abs(by); ++i) {
+        const int from = by < 0 ? health - 1 : health;
+        const int step = from < 20 ? 1 : from < 100 ? 5 : from < 300 ? 10 : from < 1000 ? 50 : from < 5000 ? 100 : 500;
+        const int next = clamp(by < 0 ? from / step * step : (from / step + 1) * step, 1, kHealthMax);
+        health = (health < own && own < next) || (next < own && own < health) ? own : next;
+    }
+    return health;
+}
+
 // The next of `count` values, round the ends.
 int turn(int value, int by, int count) { return ((value + by) % count + count) % count; }
 
@@ -221,12 +233,16 @@ void Editor::type(char c) {
 void Editor::pick(int oclass, int level, int look) {
     Group& changed = group();
     if (changed.oclass != oclass || look) changed.look = look;
+    if (changed.oclass != oclass) changed.health = 0;
     changed.oclass = oclass;
     changed.level = level;
     changed.required = !ally_ && find_enemy(oclass) != nullptr;
     changed_ = true;
     if (!ally_ && find_native(oclass, level)) changed.scale = 1.0f;
     changed.count = clamp(changed.count, 1, most(changed));
+    // It may be the same as the new level's own, or not to be set there.
+    const int health = default_health(oclass, level, ally_);
+    if (health == 0 || changed.health == health) changed.health = 0;
     if (stack_.back().page == Page::Pick) stack_.pop_back();
 }
 
@@ -613,6 +629,20 @@ std::vector<Editor::Row> Editor::group_rows() {
                         changed_ = true;
                     },
                     {}, {}});
+    if (const int health = default_health(here.oclass, here.level, ally_); health != 0)
+        list.push_back({"Health", std::to_string(here.health ? here.health : health), true,
+                        here.health ? "The game gives it " + std::to_string(health) + ": choose this to put that back."
+                                    : "As the game has it.",
+                        [this] {
+                            group().health = 0;
+                            changed_ = true;
+                        },
+                        [this, health](int by) {
+                            const int now = step_health(group().health ? group().health : health, by, health);
+                            group().health = now == health ? 0 : now;
+                            changed_ = true;
+                        },
+                        {}, {}});
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
     list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
                     [this, native](int by) {
@@ -682,14 +712,16 @@ const std::vector<Editor::Found>& Editor::found() {
         if (!words.empty())
             for (const Look& look : looks_of(oclass)) look_at(look.oclass);
     };
-    if (ally_)
+    if (ally_) {
         for (const Ally& ally : allies()) offer(ally.oclass, ally.level, true, ally.fights ? "Fights" : "Company");
-    else
+        for (const Enemy& enemy : enemies())
+            if (fights_beside(enemy.oclass)) offer(enemy.oclass, enemy.level, true, "");
+    } else
         for (const Enemy& enemy : enemies()) offer(enemy.oclass, enemy.level, true, enemy.boss ? "Boss" : "");
     // A search goes through everything, whatever is shown without one.
     if (show_ > 0 || !words.empty())
         for (int oclass : classes())
-            if (!(ally_ ? find_ally(oclass) != nullptr : find_enemy(oclass) != nullptr))
+            if (find_enemy(oclass) == nullptr && !(ally_ && (find_ally(oclass) != nullptr || sides_with_nobody(oclass))))
                 offer(oclass, levels_with(oclass).front(), false, class_kind(oclass));
     found_.insert(found_.end(), begins.begin(), begins.end());
     found_.insert(found_.end(), has.begin(), has.end());

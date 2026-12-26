@@ -77,11 +77,26 @@ void test_outside_memory() {
     CHECK(sources.bytes() == 0 && sources.find(0x100, 4).empty());
 }
 
+// Checks that an address in the port's memory gives the bytes there, as they are now.
+void test_region() {
+    GameImageSources sources;
+    std::vector<std::uint8_t> port(0x100, 0);
+
+    CHECK(sources.find(0x50000010u, 4).empty());
+    sources.set_region(port, 0x50000000u);
+    port[0x10] = 7;
+    CHECK(sources.find(0x50000010u, 4).size() == 4 && sources.find(0x50000010u, 4)[0] == 7);
+    CHECK(sources.find(0x500000FEu, 4).empty());  // past its end
+    CHECK(sources.find(0x50000100u, 4).empty());
+    CHECK(sources.find(0x00000010u, 4).empty());  // the RAM's addresses are not its
+}
+
 }  // namespace
 
 int main() {
     test_kept_as_handed_over();
     test_kept_over();
     test_outside_memory();
+    test_region();
     return openrac::test::result();
 }

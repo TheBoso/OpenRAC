@@ -30,6 +30,7 @@
 #include <string.h>
 
 #include "exec.h"
+#include "foreign_textures.h"
 #include "game/common/lib/effect_texture.h"
 #include "game/common/lib/strip_state.h"
 #include "openrac/game_host.h"
@@ -660,9 +661,18 @@ long long func_00389598__frontbin(int n) {
     return handle;
 }
 
-/* Returns EffectTex0's handle for effect texture `n` and keeps its image: the levels' copy. */
+/* Returns EffectTex0's handle for effect texture `n` and keeps its image: the levels' copy. An
+ * imported moby's is its own level's. */
 long long func_L01_00404040(int n) {
     const long long handle = func_L01_00404040__game(n);
+    openrac_game_ui_image image;
+
+    /* A texture the loaded level has no such picture for. */
+    if (rac3_foreign_effect_image(n, &image)) {
+        keep_handle((unsigned long long)handle, &image, 1);
+        return handle;
+    }
+
     keep_effect((unsigned long long)handle, LEVEL_EFFECTS, LEVEL_EFFECT_COUNT, n);
     return handle;
 }

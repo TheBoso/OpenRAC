@@ -70,6 +70,14 @@ void GameImageSources::keep(
 std::span<const std::uint8_t> GameImageSources::find(
     std::uint32_t address, std::size_t size
 ) const {
+    // In the port's memory: what is there, or nothing when it runs past the end.
+    if (address >= m_region_address && address - m_region_address < m_region.size()) {
+        const std::size_t at = address - m_region_address;
+
+        return m_region.size() - at >= size ? m_region.subspan(at, size)
+                                            : std::span<const std::uint8_t>{};
+    }
+
     // Nothing kept, or nothing asked for: no bytes.
     if (m_kept.empty() || size == 0) {
         return {};

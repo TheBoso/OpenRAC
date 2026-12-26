@@ -22,6 +22,7 @@
 #include <string.h>
 
 #include "effect_state.h"
+#include "foreign_textures.h"
 #include "game/common/lib/effect_texture.h"
 #include "game/common/lib/strip_state.h"
 #include "game/common/lib/ui_state.h"
@@ -562,15 +563,21 @@ int rac3_part_proc(gaddr pool_word, gaddr highest_word, gaddr table) {
             continue;
         }
 
-        uint64_t entry;
+        uint32_t pixels, palette;
+        int log2_side;
 
-        memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
+        /* A sprite of an imported moby's level, else the table's. */
+        if (!rac3_foreign_particle_texture(r[2], &pixels, &palette, &log2_side)) {
+            uint64_t entry;
+
+            memcpy(&entry, G(table + (gaddr)r[2] * 8), 8);
+            pixels = (uint32_t)(entry >> 32) >> 4;
+            palette = (uint32_t)entry >> 4;
+            log2_side = (int)((entry >> 32) & 0xF);
+        }
+
         openrac_game_particle(
-            r,
-            (uint32_t)(entry >> 32) >> 4,
-            (uint32_t)entry >> 4,
-            (int)((entry >> 32) & 0xF),
-            0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
+            r, pixels, palette, log2_side, 0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
         );
     }
 

@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "openrac/foreign.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
@@ -442,7 +443,11 @@ void openrac_snd_request(
         memcpy(r->args, args, (size_t)count * sizeof(int32_t));
     }
 
-    r->callback = callback;
+    /* Asked for by another level's code (a boss brought in that starts its music): that program is gone
+     * when the answer comes, and the callback is the loaded one's copy. */
+    const gaddr copy = callback != 0 ? openrac_guest_foreign_code(callback) : 0;
+
+    r->callback = copy != 0 ? copy : callback;
     r->argument = argument;
     openrac_lib_snd_Pump(); /* the library pumps as it takes each request */
 }

@@ -53,6 +53,8 @@ public:
     // Whether letters go into a text: on the page of letters, and on a list that can be searched.
     bool typing() const { return writing() || is_on(Page::Pick); }
     bool writing() const { return is_on(Page::Text); }
+    // Whether the player is at the keyboard: the hints name its keys.
+    void at_keyboard(bool yes) { keyboard_ = yes; }
     View view();
 
     // Shown at the top of the list until the next press: how the last challenge ended.
@@ -121,6 +123,7 @@ private:
     Library& library_;
     EditorHost host_;
     bool open_ = false;
+    bool keyboard_ = false;
     std::vector<Place> stack_;
     std::string message_;
 

@@ -61,6 +61,7 @@ struct State {
     std::string notice;          // how a challenge from the menu ended, for a while
     int notice_ticks = 0;
     bool key_down = false;       // some key of the keyboard is, which may be a letter being typed
+    bool any_key = false;        // any key at all is: what the pad reports may be the keyboard's
     bool may_type = false;       // the keys were up since typing began: the one that began it is not a letter
 
     std::mutex drawn;            // the overlay is drawn on another thread
@@ -117,6 +118,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
     const std::uint32_t pressed = down & ~state.held;
     state.held_for = down == state.held ? state.held_for + 1 : 0;
     state.held = down;
+    if (pressed && !state.any_key) state.editor->at_keyboard(false);
 
     if (state.open_button && (pressed & state.open_button)) {
         toggle();
@@ -162,8 +164,11 @@ char letter(int usage, bool shift) {
 void read_keyboard() {
     if (!state.mod->has_input()) return;
     const auto input = state.mod->input();
-    state.key_down = false;
+    state.key_down = state.any_key = false;
     if (!input.focused() || input.overlay()) return;
+    for (int usage = kKeyA; usage < OPENRAC_KEY_COUNT; ++usage)
+        if (input.held(usage)) state.any_key = true;
+    if (state.any_key) state.editor->at_keyboard(true);
     if (!state.editor->typing()) state.may_type = false;
     else {
         const bool shift = input.held(kKeyLeftShift) || input.held(kKeyRightShift);

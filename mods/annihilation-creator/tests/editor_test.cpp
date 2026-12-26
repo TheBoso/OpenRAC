@@ -235,6 +235,10 @@ void looked_for() {
     // The page of letters, for the pad: what it finds shows under them.
     editor.press(Key::Add);
     CHECK(editor.writing() && editor.view().title == "Search: 1619z_" && editor.view().note == "Nothing found.");
+    editor.at_keyboard(true);
+    CHECK(editor.view().hint == "Enter Done   Backspace Delete   Esc Back");
+    editor.at_keyboard(false);
+    CHECK(editor.view().hint.find("Esc") == std::string::npos);
     editor.press(Key::Remove);
     CHECK(editor.view().note == "1 found: Ninjabot");
     editor.press(Key::Back);

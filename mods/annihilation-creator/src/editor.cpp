@@ -818,15 +818,24 @@ View Editor::view() {
     const Row row = list.empty() ? Row{} : list[static_cast<std::size_t>(place.cursor)];
     // The buttons as the game draws them (OPENRAC_UI_CROSS ... OPENRAC_UI_R1).
     const auto hint = [&view](const char* text) { view.hint += (view.hint.empty() ? "" : "   ") + std::string(text); };
-    if (row.choose && row.enabled) hint(place.page == Page::Text ? "\x10 Type" : "\x10 " "Choose");
-    if (row.step) hint("Left/Right Change");
-    if (row.move) hint("\x14 \x15 Move");
-    if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 Page");
-    if (place.page == Page::Pick) hint("\x13 " "Search");
-    if (place.page == Page::Library) hint("\x13 New");
-    if (place.page == Page::Rounds || place.page == Page::Round) hint("\x13 " "Add");
-    if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "Delete");
-    hint(place.page == Page::Library ? "\x12 " "Close" : "\x12 " "Back");
+    if (keyboard_ && typing()) {
+        // The letters are the text's here, whatever button they are elsewhere.
+        if (place.page == Page::Pick) hint("Type to search");
+        if (writing() || (row.choose && row.enabled)) hint(writing() ? "Enter Done" : "Enter Choose");
+        if (row.step && !writing()) hint("Left/Right Change");
+        hint("Backspace Delete");
+        hint("Esc Back");
+    } else {
+        if (row.choose && row.enabled) hint(place.page == Page::Text ? "\x10 Type" : "\x10 " "Choose");
+        if (row.step) hint("Left/Right Change");
+        if (row.move) hint("\x14 \x15 Move");
+        if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 Page");
+        if (place.page == Page::Pick) hint("\x13 " "Search");
+        if (place.page == Page::Library) hint("\x13 New");
+        if (place.page == Page::Rounds || place.page == Page::Round) hint("\x13 " "Add");
+        if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "Delete");
+        hint(place.page == Page::Library ? "\x12 " "Close" : "\x12 " "Back");
+    }
     view.lines.reserve(list.size());
     for (Row& each : list) view.lines.push_back({std::move(each.label), std::move(each.value), each.enabled});
     return view;

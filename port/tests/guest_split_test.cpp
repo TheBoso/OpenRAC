@@ -2333,6 +2333,35 @@ void test_a_program_with_data_over_its_code_swaps_whole() {
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 
+// Two programs that keep their globals in another order: 86's 0x400010 and 0x400018 are 81's
+// 0x400480 and 0x400484. What the loaded program has right after the first is the second, not more
+// of the first, though both are 0 on the disc: 86's word there is its own, and is not written over
+// 81's.
+void test_a_run_ends_at_either_programs_next_global() {
+    const openrac_fn_entry level86[] = {{kCode80, fn<88>(), "order"}};
+    const openrac_fn_entry level81[] = {{kCode81 + 0x700, fn<88>(), "order"}};
+
+    set_up_foreign();
+    program(86, kData, std::vector<std::uint32_t>(0x40, 0));
+    program(86, kCode80, {lui(kA0, 0x40), addiu(kA1, kA0, 0x10), addiu(kA2, kA0, 0x18), kJrRa, kNop});
+    put(kCode81 + 0x700,
+        {lui(kA0, 0x40), addiu(kA1, kA0, 0x480), addiu(kA2, kA0, 0x484), kJrRa, kNop});
+    openrac_guest_register(86, level86, std::size(level86));
+    openrac_guest_register(81, level81, std::size(level81));
+    openrac_guest_set_overlay(81);
+    guest_ref<std::uint32_t>(kData + 0x480) = 0x1111u;
+    guest_ref<std::uint32_t>(kData + 0x484) = 0x2222u;
+    CHECK(openrac_guest_foreign_enter(86, 81) == 0);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x10) == 0x1111u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x14) == 0u);  // 86's own
+    CHECK(guest_ref<std::uint32_t>(kData + 0x18) == 0x2222u);
+    guest_ref<std::uint32_t>(kData + 0x14) = 0x8888u;
+    openrac_guest_foreign_leave();
+    CHECK(guest_ref<std::uint32_t>(kData + 0x480) == 0x1111u);
+    CHECK(guest_ref<std::uint32_t>(kData + 0x484) == 0x2222u);
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+}
+
 // Globals added in the middle of a call (a copy of 80's function the port translated apart,
 // then a table carried whole) are not carried by the calls already running: each leaves with the
 // runs it entered with, and the loaded program's word stays. The next call carries them.
@@ -2451,6 +2480,7 @@ void run_all() {
     test_a_foreign_call_carries_the_engines_globals_in();
     test_a_foreign_call_carries_what_changed_back();
     test_a_program_with_data_over_its_code_swaps_whole();
+    test_a_run_ends_at_either_programs_next_global();
     test_globals_added_during_a_call_wait_for_the_next();
     test_metadata_save_refuses_a_map_past_four_mib();
     test_a_copy_called_from_c_finds_its_place_translated_apart();

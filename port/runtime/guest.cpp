@@ -4924,6 +4924,7 @@ struct RunContext {
     int loaded;                              // The level it runs in.
     const LevelMap& back;                    // The map from the loaded level to `from`.
     const std::vector<ForeignBlock>& whole;  // The tables carried whole.
+    const std::vector<gaddr>& starts;        // The pairs' places in the loaded program, in order.
 };
 
 // Returns true when `word`, of the run that starts at the paired word `at` and moves to `there`,
@@ -4950,7 +4951,10 @@ bool carried_word(const RunContext& c, gaddr word, gaddr at, gaddr there) {
 }
 
 // Adds to `out` the run of the `i`th of `pairs`: the paired address and up to 0x100 bytes after
-// it (as relocate_by moves them), until the next pair, inside the foreign program's data.
+// it (as relocate_by moves them), until the next pair in either program, inside the foreign
+// program's data. The two programs need not lay their globals out in one order: a word past the
+// loaded program's next pair is another global there, and what this one's own datum holds is not
+// for it.
 void add_run(
     const RunContext& c,
     const std::vector<std::pair<gaddr, std::int32_t>>& pairs,
@@ -4973,6 +4977,12 @@ void add_run(
     }
 
     const gaddr there = at + static_cast<gaddr>(pairs[i].second);
+    const auto next = std::upper_bound(c.starts.begin(), c.starts.end(), there);
+
+    // And where the loaded program has its next one.
+    if (next != c.starts.end()) {
+        end = std::min<gaddr>(end, at + (*next - there));
+    }
 
     // Each word of the run (none when pairs at the same word leave no room).
     for (gaddr word = at; word < end; word += 4) {
@@ -4996,7 +5006,8 @@ void add_run(
 
 // Returns the engine's globals of level `from`'s program as run in level `loaded`: runs of
 // addresses with one offset between the programs, each paired address and up to 0x100 bytes after
-// it (as relocate_by moves them), until the next pair. Built the first time it is asked for.
+// it (as relocate_by moves them), until the next pair in either. Built the first time it is asked
+// for.
 const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int loaded) {
     auto found = p.blocks.find(loaded);
 
@@ -5021,7 +5032,16 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
         }
     }
 
-    const RunContext context{p, from, loaded, back, whole};
+    std::vector<gaddr> starts;
+
+    // Where the loaded program has each pair.
+    for (const auto& [at, offset] : pairs) {
+        starts.push_back((at & ~3u) + static_cast<gaddr>(offset));
+    }
+
+    std::sort(starts.begin(), starts.end());
+
+    const RunContext context{p, from, loaded, back, whole, starts};
 
     // Each pair inside the foreign program's data starts a run.
     for (std::size_t i = 0; i < pairs.size(); ++i) {

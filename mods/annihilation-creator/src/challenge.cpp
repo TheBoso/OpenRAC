@@ -398,7 +398,7 @@ const std::vector<Challenge>& examples() {
 
         Challenge invasion;
         invasion.name = "Tyhrranoid Invasion";
-        invasion.author = "OpenRAC";
+        invasion.author = "Annihilation Creator";
         invasion.description = "The organic ones, the tigers, and then the robots.";
         invasion.rounds.resize(4);
         invasion.rounds[0].groups = {group(0x16BD, 6)};
@@ -416,7 +416,7 @@ const std::vector<Challenge>& examples() {
 
         Challenge robots;
         robots.name = "Robots' Reunion";
-        robots.author = "OpenRAC";
+        robots.author = "Annihilation Creator";
         robots.description = "The arena's own fighters meet their relatives. No turret to help.";
         robots.rules.turret = TurretMode::Never;
         robots.rules.obstacles = ObstacleMode::Shuffle;
@@ -429,7 +429,7 @@ const std::vector<Challenge>& examples() {
 
         Challenge mixed;
         mixed.name = "Galaxy Gathering";
-        mixed.author = "OpenRAC";
+        mixed.author = "Annihilation Creator";
         mixed.description = "Several planets in every round.";
         mixed.rounds.resize(3);
         mixed.rounds[0].groups = {group(0x16AD, 3), group(0x16BD, 3), group(0x1625, 2, 3)};
@@ -441,7 +441,7 @@ const std::vector<Challenge>& examples() {
 
         Challenge mutiny;
         mutiny.name = "Ranger Mutiny";
-        mutiny.author = "OpenRAC";
+        mutiny.author = "Annihilation Creator";
         mutiny.description = "Some of the Galactic Rangers have changed sides. Not all of them.";
         mutiny.rounds.resize(3);
         mutiny.rounds[0].groups = {group(0x1A92, 3)};

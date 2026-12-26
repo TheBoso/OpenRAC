@@ -144,48 +144,80 @@ void load_prop_meshes() {
     );
 }
 
-// Reads the model of each class the game brought in from another level (mods::imported_classes) that
-// the level has none for, from that level's extracted folder. Returns the classes it read.
-std::vector<int> read_imported_classes() {
+namespace {
+
+// The numbers the extracted levels give a class's bangles (extractor/moby_class.py): parts of its
+// model that a moby draws by its bangle word, an enemy's armour, head or gun.
+constexpr int kBangleClasses = 100000;
+constexpr int kBanglesPerClass = 16;
+
+// Reads model `number` of level folder `from` into the level when it has none of that number.
+// Returns whether it did: false too for a number with no file (a controller, a trigger, a class
+// with fewer bangles), or a level that was not extracted.
+bool read_imported_model(const std::filesystem::path& from, int number) {
     scene::LevelData& level = g->render.level;
+    const auto found = level.moby_classes.find(number);
+
+    // The level has its own model for it, or it was read before.
+    if (found != level.moby_classes.end() && !found->second.second) {
+        return false;
+    }
+
+    const auto mesh = from / std::format("mobys/moby_{}.glb", number);
+
+    // No such model.
+    if (!std::filesystem::is_regular_file(mesh)) {
+        return false;
+    }
+
+    const std::size_t vertices = level.vertices.size();
+    const std::size_t indices = level.indices.size();
+    std::string why;
+
+    // A reader that throws counts as a model that cannot be read.
+    try {
+        // The class is drawn with it from here on.
+        if (const auto model = scene::load_model(mesh, level, why)) {
+            level.moby_classes[number] = {*model, false};
+            return true;
+        }
+    } catch (const std::exception& failure) {
+        why = failure.what();
+    }
+
+    // What it appended before it failed is taken back.
+    level.vertices.resize(vertices);
+    level.indices.resize(indices);
+    log::warn("imported moby model {}: {}: {}", number, mesh.string(), why);
+
+    return false;
+}
+
+}  // namespace
+
+// Reads the model of each class the game brought in from another level (mods::imported_classes) that
+// the level has none for, and its bangles', from that level's extracted folder. Returns the numbers
+// it read.
+std::vector<int> read_imported_classes() {
     std::vector<int> read;
 
     // Each class and its level.
     for (const auto& [oclass, from] : mods::imported_classes()) {
-        const auto found = level.moby_classes.find(oclass);
+        const auto folder = g->levels / std::format("level_{:02d}", from);
 
-        // The level has its own model for it, or it was read before.
-        if (found != level.moby_classes.end() && !found->second.second) {
-            continue;
+        // Its body.
+        if (read_imported_model(folder, oclass)) {
+            read.push_back(oclass);
         }
 
-        const auto mesh = g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", from, oclass);
+        // And the parts it is built of.
+        for (int bangle = 0; bangle < kBanglesPerClass; ++bangle) {
+            const int number = kBangleClasses + oclass * kBanglesPerClass + bangle;
 
-        // A class with no model (a controller, a trigger), or a level that was not extracted.
-        if (!std::filesystem::is_regular_file(mesh)) {
-            continue;
-        }
-
-        const std::size_t vertices = level.vertices.size();
-        const std::size_t indices = level.indices.size();
-        std::string why;
-
-        // A reader that throws counts as a model that cannot be read.
-        try {
-            // The class is drawn with it from here on.
-            if (const auto model = scene::load_model(mesh, level, why)) {
-                level.moby_classes[oclass] = {*model, false};
-                read.push_back(oclass);
-                continue;
+            if (read_imported_model(folder, number)) {
+                read.push_back(number);
             }
-        } catch (const std::exception& failure) {
-            why = failure.what();
         }
-
-        // What it appended before it failed is taken back.
-        level.vertices.resize(vertices);
-        level.indices.resize(indices);
-        log::warn("imported moby class {}: {}: {}", oclass, mesh.string(), why);
     }
 
     return read;

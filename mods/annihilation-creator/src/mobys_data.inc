@@ -489,7 +489,7 @@
 {0x1A9E, 0x0010000000ULL, 'S', "Crystal Container (Sewers)"},
 {0x1A9F, 0x0000000080ULL, 'P', "Arena Saw Blade"},
 {0x1AA0, 0x0000800000ULL, 'C', "Monkey (Skrunch)"},
-{0x1AA2, 0x0024453212ULL, 'W', "Purple Rifle"},
+{0x1AA2, 0x0024453212ULL, 'W', "Tyhrranoid Cannon"},
 {0x1AB2, 0x0F80000000ULL, 'I', "Qwark Token (Vid-Comic)"},
 {0x1AB4, 0x0000000002ULL, 'V', "Small Ranger Dropship"},
 {0x1AB5, 0x0008880000ULL, 'W', "Banana Launcher"},

@@ -251,6 +251,7 @@ Group group(int oclass, int count, int delay = 0) {
 }  // namespace
 
 Challenge parse_challenge(std::string_view text) {
+    if (text.size() > kChallengeBytes) fail("", "too long to be a challenge");
     json::Value document;
     try {
         document = json::parse(text);

@@ -37,5 +37,8 @@ private:
 
 // A file name for a challenge's name: lower case letters, digits and dashes.
 std::string file_stem(const std::string& name);
+// A path as text to show, whatever its letters (path::string() throws for those the system's code page
+// has not).
+std::string shown(const std::filesystem::path& path);
 
 }  // namespace annihilation

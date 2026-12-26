@@ -369,7 +369,7 @@ void load(openrac::Mod& mod) {
         throw openrac::Error("this OpenRAC cannot draw the editor");
     mod.on_pad(&on_pad);
     mod.on_tick_boundary([](auto) { frame(); });
-    mod.info("challenges are in " + state.library->folder().string());
+    mod.info("challenges are in " + annihilation::shown(state.library->folder()));
 }
 
 }  // namespace

@@ -75,6 +75,7 @@ private:
         int outside = 0;    // ticks it has been out of the arena
         int untouchable = 0;  // and that nothing could hit it
         int wake_in = 0;    // ticks until it is told to fight
+        int part = -1;      // what it holds, a moby of its own
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
@@ -93,6 +94,8 @@ private:
     bool in_menu() const;
     void write_tables();
     void restore_tables();
+    void restore_seen();
+    void lend_weapon(bool on);
     void start_round(int round);
     void run_round();
     void dress_natives();
@@ -105,6 +108,9 @@ private:
     // Makes one of `group` at `position`, and returns its slot, -1 when it cannot be made.
     int make(const Group& group, const float (&position)[3], bool ally = false);
     void call_allies();
+    void arm(Fighter& fighter, float scale);
+    void carry_parts();
+    void drop_part(const Fighter& fighter) const;
     void leap(Fighter& fighter, const float (&to)[3], float height, int ticks, int wait);
     void run_leaps();
     void hold(Fighter& fighter);
@@ -151,8 +157,12 @@ private:
     bool result_ready_ = false;
     bool tables_ours_ = false;
     std::uint8_t row_[16] = {};
-    std::uint8_t seen_ = 0;
-    int weapon_lent_ = -1;
+    bool seen_ours_ = false;              // the borrowed challenge is marked as seen for us
+    int weapon_lent_ = -1;                // the weapon the player does not have, and whether they have it now
+    bool weapon_out_ = false;
+    std::uint32_t used_loads_ = 0;        // the visit to the arena that has read classes in
+    std::uint32_t leaving_ = 0;           // the one being left, on a flight
+    bool flown_again_ = false;            // it was left to make room
 };
 
 }  // namespace annihilation

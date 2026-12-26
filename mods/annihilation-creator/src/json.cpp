@@ -81,11 +81,18 @@ private:
     std::string_view s_;
     std::size_t pos_ = 0, line_start_ = 0;
     int line_ = 1;
+    // Where the last column asked for was, so that a long line is counted once.
+    mutable std::size_t counted_line_ = 0, counted_to_ = 0;
+    mutable int counted_ = 0;
 
     int column_at(std::size_t at) const {
-        int col = 1;  // characters, not bytes: UTF-8 continuation bytes do not count
-        for (std::size_t i = line_start_; i < at && i < s_.size(); ++i) col += (s_[i] & 0xC0) != 0x80;
-        return col;
+        if (counted_line_ != line_start_ || at < counted_to_) {
+            counted_line_ = counted_to_ = line_start_;
+            counted_ = 0;
+        }
+        // Characters, not bytes: UTF-8 continuation bytes do not count.
+        for (; counted_to_ < at && counted_to_ < s_.size(); ++counted_to_) counted_ += (s_[counted_to_] & 0xC0) != 0x80;
+        return counted_ + 1;
     }
     [[noreturn]] void fail_at(std::size_t at, const std::string& what) const {
         throw Error(line_, column_at(at), what);
@@ -156,6 +163,7 @@ private:
             m.line = line_;
             m.column = column_at(pos_);
             m.key = string();
+            if (v.members_.size() == kMaxKeys) fail("more than " + std::to_string(kMaxKeys) + " keys in one object");
             for (const Member& other : v.members_) {
                 if (other.key == m.key) {
                     throw Error(m.line, m.column, "duplicate key \"" + m.key + "\" (also at line " +

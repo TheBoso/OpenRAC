@@ -25,8 +25,10 @@ public:
     void add(int slot, bool friendly);
     // It is on the floor: to the fight.
     void start(int slot);
-    // Each tick. `centre` and `reach`: the floor they may run about on.
-    void tick(const float (&centre)[3], float reach);
+    // Each tick. `centre` and `reach`: the floor they may run about on; `extent`: how far the arena goes.
+    void tick(const float (&centre)[3], const float (&extent)[3], float reach);
+    // The shot a Ranger's gun makes, to be read in with him, and its level.
+    static constexpr int kShot = 0x19C5, kShotLevel = 4;
     // The arena has removed them: what is left of them goes too.
     void remove();
     // The level they were in is gone.
@@ -53,8 +55,8 @@ private:
     void set_state(openrac::gaddr moby, int state, int substate) const;
     void hits();
     void turret(Turncoat& each);
-    void ranger(Turncoat& each, const float (&centre)[3], float reach);
-    void shoot(const Turncoat& each);
+    void ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach);
+    void shoot(const Turncoat& each, const float (&centre)[3], const float (&extent)[3]);
     void colour_shots();
     void drop_torso(const Turncoat& each) const;
     float random(float from, float to);

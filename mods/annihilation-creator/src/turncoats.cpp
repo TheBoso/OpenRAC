@@ -8,8 +8,7 @@ namespace {
 
 using openrac::gaddr;
 
-constexpr int kTurret = 0x1B29, kRanger = 0x1A92, kTorso = 0x19C1, kShot = 0x19C5;
-constexpr int kHomeLevel = 4;           // the level their shot is taken from
+constexpr int kTurret = 0x1B29, kRanger = 0x1A92, kTorso = 0x19C1;
 // A moby.
 constexpr gaddr kMobys = 0x001DF41C, kMobysEnd = 0x001DF424, kMobySize = 0x100;
 constexpr gaddr kPosition = 0x10, kState = 0x20, kScale = 0x2C, kMode = 0x34, kLight = 0x38, kVars = 0x68,
@@ -165,7 +164,7 @@ void Turncoats::turret(Turncoat& each) {
     if (each.dying >= kDyingTicks) mod_.moby_kill(each.slot);
 }
 
-void Turncoats::ranger(Turncoat& each, const float (&centre)[3], float reach) {
+void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
     each.torso = memory.read<gaddr>(vars + kTorsoAt);
@@ -190,7 +189,7 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], float reach) {
     openrac_pose hero{};
     hero.size = sizeof hero;
     const bool seen = mod_.hero_pose(hero);
-    if (state == kShooting && memory.read<std::int16_t>(at + kTimer) == kShotTick && seen) shoot(each);
+    if (state == kShooting && memory.read<std::int16_t>(at + kTimer) == kShotTick && seen) shoot(each, centre, extent);
     if (state == kKneeling && each.was != kKneeling && seen && random_() % 5 < 3) {
         // Up, and to another side of the hero.
         const float round = random(-3.1416f, 3.1416f), away = random(kRunNear, kRunFar);
@@ -218,7 +217,7 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], float reach) {
 }
 
 // At home his gun stays silent when it is the hero he looks at.
-void Turncoats::shoot(const Turncoat& each) {
+void Turncoats::shoot(const Turncoat& each, const float (&centre)[3], const float (&extent)[3]) {
     const auto& memory = mod_.memory();
     openrac_pose hero{};
     hero.size = sizeof hero;
@@ -227,7 +226,9 @@ void Turncoats::shoot(const Turncoat& each) {
     const float yaw = memory.read<float>(at + kYaw);
     openrac_spawn_from from{};
     from.oclass = kShot;
-    from.level = kHomeLevel;
+    from.level = kShotLevel;
+    std::copy(centre, centre + 3, from.centre);
+    std::copy(extent, extent + 3, from.extent);
     from.yaw = yaw;
     from.flags = OPENRAC_SPAWN_FROM_HOSTILE;
     from.position[0] = memory.read<float>(each.torso + kPosition) + std::cos(yaw) * kMuzzleAhead;
@@ -268,7 +269,7 @@ void Turncoats::drop_torso(const Turncoat& each) const {
         mod_.moby_kill(static_cast<int>((each.torso - memory.read<gaddr>(kMobys)) / kMobySize));
 }
 
-void Turncoats::tick(const float (&centre)[3], float reach) {
+void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float reach) {
     if (all_.empty()) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(),
                               [this](const Turncoat& each) {
@@ -280,7 +281,7 @@ void Turncoats::tick(const float (&centre)[3], float reach) {
     hits();
     for (Turncoat& each : all_) {
         if (each.ranger)
-            ranger(each, centre, reach);
+            ranger(each, centre, extent, reach);
         else if (!each.friendly)
             turret(each);
     }

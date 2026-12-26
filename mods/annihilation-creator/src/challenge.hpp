@@ -24,6 +24,8 @@ inline constexpr int kTimeMax = 1800;       // seconds
 inline constexpr int kDelayMax = 60;        // seconds
 inline constexpr int kNameMax = 32;
 inline constexpr int kTextMax = 200;
+// More than any challenge within the limits takes as text: anything longer is not one.
+inline constexpr std::size_t kChallengeBytes = 512u << 10;
 
 // The arena's obstacles: the flower in the middle, shut, open as a pedestal or raising the machine gun
 // turret; and two rings of eight hazards, up or down.

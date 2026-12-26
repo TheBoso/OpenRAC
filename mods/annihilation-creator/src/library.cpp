@@ -10,15 +10,12 @@ namespace annihilation {
 namespace fs = std::filesystem;
 namespace {
 
-// Larger than any challenge the limits allow; a larger file is not one.
-constexpr std::uintmax_t kFileMax = 4u << 20;
-
 Entry read_entry(const fs::path& path) {
     Entry entry;
     entry.path = path;
     std::error_code error;
     const auto size = fs::file_size(path, error);
-    if (error || size > kFileMax) {
+    if (error || size > kChallengeBytes) {
         entry.error = error ? "cannot be read" : "is too large";
         return entry;
     }
@@ -50,6 +47,11 @@ std::string file_stem(const std::string& name) {
     return stem.empty() ? "challenge" : stem;
 }
 
+std::string shown(const fs::path& path) {
+    const auto text = path.u8string();
+    return {text.begin(), text.end()};
+}
+
 void Library::refresh() {
     entries_.clear();
     std::error_code error;
@@ -66,7 +68,7 @@ void Library::refresh() {
 fs::path Library::save(const Challenge& challenge, const fs::path& path) {
     std::error_code error;
     fs::create_directories(folder_, error);
-    if (error) throw std::runtime_error("cannot make " + folder_.string());
+    if (error) throw std::runtime_error("cannot make " + shown(folder_));
     fs::path target = path;
     if (target.empty()) {
         // "con", "nul" and such are devices on Windows whatever their extension.
@@ -83,13 +85,13 @@ fs::path Library::save(const Challenge& challenge, const fs::path& path) {
         file.close();
         if (!file) {
             fs::remove(beside, error);
-            throw std::runtime_error("cannot write " + target.string());
+            throw std::runtime_error("cannot write " + shown(target));
         }
     }
     fs::rename(beside, target, error);
     if (error) {
         fs::remove(beside, error);
-        throw std::runtime_error("cannot write " + target.string());
+        throw std::runtime_error("cannot write " + shown(target));
     }
     return target;
 }

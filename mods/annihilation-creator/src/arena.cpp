@@ -26,11 +26,13 @@ constexpr gaddr kAnnounceWin = 0x00335230;      // arena_announce_win(controller
 constexpr gaddr kSendMachine = 0x003B0FC0;      // enemy_l07_spawner_activate(spawner)
 constexpr gaddr kUpdateBounds = 0x0043CC00;     // moby_update_bounds(moby)
 constexpr gaddr kMobysEnd = 0x001DF420;         // annihilation_moby_end
+constexpr gaddr kAttach = 0x00450278;          // moby_attach_to_joint(owner, part, joint, flags)
 constexpr gaddr kClassChange = 0x004464A0;      // moby_class_change(moby, class, the class whose moves it has)
 
 // A moby's fields, and the controller's and the terminal's own.
 constexpr gaddr kRadius = 0x0C;                 // of the sphere round it, in 1024ths
 constexpr gaddr kUpdate = 0x64;                 // the function that runs it, 0 for none
+constexpr gaddr kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kParent = 0xB8;
 constexpr gaddr kState = 0x20, kPosition = 0x10, kVars = 0x68, kClass = 0xAA, kYaw = 0xF8;
 constexpr gaddr kHits = 0x98;                   // the shape it is hit by, 0 when nothing can touch it
 constexpr gaddr kRound = 0x9F;                  // the controller's round
@@ -47,6 +49,23 @@ enum { kMachineRest = 1, kMachineOpen = 2, kMachineIn = 3, kMachineOpening = 4, 
 constexpr gaddr kMachineCounts = 0x0C, kMachineInside = 0x30, kMachineLid = 0x48;
 constexpr float kLidClear = 0.8f;               // how far up the lid is when they set off
 constexpr std::size_t kMachineTypes = 7, kMachineRoom = 4;
+
+// Enemies that hold something their own code gives them on their own level only: the Two-Eyed
+// Tyhrranoid's cannon (tyhrranoid_two_eyed_init, which asks for Veldin). It keeps it in its variables, and
+// from then on carries it, fires it and takes it along by itself.
+struct Part {
+    int oclass;
+    int part, level;
+    int joint;
+    gaddr at[2];
+};
+constexpr Part kParts[] = {{0x16E4, 0x1AA2, 1, 1, {0x360, 0x240}}};
+
+const Part* part_of(int oclass) {
+    for (const Part& each : kParts)
+        if (each.oclass == oclass) return &each;
+    return nullptr;
+}
 
 // The state one of the arena's own fighters waits in, in its pool.
 constexpr int kInPool = 1;
@@ -140,9 +159,26 @@ std::string Arena::start(const Challenge& challenge) {
             if (!find_native(group.oclass, group.level)) want(group);
         for (const Group& ally : round.allies) want(ally);
     }
+    // And what they hold and fire.
+    for (std::size_t i = 0, count = classes_.size(); i < count; ++i) {
+        Group own;
+        own.look = 0;
+        if (const Part* part = part_of(classes_[i].oclass)) {
+            own.oclass = part->part;
+            own.level = part->level;
+            want(own);
+        }
+        if (Turncoats::waits(classes_[i].oclass)) {
+            own.oclass = Turncoats::kShot;
+            own.level = Turncoats::kShotLevel;
+            want(own);
+        }
+    }
     if (!classes_.empty() && !mod_.has_moby_spawn_from())
         return "This OpenRAC cannot bring in other levels' enemies: it needs an update.";
     prepared_ = 0;
+    flown_again_ = false;
+    leaving_ = play.loads;
     if (play.level != kArenaLevel) {
         if (mod_.play_travel(kArenaLevel) != OPENRAC_HOOK_OK) return "Annihilation Nation cannot be reached from here.";
         phase_ = Phase::Travel;
@@ -212,14 +248,16 @@ void Arena::write_tables() {
     memory.write<std::int32_t>(objective + 8, rules.weapon_roulette ? -1 : rules.weapon);
 
     std::memcpy(row_, memory.pointer(row), sizeof row_);
-    seen_ = memory.read<std::uint8_t>(kSeen + kBorrowed / 8);
     tables_ours_ = true;
     memory.write<std::int16_t>(row, static_cast<std::int16_t>(challenge_.rounds.size()));
     memory.write<gaddr>(row + 4, waves);
     memory.write<gaddr>(row + 8, objective);
     memory.write<std::uint8_t>(row + 12, 0);
-    // Seen: no flight round the arena at the start, which would mark the borrowed one in the save.
-    memory.write<std::uint8_t>(kSeen + kBorrowed / 8, static_cast<std::uint8_t>(seen_ | 1u << (kBorrowed % 8)));
+    // Seen: no flight round the arena at the start, which would mark the borrowed one in the save. Only
+    // until then: the player may save during the challenge.
+    const auto seen = memory.read<std::uint8_t>(kSeen + kBorrowed / 8);
+    seen_ours_ = (seen >> (kBorrowed % 8) & 1) == 0;
+    if (seen_ours_) memory.write<std::uint8_t>(kSeen + kBorrowed / 8, static_cast<std::uint8_t>(seen | 1u << (kBorrowed % 8)));
     // A weapon the player does not have is lent. The game's roulette looks for one that is theirs until
     // it finds it, so a player who has none of its sixteen is lent the first.
     int lent = rules.weapon;
@@ -230,18 +268,32 @@ void Arena::write_tables() {
     }
     if (lent > 0 && memory.read<std::uint8_t>(kOwned + static_cast<gaddr>(lent)) == 0) {
         weapon_lent_ = lent;
-        memory.write<std::uint8_t>(kOwned + static_cast<gaddr>(lent), 1);
+        lend_weapon(true);
     }
+}
+
+// The borrowed challenge is as seen as it was.
+void Arena::restore_seen() {
+    if (!seen_ours_) return;
+    const gaddr seen = kSeen + kBorrowed / 8;
+    mod_.memory().write<std::uint8_t>(seen, static_cast<std::uint8_t>(mod_.memory().read<std::uint8_t>(seen) & ~(1u << (kBorrowed % 8))));
+    seen_ours_ = false;
+}
+
+// Gives the player the challenge's weapon, or takes it back. They have it only while the fight runs:
+// under the pause menu, where a game is saved and another loaded, what they own is what they own.
+void Arena::lend_weapon(bool on) {
+    if (weapon_lent_ <= 0 || on == weapon_out_) return;
+    mod_.memory().write<std::uint8_t>(kOwned + static_cast<gaddr>(weapon_lent_), on ? 1 : 0);
+    weapon_out_ = on;
 }
 
 void Arena::restore_tables() {
     if (!tables_ours_) return;
     const auto& memory = mod_.memory();
     std::memcpy(memory.pointer(kChallenges + kBorrowed * 16), row_, sizeof row_);
-    const gaddr seen = kSeen + kBorrowed / 8;
-    const auto bit = static_cast<std::uint8_t>(1u << (kBorrowed % 8));
-    memory.write<std::uint8_t>(seen, static_cast<std::uint8_t>((memory.read<std::uint8_t>(seen) & ~bit) | (seen_ & bit)));
-    if (weapon_lent_ > 0) memory.write<std::uint8_t>(kOwned + static_cast<gaddr>(weapon_lent_), 0);
+    restore_seen();
+    lend_weapon(false);
     weapon_lent_ = -1;
     tables_ours_ = false;
 }
@@ -338,7 +390,54 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally) {
     fighters_.push_back({slot, group.oclass, group.required, ally});
     prepare(mod_.memory(), moby(slot), group.oclass);
     if (Turncoats::is(group.oclass)) turncoats_.add(slot, ally);
+    arm(fighters_.back(), from.scale);
     return slot;
+}
+
+// Gives an enemy just made what it holds.
+void Arena::arm(Fighter& fighter, float scale) {
+    const Part* part = part_of(fighter.oclass);
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(fighter.slot), vars = memory.read<gaddr>(at + kVars);
+    if (!part || vars == 0) return;
+    openrac_spawn_from from{};
+    from.oclass = part->part;
+    from.level = part->level;
+    for (gaddr i = 0; i < 3; ++i) from.position[i] = memory.read<float>(at + kPosition + i * 4);
+    from.yaw = memory.read<float>(at + kYaw);
+    from.scale = scale;
+    std::copy(kCentre, kCentre + 3, from.centre);
+    std::copy(kReach, kReach + 3, from.extent);
+    fighter.part = mod_.moby_spawn_from(from);
+    if (fighter.part < 0) {
+        mod_.warn("could not make the " + class_name(part->part) + " of a " + class_name(fighter.oclass));
+        return;
+    }
+    // moby_follow_parent.
+    const gaddr held = moby(fighter.part);
+    memory.write<std::uint8_t>(held + kUpdateFrom, 255);
+    memory.write<std::uint8_t>(held + kDrawn, 1);
+    memory.write<std::uint16_t>(held + kDrawFrom, 255);
+    memory.write<gaddr>(held + kParent, at);
+    for (const gaddr where : part->at) memory.write<gaddr>(vars + where, held);
+}
+
+// Those on their way in do not run yet, and so do not carry it themselves.
+void Arena::carry_parts() {
+    const auto attach = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kAttach);
+    for (const Fighter& fighter : fighters_)
+        if (attach && fighter.part >= 0 && (fighter.machine >= 0 || fighter.leap.ticks != 0))
+            attach(moby(fighter.slot), moby(fighter.part), part_of(fighter.oclass)->joint, 0);
+}
+
+// An enemy the arena took away leaves what it held; one that was beaten has seen to it.
+void Arena::drop_part(const Fighter& fighter) const {
+    if (fighter.part < 0) return;
+    const auto& memory = mod_.memory();
+    const gaddr held = moby(fighter.part);
+    if (state_of(held) < 0x80 && memory.read<std::uint16_t>(held + kClass) == part_of(fighter.oclass)->part &&
+        memory.read<gaddr>(held + kParent) == moby(fighter.slot))
+        mod_.moby_kill(fighter.part);
 }
 
 // The hero's allies come in round the hero, on the floor.
@@ -445,6 +544,7 @@ void Arena::open_machine(Machine& machine, gaddr at) {
         Fighter& fighter = fighters_.back();
         if (memory.read<float>(moby(made) + kRadius) / 1024.0f > kMachineFits) {
             big_.insert({fighter.oclass, machine.load[i].group.scale});
+            drop_part(fighter);
             fighters_.pop_back();
             mod_.moby_kill(made);
             drop(machine.load[i].group);
@@ -587,7 +687,10 @@ void Arena::count_fighters() {
         std::remove_if(fighters_.begin(), fighters_.end(),
                        [&](Fighter& fighter) {
                            const gaddr at = moby(fighter.slot);
-                           if (state_of(at) >= 0x80 || memory.read<std::uint16_t>(at + kClass) != fighter.oclass) return true;
+                           if (state_of(at) >= 0x80 || memory.read<std::uint16_t>(at + kClass) != fighter.oclass) {
+                               drop_part(fighter);
+                               return true;
+                           }
                            const float across = std::hypot(memory.read<float>(at + kPosition) - kCentre[0],
                                                            memory.read<float>(at + kPosition + 4) - kCentre[1]);
                            const float up = memory.read<float>(at + kPosition + 8) - kCentre[2];
@@ -599,6 +702,7 @@ void Arena::count_fighters() {
                            if (fighter.outside < kLostTicks && fighter.untouchable < kUntouchableTicks) return false;
                            // As the arena does with its own strays: nobody could reach it.
                            mod_.info(class_name(fighter.oclass) + (out ? " left the arena" : " could not be reached"));
+                           drop_part(fighter);
                            mod_.moby_kill(fighter.slot);
                            return true;
                        }),
@@ -607,7 +711,10 @@ void Arena::count_fighters() {
 
 void Arena::remove_fighters() {
     count_fighters();
-    for (const Fighter& fighter : fighters_) mod_.moby_kill(fighter.slot);
+    for (const Fighter& fighter : fighters_) {
+        drop_part(fighter);
+        mod_.moby_kill(fighter.slot);
+    }
     fighters_.clear();
     allies_.clear();
     turncoats_.remove();
@@ -676,9 +783,11 @@ void Arena::leave() {
     mod_.info(result_.text);
 }
 
-// The level is gone, and with it everything of ours in it but what is in the save.
+// The level is gone, and with it everything of ours in it but what is in the save. A player who went by
+// the pause menu, and may have loaded another game there, has given that back already.
 void Arena::forget() {
-    if (weapon_lent_ > 0) mod_.memory().write<std::uint8_t>(kOwned + static_cast<gaddr>(weapon_lent_), 0);
+    restore_seen();
+    lend_weapon(false);
     weapon_lent_ = -1;
     tables_ours_ = false;
     fighters_.clear();
@@ -712,7 +821,7 @@ void Arena::run_round() {
     }
     const int round = memory.read<std::uint8_t>(memory.read<gaddr>(arena + kVars) + kRound);
     if (round != round_ && round < static_cast<int>(challenge_.rounds.size())) start_round(round);
-    turncoats_.tick(kCentre, kRing + 3.0f);
+    turncoats_.tick(kCentre, kReach, kRing + 3.0f);
     dress_natives();
     count_fighters();
     if (state >= kRoundOpening) {
@@ -720,6 +829,7 @@ void Arena::run_round() {
         call_allies();
     }
     run_machines();
+    carry_parts();
     wake_fighters();
     keep_inside();
     if (state != kRoundOver) return;
@@ -745,6 +855,7 @@ void Arena::tick() {
 
     if (phase_ == Phase::Travel) {
         if (play.phase == OPENRAC_PLAY_FRONT_END) return forget();
+        if (play.loads == leaving_) return;
         // The terminal opens its menu for who arrives.
         from_menu_ = in_menu();
         if (play.level != kArenaLevel || (play.phase != OPENRAC_PLAY_PLAYING && !from_menu_)) return;
@@ -763,6 +874,7 @@ void Arena::tick() {
     }
     // Nothing moves under the pause menu. The terminal's is up before the start and at the end.
     const bool menu = in_menu();
+    lend_weapon(play.phase != OPENRAC_PLAY_MENU || menu);
     if (play.phase != OPENRAC_PLAY_PLAYING && !(menu && (from_menu_ || phase_ == Phase::Leave))) return;
     ++ticks_;
 
@@ -772,10 +884,21 @@ void Arena::tick() {
             if (prepared_ < classes_.size()) {
                 const auto [oclass, level, look] = classes_[prepared_];
                 if (!mod_.moby_prepare_from(oclass, level, look, look_level(look, level))) {
+                    // The level keeps the classes earlier challenges brought in until it is left: it has
+                    // room for this one's once it starts over.
+                    if (used_loads_ == loads_ && !flown_again_ && mod_.play_travel(kArenaLevel) == OPENRAC_HOOK_OK) {
+                        flown_again_ = true;
+                        leaving_ = play.loads;
+                        prepared_ = 0;
+                        ticks_ = 0;
+                        phase_ = Phase::Travel;
+                        return;
+                    }
                     return refuse(class_name(oclass) + " cannot come here: take it out of the challenge.");
                 }
                 ++prepared_;
             } else {
+                used_loads_ = loads_;
                 begin();
             }
             break;
@@ -786,6 +909,7 @@ void Arena::tick() {
             }
             from_menu_ = false;
             if (state_of(controller()) >= kRoundSetup) {
+                restore_seen();
                 phase_ = Phase::Play;
                 run_round();
             } else if (ticks_ > kStartTicks) {

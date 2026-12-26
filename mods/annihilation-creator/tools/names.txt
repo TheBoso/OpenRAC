@@ -492,7 +492,7 @@
 1A9E S Crystal Container (Sewers)
 1A9F P Arena Saw Blade
 1AA0 C Monkey (Skrunch)
-1AA2 W Purple Rifle
+1AA2 W Tyhrranoid Cannon
 1AB2 I Qwark Token (Vid-Comic)
 1AB4 V Small Ranger Dropship
 1AB5 W Banana Launcher

@@ -18,6 +18,7 @@
 namespace annihilation::json {
 
 inline constexpr int kMaxDepth = 64;
+inline constexpr std::size_t kMaxKeys = 1000;  // in one object
 
 // "parse error at line 3, column 5: what went wrong".
 class Error : public std::runtime_error {

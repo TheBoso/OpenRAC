@@ -1,6 +1,7 @@
 // The challenge model: its JSON read, written and refused, its limits, and the catalogue behind it.
 #include "challenge.hpp"
 
+#include <chrono>
 #include <set>
 
 #include "catalogue.hpp"
@@ -61,6 +62,25 @@ void the_catalogue() {
     CHECK(std::string(class_kind(classes().front())) == "Enemy" && class_kinds().front() == "Enemy");
     for (int oclass : classes()) CHECK(!levels_with(oclass).empty() && std::string(class_kind(oclass)) != "Look");
     CHECK(find_native(0x19D2, 7) && !find_native(0x19D2, 4) && !find_native(0x16BD, 7));
+}
+
+// A file made to be slow or long is refused at once.
+void hostile_files() {
+    const auto refused = [](const std::string& text) {
+        try {
+            parse_challenge(text);
+        } catch (const ChallengeError&) {
+            return true;
+        }
+        return false;
+    };
+    std::string values = "[0", keys = "{\"k\":0";
+    for (int i = 0; i < 200000; ++i) values += ",0";
+    for (int i = 0; i < 40000; ++i) keys += ",\"" + std::to_string(i) + "\":0";
+    const auto start = std::chrono::steady_clock::now();
+    CHECK(refused(values + "]") && refused(keys + "}"));
+    CHECK(refused(std::string(kChallengeBytes + 1, ' ')));
+    CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(2));
 }
 
 void written_and_read_back() {

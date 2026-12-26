@@ -107,6 +107,12 @@ std::string found_name(int oclass, int look) {
     return group_name(group);
 }
 
+// Takes the last character away, all the bytes of it.
+void take_last(std::string& text) {
+    while (!text.empty() && (text.back() & 0xC0) == 0x80) text.pop_back();
+    if (!text.empty()) text.pop_back();
+}
+
 // How well `name` answers the words: 0 not at all, 1 has them all, 2 and each begins a word of it.
 int answers(const std::vector<std::string>& words, const std::string& name, const std::string& number) {
     int best = 2;
@@ -159,6 +165,7 @@ void Editor::back() {
 }
 
 bool Editor::save() {
+    if (challenge_.name.empty()) challenge_.name = new_challenge().name;
     try {
         path_ = library_.save(challenge_, path_);
         changed_ = false;
@@ -196,7 +203,7 @@ void Editor::type(char c) {
         text_most_ = kSearchMax;
     }
     if (c == '\b') {
-        if (!text_->empty()) text_->pop_back();
+        take_last(*text_);
     } else if (c >= 32 && c < 127 && static_cast<int>(text_->size()) < text_most_) {
         *text_ += c;
     } else {
@@ -346,7 +353,7 @@ std::vector<Editor::Row> Editor::library_rows() {
     for (const Entry& entry : library_.entries()) {
         Row row;
         if (!entry.error.empty()) {
-            row.label = entry.path.filename().string();
+            row.label = shown(entry.path.filename());
             row.value = "Cannot be read";
             row.enabled = false;
             row.note = entry.error;
@@ -394,19 +401,19 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                     [this] { write_text(&challenge_.description, kTextMax); }, {}, {}, {}});
     list.push_back({"Export", "", true,
                     path_.empty() ? "Writes the challenge's file and copies it as text."
-                                  : "Copies the challenge as text. Its file: " + path_.filename().string(),
+                                  : "Copies the challenge as text. Its file: " + shown(path_.filename()),
                     [this] {
                         if ((changed_ || path_.empty()) && !save()) return;
                         const bool copied = host_.copy && host_.copy(format_challenge(challenge_));
-                        message_ = (copied ? "Copied to the clipboard. File: " : "File: ") + path_.string();
+                        message_ = (copied ? "Copied to the clipboard. File: " : "File: ") + shown(path_);
                     },
                     {}, {}, {}});
     list.push_back({"Make a copy", "", true, "A new challenge that starts as this one.",
                     [this] {
                         if (changed_ && !save()) return;
                         path_.clear();
-                        std::string name = challenge_.name.substr(0, static_cast<std::size_t>(kNameMax) - 5) + " copy";
-                        challenge_.name = name;
+                        while (static_cast<int>(challenge_.name.size()) > kNameMax - 5) take_last(challenge_.name);
+                        challenge_.name += " copy";
                         if (save()) message_ = "This is the copy now.";
                     },
                     {}, {}, {}});

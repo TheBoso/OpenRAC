@@ -3151,6 +3151,8 @@ int main() {
         CHECK(mod.has_moby_spawn_from() && mod.moby_spawn_from(spawn) == 12);
         CHECK(asked.size == sizeof asked && asked.oclass == 0x16BD && asked.level == 4);
         CHECK(asked.flags == OPENRAC_SPAWN_FROM_HOSTILE && asked.position[2] == 3.0f);
+        spawn.flags = OPENRAC_SPAWN_FROM_FRIENDLY;
+        CHECK(mod.moby_spawn_from(spawn) == 12 && asked.flags == OPENRAC_SPAWN_FROM_FRIENDLY);
         CHECK(mod.moby_prepare_from(0x16BD, 4) && asked.flags == OPENRAC_SPAWN_FROM_PREPARE);
         CHECK(asked.size == sizeof asked && asked.extent[0] > 0.0f && asked.extent[2] > 0.0f);
         CHECK(asked.look == 0 && mod.moby_prepare_from(0x16BD, 4, 0x1ED8, 12));

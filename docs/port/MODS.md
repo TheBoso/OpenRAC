@@ -1028,7 +1028,9 @@ into the port: nothing of it crosses the boundary.
   -1 for none) and `mod.moby_prepare_from(oclass, level)`: a moby of any story level's in the level
   loaded, with its own update function and settings; the second reads the class in ahead of a fight.
   `spawn.look` gives it another class's model for good, for the enemies the game has in several (a
-  Tyhrranoid as a tiger or a robot).
+  Tyhrranoid as a tiger or a robot). `spawn.flags` puts it on the other side: with
+  `OPENRAC_SPAWN_FROM_FRIENDLY` an enemy fights the other enemies and the hero cannot be hurt by it,
+  with `OPENRAC_SPAWN_FROM_HOSTILE` a Ranger goes for the hero.
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

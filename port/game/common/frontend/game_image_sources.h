@@ -19,7 +19,7 @@ namespace openrac::frontend {
 
 // The bytes the game handed over, by RAM address, as they were when handed over.
 //
-// Copyable; owns its copies. Game thread only.
+// Copyable; owns its copies, and refers to the region it was given. Game thread only.
 class GameImageSources {
 public:
     // Keeps `size` bytes at game address `address` of `ram` (game memory, its addresses as
@@ -27,8 +27,16 @@ public:
     // when they are not all in `ram`.
     void keep(std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t size);
 
-    // The kept bytes starting at `address`, when at least `size` were kept there; else none.
+    // The kept bytes starting at `address`, when at least `size` were kept there, or the region's
+    // when `address` is in it; else none.
     [[nodiscard]] std::span<const std::uint8_t> find(std::uint32_t address, std::size_t size) const;
+
+    // Tells it where the port's memory past the RAM is: `bytes` lie at game address `address` and
+    // up. An image there (another level's effect texture, copied by the port) is read in place.
+    void set_region(std::span<const std::uint8_t> bytes, std::uint32_t address) {
+        m_region = bytes;
+        m_region_address = address;
+    }
 
     // Changes each time something is kept or let go: a cache of what addresses hold must look
     // again.
@@ -53,6 +61,8 @@ private:
     std::map<std::uint32_t, Kept> m_kept;  // by RAM address
     std::size_t m_bytes = 0;               // The bytes of every run kept, added up.
     std::uint64_t m_generation = 0;        // Counts each keep and clear.
+    std::span<const std::uint8_t> m_region;  // The port's memory (set_region); empty before.
+    std::uint32_t m_region_address = 0;      // Where the region starts, a game address.
 };
 
 // The process's kept sources: what openrac_game_image_keep fills and the 2D layer's image cache

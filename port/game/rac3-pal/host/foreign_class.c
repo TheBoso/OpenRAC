@@ -26,11 +26,16 @@
  * one): the updates of one level's mobys that the game runs one after another share a swap, and so
  * do their draw callbacks.
  *
+ * Its effects: the textures every level has are the loaded one's; those only its level has, and the
+ * sprites of the particle types the loaded level lacks, are copied to the port's memory as they are
+ * drawn (foreign_textures.h).
+ *
  * Sounds: a class's own are in its level's sound bank, which is not loaded; they are silent. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "foreign_textures.h"
 #include "game_protos.h"
 #include "openrac/foreign.h"
 #include "openrac/game_host.h"
@@ -93,6 +98,20 @@ gaddr func_L01_004618E0(int type) {
 
 int func_L01_00446058(gaddr moby, int oclass, int base) {
     return func_L01_00446058__game(moby, oclass, base);
+}
+
+int rac3_foreign_effect_image(int n, openrac_game_ui_image* out) {
+    (void)n;
+    (void)out;
+    return 0;
+}
+
+int rac3_foreign_particle_texture(int n, uint32_t* pixels, uint32_t* palette, int* log2_side) {
+    (void)n;
+    (void)pixels;
+    (void)palette;
+    (void)log2_side;
+    return 0;
 }
 
 #else
@@ -209,8 +228,23 @@ enum {
 /* The core index's words: the count and offset of a class table's rows, and other blocks. */
 #define INDEX_MOBYS 0x18u
 #define INDEX_MOBY_ROW 32u
+/* Its particle sprites and its effect textures: the count and the rows of each, sixteen bytes a row
+ * {palette, pixels} in their bank ({palette, -, pixels, side} for a sprite), and the banks. */
+#define INDEX_SPRITES 0x50u
+#define INDEX_EFFECTS 0x58u
+#define INDEX_SPRITE_BANK 0x64u
+#define INDEX_EFFECT_BANK 0x68u
+/* The sprites each particle type uses: {types, sprites, -, -}, by type the place of its list from
+ * the block's start (0 for none), then the lists, a byte a sprite. */
+#define INDEX_PARTICLE_TYPES 0x6Cu
 
 /* The engine's tables, at Veldin's addresses (OPENRAC_LDATA). */
+#define L1_TEXTURE_UPLOADS 0x001E7880u   /* the effect textures sent this frame */
+#define L1_EFFECT_TEXTURES 0x001E7C80u   /* by number: where each is, 16 bytes */
+#define L1_BLOB_SHADOWS 0x001E8C80u      /* the round shadows drawn this frame */
+#define L1_PARTICLE_SPRITES 0x00221098u  /* by particle type: its list of sprites */
+#define L1_TARGET_CLAIMS 0x0024F9E0u     /* who goes for whom */
+#define L1_PROJECTILE_CURVES 0x00250100u /* the flights of shots */
 #define L1_CLASS_COUNT 0x001E0000u       /* the classes with data */
 #define L1_MODELLESS_COUNT 0x001E0004u   /* the classes with none */
 #define L1_CLASS_DATA 0x001FD180u        /* by slot: the class's data */
@@ -311,6 +345,16 @@ static const struct {
     {36, 0x002F7080u, 0x002F7A34u},
 };
 
+/* The effect textures from this number up are each level's own; a level has 117 at most (measured,
+ * and so are the 129 particle types). */
+#define EFFECTS_SHARED 100
+#define EFFECTS_OWN 28
+#define PARTICLE_TYPES 129u
+/* The numbers of the sprites imported: past those of any level's own table (87 at most). */
+#define SPRITES_FIRST 128
+#define SPRITES_MAX 128
+#define PALETTE_SIZE 0x400u
+
 #define INTERFACE_SIZE 36u
 #define INTERFACE_LOOKUP 24u /* the only entry the engine calls (func_L01_0043B568) */
 
@@ -325,6 +369,8 @@ typedef struct {
     uint32_t classes;    /* rows in the class table */
     uint8_t** data;      /* by row: the class's block, NULL for none */
     uint32_t* data_size; /* by row */
+    uint8_t* pictures;   /* its sprites and its effect textures: the core data from `pictures_at` */
+    uint32_t pictures_at, pictures_size;
 } LevelClasses;
 
 /* An imported class, as one level has it: its update and its settings are that level's. One asked
@@ -367,6 +413,15 @@ static gaddr s_settings_moby[SETTINGS_SLOTS];
 static int s_settings_look[SETTINGS_SLOTS];
 /* And whether a mod made it look for the hero (OPENRAC_SPAWN_FROM_HOSTILE). */
 static uint8_t s_settings_hostile[SETTINGS_SLOTS];
+/* The effect textures copied of each level, 0 for one not drawn yet. */
+static gaddr s_effects[LEVELS][EFFECTS_OWN];
+/* The sprites copied, whose numbers start at SPRITES_FIRST, and the levels whose types were. */
+static struct {
+    gaddr palette; /* the pixels follow it */
+    int log2_side;
+} s_sprites[SPRITES_MAX];
+static int s_sprite_count;
+static uint64_t s_sprites_from;
 static uint64_t s_entered_before; /* the levels whose program this one has entered */
 /* The level whose code runs now, -1 for the loaded one's own, and the mobys made meanwhile. */
 static int s_running = -1;
@@ -513,9 +568,38 @@ static uint32_t block_end(const uint8_t* index, size_t size, uint32_t start, uin
     return end;
 }
 
+/* Keeps the sprites and the effect textures of `level` out of its core data. */
+static void keep_pictures(LevelClasses* level, const uint8_t* bytes, size_t size) {
+    const uint32_t start = word_of(level->index, level->index_size, INDEX_SPRITE_BANK);
+    const uint32_t bank = word_of(level->index, level->index_size, INDEX_EFFECT_BANK);
+    const uint32_t count = word_of(level->index, level->index_size, INDEX_EFFECTS);
+    const uint32_t rows = word_of(level->index, level->index_size, INDEX_EFFECTS + 4u);
+    const uint32_t last = rows + (count - 1u) * 16u;
+    const uint32_t end = bank + word_of(level->index, level->index_size, last + 4u)
+                         + (word_of(level->index, level->index_size, last + 8u) & 0xFFFFu)
+                               * (word_of(level->index, level->index_size, last + 12u) & 0xFFFFu);
+
+    /* The sprites' bank, then the effects', whose last row's pixels end it (every level's is so). */
+    if (count == 0 || start == 0 || start >= bank || end <= bank || end > size) {
+        return;
+    }
+
+    level->pictures = malloc(end - start);
+
+    /* No memory: the effects are drawn as the loaded level has them. */
+    if (level->pictures != NULL) {
+        memcpy(level->pictures, bytes + start, end - start);
+        level->pictures_at = start;
+        level->pictures_size = end - start;
+    }
+}
+
 /* openrac_game_level_part's `take` for the core data: keeps each class's block. */
 static void keep_classes(void* user, const uint8_t* bytes, size_t size) {
     LevelClasses* level = user;
+
+    keep_pictures(level, bytes, size);
+
     const uint32_t rows = word_of(level->index, level->index_size, INDEX_MOBYS + 4u);
 
     level->data = calloc(level->classes, sizeof *level->data);
@@ -1406,6 +1490,9 @@ static void forget_old_program(void) {
     s_running = -1;
     memset(s_settings_moby, 0, sizeof s_settings_moby);
     memset(s_moby_level, 0, sizeof s_moby_level);
+    memset(s_effects, 0, sizeof s_effects);
+    s_sprite_count = 0;
+    s_sprites_from = 0;
     openrac_guest_forget_foreign();
 
     /* Leaving multiplayer drops every function registered, and starts another program. */
@@ -1561,6 +1648,177 @@ static int register_class(Foreign* f, const LevelClasses* l, int row) {
     return 1;
 }
 
+/* ---- Its effects' pictures ---- */
+
+/* Copies a picture of `pixels_size` pixels, a byte each, and its palette from level `l`'s core data
+ * to the port's memory: the palette, then the pixels. Returns its address, 0 when it is not there
+ * or there is no room. */
+static gaddr
+copy_picture(const LevelClasses* l, uint32_t palette, uint32_t pixels, uint32_t pixels_size) {
+    const uint32_t from_palette = palette - l->pictures_at, from_pixels = pixels - l->pictures_at;
+
+    /* Not in what is kept of the level, or no room. */
+    if (l->pictures == NULL || pixels_size == 0 || l->pictures_size < PALETTE_SIZE
+        || pixels_size > l->pictures_size || from_palette > l->pictures_size - PALETTE_SIZE
+        || from_pixels > l->pictures_size - pixels_size
+        || PALETTE_SIZE + pixels_size > BLOBS + BLOBS_SIZE - s_blobs_end) {
+        return 0;
+    }
+
+    const gaddr at = s_blobs_end;
+
+    memcpy(G(at), l->pictures + from_palette, PALETTE_SIZE);
+    memcpy(G(at + PALETTE_SIZE), l->pictures + from_pixels, pixels_size);
+    s_blobs_end = (at + PALETTE_SIZE + pixels_size + 63u) & ~63u;
+    return at;
+}
+
+int rac3_foreign_effect_image(int n, openrac_game_ui_image* out) {
+    const int own = n - EFFECTS_SHARED;
+
+    /* The loaded level's code, or a texture every level has. */
+    if (s_running < 0 || own < 0 || own >= EFFECTS_OWN) {
+        return 0;
+    }
+
+    const LevelClasses* l = level_classes(s_running);
+
+    /* Not one of the level's. */
+    if (l == NULL || (uint32_t)n >= word_of(l->index, l->index_size, INDEX_EFFECTS)) {
+        return 0;
+    }
+
+    const uint32_t bank = word_of(l->index, l->index_size, INDEX_EFFECT_BANK);
+    const uint32_t row =
+        word_of(l->index, l->index_size, INDEX_EFFECTS + 4u) + (uint32_t)n * 16u;
+    const uint32_t width = word_of(l->index, l->index_size, row + 8u) & 0xFFFFu;
+    const uint32_t height = word_of(l->index, l->index_size, row + 12u) & 0xFFFFu;
+    gaddr* copy = &s_effects[s_running][own];
+
+    /* Drawn for the first time. */
+    if (*copy == 0) {
+        *copy = copy_picture(
+            l,
+            bank + word_of(l->index, l->index_size, row),
+            bank + word_of(l->index, l->index_size, row + 4u),
+            width * height
+        );
+    }
+
+    /* It cannot be had. */
+    if (*copy == 0) {
+        return 0;
+    }
+
+    memset(out, 0, sizeof *out);
+    out->palette = *copy;
+    out->pixels = *copy + PALETTE_SIZE;
+    out->width = (uint16_t)width;
+    out->height = (uint16_t)height;
+    out->bits = 8;
+    out->swizzled = 1;
+    return 1;
+}
+
+int rac3_foreign_particle_texture(int n, uint32_t* pixels, uint32_t* palette, int* log2_side) {
+    const int k = n - SPRITES_FIRST;
+
+    /* The loaded level's, or one of a program gone. */
+    if (k < 0 || k >= s_sprite_count || s_loads != rac3_program_loads()) {
+        return 0;
+    }
+
+    *palette = s_sprites[k].palette;
+    *pixels = s_sprites[k].palette + PALETTE_SIZE;
+    *log2_side = s_sprites[k].log2_side;
+    return 1;
+}
+
+/* Copies sprite `number` of level `l` and returns the number a particle's record can name it by, 0
+ * (the loaded level's first) when it cannot be had. */
+static uint8_t import_sprite(const LevelClasses* l, uint8_t number) {
+    const uint32_t bank = word_of(l->index, l->index_size, INDEX_SPRITE_BANK);
+    const uint32_t row = word_of(l->index, l->index_size, INDEX_SPRITES + 4u) + number * 16u;
+    const uint32_t side = word_of(l->index, l->index_size, row + 12u);
+    int log2_side = 0;
+
+    while (log2_side < 8 && (1u << log2_side) < side) {
+        ++log2_side;
+    }
+
+    /* Not one of the level's, or no number left. */
+    if (number >= word_of(l->index, l->index_size, INDEX_SPRITES) || (1u << log2_side) != side
+        || s_sprite_count == SPRITES_MAX) {
+        return 0;
+    }
+
+    const gaddr at = copy_picture(
+        l,
+        bank + word_of(l->index, l->index_size, row),
+        bank + word_of(l->index, l->index_size, row + 8u),
+        side * side
+    );
+
+    /* No room. */
+    if (at == 0) {
+        return 0;
+    }
+
+    s_sprites[s_sprite_count].palette = at;
+    s_sprites[s_sprite_count].log2_side = log2_side;
+    return (uint8_t)(SPRITES_FIRST + s_sprite_count++);
+}
+
+/* Gives the particle types the loaded level has no sprites for those of level `level`: its mobys'
+ * code makes such particles. A type both have is the loaded level's. */
+static void import_sprites(int level, const LevelClasses* l) {
+    const uint32_t block = word_of(l->index, l->index_size, INDEX_PARTICLE_TYPES);
+    const uint32_t end = word_of(l->index, l->index_size, block + 12u);
+    const gaddr lists = OPENRAC_LDATA(1, L1_PARTICLE_SPRITES);
+
+    /* Once a level, and in the loaded one's own tables. */
+    if (s_running >= 0 || ((s_sprites_from >> level) & 1u) != 0
+        || word_of(l->index, l->index_size, block) != PARTICLE_TYPES) {
+        return;
+    }
+
+    s_sprites_from |= (uint64_t)1 << level;
+
+    for (uint32_t type = 0; type < PARTICLE_TYPES; ++type) {
+        const uint32_t at = word_of(l->index, l->index_size, block + 16u + type * 4u);
+        uint32_t next = end;
+
+        /* The loaded level has it, or this one does not. */
+        if (GREF(gaddr, lists + type * 4u) != 0 || at == 0) {
+            continue;
+        }
+
+        /* Its list ends where the nearest after it starts. */
+        for (uint32_t k = 0; k < PARTICLE_TYPES; ++k) {
+            const uint32_t other = word_of(l->index, l->index_size, block + 16u + k * 4u);
+
+            next = other > at && (other < next || next <= at) ? other : next;
+        }
+
+        const uint32_t count = next > at && next - at <= 64u ? next - at : 1u;
+
+        /* No room for the list, or not in the index. */
+        if (block + at + count > l->index_size || count > BLOBS + BLOBS_SIZE - s_blobs_end) {
+            continue;
+        }
+
+        const gaddr list = s_blobs_end;
+
+        s_blobs_end = (list + count + 63u) & ~63u;
+
+        for (uint32_t k = 0; k < count; ++k) {
+            GREF(uint8_t, list + k) = import_sprite(l, l->index[block + at + k]);
+        }
+
+        GREF(gaddr, lists + type * 4u) = list;
+    }
+}
+
 /* Imports class `oclass` of level `level`, or returns it when it is there. NULL when the level does
  * not have it or there is no room for it. */
 static Foreign* import_class(int oclass, int level) {
@@ -1580,6 +1838,8 @@ static Foreign* import_class(int oclass, int level) {
         || s_foreign_count == FOREIGN_MAX) {
         return NULL;
     }
+
+    import_sprites(level, l);
 
     Foreign f = {.oclass = oclass, .level = level, .settings = -1};
     const int row = class_row(l, oclass);
@@ -2022,8 +2282,8 @@ static void enemy_light(uint8_t out[8]) {
 static void carry_tables(void) {
     /* What foreign code reads and writes past the first words of: the class tables (a moby it
      * makes), the hits waiting for a moby, the layers of a moby's animation and the poses kept for
-     * its blends, the mobys that can be aimed at, those that are dying, and the grid an attack finds
-     * the hero by and a shot of the hero's the moby. */
+     * its blends, the mobys that can be aimed at, those that are dying, the grid an attack finds
+     * the hero by and a shot of the hero's the moby, and what its effects are drawn from. */
     static const struct {
         gaddr address;
         uint32_t size;
@@ -2042,6 +2302,12 @@ static void carry_tables(void) {
         {L1_TARGETS, 0x200u},
         {L1_DEATHS, DEATHS * DEATH_SIZE},
         {L1_MOBY_GRID, MOBY_GRID_SIZE},
+        {L1_TEXTURE_UPLOADS, 0x400u},
+        {L1_EFFECT_TEXTURES, 128u * 16u},
+        {L1_BLOB_SHADOWS, 0x400u},
+        {L1_PARTICLE_SPRITES, PARTICLE_TYPES * 4u},
+        {L1_TARGET_CLAIMS, 0x200u},
+        {L1_PROJECTILE_CURVES, 0x1000u},
     };
 
     /* Each is told once: the runtime knows one it was told before. */

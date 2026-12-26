@@ -369,11 +369,11 @@ static int dodge(void) {
 static int find_cover(const float foe[3]) {
     const float eyes[3] = {foe[0], foe[1], foe[2] + MIND_EYES};
     const float from[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_CHEST};
-    const float turn = mind_chance() * 2.0f * (float)M_PI;
+    const float turn = mind_chance() * 2.0f * MIND_PI;
 
     /* Eight ways around, each at a new distance. */
     for (int i = 0; i < 8; i++) {
-        const float angle = turn + (float)i * (float)M_PI / 4.0f, far = 4.0f + 6.0f * mind_chance();
+        const float angle = turn + (float)i * MIND_PI / 4.0f, far = 4.0f + 6.0f * mind_chance();
         const float to[3] = {from[0] + cosf(angle) * far, from[1] + sinf(angle) * far, from[2]};
 
         /* A place the bot can reach and the foe cannot see is cover. */

@@ -181,8 +181,9 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_SHOT_END_EXPIRED` | `2` |  |
 | `OPENRAC_SHOT_END_LEVEL` | `3` |  |
 | `OPENRAC_SPAWN_LIVE_DETONATE` | `0x1u` | openrac_spawn_live.flags: the shot goes off where it is made, on its first update (a blast of the class's own, where the class has one). Since 1.29. |
-| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); and a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do. Since 1.43. |
+| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do; and an enemy fights the other enemies here, as one the Infector has turned does, for good. Since 1.43. |
 | `OPENRAC_SPAWN_FROM_HOSTILE` | `0x2u` |  |
+| `OPENRAC_SPAWN_FROM_FRIENDLY` | `0x4u` |  |
 | `OPENRAC_MOBY_STATUS_NONE` | `0u` | moby_status: none (ends one), frozen (no update and no animation; the update still runs once for each hit posted to it, so it is hurt and dies), slowed to half and to a third (its update and animation every second or third tick). Since 1.29. |
 | `OPENRAC_MOBY_STATUS_FREEZE` | `1u` |  |
 | `OPENRAC_MOBY_STATUS_SLOW_HALF` | `2u` |  |

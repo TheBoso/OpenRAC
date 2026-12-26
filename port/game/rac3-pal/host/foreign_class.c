@@ -905,6 +905,30 @@ static void build_arena(const float centre[3], const float extent[3]) {
     }
 }
 
+/* The middle of the ground a boss fights on, which its level's program holds itself: three numbers. */
+static const struct {
+    int8_t level;
+    gaddr at;
+} k_middles[] = {
+    {5, 0x001DE7B0u},  /* orbit_boss_arena_center: the dropship over Daxx flies round it */
+    {21, 0x001DCF40u}, /* obani_arena_center: Courtney Gears looks for the hero from it */
+};
+
+/* In level `level`'s program just entered: its boss's ground is the arena. */
+static void set_middle(int level) {
+    const Arena* a = (const Arena*)G(ARENA);
+
+    for (size_t i = 0; i < sizeof k_middles / sizeof k_middles[0]; ++i) {
+        /* A number of this level's: the zones are round the arena's middle. */
+        for (uint32_t axis = 0; k_middles[i].level == level && axis < 3; ++axis) {
+            uint32_t value;
+
+            memcpy(&value, &a->zones[0].bounds[axis], sizeof value);
+            openrac_guest_foreign_set(k_middles[i].at + axis * 4u, value);
+        }
+    }
+}
+
 /* In the foreign program just entered: the arena in place of the loaded level's places, and none of
  * its groups (a foreign class's group numbers are its own level's). `first`: the program was never
  * entered before, and all of the tables are written; after that only what each call carries in. */
@@ -1197,7 +1221,8 @@ static void relink_arcs(void) {
     s_arc_count = 0;
 }
 
-/* What the enemies of a level wait for that its program keeps: words set as it is first entered. */
+/* What the enemies of a level wait for that its program keeps: words set each time it
+ * is entered, for one of them may clear them as it sets itself up. */
 static const struct {
     int8_t level;
     gaddr at;
@@ -1375,16 +1400,17 @@ static int run_foreign(int level, const Call* calls, int count) {
     if (first) {
         s_entered_before |= (uint64_t)1 << level;
         rac3_pal60_program(level);
+    }
 
-        for (size_t i = 0; i < sizeof k_level_words / sizeof k_level_words[0]; ++i) {
-            /* A word of this level's. */
-            if (k_level_words[i].level == level) {
-                GREF(uint32_t, k_level_words[i].at) = k_level_words[i].value;
-            }
+    for (size_t i = 0; i < sizeof k_level_words / sizeof k_level_words[0]; ++i) {
+        /* A word of this level's. */
+        if (k_level_words[i].level == level) {
+            GREF(uint32_t, k_level_words[i].at) = k_level_words[i].value;
         }
     }
 
     set_places(first);
+    set_middle(level);
     enter_interfaces(level);
     relink_poses();
     uint32_t draws[DRAW_LISTS];

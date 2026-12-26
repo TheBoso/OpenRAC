@@ -902,7 +902,9 @@ void Arena::tick() {
                         phase_ = Phase::Travel;
                         return;
                     }
-                    return refuse(class_name(oclass) + " cannot come here: take it out of the challenge.");
+                    // Those that did come have taken their room.
+                    used_loads_ = loads_;
+                    return refuse(class_name(oclass) + " cannot come here, or there is no room for it: take it out.");
                 }
                 ++prepared_;
             } else {

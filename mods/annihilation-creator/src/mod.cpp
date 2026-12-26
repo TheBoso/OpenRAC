@@ -62,6 +62,7 @@ struct State {
     int notice_ticks = 0;
     bool key_down = false;       // some key of the keyboard is, which may be a letter being typed
     bool any_key = false;        // any key at all is: what the pad reports may be the keyboard's
+    bool typed = false;          // it was taken as typing: not the button it is to the game too, until it is up
     bool may_type = false;       // the keys were up since typing began: the one that began it is not a letter
 
     std::mutex drawn;            // the overlay is drawn on another thread
@@ -124,7 +125,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
         toggle();
         // The button may do something in the game too: not this time.
         if (open || state.editor->is_open()) state.swallow = true;
-    } else if (open && !(state.editor->typing() && state.key_down)) {
+    } else if (open && !state.typed && !(state.editor->typing() && state.key_down)) {
         for (const PadKey& each : kPadKeys) {
             const bool again = each.repeats && (down & each.button) && state.held_for >= kRepeatAfter &&
                                (state.held_for - kRepeatAfter) % kRepeatEach == 0;
@@ -164,17 +165,20 @@ char letter(int usage, bool shift) {
 void read_keyboard() {
     if (!state.mod->has_input()) return;
     const auto input = state.mod->input();
+    // A tap's button comes a tick after its key at the latest.
+    if (!state.any_key) state.typed = false;
     state.key_down = state.any_key = false;
     if (!input.focused() || input.overlay()) return;
     for (int usage = kKeyA; usage < OPENRAC_KEY_COUNT; ++usage)
-        if (input.held(usage)) state.any_key = true;
+        if (input.held(usage) || input.pressed(usage)) state.any_key = true;
     if (state.any_key) state.editor->at_keyboard(true);
     if (!state.editor->typing()) state.may_type = false;
     else {
         const bool shift = input.held(kKeyLeftShift) || input.held(kKeyRightShift);
         for (int usage = kKeyA; usage <= kKeySlash; ++usage) {
-            if (input.held(usage)) state.key_down = true;
+            if (input.held(usage) || input.pressed(usage)) state.key_down = true;
             if (!state.may_type || !input.pressed(usage)) continue;
+            state.typed = true;
             if (usage == kKeyEnter || usage == kKeyEscape) {
                 // Enter ends a text, and takes what a search found.
                 state.editor->press(usage == kKeyEnter && !state.editor->writing() ? Key::Choose : Key::Back);
@@ -247,7 +251,13 @@ void draw(void*, const openrac_overlay* overlay) {
     if (!overlay) return;
     const std::lock_guard<std::mutex> lock(state.drawn);
     if (!state.view_open) {
-        if (!state.status.empty()) centred(overlay, 60, 15, kTitle, state.status);
+        if (!state.status.empty()) {
+            float y = 60;
+            for (const std::string& line : wrap(overlay, 15, state.status, 440, 2)) {
+                centred(overlay, y, 15, kTitle, line);
+                y += 25;
+            }
+        }
         else if (!state.hint.empty()) centred(overlay, 372, 12, kText, state.hint);
         return;
     }

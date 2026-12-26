@@ -821,10 +821,10 @@ View Editor::view() {
     if (keyboard_ && typing()) {
         // The letters are the text's here, whatever button they are elsewhere.
         if (place.page == Page::Pick) hint("Type to search");
-        if (writing() || (row.choose && row.enabled)) hint(writing() ? "Enter Done" : "Enter Choose");
+        if (row.choose && row.enabled && !writing()) hint("Enter Choose");
         if (row.step && !writing()) hint("Left/Right Change");
-        hint("Backspace Delete");
-        hint("Esc Back");
+        if (writing()) hint("Backspace Delete");
+        hint(writing() ? "Enter Done" : "Esc Back");
     } else {
         if (row.choose && row.enabled) hint(place.page == Page::Text ? "\x10 Type" : "\x10 " "Choose");
         if (row.step) hint("Left/Right Change");

@@ -236,7 +236,7 @@ void looked_for() {
     editor.press(Key::Add);
     CHECK(editor.writing() && editor.view().title == "Search: 1619z_" && editor.view().note == "Nothing found.");
     editor.at_keyboard(true);
-    CHECK(editor.view().hint == "Enter Done   Backspace Delete   Esc Back");
+    CHECK(editor.view().hint == "Backspace Delete   Enter Done");
     editor.at_keyboard(false);
     CHECK(editor.view().hint.find("Esc") == std::string::npos);
     editor.press(Key::Remove);

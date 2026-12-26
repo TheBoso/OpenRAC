@@ -992,6 +992,35 @@ typedef struct openrac_spawn_live {
   float velocity[3];
 } openrac_spawn_live;
 
+/* openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in
+ * all it will use); and a class that fights beside the hero at home (a Galactic Ranger's turret)
+ * looks for the hero here, as enemies do. Since 1.43. */
+#define OPENRAC_SPAWN_FROM_PREPARE 0x1u
+#define OPENRAC_SPAWN_FROM_HOSTILE 0x2u
+
+/* A moby of another level's (openrac_api.moby_spawn_from): its class and that level, where it
+ * stands, the way it faces (radians about the up axis) and its size (times its own; 0 or less its
+ * own); and the place it fights in: a box, its centre and how far it goes to each side. What its
+ * settings name in its own level (the volumes that wake it, the paths it walks) is that box here.
+ * look, when not 0, is the class of level look_level whose model it wears and keeps: the game has some
+ * enemies in several (a Tyhrranoid organic, as a tiger and as a robot) and changes them as the story
+ * goes; its own class as the look keeps it as it is. Only a class made for it fits its animations.
+ * Since 1.43. */
+typedef struct openrac_spawn_from {
+    /* sizeof(openrac_spawn_from), set by the mod. */
+    uint32_t size;
+    int32_t oclass;
+    int32_t level;
+    uint32_t flags;
+    float position[3];
+    float yaw;
+    float scale;
+    float centre[3];
+    float extent[3];
+    int32_t look;
+    int32_t look_level;
+} openrac_spawn_from;
+
 /* moby_status: none (ends one), frozen (no update and no animation; the update
  * still runs once for each hit posted to it, so it is hurt and dies), slowed to
  * half and to a third (its update and animation every second or third tick).
@@ -3791,6 +3820,17 @@ typedef struct openrac_api {
      * OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for
      * a bit this port has not or a mod without an overlay callback. Since 1.43. */
     int (*menu_rows_take)(openrac_mod* mod, uint32_t menus);
+
+    /* moby_spawn_from: makes a moby of class spawn->oclass of story level spawn->level in the level
+     * loaded, whether or not that level has the class, and lets the game run it by its own update:
+     * an enemy of any level fights here. Its data, code and settings come from the player's disc,
+     * its model from the extracted levels. Returns its slot, or OPENRAC_HOOK_UNKNOWN (a game that
+     * cannot, outside a level, a class the level has not, no room for the class or the moby). With
+     * OPENRAC_SPAWN_FROM_PREPARE it only reads the class in (up to half a second the first time a
+     * level is asked for) and returns OPENRAC_HOOK_OK. A class's own sounds are not heard outside
+     * its level, and it leaves no bolts and no experience. From the mod's tick callbacks.
+     * Since 1.43. */
+    int (*moby_spawn_from)(openrac_mod* mod, const openrac_spawn_from* spawn);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

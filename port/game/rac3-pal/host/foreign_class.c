@@ -1,0 +1,2211 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * A moby of any story level's, made in the level loaded (openrac_api moby_spawn_from): an enemy of
+ * Marcadia in Annihilation Nation. The multiplayer maps have their own way in
+ * (mp_foreign_class.c, a pack OpenRAC Editor writes); here nothing is packed: all of it is read
+ * from the player's disc when a mod asks for it.
+ *
+ * What a class needs, and where it comes from (openrac_game_level_part):
+ *   its data        the level's core data, by the class table of its core index; copied to the
+ *                   port's memory and registered with the loaded level's moby_class_register
+ *   its update      the level's program: the update runs in that program, swapped in for the call
+ *                   (openrac_guest_foreign_enter), as rac1's imported classes do
+ *   its settings    the first placed moby of the class in the level's gameplay file: every
+ *                   placement of an enemy class has the same block, the numbers it fights by. What
+ *                   it names of its own level (other mobys) is cut
+ *   its places      the volumes, zones and paths its settings name by number: all of them are the
+ *                   box the caller gives (the arena), so an enemy that waits for the hero to come
+ *                   near is awake, and one that walks a path walks a ring in the box
+ *
+ * A class the foreign code spawns (its shot, its shield) is registered the same way as it is first
+ * made. A function the foreign code leaves for later (a draw callback, an update set by hand) is
+ * the loaded level's copy where it has one, else a stand-in that goes back in for the call.
+ *
+ * Swapping a program in and out takes some 0.3 ms, and a fight is dozens of mobys (each shot is
+ * one): the updates of one level's mobys that the game runs one after another share a swap, and so
+ * do their draw callbacks.
+ *
+ * Sounds: a class's own are in its level's sound bank, which is not loaded; they are silent. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "game_protos.h"
+#include "openrac/foreign.h"
+#include "openrac/game_host.h"
+#include "openrac/guest.h"
+#include "pal60_data.h"
+#include "rac3_version.h"
+
+int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn);
+
+/* moby_init, the levels' copy (libraries.tsv, wrap): the class the foreign code makes. */
+void func_L01_00439058(gaddr moby, int oclass);
+void func_L01_00439058__game(gaddr moby, int oclass);
+
+/* enemy_find_target, the levels' copy (libraries.tsv, wrap): who an enemy goes for. */
+int func_L01_00456C98(
+    gaddr seeker, int zone, gaddr from, int any_state, int no_hero, int skip_class, int team,
+    int zone_line, float radius, float height, float scale, unsigned char line,
+    unsigned char no_bonus
+);
+int func_L01_00456C98__game(
+    gaddr seeker, int zone, gaddr from, int any_state, int no_hero, int skip_class, int team,
+    int zone_line, float radius, float height, float scale, unsigned char line,
+    unsigned char no_bonus
+);
+
+/* particle_alloc, the levels' copy (libraries.tsv, wrap): the particles the foreign code makes. */
+gaddr func_L01_004618E0(int type);
+gaddr func_L01_004618E0__game(int type);
+
+/* moby_class_change, the levels' copy (libraries.tsv, wrap): the model an enemy changes to. */
+int func_L01_00446058(gaddr moby, int oclass, int base);
+int func_L01_00446058__game(gaddr moby, int oclass, int base);
+
+/* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
+#if !RAC3_PAL
+
+int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
+    (void)spawn;
+    return -1;
+}
+
+void func_L01_00439058(gaddr moby, int oclass) {
+    func_L01_00439058__game(moby, oclass);
+}
+
+int func_L01_00456C98(
+    gaddr seeker, int zone, gaddr from, int any_state, int no_hero, int skip_class, int team,
+    int zone_line, float radius, float height, float scale, unsigned char line,
+    unsigned char no_bonus
+) {
+    return func_L01_00456C98__game(
+        seeker, zone, from, any_state, no_hero, skip_class, team, zone_line, radius, height, scale,
+        line, no_bonus
+    );
+}
+
+gaddr func_L01_004618E0(int type) {
+    return func_L01_004618E0__game(type);
+}
+
+int func_L01_00446058(gaddr moby, int oclass, int base) {
+    return func_L01_00446058__game(moby, oclass, base);
+}
+
+#else
+
+uint32_t rac3_program_loads(void); /* program.c */
+
+/* The classes imported at once, the mobys whose level is noted, and the class numbers there are. */
+#define FOREIGN_MAX 128
+#define MOBYS_NOTED 4096
+#define CLASS_NUMBERS 0x2000u
+/* The class slots of a level's tables, and those of the classes with no data. */
+#define CLASS_SLOTS 240u
+#define MODELLESS_SLOTS 128u
+#define NO_SLOT 0xFFu
+/* The levels by number; what is read of one takes some 9 MB. */
+#define LEVELS 64
+
+/* Code addresses past the game's 32 MiB, where no program has code: the update of every imported
+ * class, and the stand-ins of functions left for later. */
+#define FOREIGN_UPDATE 0x0FF20000u
+#define LATER_BASE 0x0FF30000u
+#define LATER_MAX 64
+#define UPDATE_DONE (LATER_BASE + LATER_MAX * 16u) /* the update of a moby run already this frame */
+#define DRAW_DONE (UPDATE_DONE + 16u)              /* a draw callback run already */
+
+/* The port's memory, by use: the classes' data, then the live mobys' settings, then the arena. */
+#define BLOBS GUEST_PORT_LOW
+#define BLOBS_SIZE 0x00700000u
+#define SETTINGS (BLOBS + BLOBS_SIZE)
+#define SETTINGS_SIZE 0x2000u /* the biggest class's is 0x1F80 (measured) */
+#define SETTINGS_SLOTS 64u
+#define ARENA (SETTINGS + SETTINGS_SLOTS * SETTINGS_SIZE)
+
+/* A moby (0x100 bytes). */
+enum {
+    MOBY_SIZE = 0x100,
+    MOBY_POS = 0x10,
+    MOBY_STATE = 0x20,
+    MOBY_GROUP = 0x21,
+    MOBY_CLASS_DATA = 0x24,
+    MOBY_NEXT = 0x28, /* the next the game updates this frame */
+    MOBY_SCALE = 0x2C,
+    MOBY_UPDATE_DISTANCE = 0x30,
+    MOBY_DRAW_DISTANCE = 0x32,
+    MOBY_MODE = 0x34,
+    MOBY_LIGHT = 0x38, /* its colour and light, eight bytes */
+    MOBY_FROM_KEYFRAME = 0x40,
+    MOBY_FROM_SEQUENCE = 0x42,
+    MOBY_FROM = 0x58, /* the pose it blends from */
+    MOBY_UPDATE = 0x64,
+    MOBY_SETTINGS = 0x68,
+    MOBY_OCLASS = 0xAA,
+    MOBY_MISSION = 0xB0,
+    MOBY_MISSION_PART = 0xB1,
+    MOBY_UID = 0xB2,
+    MOBY_ROT = 0xF0
+};
+
+/* In MOBY_FROM_SEQUENCE: it blends from a kept pose, MOBY_FROM_KEYFRAME its number. */
+#define FROM_POSE 0xFFu
+
+/* A particle of these types calls the function its word names (particle_update_via_callback). */
+#define PARTICLE_CALLBACK_A 0x55
+#define PARTICLE_CALLBACK_B 0x5D
+#define PARTICLE_FUNCTION 0x3Cu
+/* The particle that changes by keys (a thruster's exhaust), and where it names them: {its colours,
+ * its sizes, its times, the last key (s16)}, KEYS_SIZE bytes in all. */
+#define PARTICLE_KEYFRAMES 0x56
+#define PARTICLE_KEYS 0x30u
+#define KEYS_SIZE 24u
+#define KEYS_LAST 12u
+
+#define STATE_DEAD 0x80u       /* and over: a dead or free moby */
+#define NOT_RECORDED 0x80u     /* in MOBY_MISSION_PART: its death is no part of the save */
+#define MODE_ENEMY 0x20u       /* what every placed enemy has (measured) */
+#define MODE_NO_UPDATE 0x2u    /* the game does not run its update (func_L01_0045E5C0) */
+#define MODE_STILL 0x40u       /* nor its animation */
+#define RANGE_IN_ARENA 0x60u   /* the least update and draw distance: an arena is wider than 64 */
+
+/* A class's data: its sounds, its scale and its mode bits. */
+enum {
+    CLASS_SOUNDS = 0x0D,
+    CLASS_SCALE = 0x24,
+    CLASS_SOUND_TABLE = 0x28,
+    CLASS_MODE = 0x44,
+    CLASS_TARGET = 0x46 /* how it is aimed at (moby_fade_effect_update sets a look's) */
+};
+
+#define SOUND_ROW 0x20u
+#define SOUND_NUMBER 0x1Au /* in a row: the sound's number in the level's bank, -1 none */
+
+/* A placed moby's words in the gameplay file (seen in game code: func_L01_00428098). */
+enum {
+    PLACED_SIZE = 0,
+    PLACED_OCLASS = 10,
+    PLACED_SCALE = 11,
+    PLACED_DRAW = 12,
+    PLACED_UPDATE = 13,
+    PLACED_SETTINGS = 26,
+    PLACED_MODE = 28,
+    PLACED_WORDS = 34
+};
+
+/* The gameplay file's header words: its mobys, the links from a moby's settings to other mobys, the
+ * settings' (offset, size) table, the settings, and the pointers inside them. */
+enum {
+    FILE_MOBYS = 0x4C,
+    FILE_LINKS = 0x58,
+    FILE_SETTINGS_TABLE = 0x5C,
+    FILE_SETTINGS = 0x60,
+    FILE_POINTERS = 0x64
+};
+
+/* The core index's words: the count and offset of a class table's rows, and other blocks. */
+#define INDEX_MOBYS 0x18u
+#define INDEX_MOBY_ROW 32u
+
+/* The engine's tables, at Veldin's addresses (OPENRAC_LDATA). */
+#define L1_CLASS_COUNT 0x001E0000u       /* the classes with data */
+#define L1_MODELLESS_COUNT 0x001E0004u   /* the classes with none */
+#define L1_CLASS_DATA 0x001FD180u        /* by slot: the class's data */
+#define L1_CLASS_UPDATES 0x001FD540u     /* its update */
+#define L1_CLASS_INTERFACES 0x001FD900u  /* its interface's row (a byte) */
+#define L1_CLASS_BY_SLOT 0x001FD9F0u     /* its number (s16) */
+#define L1_SLOT_BY_CLASS 0x001FDBD0u     /* by class number: its slot (a byte) */
+#define L1_MODELLESS_UPDATES 0x001FFBD0u /* the same for the classes with none */
+#define L1_MODELLESS_INTERFACES 0x001FFDD0u
+#define L1_TEXTURE_PLACES 0x00200670u    /* by slot */
+#define L1_TEMPORARY_CLASSES 0x0021F5E0u /* the count of classes on top of the level's own */
+#define L1_MOBYS 0x001E001Cu             /* the moby table: its start and its end */
+#define L1_MOBYS_END 0x001E0024u
+#define L1_DAMAGE_QUEUE 0x001EEC80u
+/* The layers of the mobys' animation (0x400 bytes), and right after them the 16 poses kept while a
+ * moby blends from one that is no keyframe (0x800 bytes each), and a vector of each. */
+#define L1_ANIMATION_LAYERS 0x001F4740u
+#define L1_POSES 0x001F4B40u
+#define POSES 16u
+#define POSE_SIZE 0x800u
+/* The arcs of lightning between a wreck's pieces (func_L01_003D4C08): the style they name in their
+ * variables, a table of the program that made them. */
+#define L1_ARC_STYLE 0x001DF3C0u
+#define ARC_CLASS 7142
+#define ARC_STYLE 672u
+/* enemy_find_target's side when an enemy asks: the hero and who fights beside the hero. */
+#define ENEMIES_LOOK_FOR 1
+#define L1_POSE_OWNERS 0x001DFF80u /* by pose: the moby that blends from it; then a word more each */
+#define L1_DEATH_COUNT 0x001E1740u /* the dying mobys, and their list */
+#define L1_DEATHS 0x00271B40u
+/* The grid of the mobys that can be touched: 64 x 64 cells, their lists and the map of free blocks
+ * (ball_damage, moby_update_bounds). */
+#define L1_MOBY_GRID 0x00201D60u
+#define MOBY_GRID_SIZE 0x1C0C0u
+#define L1_GROUPS 0x0021DE20u
+#define L1_GROUP_LISTS 0x0021E260u
+#define L1_TARGETS 0x0021E860u
+#define L1_GROUP_COUNT 0x001E0058u
+#define L1_CUBOIDS 0x001E0100u
+#define L1_CUBOID_COUNT 0x001E0104u
+#define L1_SPHERES 0x001E0124u
+#define L1_SPHERE_COUNT 0x001E0128u
+#define L1_CYLINDERS 0x001E012Cu
+#define L1_CYLINDER_COUNT 0x001E0130u
+#define L1_PATH_COUNT 0x001E0134u
+#define L1_PATHS 0x0021F6C0u
+#define L1_ZONES 0x001DFC4Cu
+#define GROUPS 272u
+#define PATHS 254u
+#define DEATHS 64u
+#define DEATH_SIZE 0x20u
+#define DEATH_DONE 0x10u /* in a row: the function called when the moby has faded */
+/* A carried run reaches this far past an address the code forms (guest.cpp). */
+#define RUN_WORDS 64u
+/* The code of every level's program. */
+#define PROGRAM_LOW 0x001D5680u
+#define PROGRAM_HIGH 0x00700000u
+
+/* Each story level's class table (rows {class, update, interface}, ended by -1) and its interfaces
+ * (nine words each), read from its own copy of moby_class_set_update (Veldin's func_L01_0045E338). */
+static const struct {
+    int8_t level;
+    gaddr classes, interfaces;
+} k_levels[] = {
+    {1, 0x002F6800u, 0x002F7334u},
+    {2, 0x002F4280u, 0x002F4CC4u},
+    {3, 0x002F5D00u, 0x002F6A80u},
+    {4, 0x002F7080u, 0x002F7CB0u},
+    {5, 0x002F9200u, 0x002F9E78u},
+    {6, 0x002F4900u, 0x002F5464u},
+    {7, 0x002F8680u, 0x002F91CCu},
+    {8, 0x002F5F80u, 0x002F6A3Cu},
+    {9, 0x002F7080u, 0x002F7C74u},
+    {10, 0x002F4900u, 0x002F53C8u},
+    {11, 0x002F9680u, 0x002FA0ACu},
+    {12, 0x002F6800u, 0x002F72BCu},
+    {13, 0x002F5000u, 0x002F5AA4u},
+    {14, 0x002F8500u, 0x002F8FE0u},
+    {16, 0x00302200u, 0x00302E3Cu},
+    {17, 0x002FE100u, 0x002FEA84u},
+    {18, 0x002F7080u, 0x002F7BB4u},
+    {19, 0x002F9080u, 0x002F9C98u},
+    {20, 0x00300480u, 0x00300FF0u},
+    {21, 0x002FF280u, 0x002FFC1Cu},
+    {22, 0x002F8280u, 0x002F8E44u},
+    {23, 0x002F7800u, 0x002F82C8u},
+    {24, 0x002F4680u, 0x002F519Cu},
+    {26, 0x002F6680u, 0x002F7130u},
+    {27, 0x002F8F80u, 0x002F9904u},
+    {28, 0x002F3A00u, 0x002F4324u},
+    {29, 0x002F6980u, 0x002F7454u},
+    {30, 0x002F5180u, 0x002F5ABCu},
+    {31, 0x002F6900u, 0x002F7260u},
+    {32, 0x002F7180u, 0x002F7B1Cu},
+    {33, 0x002F6680u, 0x002F6FECu},
+    {34, 0x002F6E00u, 0x002F77C0u},
+    {35, 0x002F6F00u, 0x002F786Cu},
+    {36, 0x002F7080u, 0x002F7A34u},
+};
+
+#define INTERFACE_SIZE 36u
+#define INTERFACE_LOOKUP 24u /* the only entry the engine calls (func_L01_0043B568) */
+
+/* A level's classes and placed mobys, read once: `index` and `gameplay` as the disc has them, and
+ * the block of each class's data (`offset` in the core data). */
+typedef struct {
+    int tried;
+    uint8_t* index;
+    size_t index_size;
+    uint8_t* gameplay;
+    size_t gameplay_size;
+    uint32_t classes;    /* rows in the class table */
+    uint8_t** data;      /* by row: the class's block, NULL for none */
+    uint32_t* data_size; /* by row */
+} LevelClasses;
+
+/* An imported class, as one level has it: its update and its settings are that level's. One asked
+ * for from two levels is two of these, which share the class's slot and its data. `native`: the
+ * loaded level has it with its own update, and only its settings are another's. */
+typedef struct {
+    int oclass, level;
+    int native, modelless;
+    uint32_t slot;
+    gaddr update;        /* in its level's program, 0 for none */
+    uint8_t interface;   /* its row in its level's program */
+    int said;
+    /* Its settings, from its placed moby: `row` that moby's words, NULL when none is placed. */
+    const uint8_t* row;
+    uint32_t settings_at, settings_size;
+    int settings; /* its settings' number, -1 for none */
+} Foreign;
+
+/* A function of level `level`'s program left for later. */
+typedef struct {
+    int level;
+    gaddr function;
+} Later;
+
+/* All of it is the game thread's. The levels' data is kept from the first ask on; the rest is of
+ * the program loaded (`loads`). */
+static LevelClasses s_levels[LEVELS];
+static Foreign s_foreign[FOREIGN_MAX];
+static int s_foreign_count;
+static Later s_later[LATER_MAX];
+static int s_later_count;
+static uint32_t s_loads;
+static gaddr s_blobs_end = BLOBS;
+/* By place in the moby table: 1 + the level whose code made the moby, or whose class it is, 0 for
+ * the loaded level's own (moby_init). A place past the end has the class's first level. */
+static uint8_t s_moby_level[MOBYS_NOTED];
+/* The moby whose settings are in each place, 0 for a free one. */
+static gaddr s_settings_moby[SETTINGS_SLOTS];
+/* And the class whose model a mod gave it for good, 0 when its own update chooses. */
+static int s_settings_look[SETTINGS_SLOTS];
+/* And whether a mod made it look for the hero (OPENRAC_SPAWN_FROM_HOSTILE). */
+static uint8_t s_settings_hostile[SETTINGS_SLOTS];
+static uint64_t s_entered_before; /* the levels whose program this one has entered */
+/* The level whose code runs now, -1 for the loaded one's own, and the mobys made meanwhile. */
+static int s_running = -1;
+static gaddr s_made[256];
+static int s_made_count;
+/* The arcs of lightning made while it is in, whose style is given back after it. */
+static gaddr s_arcs[16];
+static int s_arc_count;
+/* The particles made meanwhile that call a function, or name keys. */
+static gaddr s_particles[256];
+static int s_particle_count;
+/* The keys of such particles, each copied from its level's program once and for all. */
+static struct {
+    int level;
+    gaddr from, copy;
+} s_keys[32];
+static int s_keys_count;
+/* How far across the arena is: as far as an imported class sees. */
+static float s_sight;
+/* An interface row of the loaded level with no lookup (plain_interface). */
+static uint8_t s_plain_interface;
+
+/* The most classes of a level's program (the largest table has some 260). */
+#define CLASSES_MAX 512
+
+/* The interface rows of a level's program, by class, and one with no lookup. */
+typedef struct {
+    int tried, count;
+    int16_t oclass[CLASSES_MAX];
+    uint8_t interface[CLASSES_MAX];
+    uint8_t plain;
+} InterfaceRows;
+
+static InterfaceRows s_interface_rows[LEVELS];
+/* The loaded level's interface rows by slot, both tables, while a foreign program runs. */
+static uint8_t s_loaded_interfaces[CLASS_SLOTS + MODELLESS_SLOTS];
+
+/* As many calls as one swap runs. */
+#define CALLS_MAX 64
+
+/* The mobys whose update ran with an earlier one's this frame, until the game comes to them: the
+ * update each has, and whether the game animates it. */
+static struct {
+    gaddr moby, update;
+    int animated;
+} s_done[CALLS_MAX];
+static int s_done_count;
+
+/* Returns level `level`'s row of k_levels, or -1. */
+static int level_row(int level) {
+    for (size_t i = 0; i < sizeof k_levels / sizeof k_levels[0]; ++i) {
+        /* The level's row. */
+        if (k_levels[i].level == level) {
+            return (int)i;
+        }
+    }
+
+    return -1;
+}
+
+/* Returns the word at `at` of `bytes`, 0 past its end. */
+static uint32_t word_of(const uint8_t* bytes, size_t size, size_t at) {
+    uint32_t value = 0;
+
+    /* A word past the end reads as 0. */
+    if (size >= 4 && at <= size - 4) {
+        memcpy(&value, bytes + at, 4);
+    }
+
+    return value;
+}
+
+/* Says `text` about class `f` once. */
+static void say(Foreign* f, const char* text) {
+    char message[200];
+
+    /* Each class says its first run or failure once. */
+    if (f->said) {
+        return;
+    }
+
+    f->said = 1;
+    snprintf(message, sizeof message, "moby class %d of level %d %s", f->oclass, f->level, text);
+    openrac_game_warn(message);
+}
+
+/* ---- A level's classes, from the disc ---- */
+
+/* A copy of a part of a level. */
+typedef struct {
+    uint8_t* bytes;
+    size_t size;
+} Part;
+
+/* openrac_game_level_part's `take`: keeps a copy. */
+static void keep_part(void* user, const uint8_t* bytes, size_t size) {
+    Part* part = user;
+
+    part->bytes = malloc(size);
+
+    /* No memory: the part stays empty. */
+    if (part->bytes != NULL) {
+        memcpy(part->bytes, bytes, size);
+        part->size = size;
+    }
+}
+
+/* Returns the end of the core data's block at `start`: the nearest block after it, of those the
+ * index names (extractor/level.py, core_boundaries). */
+static uint32_t block_end(const uint8_t* index, size_t size, uint32_t start, uint32_t end) {
+    /* The blocks named by a word of the index, and by the first word of each row of a table
+     * {the table's count, a row's size}. The gadgets' table (0x80) names no blocks of this one. */
+    static const uint8_t k_words[] = {0x08, 0x0C, 0x10, 0x14, 0x60, 0xB4};
+    static const uint8_t k_tables[][2] = {{0x18, 32}, {0x20, 32}, {0x28, 48}};
+
+    for (size_t i = 0; i < sizeof k_words; ++i) {
+        const uint32_t at = word_of(index, size, k_words[i]);
+
+        end = at > start && at < end ? at : end;
+    }
+
+    /* The class tables. */
+    for (size_t t = 0; t < sizeof k_tables / sizeof k_tables[0]; ++t) {
+        const uint32_t count = word_of(index, size, k_tables[t][0]);
+        const uint32_t rows = word_of(index, size, k_tables[t][0] + 4u);
+
+        /* Each row's block. */
+        for (uint32_t k = 0; k < count && k < 0x1000u; ++k) {
+            const uint32_t at = word_of(index, size, rows + (size_t)k * k_tables[t][1]);
+
+            end = at > start && at < end ? at : end;
+        }
+    }
+
+    const uint32_t sequences = word_of(index, size, 0x78);
+
+    /* The hero's sequences. */
+    for (uint32_t k = 0; sequences != 0 && k < 256u; ++k) {
+        const uint32_t at = word_of(index, size, sequences + k * 4u);
+
+        end = at > start && at < end ? at : end;
+    }
+
+    return end;
+}
+
+/* openrac_game_level_part's `take` for the core data: keeps each class's block. */
+static void keep_classes(void* user, const uint8_t* bytes, size_t size) {
+    LevelClasses* level = user;
+    const uint32_t rows = word_of(level->index, level->index_size, INDEX_MOBYS + 4u);
+
+    level->data = calloc(level->classes, sizeof *level->data);
+    level->data_size = calloc(level->classes, sizeof *level->data_size);
+
+    /* No memory for the lists. */
+    if (level->data == NULL || level->data_size == NULL) {
+        return;
+    }
+
+    /* Each class of the level's core. */
+    for (uint32_t k = 0; k < level->classes; ++k) {
+        const uint32_t at =
+            word_of(level->index, level->index_size, rows + (size_t)k * INDEX_MOBY_ROW);
+
+        /* A class with no data, or a block outside the core data. */
+        if (at == 0 || at >= size) {
+            continue;
+        }
+
+        const uint32_t end = block_end(level->index, level->index_size, at, (uint32_t)size);
+
+        level->data[k] = malloc(end - at);
+
+        /* No memory: the class reads as one with no data. */
+        if (level->data[k] != NULL) {
+            memcpy(level->data[k], bytes + at, end - at);
+            level->data_size[k] = end - at;
+        }
+    }
+}
+
+/* Returns level `level`'s classes, read from the disc the first time they are asked for; NULL when
+ * the disc cannot give them. */
+static const LevelClasses* level_classes(int level) {
+    /* Not a level. */
+    if (level < 0 || level >= LEVELS) {
+        return NULL;
+    }
+
+    LevelClasses* l = &s_levels[level];
+
+    /* Tried once: a level that cannot be read is not tried again. */
+    if (!l->tried) {
+        l->tried = 1;
+        Part index = {0}, gameplay = {0};
+
+        /* The index and the gameplay file, then the core data by the index. */
+        if (openrac_game_level_part(level, OPENRAC_LEVEL_PART_CORE_INDEX, keep_part, &index)
+            && openrac_game_level_part(level, OPENRAC_LEVEL_PART_GAMEPLAY, keep_part, &gameplay)
+            && index.bytes != NULL && gameplay.bytes != NULL) {
+            l->index = index.bytes;
+            l->index_size = index.size;
+            l->gameplay = gameplay.bytes;
+            l->gameplay_size = gameplay.size;
+            l->classes = word_of(index.bytes, index.size, INDEX_MOBYS);
+            l->classes = l->classes < 0x1000u ? l->classes : 0;
+            openrac_game_level_part(level, OPENRAC_LEVEL_PART_CORE_DATA, keep_classes, l);
+        } else {
+            free(index.bytes);
+            free(gameplay.bytes);
+        }
+    }
+
+    return l->data != NULL && l->data_size != NULL ? l : NULL;
+}
+
+/* Returns the row of class `oclass` in level `l`'s class table, or -1. */
+static int class_row(const LevelClasses* l, int oclass) {
+    const uint32_t rows = word_of(l->index, l->index_size, INDEX_MOBYS + 4u);
+
+    for (uint32_t k = 0; k < l->classes; ++k) {
+        /* The row's second word is the class. */
+        if ((int)word_of(l->index, l->index_size, rows + (size_t)k * INDEX_MOBY_ROW + 4u)
+            == oclass) {
+            return (int)k;
+        }
+    }
+
+    return -1;
+}
+
+/* Returns how many of the (settings, offset) pairs of the gameplay file's part `part` are of the
+ * settings numbered `settings`; with `out`, also writes at most `max` of their offsets. */
+static uint32_t
+settings_pairs(const LevelClasses* l, uint32_t part, int settings, uint32_t* out, uint32_t max) {
+    const uint32_t first = word_of(l->gameplay, l->gameplay_size, part);
+    uint32_t n = 0;
+
+    /* The pairs end at a negative one; a file with no such part has none. */
+    for (size_t at = first; first != 0 && at + 8 <= l->gameplay_size; at += 8) {
+        const int number = (int)word_of(l->gameplay, l->gameplay_size, at);
+
+        /* The end. */
+        if (number < 0) {
+            break;
+        }
+
+        /* A pair of another moby's settings. */
+        if (number != settings) {
+            continue;
+        }
+
+        /* Counted, and written while there is room. */
+        if (out != NULL && n < max) {
+            out[n] = word_of(l->gameplay, l->gameplay_size, at + 4);
+        }
+
+        ++n;
+    }
+
+    return n;
+}
+
+/* Finds class `f`'s settings: the placed moby of the class that names the fewest other mobys. */
+static void find_settings(Foreign* f, const LevelClasses* l) {
+    const uint8_t* g = l->gameplay;
+    const size_t size = l->gameplay_size;
+    size_t at = word_of(g, size, FILE_MOBYS);
+    const uint32_t count = at != 0 ? word_of(g, size, at) : 0;
+    uint32_t fewest = UINT32_MAX;
+
+    f->row = NULL;
+    f->settings = -1;
+    at += 16;
+
+    /* Each placed moby. */
+    for (uint32_t k = 0; k < count && at + PLACED_WORDS * 4u <= size && fewest > 0; ++k) {
+        const uint32_t bytes = word_of(g, size, at) & ~3u;
+
+        /* A record of no size ends the walk. */
+        if (bytes < PLACED_WORDS * 4u) {
+            break;
+        }
+
+        /* One of the class. */
+        if ((int)word_of(g, size, at + PLACED_OCLASS * 4u) == f->oclass) {
+            const int settings = (int)word_of(g, size, at + PLACED_SETTINGS * 4u);
+            const uint32_t links =
+                settings >= 0 ? settings_pairs(l, FILE_LINKS, settings, NULL, 0) : 0;
+
+            /* The first, or one that names fewer. */
+            if (links < fewest) {
+                fewest = links;
+                f->row = g + at;
+                f->settings = settings;
+            }
+        }
+
+        at += bytes;
+    }
+
+    /* A class with no settings, or none placed. */
+    if (f->settings < 0) {
+        return;
+    }
+
+    const size_t table = word_of(g, size, FILE_SETTINGS_TABLE) + (size_t)f->settings * 8u;
+
+    f->settings_at = word_of(g, size, table);
+    f->settings_size = word_of(g, size, table + 4);
+
+    /* A block outside the file, or bigger than its place in the port's memory. */
+    if (f->settings_size > SETTINGS_SIZE
+        || (size_t)word_of(g, size, FILE_SETTINGS) + f->settings_at + f->settings_size > size) {
+        f->settings = -1;
+    }
+}
+
+/* ---- The arena: the level's places, as a foreign class sees them ---- */
+
+/* A box, sphere or cylinder (0x80 bytes): its matrix with its centre in the last row, the matrix's
+ * inverse and its angles. */
+typedef struct {
+    float matrix[4][4];
+    float inverse[3][4];
+    float angles[4];
+} Volume;
+
+/* A path: its points, each with a fourth number of -1 as the disc's have. */
+typedef struct {
+    int32_t count, pad[3];
+    float points[8][4];
+} Ring;
+
+/* A zone: a sphere round it, then the lists of the paths, boxes, spheres and cylinders it is made
+ * of. */
+typedef struct {
+    float bounds[4];
+    int16_t paths, boxes, spheres, cylinders;
+    int32_t pad;
+    uint32_t path_list, box_list, sphere_list, cylinder_list;
+    int32_t end;
+} Zone;
+
+#define VOLUMES 512u /* the most a level has is 311 (measured) */
+#define RINGS 16u
+#define ZONES 128u
+#define ZONE_BOXES 4u
+/* Room before the volumes: a class with no volume reads the one before the first. */
+#define VOLUMES_LEAD 8u
+
+/* The arena in the port's memory. */
+typedef struct {
+    Volume lead[VOLUMES_LEAD];
+    Volume volumes[VOLUMES];
+    Ring rings[RINGS];
+    int32_t zone_count, zone_pad[7];
+    Zone zones[ZONES];
+    int32_t numbers[ZONES * ZONE_BOXES]; /* the zones' lists: the volumes and paths by number */
+} Arena;
+
+#define ARENA_AT(member) (ARENA + (gaddr)offsetof(Arena, member))
+
+/* The unit circle's points the rings and the volumes' centres go round, in eighths. */
+static const float k_circle[8][2] = {
+    {1.0f, 0.0f},
+    {0.7071068f, 0.7071068f},
+    {0.0f, 1.0f},
+    {-0.7071068f, 0.7071068f},
+    {-1.0f, 0.0f},
+    {-0.7071068f, -0.7071068f},
+    {0.0f, -1.0f},
+    {0.7071068f, -0.7071068f},
+};
+
+/* Writes one volume at `v`: `turn` picks where its centre lies. Every volume holds the whole
+ * arena, so what waits for the hero to enter one is awake; their centres go round it, so what walks
+ * to one of several spreads out. */
+static void make_volume(Volume* v, const float centre[3], const float extent[3], uint32_t turn) {
+    static const float k_out[4] = {0.0f, 0.35f, 0.6f, 0.8f};
+    const float out = k_out[turn / 8u % 4u];
+
+    memset(v, 0, sizeof *v);
+
+    /* The three axes: twice the arena's size, past its far side from any centre. */
+    for (unsigned i = 0; i < 3; ++i) {
+        const float half = extent[i] * 2.0f;
+        const float off = i < 2 ? k_circle[turn % 8u][i] * out * extent[i] : 0.0f;
+
+        v->matrix[i][i] = half;
+        v->inverse[i][i] = 1.0f / half;
+        v->matrix[3][i] = centre[i] + off;
+    }
+
+    v->matrix[3][3] = 0.01f; /* as the disc's have */
+}
+
+/* Builds the arena round `centre`, `extent` to each side. */
+static void build_arena(const float centre[3], const float extent[3]) {
+    Arena* a = (Arena*)G(ARENA);
+    float radius = 0;
+
+    memset(a, 0, sizeof *a);
+
+    /* The lead's volumes and the numbered ones. */
+    for (uint32_t i = 0; i < VOLUMES_LEAD + VOLUMES; ++i) {
+        make_volume(&a->lead[i], centre, extent, i);
+    }
+
+    /* The rings, each a little wider and turned from the last. */
+    for (uint32_t r = 0; r < RINGS; ++r) {
+        const float out = 0.3f + 0.5f * (float)(r % 4u) / 3.0f;
+
+        a->rings[r].count = 8;
+
+        /* Each point of the ring. */
+        for (uint32_t p = 0; p < 8; ++p) {
+            const float* on = k_circle[(p + r) % 8u];
+
+            a->rings[r].points[p][0] = centre[0] + on[0] * out * extent[0];
+            a->rings[r].points[p][1] = centre[1] + on[1] * out * extent[1];
+            a->rings[r].points[p][2] = centre[2];
+            a->rings[r].points[p][3] = -1.0f;
+        }
+    }
+
+    /* A sphere that holds the box: the sum of its sides is over its diagonal. */
+    for (unsigned i = 0; i < 3; ++i) {
+        radius += extent[i] * 2.0f;
+    }
+
+    s_sight = radius;
+    a->zone_count = (int32_t)ZONES;
+
+    /* The zones, each of its own boxes and one path. */
+    for (uint32_t z = 0; z < ZONES; ++z) {
+        Zone* zone = &a->zones[z];
+
+        memcpy(zone->bounds, centre, 3 * sizeof(float));
+        zone->bounds[3] = radius;
+        zone->boxes = (int16_t)ZONE_BOXES;
+        zone->paths = 1;
+        zone->path_list = ARENA_AT(numbers) + z * ZONE_BOXES * 4u;
+        zone->box_list = zone->path_list;
+        zone->sphere_list = zone->path_list;
+        zone->cylinder_list = zone->path_list;
+    }
+
+    /* The lists: the numbers in order (a path's is taken modulo the rings, set_places). */
+    for (uint32_t i = 0; i < ZONES * ZONE_BOXES; ++i) {
+        a->numbers[i] = (int32_t)(i % PATHS);
+    }
+}
+
+/* In the foreign program just entered: the arena in place of the loaded level's places, and none of
+ * its groups (a foreign class's group numbers are its own level's). `first`: the program was never
+ * entered before, and all of the tables are written; after that only what each call carries in. */
+static void set_places(int first) {
+    static const struct {
+        gaddr global;
+        uint32_t value;
+    } k_places[] = {
+        {L1_CUBOIDS, ARENA_AT(volumes)},   {L1_CUBOID_COUNT, VOLUMES},
+        {L1_SPHERES, ARENA_AT(volumes)},   {L1_SPHERE_COUNT, VOLUMES},
+        {L1_CYLINDERS, ARENA_AT(volumes)}, {L1_CYLINDER_COUNT, VOLUMES},
+        {L1_PATH_COUNT, PATHS},            {L1_ZONES, ARENA_AT(zone_count)},
+    };
+    const gaddr groups = OPENRAC_LDATA(1, L1_GROUPS), paths = OPENRAC_LDATA(1, L1_PATHS);
+
+    /* The tables' addresses and counts. */
+    for (size_t i = 0; i < sizeof k_places / sizeof k_places[0]; ++i) {
+        openrac_guest_foreign_set(OPENRAC_LDATA(1, k_places[i].global), k_places[i].value);
+    }
+
+    /* The whole tables stay in the foreign program from call to call, but for their first words. */
+    for (uint32_t i = RUN_WORDS; first && i < GROUPS; ++i) {
+        GREF(uint32_t, groups + i * 4u) = 0;
+    }
+
+    for (uint32_t i = RUN_WORDS; first && i < PATHS; ++i) {
+        GREF(uint32_t, paths + i * 4u) = ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring);
+    }
+
+    /* The first words are carried in at each call. */
+    for (uint32_t i = 0; i < RUN_WORDS; ++i) {
+        openrac_guest_foreign_set(groups + i * 4u, 0);
+        openrac_guest_foreign_set(
+            paths + i * 4u, ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring)
+        );
+    }
+}
+
+/* ---- Functions left for later ---- */
+
+static void run_later(int k, gaddr argument);
+
+/* The stand-in of s_later[k], `k` two octal digits. */
+#define LATER(k)                                                                                   \
+    static void later_##k(gaddr argument) {                                                        \
+        run_later(0##k, argument);                                                                 \
+    }
+#define LATER_ROW(k)                                                                               \
+    LATER(k##0)                                                                                    \
+    LATER(k##1)                                                                                    \
+    LATER(k##2)                                                                                    \
+    LATER(k##3)                                                                                    \
+    LATER(k##4)                                                                                    \
+    LATER(k##5)                                                                                    \
+    LATER(k##6)                                                                                    \
+    LATER(k##7)
+LATER_ROW(0)
+LATER_ROW(1)
+LATER_ROW(2)
+LATER_ROW(3)
+LATER_ROW(4)
+LATER_ROW(5)
+LATER_ROW(6)
+LATER_ROW(7)
+
+/* Registers the stand-ins with the guest (at the end of the file). */
+static void register_stand_ins(void);
+
+/* Returns the stand-in of `function` of level `level`'s program, 0 when there are no more. */
+static gaddr stand_in(int level, gaddr function) {
+    /* One stand-in a function. */
+    for (int k = 0; k < s_later_count; ++k) {
+        /* The same function, left before. */
+        if (s_later[k].level == level && s_later[k].function == function) {
+            return LATER_BASE + (gaddr)k * 16u;
+        }
+    }
+
+    /* No room: said once, and the function is dropped. */
+    if (s_later_count == LATER_MAX) {
+        static int said;
+
+        /* The first one dropped. */
+        if (!said) {
+            said = 1;
+            openrac_game_warn("imported moby classes left more functions for later than there is room for");
+        }
+
+        return 0;
+    }
+
+    s_later[s_later_count] = (Later){level, function};
+    return LATER_BASE + (gaddr)s_later_count++ * 16u;
+}
+
+/* Returns what the loaded program can call for the foreign level's function `function`: its own
+ * copy's address (carried over as it leaves), or a stand-in's. */
+static gaddr callable(gaddr function) {
+    /* Not code of a program, or the loaded level has it too. */
+    if (function < PROGRAM_LOW || function >= PROGRAM_HIGH
+        || openrac_guest_foreign_code(function) != 0) {
+        return function;
+    }
+
+    return stand_in(s_running, function);
+}
+
+/* The lists of functions the engine calls as it draws the frame (func_L01_004048D0 and the rest):
+ * each {its count, its functions, their arguments, how many it holds}. */
+static const struct {
+    gaddr count, functions, arguments;
+    uint32_t room;
+} k_draw_lists[] = {
+    {0x001DF988u, 0x001E8480u, 0x001E8580u, 64},
+    {0x001DF98Cu, 0x001E8680u, 0x001E8780u, 64},
+    {0x001DF990u, 0x001E8880u, 0x001E8980u, 64},
+    {0x001DF994u, 0x001E8A80u, 0x001E8B80u, 64},
+    {0x001DF9B8u, 0x001DF998u, 0x001DF9A8u, 4},
+};
+#define DRAW_LISTS (sizeof k_draw_lists / sizeof k_draw_lists[0])
+
+/* Reads the counts of the draw lists of the program running into `counts`. */
+static void read_draw_counts(uint32_t counts[DRAW_LISTS]) {
+    for (size_t i = 0; i < DRAW_LISTS; ++i) {
+        counts[i] = GREF(uint32_t, OPENRAC_LDATA(1, k_draw_lists[i].count));
+    }
+}
+
+/* Before the foreign program leaves: each function of a program that it added to a draw list since
+ * `before` gives way to its stand-in, the engine's own too: what it draws may name the foreign
+ * program's tables (an arc's shape), which only that program has. */
+static void leave_draws(const uint32_t before[DRAW_LISTS]) {
+    for (size_t i = 0; i < DRAW_LISTS; ++i) {
+        const uint32_t now = GREF(uint32_t, OPENRAC_LDATA(1, k_draw_lists[i].count));
+        const gaddr functions = OPENRAC_LDATA(1, k_draw_lists[i].functions);
+
+        /* Each function added. */
+        for (uint32_t k = before[i]; k < now && k < k_draw_lists[i].room; ++k) {
+            const gaddr function = GREF(uint32_t, functions + k * 4u);
+
+            /* Code of the program: with no stand-in left, the loaded level's copy will do. */
+            if (function >= PROGRAM_LOW && function < PROGRAM_HIGH) {
+                const gaddr later = stand_in(s_running, function);
+
+                GREF(uint32_t, functions + k * 4u) = later != 0 ? later : callable(function);
+            }
+        }
+    }
+}
+
+/* Before the foreign program leaves: each dying moby it added to the list since there were `before`
+ * goes to a function the loaded program can call when it has faded (death_list_add's on_done). */
+static void leave_deaths(uint32_t before) {
+    const uint32_t now = GREF(uint32_t, OPENRAC_LDATA(1, L1_DEATH_COUNT));
+
+    for (uint32_t k = before; k < now && k < DEATHS; ++k) {
+        const gaddr done = OPENRAC_LDATA(1, L1_DEATHS) + k * DEATH_SIZE + DEATH_DONE;
+
+        const gaddr function = GREF(uint32_t, done);
+        const gaddr copy = openrac_guest_foreign_code(function);
+
+        /* The list is carried as it is: the loaded level's own address is written here. */
+        GREF(uint32_t, done) = copy != 0 ? copy : callable(function);
+    }
+}
+
+/* Before the foreign program leaves: a moby whose update the foreign code set by hand calls the
+ * loaded level's copy of it, or its stand-in. Moby memory is not carried over, so the copy's
+ * address is written here. */
+static void leave_update(gaddr moby) {
+    const gaddr update = GREF(uint32_t, moby + MOBY_UPDATE);
+
+    /* The class's own (the loaded level's, or FOREIGN_UPDATE), as moby_init gave it. */
+    if (update < PROGRAM_LOW || update >= PROGRAM_HIGH) {
+        return;
+    }
+
+    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
+    const uint32_t slot =
+        GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + ((gaddr)oclass & (CLASS_NUMBERS - 1u)));
+
+    /* As moby_init gave it. */
+    if (slot < CLASS_SLOTS
+        && (update == GREF(uint32_t, OPENRAC_LDATA(1, L1_CLASS_UPDATES) + slot * 4u)
+            || (slot < MODELLESS_SLOTS
+                && update == GREF(uint32_t, OPENRAC_LDATA(1, L1_MODELLESS_UPDATES) + slot * 4u)))) {
+        return;
+    }
+
+    const gaddr copy = openrac_guest_foreign_code(update);
+
+    GREF(uint32_t, moby + MOBY_UPDATE) = copy != 0 ? copy : stand_in(s_running, update);
+}
+
+/* Returns a copy of the particle keys at `from` of the program running, in the port's memory; 0 when
+ * they are none that can be copied. */
+static gaddr copied_keys(gaddr from) {
+    static const uint32_t k_sizes[3] = {4, 2, 2}; /* a colour, a size, a time */
+    const int count = GREF(int16_t, from + KEYS_LAST) + 2;
+
+    for (int k = 0; k < s_keys_count; ++k) {
+        /* Copied before. */
+        if (s_keys[k].level == s_running && s_keys[k].from == from) {
+            return s_keys[k].copy;
+        }
+    }
+
+    if (count < 2 || count > 64 || s_keys_count == (int)(sizeof s_keys / sizeof s_keys[0])) {
+        return 0;
+    }
+
+    const gaddr copy = openrac_guest_static(KEYS_SIZE + 8u * (uint32_t)count);
+    gaddr at = copy + KEYS_SIZE;
+
+    memcpy(G(copy), G(from), KEYS_SIZE);
+
+    /* The three lists. */
+    for (unsigned i = 0; i < 3; ++i) {
+        memcpy(G(at), G(GREF(gaddr, from + i * 4u)), k_sizes[i] * (uint32_t)count);
+        GREF(gaddr, copy + i * 4u) = at;
+        at += k_sizes[i] * (uint32_t)count;
+    }
+
+    s_keys[s_keys_count].level = s_running;
+    s_keys[s_keys_count].from = from;
+    s_keys[s_keys_count++].copy = copy;
+    return copy;
+}
+
+/* Before the foreign program leaves: a particle it made that calls a function of its own calls the
+ * loaded level's copy, or its stand-in, and one that names keys of its own names their copy.
+ * Particles are no part of what is carried over. */
+static void leave_particles(void) {
+    for (int k = 0; k < s_particle_count; ++k) {
+        /* Keys. */
+        if (GREF(uint8_t, s_particles[k]) == PARTICLE_KEYFRAMES) {
+            const gaddr keys = GREF(gaddr, s_particles[k] + PARTICLE_KEYS);
+            const gaddr copy = keys >= PROGRAM_LOW && keys < PROGRAM_HIGH ? copied_keys(keys) : keys;
+
+            GREF(gaddr, s_particles[k] + PARTICLE_KEYS) = copy;
+
+            /* No keys to name: it is gone. */
+            if (copy == 0) {
+                func_L01_00461A28(s_particles[k]);
+            }
+
+            continue;
+        }
+
+        const gaddr at = s_particles[k] + PARTICLE_FUNCTION;
+        const gaddr function = GREF(uint32_t, at);
+        const gaddr copy = openrac_guest_foreign_code(function);
+
+        GREF(uint32_t, at) = copy != 0 ? copy : callable(function);
+    }
+}
+
+/* In the program running: each moby that blends from a kept pose names it at this program's address
+ * (the poses are carried over, and each program has them at its own). */
+static void relink_poses(void) {
+    for (uint32_t i = 0; i < POSES; ++i) {
+        const gaddr moby = GREF(uint32_t, OPENRAC_LDATA(1, L1_POSE_OWNERS) + i * 4u);
+
+        /* The pose's moby, still blending from it. */
+        if (moby != 0 && GREF(uint8_t, moby + MOBY_FROM_SEQUENCE) == FROM_POSE
+            && GREF(uint8_t, moby + MOBY_FROM_KEYFRAME) == i) {
+            GREF(uint32_t, moby + MOBY_FROM) = OPENRAC_LDATA(1, L1_POSES) + i * POSE_SIZE;
+        }
+    }
+}
+
+/* Before the foreign program leaves: notes moby `moby` when it is an arc of lightning it made. */
+static void note_arc(gaddr moby) {
+    const gaddr vars = GREF(uint32_t, moby + MOBY_SETTINGS);
+
+    /* Arcs draw by the loaded level's own code. */
+    if (GREF(int16_t, moby + MOBY_OCLASS) == ARC_CLASS && vars != 0
+        && GREF(uint32_t, vars + ARC_STYLE) == OPENRAC_LDATA(1, L1_ARC_STYLE)
+        && s_arc_count < (int)(sizeof s_arcs / sizeof s_arcs[0])) {
+        s_arcs[s_arc_count++] = vars;
+    }
+}
+
+/* In the loaded program again: the arcs noted name its style, not the foreign program's. */
+static void relink_arcs(void) {
+    for (int k = 0; k < s_arc_count; ++k) {
+        GREF(uint32_t, s_arcs[k] + ARC_STYLE) = OPENRAC_LDATA(1, L1_ARC_STYLE);
+    }
+
+    s_arc_count = 0;
+}
+
+/* What the enemies of a level wait for that its program keeps: words set as it is first entered. */
+static const struct {
+    int8_t level;
+    gaddr at;
+    uint32_t value;
+} k_level_words[] = {
+    {20, 0x001DEBECu, 1}, /* final_boss_phase_two_started: Nefarious's soldiers come in then */
+};
+
+/* Returns an interface row of level `level`'s program with no lookup of its own: what the loaded
+ * level's code finds for a class of another's. */
+static uint8_t plain_interface(int level) {
+    const int row = level_row(level);
+
+    for (uint32_t i = 0; row >= 0 && i < 255u; ++i) {
+        const gaddr at = k_levels[row].interfaces + i * INTERFACE_SIZE;
+
+        /* A row with functions but no lookup. */
+        if (openrac_guest_level_word(level, at) != 0
+            && openrac_guest_level_word(level, at + INTERFACE_LOOKUP) == 0) {
+            return (uint8_t)i;
+        }
+    }
+
+    return 0;
+}
+
+/* Reads which interface row each class of level `level` has in that level's program, once. */
+static const InterfaceRows* interface_rows(int level) {
+    InterfaceRows* rows = &s_interface_rows[level];
+    const int row = level_row(level);
+
+    /* Read before, or no level with a program known. */
+    if (rows->tried || row < 0) {
+        return rows;
+    }
+
+    rows->tried = 1;
+    rows->plain = plain_interface(level);
+
+    /* The class table's rows, until -1. */
+    while (rows->count < CLASSES_MAX) {
+        const gaddr at = k_levels[row].classes + (uint32_t)rows->count * 12u;
+        const int32_t oclass = (int32_t)openrac_guest_level_word(level, at);
+
+        /* The table's end. */
+        if (oclass < 0 || (uint32_t)oclass >= CLASS_NUMBERS) {
+            break;
+        }
+
+        const gaddr own = openrac_guest_level_word(level, at + 8u);
+
+        rows->oclass[rows->count] = (int16_t)oclass;
+        rows->interface[rows->count] =
+            (uint8_t)((own - k_levels[row].interfaces) / INTERFACE_SIZE);
+        ++rows->count;
+    }
+
+    return rows;
+}
+
+/* In level `level`'s program, just swapped in: the interface each class slot has. The slots are the
+ * loaded level's and so are the rows they name, which are other rows in this program's table: a
+ * class this level has gets its own, any other one with no lookup. */
+static void enter_interfaces(int level) {
+    const InterfaceRows* rows = interface_rows(level);
+    const gaddr with_data = OPENRAC_LDATA(1, L1_CLASS_INTERFACES);
+    const gaddr modelless = OPENRAC_LDATA(1, L1_MODELLESS_INTERFACES);
+
+    memcpy(s_loaded_interfaces, G(with_data), CLASS_SLOTS);
+    memcpy(s_loaded_interfaces + CLASS_SLOTS, G(modelless), MODELLESS_SLOTS);
+    memset(G(with_data), rows->plain, CLASS_SLOTS);
+    memset(G(modelless), rows->plain, MODELLESS_SLOTS);
+
+    for (int k = 0; k < rows->count; ++k) {
+        const int oclass = rows->oclass[k];
+        const uint32_t slot =
+            GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass);
+
+        /* Not a class loaded now. */
+        if (slot == NO_SLOT) {
+            continue;
+        }
+
+        /* As the engine tells the two tables apart (func_L01_0045E420). */
+        if (slot < CLASS_SLOTS
+            && GREF(int16_t, OPENRAC_LDATA(1, L1_CLASS_BY_SLOT) + slot * 2u) == oclass) {
+            GREF(uint8_t, with_data + slot) = rows->interface[k];
+        } else if (slot < MODELLESS_SLOTS) {
+            GREF(uint8_t, modelless + slot) = rows->interface[k];
+        }
+    }
+}
+
+/* Before that program leaves: the loaded level's rows again. A class imported has one with no
+ * lookup there. */
+static void leave_interfaces(void) {
+    const gaddr with_data = OPENRAC_LDATA(1, L1_CLASS_INTERFACES);
+    const gaddr modelless = OPENRAC_LDATA(1, L1_MODELLESS_INTERFACES);
+
+    memcpy(G(with_data), s_loaded_interfaces, CLASS_SLOTS);
+    memcpy(G(modelless), s_loaded_interfaces + CLASS_SLOTS, MODELLESS_SLOTS);
+
+    for (int k = 0; k < s_foreign_count; ++k) {
+        const Foreign* f = &s_foreign[k];
+
+        /* An imported class, maybe by the calls just made. */
+        if (!f->native) {
+            GREF(uint8_t, (f->modelless ? modelless : with_data) + f->slot) = s_plain_interface;
+        }
+    }
+}
+
+/* A call into a foreign program: a function of it, its argument, and whether that is a moby whose
+ * update it is. */
+typedef struct Call {
+    gaddr function, argument;
+    int moby;
+} Call;
+
+/* Runs one of the calls of a swap, in the foreign program. */
+static void run_call(const Call* call) {
+    s_made_count = 0;
+    s_particle_count = 0;
+
+    /* An update of a moby an earlier one of the swap deleted, or gave another update. */
+    if (call->moby
+        && (GREF(int8_t, call->argument + MOBY_STATE) < 0
+            || GREF(uint32_t, call->argument + MOBY_UPDATE) != FOREIGN_UPDATE)) {
+        return;
+    }
+
+    openrac_guest_call_a0(call->function, call->argument);
+    leave_particles();
+
+    /* The moby itself, and those it made. */
+    if (call->moby) {
+        leave_update(call->argument);
+    }
+
+    for (int k = 0; k < s_made_count; ++k) {
+        leave_update(s_made[k]);
+        note_arc(s_made[k]);
+        /* No placed moby of the loaded level's, whatever number its maker gave it: that is a row of
+         * the level's saved kills, and moby_killed shows the bolts by the loaded program's HUD. */
+        GREF(int16_t, s_made[k] + MOBY_UID) = -1;
+    }
+}
+
+/* Runs `count` calls of level `level`'s program, one after another, and comes back. Returns 0 when
+ * the program cannot be swapped in. */
+static int run_foreign(int level, const Call* calls, int count) {
+    const int loaded = openrac_game_loaded_overlay();
+    const int outer = s_running;
+
+    /* Already in that program (a foreign update that runs another's): as it would there. */
+    if (outer == level) {
+        for (int k = 0; k < count; ++k) {
+            openrac_guest_call_a0(calls[k].function, calls[k].argument);
+        }
+
+        return 1;
+    }
+
+    /* One foreign program at a time: another's function inside it is left out. */
+    if (outer >= 0 || openrac_guest_foreign_enter(level, loaded) != 0) {
+        return 0;
+    }
+
+    openrac_game_restore_overlay(level);
+    s_running = level;
+
+    const int first = ((s_entered_before >> level) & 1u) == 0;
+
+    /* The program's own numbers at 60 Hz, as the loaded one's are (pal60.c). They stay in it. */
+    if (first) {
+        s_entered_before |= (uint64_t)1 << level;
+        rac3_pal60_program(level);
+
+        for (size_t i = 0; i < sizeof k_level_words / sizeof k_level_words[0]; ++i) {
+            /* A word of this level's. */
+            if (k_level_words[i].level == level) {
+                GREF(uint32_t, k_level_words[i].at) = k_level_words[i].value;
+            }
+        }
+    }
+
+    set_places(first);
+    enter_interfaces(level);
+    relink_poses();
+    uint32_t draws[DRAW_LISTS];
+
+    read_draw_counts(draws);
+    const uint32_t deaths = GREF(uint32_t, OPENRAC_LDATA(1, L1_DEATH_COUNT));
+
+    for (int k = 0; k < count; ++k) {
+        run_call(&calls[k]);
+    }
+
+    leave_draws(draws);
+    leave_deaths(deaths);
+    leave_interfaces();
+    openrac_guest_foreign_leave();
+    s_running = -1;
+    openrac_game_restore_overlay(loaded);
+    relink_poses();
+    relink_arcs();
+    return 1;
+}
+
+/* Returns the stand-in at `address`, or NULL when it is none that can run. */
+static const Later* later_at(gaddr address) {
+    const uint32_t k = (address - LATER_BASE) / 16u;
+
+    return address >= LATER_BASE && k < (uint32_t)s_later_count ? &s_later[k] : NULL;
+}
+
+/* Adds to `calls` the draw callbacks that the engine runs next after its stand-in `k` with
+ * `argument`, those of the same level's program, and marks them as run. Returns how many calls
+ * there are, that one the first. */
+static int gather_draws(int k, gaddr argument, Call calls[CALLS_MAX]) {
+    int count = 1;
+
+    for (size_t i = 0; i < DRAW_LISTS; ++i) {
+        const uint32_t held = GREF(uint32_t, OPENRAC_LDATA(1, k_draw_lists[i].count));
+        const uint32_t size = held < k_draw_lists[i].room ? held : k_draw_lists[i].room;
+        const gaddr functions = OPENRAC_LDATA(1, k_draw_lists[i].functions);
+        const gaddr arguments = OPENRAC_LDATA(1, k_draw_lists[i].arguments);
+        uint32_t at = 0;
+
+        /* Its place in the list, when it is the list that runs. */
+        while (at < size
+               && (GREF(uint32_t, functions + at * 4u) != LATER_BASE + (gaddr)k * 16u
+                   || GREF(uint32_t, arguments + at * 4u) != argument)) {
+            ++at;
+        }
+
+        /* Another list's. */
+        if (at == size) {
+            continue;
+        }
+
+        GREF(uint32_t, functions + at * 4u) = DRAW_DONE;
+
+        for (++at; at < size && count < CALLS_MAX; ++at) {
+            const Later* next = later_at(GREF(uint32_t, functions + at * 4u));
+
+            /* The loaded level's own, or another level's. */
+            if (next == NULL || next->level != s_later[k].level) {
+                break;
+            }
+
+            calls[count++] = (Call){next->function, GREF(uint32_t, arguments + at * 4u), 0};
+            GREF(uint32_t, functions + at * 4u) = DRAW_DONE;
+        }
+
+        break;
+    }
+
+    return count;
+}
+
+/* A stand-in's call: its function, in its own level's program. */
+static void run_later(int k, gaddr argument) {
+    Call calls[CALLS_MAX];
+
+    /* A stand-in of a program gone (a level loaded since) runs nothing. */
+    if (k >= s_later_count || s_loads != rac3_program_loads()) {
+        return;
+    }
+
+    calls[0] = (Call){s_later[k].function, argument, 0};
+    run_foreign(s_later[k].level, calls, s_running < 0 ? gather_draws(k, argument, calls) : 1);
+}
+
+/* ---- The classes ---- */
+
+/* Forgets what was imported into the program before the one loaded. */
+static void forget_old_program(void) {
+    /* The same program still runs. */
+    if (s_loads == rac3_program_loads()) {
+        return;
+    }
+
+    s_loads = rac3_program_loads();
+    s_foreign_count = 0;
+    s_later_count = 0;
+    s_done_count = 0;
+    s_blobs_end = BLOBS;
+    s_entered_before = 0;
+    s_running = -1;
+    memset(s_settings_moby, 0, sizeof s_settings_moby);
+    memset(s_moby_level, 0, sizeof s_moby_level);
+    openrac_guest_forget_foreign();
+
+    /* Leaving multiplayer drops every function registered, and starts another program. */
+    register_stand_ins();
+    s_plain_interface = plain_interface(openrac_game_loaded_overlay());
+}
+
+/* Returns nonzero while the loaded level's tables still have class `f` as it was registered: a
+ * level that starts over registers its own classes again, and the imported ones are gone. */
+static int still_registered(const Foreign* f) {
+    const uint32_t slot =
+        GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)f->oclass);
+
+    /* The loaded level's own class is always there. */
+    if (f->native) {
+        return 1;
+    }
+
+    /* Its number names its slot. */
+    if (slot != f->slot) {
+        return 0;
+    }
+
+    const gaddr updates =
+        OPENRAC_LDATA(1, f->modelless ? L1_MODELLESS_UPDATES : L1_CLASS_UPDATES);
+
+    return f->update == 0 || GREF(uint32_t, updates + slot * 4u) == FOREIGN_UPDATE;
+}
+
+/* Returns the imported class `oclass`, of the first level it came from, or NULL. */
+static Foreign* find_class(int oclass) {
+    for (int k = 0; k < s_foreign_count; ++k) {
+        /* The class. */
+        if (s_foreign[k].oclass == oclass) {
+            return &s_foreign[k];
+        }
+    }
+
+    return NULL;
+}
+
+/* Returns the imported class `oclass` as level `level` has it, or NULL. */
+static Foreign* find_class_of(int oclass, int level) {
+    for (int k = 0; k < s_foreign_count; ++k) {
+        /* The class, of that level. */
+        if (s_foreign[k].oclass == oclass && s_foreign[k].level == level) {
+            return &s_foreign[k];
+        }
+    }
+
+    return NULL;
+}
+
+/* Returns where s_moby_level notes `moby`, NULL when it is past the end. */
+static uint8_t* moby_level(gaddr moby) {
+    const gaddr first = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS));
+    const uint32_t k = (moby - first) / MOBY_SIZE;
+
+    return moby >= first && k < MOBYS_NOTED ? &s_moby_level[k] : NULL;
+}
+
+/* Returns the imported class of `moby`, of the level it came from, or NULL. */
+static Foreign* moby_class(gaddr moby) {
+    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
+    const uint8_t* level = moby_level(moby);
+    Foreign* f = level != NULL && *level != 0 ? find_class_of(oclass, *level - 1) : NULL;
+
+    return f != NULL ? f : find_class(oclass);
+}
+
+/* Finds class `f`'s update and interface row in its own level's program. Returns 0 when the
+ * level's program has no such class. */
+static int find_update(Foreign* f) {
+    const int row = level_row(f->level);
+
+    /* The table's rows, until -1. */
+    for (uint32_t i = 0; row >= 0 && i < 1024u; ++i) {
+        const gaddr at = k_levels[row].classes + i * 12u;
+        const int32_t key = (int32_t)openrac_guest_level_word(f->level, at);
+
+        /* The table's end. */
+        if (key == -1) {
+            break;
+        }
+
+        /* The class's row. */
+        if (key == f->oclass) {
+            const gaddr own = openrac_guest_level_word(f->level, at + 8u);
+
+            f->update = openrac_guest_level_word(f->level, at + 4u);
+            f->interface = (uint8_t)((own - k_levels[row].interfaces) / INTERFACE_SIZE);
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Registers class `f` in the tables of the program running, after its own classes, with row `row`
+ * of its level's classes `l` (-1: a class with no data). Returns 0 when there is no room. */
+static int register_class(Foreign* f, const LevelClasses* l, int row) {
+    static gaddr texture_map;
+    const uint8_t* data = row >= 0 ? l->data[row] : NULL;
+    const uint32_t size = data != NULL ? l->data_size[row] : 0;
+    const gaddr count = OPENRAC_LDATA(1, data != NULL ? L1_CLASS_COUNT : L1_MODELLESS_COUNT);
+
+    /* The slots are full, or the port's memory is; or a class the game takes away again is on top
+     * of the level's own (a menu's), and would take this one's slot with it. */
+    if (GREF(uint32_t, count) >= (data != NULL ? CLASS_SLOTS - 8u : MODELLESS_SLOTS)
+        || size > BLOBS + BLOBS_SIZE - s_blobs_end
+        || GREF(uint32_t, OPENRAC_LDATA(1, L1_TEMPORARY_CLASSES)) != 0) {
+        return 0;
+    }
+
+    /* All of a class's textures are texture 0: the port draws the class's own model. */
+    if (texture_map == 0) {
+        texture_map = openrac_guest_static(256);
+        memset(G(texture_map), 0, 256);
+    }
+
+    gaddr at = 0;
+
+    /* moby_class_register moves the pointers in the data in place, so each class has its copy. */
+    if (data != NULL) {
+        at = s_blobs_end;
+        memcpy(G(at), data, size);
+        s_blobs_end = (at + size + 63u) & ~63u;
+    }
+
+    f->slot = GREF(uint32_t, count);
+    f->modelless = data == NULL;
+    func_L01_00427110(at, 0, texture_map, f->oclass);
+
+    /* Its update is the stand-in's, and its interface one the loaded level's code can use. */
+    GREF(uint32_t,
+         OPENRAC_LDATA(1, f->modelless ? L1_MODELLESS_UPDATES : L1_CLASS_UPDATES) + f->slot * 4u) =
+        f->update != 0 ? FOREIGN_UPDATE : 0;
+    GREF(uint8_t,
+         OPENRAC_LDATA(1, f->modelless ? L1_MODELLESS_INTERFACES : L1_CLASS_INTERFACES) + f->slot) =
+        s_running >= 0 ? f->interface : s_plain_interface;
+
+    /* Its textures are not in the GS memory and its sounds in no bank loaded. */
+    if (!f->modelless) {
+        GREF(uint32_t, OPENRAC_LDATA(1, L1_TEXTURE_PLACES) + f->slot * 4u) = 0xFFFC0000u;
+        const gaddr sounds = GREF(uint32_t, at + CLASS_SOUND_TABLE);
+
+        /* Each of its sounds. */
+        for (uint32_t k = 0; sounds != 0 && k < GREF(uint8_t, at + CLASS_SOUNDS); ++k) {
+            GREF(int16_t, sounds + k * SOUND_ROW + SOUND_NUMBER) = -1;
+        }
+    }
+
+    return 1;
+}
+
+/* Imports class `oclass` of level `level`, or returns it when it is there. NULL when the level does
+ * not have it or there is no room for it. */
+static Foreign* import_class(int oclass, int level) {
+    Foreign* known = find_class_of(oclass, level);
+
+    /* Imported before. */
+    if (known != NULL) {
+        return known;
+    }
+
+    known = find_class(oclass);
+
+    const LevelClasses* l = level_classes(level);
+
+    /* No such class or level, or no room to note it. */
+    if (oclass <= 0 || (unsigned)oclass >= CLASS_NUMBERS || l == NULL
+        || s_foreign_count == FOREIGN_MAX) {
+        return NULL;
+    }
+
+    Foreign f = {.oclass = oclass, .level = level, .settings = -1};
+    const int row = class_row(l, oclass);
+    const int listed = find_update(&f);
+
+    /* The level's program does not run it and its core does not load it. */
+    if (row < 0 && !listed) {
+        return NULL;
+    }
+
+    const uint32_t slot =
+        GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass);
+
+    /* A class another level gave has its slot, and its data: only the update and the settings are
+     * this level's. */
+    if (known != NULL) {
+        f.native = known->native;
+        f.modelless = known->modelless;
+        f.slot = known->slot;
+
+        if (!f.native && f.update != 0) {
+            GREF(
+                uint32_t,
+                OPENRAC_LDATA(1, f.modelless ? L1_MODELLESS_UPDATES : L1_CLASS_UPDATES)
+                    + f.slot * 4u
+            ) = FOREIGN_UPDATE;
+        }
+
+        find_settings(&f, l);
+        s_foreign[s_foreign_count] = f;
+        return &s_foreign[s_foreign_count++];
+    }
+
+    f.native = slot != NO_SLOT;
+
+    /* A class the loaded level has runs as its own; another is registered. */
+    if (!f.native && !register_class(&f, l, row)) {
+        /* An enemy may ask for the same look every frame. */
+        static int said;
+
+        if (said != oclass) {
+            said = oclass;
+            say(&f, "is left out: the level's class slots or the port's memory are full");
+        }
+
+        return NULL;
+    }
+
+    find_settings(&f, l);
+    s_foreign[s_foreign_count] = f;
+    openrac_game_class_imported(oclass, level);
+    return &s_foreign[s_foreign_count++];
+}
+
+/* Gives the moby of s_done[k] its update back. */
+static void give_back(int k) {
+    const gaddr moby = s_done[k].moby;
+
+    /* One deleted since, whose slot another has, is that one's. */
+    if (GREF(uint32_t, moby + MOBY_UPDATE) == UPDATE_DONE) {
+        GREF(uint32_t, moby + MOBY_UPDATE) = s_done[k].update;
+
+        if (s_done[k].animated) {
+            GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_STILL;
+        }
+    }
+}
+
+/* The game comes to a moby that ran already (UPDATE_DONE). */
+static void update_done(gaddr moby) {
+    for (int k = 0; k < s_done_count; ++k) {
+        if (s_done[k].moby == moby) {
+            give_back(k);
+        }
+    }
+}
+
+/* A draw callback that ran already (DRAW_DONE). */
+static void draw_done(gaddr argument) {
+    (void)argument;
+}
+
+/* Adds to `calls` the updates the game runs next after `moby`'s, those of the same level's imported
+ * classes, and returns how many calls there are, `moby`'s the first. The game animates each moby
+ * before its update (func_L01_0045E5C0): that is done here for them. */
+static int gather_updates(gaddr moby, int level, Call calls[CALLS_MAX]) {
+    int count = 1;
+
+    for (gaddr next = GREF(gaddr, moby + MOBY_NEXT); next != 0 && count < CALLS_MAX;
+         next = GREF(gaddr, next + MOBY_NEXT)) {
+        const Foreign* f = moby_class(next);
+
+        /* Not one of them: the run ends. */
+        if (GREF(int8_t, next + MOBY_STATE) < 0 || f == NULL || f->update == 0 || f->level != level
+            || GREF(uint32_t, next + MOBY_UPDATE) != FOREIGN_UPDATE
+            || (GREF(uint16_t, next + MOBY_MODE) & MODE_NO_UPDATE) != 0) {
+            break;
+        }
+
+        if ((GREF(uint16_t, next + MOBY_MODE) & MODE_STILL) == 0) {
+            func_L01_0043BAB8(next);
+        }
+
+        calls[count++] = (Call){f->update, next, 1};
+    }
+
+    return count;
+}
+
+/* The update of every imported class: its own, in its own level's program. */
+static void foreign_update(gaddr moby) {
+    Foreign* f = moby_class(moby);
+    Call calls[CALLS_MAX];
+
+    /* A moby left from a program gone, or a class with no update. */
+    if (f == NULL || f->update == 0 || s_loads != rac3_program_loads()) {
+        return;
+    }
+
+    calls[0] = (Call){f->update, moby, 1};
+
+    /* Run from another's update: alone. */
+    if (s_running >= 0) {
+        run_foreign(f->level, calls, 1);
+        return;
+    }
+
+    /* Any the game did not come to. */
+    for (int k = 0; k < s_done_count; ++k) {
+        give_back(k);
+    }
+
+    s_done_count = 0;
+    const int count = gather_updates(moby, f->level, calls);
+
+    /* A level whose program cannot be swapped in leaves the class still. */
+    if (!run_foreign(f->level, calls, count)) {
+        say(f, "does not run: its level's program is missing or too big");
+        return;
+    }
+
+    /* The game comes to the others next, and is to leave them. */
+    for (int k = 1; k < count; ++k) {
+        const gaddr at = calls[k].argument;
+        const uint16_t mode = GREF(uint16_t, at + MOBY_MODE);
+
+        if (GREF(int8_t, at + MOBY_STATE) < 0) {
+            continue;
+        }
+
+        s_done[s_done_count].moby = at;
+        s_done[s_done_count].update = GREF(uint32_t, at + MOBY_UPDATE);
+        s_done[s_done_count++].animated = (mode & MODE_STILL) == 0;
+        GREF(uint32_t, at + MOBY_UPDATE) = UPDATE_DONE;
+        GREF(uint16_t, at + MOBY_MODE) = (uint16_t)(mode | MODE_STILL);
+    }
+}
+
+/* moby_init, the levels' copy. The foreign code makes a class the loaded level does not have (its
+ * shot): the class is imported first. One that cannot be is made as a class with no data and no
+ * update, a dead moby: its slot, 0xFF, is past the tables. */
+void func_L01_00439058(gaddr moby, int oclass) {
+    uint8_t* level = moby_level(moby);
+
+    /* Whose it is, whatever moby had its place before. */
+    if (level != NULL) {
+        *level = (uint8_t)(s_running + 1);
+    }
+
+    /* The game's own mobys, in every level that imports nothing. */
+    if (s_running < 0 || (unsigned)oclass >= CLASS_NUMBERS) {
+        func_L01_00439058__game(moby, oclass);
+        return;
+    }
+
+    const gaddr slot = OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass;
+
+    /* The mobys made, for leave_update. */
+    if (s_made_count < (int)(sizeof s_made / sizeof s_made[0])) {
+        s_made[s_made_count++] = moby;
+    } else {
+        static int said;
+
+        if (!said) {
+            said = 1;
+            openrac_game_warn("an imported moby made more mobys in one update than are looked after");
+        }
+    }
+
+    const Foreign* known = find_class(oclass);
+
+    /* A class not here yet, or one another level gave: as the level that makes it has it. */
+    if (GREF(uint8_t, slot) == NO_SLOT || (known != NULL && !known->native)) {
+        import_class(oclass, s_running);
+    }
+
+    /* A class the loaded level has, or one imported. */
+    if (GREF(uint8_t, slot) != NO_SLOT) {
+        func_L01_00439058__game(moby, oclass);
+        return;
+    }
+
+    const gaddr update = OPENRAC_LDATA(1, L1_MODELLESS_UPDATES) + NO_SLOT * 4u;
+    const uint32_t was = GREF(uint32_t, update);
+
+    GREF(uint32_t, update) = 0;
+    func_L01_00439058__game(moby, oclass);
+    GREF(uint32_t, update) = was;
+}
+
+/* particle_alloc, the levels' copy: notes those that call a function or name keys, for
+ * leave_particles. */
+gaddr func_L01_004618E0(int type) {
+    const gaddr particle = func_L01_004618E0__game(type);
+
+    if (s_running >= 0 && particle != 0
+        && (type == PARTICLE_CALLBACK_A || type == PARTICLE_CALLBACK_B
+            || type == PARTICLE_KEYFRAMES)
+        && s_particle_count < (int)(sizeof s_particles / sizeof s_particles[0])) {
+        s_particles[s_particle_count++] = particle;
+    }
+
+    return particle;
+}
+
+/* The place of an imported moby's settings, SETTINGS_SLOTS for none. */
+static uint32_t settings_place(gaddr moby) {
+    const gaddr at = GREF(gaddr, moby + MOBY_SETTINGS);
+    const uint32_t place = (at - SETTINGS) / SETTINGS_SIZE;
+
+    return at >= SETTINGS && place < SETTINGS_SLOTS && s_settings_moby[place] == moby
+               ? place
+               : SETTINGS_SLOTS;
+}
+
+/* enemy_find_target, the levels' copy. The range an enemy looks in, and the zone it looks in
+ * instead, are its own level's (the room it guards): an imported one looks through the arena. */
+int func_L01_00456C98(
+    gaddr seeker, int zone, gaddr from, int any_state, int no_hero, int skip_class, int team,
+    int zone_line, float radius, float height, float scale, unsigned char line,
+    unsigned char no_bonus
+) {
+    /* A range of 0 looks for nobody. */
+    if (s_running >= 0 && (zone != -1 || radius > 0.0f)) {
+        zone = -1;
+        radius = radius > s_sight ? radius : s_sight;
+        height = height > s_sight ? height : s_sight;
+    }
+
+    const uint32_t place = s_running >= 0 ? settings_place(seeker) : SETTINGS_SLOTS;
+
+    /* A friend of the hero's at home looks for the enemies' side: here it is asked to be on it, and
+     * looks for whom enemies do. */
+    if (place < SETTINGS_SLOTS && s_settings_hostile[place]) {
+        no_hero = 0;
+        team = ENEMIES_LOOK_FOR;
+    }
+
+    return func_L01_00456C98__game(
+        seeker, zone, from, any_state, no_hero, skip_class, team, zone_line, radius, height, scale,
+        line, no_bonus
+    );
+}
+
+/* ---- Looks ---- */
+
+/* Whether the class has data in the level loaded, once `level`'s is asked for it. */
+static int have_class_data(int oclass, int level) {
+    if (oclass <= 0 || (unsigned)oclass >= CLASS_NUMBERS
+        || (GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass) == NO_SLOT
+            && import_class(oclass, level) == NULL)) {
+        return 0;
+    }
+
+    const uint8_t slot = GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass);
+
+    /* The two tables' slots are both numbered from 0: a class with no data has another's here. */
+    return slot < CLASS_SLOTS
+           && GREF(int16_t, OPENRAC_LDATA(1, L1_CLASS_BY_SLOT) + slot * 2u) == oclass
+           && GREF(gaddr, OPENRAC_LDATA(1, L1_CLASS_DATA) + slot * 4u) != 0;
+}
+
+/* moby_class_change, the levels' copy: some enemies put another class's model on (the robots a
+ * Tyhrranoid turns into late in the story). The class it changes to is imported first, and one a
+ * mod chose the look of keeps it. */
+int func_L01_00446058(gaddr moby, int oclass, int base) {
+    /* The game's own mobys. */
+    if (s_running < 0) {
+        return func_L01_00446058__game(moby, oclass, base);
+    }
+
+    const uint32_t place = settings_place(moby);
+
+    /* Chosen, or a class that cannot come: it stays as it is. */
+    if ((place < SETTINGS_SLOTS && s_settings_look[place] != 0)
+        || !have_class_data(oclass, s_running)) {
+        return 0;
+    }
+
+    return func_L01_00446058__game(moby, oclass, base);
+}
+
+/* Gives a moby just made the model of class `look`, of level `level`, for good. It stays its own
+ * class in all else, as the game's own changes leave it. Returns 0 when the class cannot come. */
+static int put_on(gaddr moby, int look, int level) {
+    const int own = GREF(int16_t, moby + MOBY_OCLASS);
+    const uint32_t place = settings_place(moby);
+    const gaddr base = GREF(gaddr, moby + MOBY_CLASS_DATA);
+
+    if (place == SETTINGS_SLOTS || base == 0) {
+        return 0;
+    }
+
+    /* Its own look is a choice too: its update is not to change it. */
+    if (look != own) {
+        if (!have_class_data(look, level)) {
+            return 0;
+        }
+
+        func_L01_00446058__game(moby, look, own);
+
+        const gaddr data = GREF(gaddr, moby + MOBY_CLASS_DATA);
+
+        GREF(uint16_t, data + CLASS_MODE) |= GREF(uint16_t, base + CLASS_MODE);
+        GREF(uint8_t, data + CLASS_TARGET) = GREF(uint8_t, base + CLASS_TARGET);
+        GREF(int16_t, moby + MOBY_OCLASS) = (int16_t)own;
+    }
+
+    s_settings_look[place] = look;
+    return 1;
+}
+
+/* ---- Making a moby ---- */
+
+/* Where a class's settings say which wave of a Ranger mission's challenge it belongs to: above 0,
+ * it waits for the challenge (class 0x19E1) to send it. The missions' levels place all of theirs so. */
+static const struct {
+    int oclass;
+    uint32_t at;
+} k_waves[] = {
+    {0x16BD, 0x240u}, {0x1B39, 0x260u}, {0x16E5, 0x250u}, {0x18A2, 0x240u}, {0x18AD, 0x240u},
+};
+
+/* Writes class `f`'s settings for `moby` into the port's memory and returns their address, 0 for
+ * none. */
+static gaddr make_settings(const Foreign* f, gaddr moby) {
+    const LevelClasses* l = level_classes(f->level);
+    uint32_t place = SETTINGS_SLOTS;
+
+    /* No such level. */
+    if (l == NULL) {
+        return 0;
+    }
+
+    /* A place no live moby has: one whose moby died, or whose slot another moby has now. */
+    for (uint32_t k = 0; k < SETTINGS_SLOTS && place == SETTINGS_SLOTS; ++k) {
+        const gaddr owner = s_settings_moby[k];
+        const gaddr at = SETTINGS + k * SETTINGS_SIZE;
+
+        /* Free, or its moby is gone. */
+        if (owner == 0 || GREF(uint8_t, owner + MOBY_STATE) >= STATE_DEAD
+            || GREF(uint32_t, owner + MOBY_SETTINGS) != at) {
+            place = k;
+        }
+    }
+
+    /* Every place is a live moby's. */
+    if (place == SETTINGS_SLOTS) {
+        return 0;
+    }
+
+    const gaddr at = SETTINGS + place * SETTINGS_SIZE;
+    uint32_t offsets[64];
+
+    memset(G(at), 0, SETTINGS_SIZE);
+    s_settings_moby[place] = moby;
+    s_settings_look[place] = 0;
+    s_settings_hostile[place] = 0;
+
+    /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
+     * none: they are empty, for the caller to fill. */
+    if (f->settings < 0) {
+        return at;
+    }
+
+    memcpy(
+        G(at),
+        l->gameplay + word_of(l->gameplay, l->gameplay_size, FILE_SETTINGS) + f->settings_at,
+        f->settings_size
+    );
+    rac3_pal60_class_settings(f->level, at, f->settings_at, f->settings_size);
+
+    /* It is in no challenge's wave. */
+    for (size_t k = 0; k < sizeof k_waves / sizeof k_waves[0]; ++k) {
+        if (k_waves[k].oclass == f->oclass) {
+            GREF(int32_t, at + k_waves[k].at) = 0;
+        }
+    }
+
+    /* The mobys they name are the other level's: none. */
+    uint32_t n = settings_pairs(l, FILE_LINKS, f->settings, offsets, 64);
+
+    for (uint32_t k = 0; k < n && k < 64; ++k) {
+        /* A link inside the block. */
+        if (offsets[k] + 4u <= f->settings_size) {
+            GREF(int32_t, at + offsets[k]) = -1;
+        }
+    }
+
+    /* The pointers in them are offsets from their start. */
+    n = settings_pairs(l, FILE_POINTERS, f->settings, offsets, 64);
+
+    for (uint32_t k = 0; k < n && k < 64; ++k) {
+        /* A pointer inside the block. */
+        if (offsets[k] + 4u <= f->settings_size) {
+            GREF(uint32_t, at + offsets[k]) += at;
+        }
+    }
+
+    return at;
+}
+
+/* Writes the light and colour of an enemy the level placed to `out`: an imported one is lit as
+ * they are. */
+static void enemy_light(uint8_t out[8]) {
+    const gaddr end = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS_END));
+
+    for (gaddr m = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        /* The first enemy that is not one of these. */
+        if (GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
+            && (GREF(uint16_t, m + MOBY_MODE) & MODE_ENEMY) != 0
+            && find_class(GREF(int16_t, m + MOBY_OCLASS)) == NULL) {
+            memcpy(out, G(m + MOBY_LIGHT), 8);
+            return;
+        }
+    }
+}
+
+/* Tells the runtime which tables a foreign call takes whole. */
+static void carry_tables(void) {
+    /* What foreign code reads and writes past the first words of: the class tables (a moby it
+     * makes), the hits waiting for a moby, the layers of a moby's animation and the poses kept for
+     * its blends, the mobys that can be aimed at, those that are dying, and the grid an attack finds
+     * the hero by and a shot of the hero's the moby. */
+    static const struct {
+        gaddr address;
+        uint32_t size;
+    } k_whole[] = {
+        {L1_CLASS_DATA, CLASS_SLOTS * 4u},
+        {L1_CLASS_UPDATES, CLASS_SLOTS * 4u},
+        {L1_CLASS_INTERFACES, CLASS_SLOTS},
+        {L1_CLASS_BY_SLOT, CLASS_SLOTS * 2u},
+        {L1_SLOT_BY_CLASS, CLASS_NUMBERS},
+        {L1_MODELLESS_UPDATES, MODELLESS_SLOTS * 4u},
+        {L1_MODELLESS_INTERFACES, MODELLESS_SLOTS},
+        {L1_TEXTURE_PLACES, CLASS_SLOTS * 4u},
+        {L1_DAMAGE_QUEUE, 64u * 0x40u},
+        {L1_ANIMATION_LAYERS, 0x400u + POSES * (POSE_SIZE + 16u)},
+        {L1_POSE_OWNERS, POSES * 8u},
+        {L1_TARGETS, 0x200u},
+        {L1_DEATHS, DEATHS * DEATH_SIZE},
+        {L1_MOBY_GRID, MOBY_GRID_SIZE},
+    };
+
+    /* Each is told once: the runtime knows one it was told before. */
+    for (size_t i = 0; i < sizeof k_whole / sizeof k_whole[0]; ++i) {
+        openrac_guest_foreign_carry_whole(1, k_whole[i].address, k_whole[i].size);
+    }
+}
+
+/* openrac_game_play's moby_spawn_from. */
+int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
+    const int loaded = openrac_game_loaded_overlay();
+
+    /* Only in a story level, and between the game's own updates. */
+    if (level_row(loaded) < 0 || s_running >= 0) {
+        return -1;
+    }
+
+    carry_tables();
+    forget_old_program();
+
+    /* A level that started over has none of them: all are imported again as they are asked for. */
+    for (int k = 0; k < s_foreign_count; ++k) {
+        /* One is gone, and so are the rest. */
+        if (!still_registered(&s_foreign[k])) {
+            s_loads = ~rac3_program_loads();
+            forget_old_program();
+            break;
+        }
+    }
+
+    Foreign* f = import_class(spawn->oclass, spawn->level);
+
+    /* The level has no such class, or there is no room. */
+    if (f == NULL) {
+        return -1;
+    }
+
+    /* Nor is a moby made without the look it was to have. */
+    if (spawn->look != 0 && spawn->look != f->oclass
+        && !have_class_data(spawn->look, spawn->look_level)) {
+        return -1;
+    }
+
+    /* Only the class is asked for. */
+    if ((spawn->flags & OPENRAC_GAME_SPAWN_FROM_PREPARE) != 0) {
+        return 0;
+    }
+
+    build_arena(spawn->centre, spawn->extent);
+
+    uint8_t light[8];
+    const gaddr moby = (gaddr)func_L01_00438F30(f->oclass, 0);
+
+    /* The level's moby table is full. */
+    if (moby == 0) {
+        return -1;
+    }
+
+    memcpy(light, G(moby + MOBY_LIGHT), sizeof light);
+
+    uint8_t* from = moby_level(moby);
+
+    if (from != NULL) {
+        *from = (uint8_t)(f->level + 1);
+    }
+
+    const gaddr settings = make_settings(f, moby);
+
+    /* No room for its settings: a moby that reads them would read address 0. */
+    if (settings == 0) {
+        func_L01_00439300(moby);
+        return -1;
+    }
+
+    GREF(uint32_t, moby + MOBY_SETTINGS) = settings;
+    s_settings_hostile[settings_place(moby)] =
+        (spawn->flags & OPENRAC_GAME_SPAWN_FROM_HOSTILE) != 0;
+
+    const gaddr data = GREF(uint32_t, moby + MOBY_CLASS_DATA);
+    const uint8_t* row = f->row;
+    uint32_t draw = RANGE_IN_ARENA, update = RANGE_IN_ARENA;
+
+    /* What the level's file gives its placed moby, as the level's loader sets it. */
+    if (row != NULL) {
+        const uint32_t mode = word_of(row, PLACED_WORDS * 4u, PLACED_MODE * 4u);
+        const uint32_t placed_draw = word_of(row, PLACED_WORDS * 4u, PLACED_DRAW * 4u);
+        const uint32_t placed_update = word_of(row, PLACED_WORDS * 4u, PLACED_UPDATE * 4u);
+        float scale;
+
+        memcpy(&scale, row + PLACED_SCALE * 4u, 4);
+        GREF(uint16_t, moby + MOBY_MODE) |= (uint16_t)mode;
+        draw = placed_draw > draw && placed_draw < 0x400u ? placed_draw : draw;
+        update = placed_update > update && placed_update < 0x100u ? placed_update : update;
+
+        /* A class with data has its mode bits and its scale. */
+        if (data != 0) {
+            GREF(uint16_t, data + CLASS_MODE) |= (uint16_t)mode;
+            GREF(float, moby + MOBY_SCALE) = GREF(float, data + CLASS_SCALE) * scale;
+        }
+    }
+
+    /* A caller's scale is times the moby's own. */
+    if (spawn->scale > 0.0f) {
+        GREF(float, moby + MOBY_SCALE) *= spawn->scale;
+    }
+
+    GREF(uint16_t, moby + MOBY_DRAW_DISTANCE) = (uint16_t)draw;
+    GREF(uint8_t, moby + MOBY_UPDATE_DISTANCE) = (uint8_t)update;
+    GREF(uint8_t, moby + MOBY_GROUP) = 0xFF;
+    GREF(uint8_t, moby + MOBY_MISSION) = 0xFF;
+    GREF(uint8_t, moby + MOBY_MISSION_PART) = NOT_RECORDED;
+    GREF(int16_t, moby + MOBY_UID) = -1;
+    enemy_light(light);
+    memcpy(G(moby + MOBY_LIGHT), light, sizeof light);
+
+    for (unsigned i = 0; i < 3; ++i) {
+        GREF(float, moby + MOBY_POS + 4u * i) = spawn->position[i];
+        GREF(float, moby + MOBY_ROT + 4u * i) = i == 2 ? spawn->yaw : 0.0f;
+    }
+
+    /* Its bounds, from its data. */
+    if (data != 0) {
+        func_L01_0043C710(moby);
+    }
+
+    /* A class with no model of its own has no other. */
+    if (spawn->look != 0) {
+        put_on(moby, spawn->look, spawn->look_level);
+    }
+
+    const gaddr first = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS));
+
+    return (int32_t)((moby - first) / MOBY_SIZE);
+}
+
+/* The names of a row of eight stand-ins. */
+#define LATER_NAMES(k)                                                                               \
+    later_##k##0, later_##k##1, later_##k##2, later_##k##3, later_##k##4, later_##k##5,            \
+        later_##k##6, later_##k##7
+
+static void register_stand_ins(void) {
+    static void (*const k_later[LATER_MAX])(gaddr) = {
+        LATER_NAMES(0), LATER_NAMES(1), LATER_NAMES(2), LATER_NAMES(3),
+        LATER_NAMES(4), LATER_NAMES(5), LATER_NAMES(6), LATER_NAMES(7),
+    };
+    openrac_fn_entry entries[LATER_MAX + 3];
+
+    /* Each has its address, 16 bytes apart. */
+    for (int k = 0; k < LATER_MAX; ++k) {
+        entries[k].address = LATER_BASE + (gaddr)k * 16u;
+        entries[k].fn = (openrac_host_fn)k_later[k];
+        entries[k].name = "foreign_class_later";
+    }
+
+    entries[LATER_MAX].address = FOREIGN_UPDATE;
+    entries[LATER_MAX].fn = (openrac_host_fn)foreign_update;
+    entries[LATER_MAX].name = "foreign_class_update";
+    entries[LATER_MAX + 1].address = UPDATE_DONE;
+    entries[LATER_MAX + 1].fn = (openrac_host_fn)update_done;
+    entries[LATER_MAX + 1].name = "foreign_class_update_done";
+    entries[LATER_MAX + 2].address = DRAW_DONE;
+    entries[LATER_MAX + 2].fn = (openrac_host_fn)draw_done;
+    entries[LATER_MAX + 2].name = "foreign_class_draw_done";
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 3);
+}
+
+#endif

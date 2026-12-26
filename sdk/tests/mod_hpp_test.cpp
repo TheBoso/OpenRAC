@@ -3131,6 +3131,47 @@ int main() {
         }
     }
 
+    // Interface 1.43: a moby of another level's, handed to the port with the record's size and its
+    // flags; a class read in ahead of it is the same call with PREPARE. Neither is called where the
+    // port lacks it (an older minor, or a table that stops before it).
+    {
+        static openrac_spawn_from asked{};
+        api.moby_spawn_from = [](openrac_mod*, const openrac_spawn_from* spawn) {
+            asked = *spawn;
+            // The port makes class 0x16BD only.
+            if (spawn->oclass != 0x16BD) return static_cast<int>(OPENRAC_HOOK_UNKNOWN);
+            return (spawn->flags & OPENRAC_SPAWN_FROM_PREPARE) != 0 ? static_cast<int>(OPENRAC_HOOK_OK)
+                                                                    : 12;
+        };
+        openrac_spawn_from spawn{};
+        spawn.flags = OPENRAC_SPAWN_FROM_HOSTILE;
+        spawn.oclass = 0x16BD;
+        spawn.level = 4;
+        spawn.position[2] = 3.0f;
+        CHECK(mod.has_moby_spawn_from() && mod.moby_spawn_from(spawn) == 12);
+        CHECK(asked.size == sizeof asked && asked.oclass == 0x16BD && asked.level == 4);
+        CHECK(asked.flags == OPENRAC_SPAWN_FROM_HOSTILE && asked.position[2] == 3.0f);
+        CHECK(mod.moby_prepare_from(0x16BD, 4) && asked.flags == OPENRAC_SPAWN_FROM_PREPARE);
+        CHECK(asked.size == sizeof asked && asked.extent[0] > 0.0f && asked.extent[2] > 0.0f);
+        CHECK(asked.look == 0 && mod.moby_prepare_from(0x16BD, 4, 0x1ED8, 12));
+        CHECK(asked.look == 0x1ED8 && asked.look_level == 12);
+        spawn.oclass = 1;
+        CHECK(mod.moby_spawn_from(spawn) == -1 && !mod.moby_prepare_from(1, 4));
+        spawn.oclass = 0x16BD;
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_spawn_from));
+            }
+            asked = openrac_spawn_from{};
+            CHECK(!mod.has_moby_spawn_from() && mod.moby_spawn_from(spawn) == -1);
+            CHECK(!mod.moby_prepare_from(0x16BD, 4) && asked.oclass == 0);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

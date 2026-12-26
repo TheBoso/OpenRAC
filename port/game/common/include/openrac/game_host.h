@@ -62,6 +62,24 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity);
 int openrac_game_snapshot_extra_load(const void* in, size_t size);
 void openrac_game_clear_level_programs(void);
 
+/* A part of a level as the player's disc has it (program/levels.cpp), decompressed: its program,
+ * its core index and core data (its classes' data, by the index's tables) and its gameplay file
+ * (its placed mobys and their settings). openrac_game_level_part hands the bytes to `take`, for the
+ * call only, and returns 1, or 0 when the disc has no such part (Up Your Arsenal's disc only). Read
+ * from the disc at each call: a core data is some 20 MB. */
+enum {
+    OPENRAC_LEVEL_PART_PROGRAM = 0,
+    OPENRAC_LEVEL_PART_CORE_INDEX = 1,
+    OPENRAC_LEVEL_PART_CORE_DATA = 2,
+    OPENRAC_LEVEL_PART_GAMEPLAY = 3,
+};
+int openrac_game_level_part(
+    int level,
+    int part,
+    void (*take)(void* user, const uint8_t* bytes, size_t size),
+    void* user
+);
+
 /* Every function by code address (generated functions.c). */
 void openrac_game_register_functions(void);
 
@@ -827,6 +845,27 @@ typedef struct openrac_game_spawn_live {
     float velocity[3];
 } openrac_game_spawn_live;
 
+/* A moby of another level's, made for a mod (interface 1.43): openrac_spawn_from's fields after its
+ * size, its flags with them. */
+#define OPENRAC_GAME_SPAWN_FROM_PREPARE 0x1u
+#define OPENRAC_GAME_SPAWN_FROM_HOSTILE 0x2u
+typedef struct openrac_game_spawn_from {
+    int32_t oclass;
+    int32_t level;
+    uint32_t flags;
+    float position[3];
+    float yaw;
+    float scale;
+    float centre[3];
+    float extent[3];
+    int32_t look;
+    int32_t look_level;
+} openrac_game_spawn_from;
+
+/* Tells the window that the level loaded has class `oclass` now, level `level`'s: its model is that
+ * level's (mod_api/world.cpp). Kept until the next level's program loads. */
+void openrac_game_class_imported(int oclass, int level);
+
 /* How a moby of the level was deleted (interface 1.9): openrac_moby_deletion's fields after its
  * size. */
 typedef struct openrac_game_moby_deletion {
@@ -1225,6 +1264,10 @@ typedef struct openrac_game_play {
     /* 1 when the game never uses the memory the mods' blocks go in (guest.h, GUEST_MOD_BLOCKS), so
      * openrac_api.guest_block gives them out; 0 for a game not checked for it, which has none. */
     int mod_blocks;
+    /* A moby of a class of another level's, made in the level loaded and run by the game
+     * (openrac_api.moby_spawn_from): its slot, 0 when only the class was asked for, -1 for none. NULL
+     * for a game without it. */
+    int32_t (*moby_spawn_from)(const openrac_game_spawn_from* spawn);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

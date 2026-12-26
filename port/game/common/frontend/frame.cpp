@@ -212,6 +212,7 @@ void use_world(std::span<const std::uint8_t> ram, int level) {
 
     use_level(loading >= 0 ? loading : world);
     load_prop_meshes();
+    load_imported_classes();
 
     // The next level's files are read during the flight.
     if (next_level >= 0) {

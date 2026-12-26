@@ -617,4 +617,71 @@ int api_tie_hide(openrac_mod* mod, int tie, int hidden) {
     return OPENRAC_HOOK_OK;
 }
 
+// openrac_api.moby_spawn_from. Since 1.43.
+int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn) {
+    static_assert(
+        sizeof(openrac_spawn_from)
+        == offsetof(openrac_spawn_from, oclass) + sizeof(openrac_game_spawn_from)
+    );
+    static_assert(OPENRAC_SPAWN_FROM_PREPARE == OPENRAC_GAME_SPAWN_FROM_PREPARE);
+    static_assert(OPENRAC_SPAWN_FROM_HOSTILE == OPENRAC_GAME_SPAWN_FROM_HOSTILE);
+
+    // A record older than this interface's, or a game that cannot, is refused.
+    if (mod == nullptr || spawn == nullptr || spawn->size < sizeof(openrac_spawn_from)
+        || g_play == nullptr || g_play->moby_spawn_from == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    // A number that is not finite is refused.
+    if (!std::isfinite(spawn->yaw) || !std::isfinite(spawn->scale)) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    // So is one of a place's three, and a place with no size: a volume is divided by it.
+    for (int k = 0; k < 3; ++k) {
+        // The game is not given NaN, infinity or an empty box.
+        if (!std::isfinite(spawn->position[k]) || !std::isfinite(spawn->centre[k])
+            || !std::isfinite(spawn->extent[k]) || spawn->extent[k] <= 0.0f) {
+            return OPENRAC_HOOK_UNKNOWN;
+        }
+    }
+
+    openrac_game_spawn_from in{};
+
+    // The mod's record past its size is the game's record as it is (the static_asserts above).
+    std::memcpy(&in, &spawn->oclass, sizeof in);
+    const std::int32_t slot = g_play->moby_spawn_from(&in);
+
+    // A negative slot is no moby made.
+    if (slot < 0) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    // Only the class was asked for.
+    if ((spawn->flags & OPENRAC_SPAWN_FROM_PREPARE) != 0) {
+        return OPENRAC_HOOK_OK;
+    }
+
+    // The game's moby, never driven: a mod that drove a moby gone from this slot lets go of it.
+    if (static_cast<std::size_t>(slot) < kSlots) {
+        g_drives[static_cast<std::size_t>(slot)] = Drive{};
+    }
+
+    return slot;
+}
+
 }  // namespace openrac::mods::detail
+
+extern "C" void openrac_game_class_imported(int oclass, int level) {
+    using namespace openrac::mods::detail;
+    const std::lock_guard<std::mutex> lock(g_props_lock);
+
+    // The last level's program is gone, and its imported classes with it.
+    if (g_imported_loads != loads_now()) {
+        g_imported_loads = loads_now();
+        g_imported_classes.clear();
+    }
+
+    g_imported_classes.emplace_back(oclass, level);
+    ++g_imported_generation;
+}

@@ -357,6 +357,11 @@ std::shared_ptr<const VisualDefinition> visual_definition(int id);
 std::vector<int> visual_classes();
 // Returns a count that grows whenever visual_classes changes.
 unsigned visual_classes_generation();
+// Returns the classes of other levels the game has in this level load (openrac_api.moby_spawn_from),
+// each with the level its model is from.
+std::vector<std::pair<int, int>> imported_classes();
+// Returns a count that grows whenever imported_classes changes.
+unsigned imported_classes_generation();
 // Returns the RGB a mod puts on the game's UI sprites now (openrac_api.sprite_tint); UINT32_MAX
 // for none.
 std::uint32_t sprite_tint();

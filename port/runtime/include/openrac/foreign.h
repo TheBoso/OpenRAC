@@ -26,6 +26,11 @@ void openrac_guest_foreign_set(gaddr address, uint32_t value);
  * `size` bytes at `address` in level `level`'s program, and their places in the others (rac1: the
  * moby grid, which a foreign moby's move or deletion updates). */
 void openrac_guest_foreign_carry_whole(int level, gaddr address, uint32_t size);
+/* In the foreign program entered last, returns where the loaded level's program has the function at
+ * `address`: 0 when it has no copy (the function is the foreign level's own) or no foreign call
+ * runs. A function's address the foreign code leaves for the loaded program to call later (a draw
+ * callback) reads as other code there when it has none. */
+gaddr openrac_guest_foreign_code(gaddr address);
 /* Returns a word of level `level`'s program as the disc has it (0 outside it). */
 uint32_t openrac_guest_level_word(int level, gaddr address);
 /* Drops the foreign programs' state (a new level load). */

@@ -526,6 +526,9 @@ extern std::map<int, AmmoPanelOffset> g_ammo_panel_offsets;
 extern std::vector<VisualSet> g_visuals;
 extern std::vector<int> g_visual_classes;
 extern unsigned g_visual_generation;
+extern std::vector<std::pair<int, int>> g_imported_classes;
+extern std::uint32_t g_imported_loads;
+extern unsigned g_imported_generation;
 // The RGB that replaces the game's UI sprites' (sprite_tint), 0 to 128 a channel; UINT32_MAX: none.
 extern std::uint32_t g_sprite_tint;
 // Every mod's materials on single mobys, in the order set; behind g_props_lock.
@@ -1001,5 +1004,7 @@ int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out);
 int api_menu_row(openrac_mod* mod, int menu, int row, openrac_menu_row* out);
 
 int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus);
+
+int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn);
 
 }  // namespace openrac::mods::detail

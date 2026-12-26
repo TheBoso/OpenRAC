@@ -508,6 +508,8 @@ struct State {
     std::vector<std::filesystem::path> prop_failed;
     // The count of mods::prop_meshes_generation() the meshes above were taken at.
     unsigned prop_generation = 0;
+    // The generation of mods::imported_classes the level's models were read at.
+    unsigned imported_generation = 0;
     // Whether `level` is uploaded into `scene` and models can be added to both.
     bool prop_scene_ready = false;
     // The debug overlay's object picker.
@@ -820,6 +822,8 @@ void use_level(int number);
 // without reading the level again. With no frame in flight, on the thread that owns the graphics
 // (frontend/world.cpp).
 void load_prop_meshes();
+std::vector<int> read_imported_classes();
+void load_imported_classes();
 
 // Configures the level shadow passes on the thread that owns the renderer.
 void configure_level_shadows(SceneRenderState& owner, int level);

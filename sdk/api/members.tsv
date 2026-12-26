@@ -249,3 +249,4 @@ on_mod_settings	settings	1.43	experimental
 menu_view	menus	1.43	experimental
 menu_row	menus	1.43	experimental
 menu_rows_take	menus	1.43	experimental
+moby_spawn_from	world	1.43	experimental

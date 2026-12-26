@@ -1024,6 +1024,11 @@ into the port: nothing of it crosses the boundary.
   `openrac::Error` when refused), `mod.hero_stand_in(position, figure)`,
   `mod.moby_hit(hit)`, `mod.play_eyes(xyz)`, `mod.bolts(add)`, `mod.play_overlay_pause(on)`, `mod.moby_slot_of(moby)` and `mod.play_skip()`: the world
   calls with the sizes set for the mod, answering nothing on an older port.
+- `mod.has_moby_spawn_from()` (1.43, Up Your Arsenal PAL), `mod.moby_spawn_from(spawn)` (the slot,
+  -1 for none) and `mod.moby_prepare_from(oclass, level)`: a moby of any story level's in the level
+  loaded, with its own update function and settings; the second reads the class in ahead of a fight.
+  `spawn.look` gives it another class's model for good, for the enemies the game has in several (a
+  Tyhrranoid as a tiger or a robot).
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

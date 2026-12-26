@@ -3,8 +3,8 @@
 //
 // The mod API's moby visuals, guest text, guest blocks and sprite tint (game/common/mod_play.h): a
 // mod's visuals are kept until it drops them or a level loads, bad entries are refused, guest text
-// is a copy that a snapshot restore keeps, a guest block outlives a level load, and the tint
-// returns the one it replaces. The expected values are the API's documented results
+// is a copy that a snapshot restore keeps, a guest block outlives a level load, a moby of another
+// level's is asked for as the mod gave it, and the tint returns the one it replaces. The expected values are the API's documented results
 // (sdk/include/openrac/openrac_mod.h) and the values the test puts in.
 
 #include <cmath>
@@ -155,6 +155,60 @@ void test_guest_blocks_are_kept(openrac_game_play& play) {
     CHECK(api_guest_block(&first, nullptr, 16, 16) == 0);
     CHECK(api_guest_block(nullptr, "icons", 64, 16) == 0);
     CHECK(api_guest_block(&first, "large", OPENRAC_GUEST_BLOCKS_SIZE + 1, 16) == 0);
+}
+
+// A moby of another level's (moby_spawn_from, 1.43): the game gets the mod's record as it is and its
+// slot comes back; a class read in ahead makes none; a bad record never reaches the game.
+void test_spawn_from_another_level(openrac_game_play& play) {
+    using mods::detail::api_moby_spawn_from;
+    static openrac_game_spawn_from asked{};
+    static int calls = 0;
+    openrac_mod mod;
+    openrac_spawn_from spawn{};
+
+    spawn.size = sizeof spawn;
+    spawn.oclass = 0x16BD;
+    spawn.level = 4;
+    spawn.position[1] = 5.0f;
+    spawn.yaw = 1.5f;
+    spawn.centre[2] = 7.0f;
+    spawn.look = 0x1ED8;
+    spawn.look_level = 12;
+    spawn.extent[0] = spawn.extent[1] = spawn.extent[2] = 10.0f;
+
+    // A game without it.
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_UNKNOWN);
+    play.moby_spawn_from = [](const openrac_game_spawn_from* given) {
+        asked = *given;
+        ++calls;
+        return static_cast<std::int32_t>(given->oclass == 0x16BD ? 12 : -1);
+    };
+    CHECK(api_moby_spawn_from(&mod, &spawn) == 12 && calls == 1);
+    CHECK(asked.oclass == 0x16BD && asked.level == 4 && asked.position[1] == 5.0f);
+    CHECK(asked.yaw == 1.5f && asked.centre[2] == 7.0f && asked.extent[2] == 10.0f);
+    CHECK(asked.look == 0x1ED8 && asked.look_level == 12);
+    spawn.flags = OPENRAC_SPAWN_FROM_PREPARE;
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_OK && calls == 2);
+    CHECK(asked.flags == OPENRAC_GAME_SPAWN_FROM_PREPARE);
+
+    // The game has no such class.
+    spawn.oclass = 1;
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_UNKNOWN && calls == 3);
+
+    // Refused before the game: no record, a short one, a place with no size, a number that is none.
+    const openrac_spawn_from good = spawn;
+
+    CHECK(api_moby_spawn_from(nullptr, &spawn) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_spawn_from(&mod, nullptr) == OPENRAC_HOOK_UNKNOWN);
+    spawn.size = sizeof spawn - 4;
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_UNKNOWN);
+    spawn = good;
+    spawn.extent[1] = 0.0f;
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_UNKNOWN);
+    spawn = good;
+    spawn.position[0] = std::numeric_limits<float>::quiet_NaN();
+    CHECK(api_moby_spawn_from(&mod, &spawn) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(calls == 3);
 }
 
 // The text the mods give for `kind` and `key`, "" for none.
@@ -309,6 +363,7 @@ int main() {
 
     test_guest_text_survives_a_restore(api, first, address);
     test_guest_blocks_are_kept(play);
+    test_spawn_from_another_level(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     test_visual_definitions_are_owned_and_checked();

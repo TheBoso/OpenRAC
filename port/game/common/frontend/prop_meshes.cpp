@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Models the game loads while a level runs, added to the scene.
+// Models the game loads while a level runs, added to the scene: props' meshes and the classes of
+// other levels.
 
 #include <algorithm>
 #include <chrono>
 #include <filesystem>
+#include <format>
 #include <string>
 #include <utility>
 #include <vector>
@@ -140,6 +142,101 @@ void load_prop_meshes() {
             .count(),
         g->render.level.models.size()
     );
+}
+
+// Reads the model of each class the game brought in from another level (mods::imported_classes) that
+// the level has none for, from that level's extracted folder. Returns the classes it read.
+std::vector<int> read_imported_classes() {
+    scene::LevelData& level = g->render.level;
+    std::vector<int> read;
+
+    // Each class and its level.
+    for (const auto& [oclass, from] : mods::imported_classes()) {
+        const auto found = level.moby_classes.find(oclass);
+
+        // The level has its own model for it, or it was read before.
+        if (found != level.moby_classes.end() && !found->second.second) {
+            continue;
+        }
+
+        const auto mesh = g->levels / std::format("level_{:02d}/mobys/moby_{}.glb", from, oclass);
+
+        // A class with no model (a controller, a trigger), or a level that was not extracted.
+        if (!std::filesystem::is_regular_file(mesh)) {
+            continue;
+        }
+
+        const std::size_t vertices = level.vertices.size();
+        const std::size_t indices = level.indices.size();
+        std::string why;
+
+        // A reader that throws counts as a model that cannot be read.
+        try {
+            // The class is drawn with it from here on.
+            if (const auto model = scene::load_model(mesh, level, why)) {
+                level.moby_classes[oclass] = {*model, false};
+                read.push_back(oclass);
+                continue;
+            }
+        } catch (const std::exception& failure) {
+            why = failure.what();
+        }
+
+        // What it appended before it failed is taken back.
+        level.vertices.resize(vertices);
+        level.indices.resize(indices);
+        log::warn("imported moby class {}: {}: {}", oclass, mesh.string(), why);
+    }
+
+    return read;
+}
+
+// Adds the models of the classes the game brought in since the last call to the level and the scene
+// that are up, as load_prop_meshes adds a prop's: the enemies come while the level runs, and to
+// read it again would hold it for a second or two.
+void load_imported_classes() {
+    // No program, or no scene up to add to.
+    if (!g || !g->prop_scene_ready) {
+        return;
+    }
+
+    const unsigned generation = mods::imported_classes_generation();
+
+    // None since the last call.
+    if (generation == g->imported_generation) {
+        return;
+    }
+
+    g->imported_generation = generation;
+    g->render.scene.align_models(g->render.level);
+    const std::vector<int> read = read_imported_classes();
+
+    // Every class had a model, or has none.
+    if (read.empty()) {
+        return;
+    }
+
+    std::string error;
+    bool added = false;
+
+    // The new models go to the GPU on the graphics thread.
+    run_graphics([&] {
+        added = g->render.scene
+                    .add_loaded_models(g->render.level, g->render.renderer->textures(), error);
+    });
+
+    // The scene cannot take them: they stay undrawn, and no more are tried this level.
+    if (!added) {
+        for (const int oclass : read) {
+            g->render.level.moby_classes.erase(oclass);
+        }
+
+        log::error("imported moby classes could not be added to the level: {}", error);
+        g->prop_scene_ready = false;
+        return;
+    }
+
+    log::verbose("{} imported moby class(es) added to level {}", read.size(), g->loaded);
 }
 
 }  // namespace openrac::frontend

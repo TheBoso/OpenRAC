@@ -32,6 +32,10 @@ void rac3_pal60_program(int program);
  * `file` was the gameplay file the level load reads through the word at `buffer_word`. */
 void rac3_pal60_settings(gaddr source, gaddr file, gaddr buffer_word);
 
+/* Sets NTSC-U's numbers in the settings of one moby of level `level`, copied to `at`: the `size`
+ * bytes at `offset` of the level's settings. */
+void rac3_pal60_class_settings(int level, gaddr at, uint32_t offset, uint32_t size);
+
 #ifdef __cplusplus
 }
 #endif

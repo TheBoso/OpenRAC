@@ -349,6 +349,11 @@ std::map<gaddr, SlotModel> g_address_models;
 std::vector<VisualSet> g_visuals;
 std::vector<int> g_visual_classes;
 unsigned g_visual_generation = 0;
+// The classes the host has brought in from other levels, each with its level
+// (openrac_game_class_imported), of the level load g_imported_loads.
+std::vector<std::pair<int, int>> g_imported_classes;
+std::uint32_t g_imported_loads = 0;
+unsigned g_imported_generation = 0;
 std::uint32_t g_sprite_tint = UINT32_MAX;
 
 // Every mod's materials, in the order set (the last set is drawn), under g_props_lock.
@@ -1011,6 +1016,20 @@ unsigned visual_classes_generation() {
     const std::lock_guard<std::mutex> lock(g_props_lock);
 
     return g_visual_generation;
+}
+
+std::vector<std::pair<int, int>> imported_classes() {
+    const std::lock_guard<std::mutex> lock(g_props_lock);
+
+    // The classes of a level load before this one are gone.
+    return g_imported_loads == loads_now() ? g_imported_classes
+                                           : std::vector<std::pair<int, int>>{};
+}
+
+unsigned imported_classes_generation() {
+    const std::lock_guard<std::mutex> lock(g_props_lock);
+
+    return g_imported_generation;
 }
 
 std::vector<openrac_moby_visual> moby_visuals() {

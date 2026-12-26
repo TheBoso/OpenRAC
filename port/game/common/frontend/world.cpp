@@ -916,6 +916,10 @@ void use_level(int number) {
         }
     }
 
+    // The classes the game brought in from other levels before the level was read (again).
+    g->imported_generation = mods::imported_classes_generation();
+    read_imported_classes();
+
     // rac1's planets (levels 0 to 18) load the receiving motions when a mod draws one of the
     // classes that have one (special_acquisition.inc) (assumed).
     if (g->render.level.game == "rac1" && wanted >= 0 && wanted < 19

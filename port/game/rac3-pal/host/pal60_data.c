@@ -34,6 +34,14 @@ void rac3_pal60_settings(gaddr source, gaddr file, gaddr buffer_word) {
     (void)buffer_word;
 }
 
+/* Nor does one moby's settings. */
+void rac3_pal60_class_settings(int level, gaddr at, uint32_t offset, uint32_t size) {
+    (void)level;
+    (void)at;
+    (void)offset;
+    (void)size;
+}
+
 #else
 
 #include "pal60_words.h"
@@ -71,16 +79,25 @@ static const uint32_t kHandlingNtsc[HANDLING_WORDS] = {
 };
 
 /* Sets the `count` words of `table` that are `program`'s, each `base` after its address, where game
- * memory up to `end` holds PAL's. */
-static void set_words(const Pal60Word* table, size_t count, int program, gaddr base, gaddr end) {
+ * memory from `start` to `end` holds PAL's. */
+static void set_words(
+    const Pal60Word* table,
+    size_t count,
+    int program,
+    gaddr base,
+    gaddr start,
+    gaddr end
+) {
     /* Every program's words are in the one table. */
     for (size_t k = 0; k < count; ++k) {
-        /* Another program's, or past the end of this one's. */
-        if (table[k].program != program || base + table[k].at + 4u > end) {
+        const gaddr at = base + table[k].at;
+
+        /* Another program's, or outside this one's. */
+        if (table[k].program != program || at < start || at + 4u > end) {
             continue;
         }
 
-        uint32_t* word = &GREF(uint32_t, base + table[k].at);
+        uint32_t* word = &GREF(uint32_t, at);
 
         /* Only PAL's own number gives way. */
         if (*word == table[k].pal) {
@@ -92,8 +109,29 @@ static void set_words(const Pal60Word* table, size_t count, int program, gaddr b
 /* A program's words are at their own addresses. */
 void rac3_pal60_program(int program) {
     set_words(
-        kProgramWords, sizeof kProgramWords / sizeof kProgramWords[0], program, 0, MEMORY_END
+        kProgramWords, sizeof kProgramWords / sizeof kProgramWords[0], program, 0, 0, MEMORY_END
     );
+}
+
+/* Sets the settings from `first` to `last`: level `level`'s own words, each its offset after `base`,
+ * and the rows of handling numbers, at any word. */
+static void set_settings(int level, gaddr base, gaddr first, gaddr last) {
+    /* Each word a row can start at. */
+    for (gaddr at = first; at + sizeof kHandlingPal <= last; at += 4u) {
+        /* The whole row is PAL's. */
+        if (memcmp(G(at), kHandlingPal, sizeof kHandlingPal) == 0) {
+            memcpy(G(at), kHandlingNtsc, sizeof kHandlingNtsc);
+        }
+    }
+
+    set_words(
+        kSettingsWords, sizeof kSettingsWords / sizeof kSettingsWords[0], level, base, first, last
+    );
+}
+
+/* One moby's block of its level's settings, at `at` instead. */
+void rac3_pal60_class_settings(int level, gaddr at, uint32_t offset, uint32_t size) {
+    set_settings(level, at - offset, at, at + size);
 }
 
 /* A file's words are from the start of its settings. */
@@ -124,21 +162,7 @@ void rac3_pal60_settings(gaddr source, gaddr file, gaddr buffer_word) {
     const gaddr first = file + start;
     const gaddr last = file + end;
 
-    /* The rows of handling numbers, at any word. */
-    for (gaddr at = first; at + sizeof kHandlingPal <= last; at += 4u) {
-        /* The whole row is PAL's. */
-        if (memcmp(G(at), kHandlingPal, sizeof kHandlingPal) == 0) {
-            memcpy(G(at), kHandlingNtsc, sizeof kHandlingNtsc);
-        }
-    }
-
-    set_words(
-        kSettingsWords,
-        sizeof kSettingsWords / sizeof kSettingsWords[0],
-        openrac_game_loaded_overlay(),
-        first,
-        last
-    );
+    set_settings(openrac_game_loaded_overlay(), first, first, last);
 }
 
 #endif /* RAC3_NTSC */

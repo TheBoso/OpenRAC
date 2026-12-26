@@ -181,6 +181,8 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_SHOT_END_EXPIRED` | `2` |  |
 | `OPENRAC_SHOT_END_LEVEL` | `3` |  |
 | `OPENRAC_SPAWN_LIVE_DETONATE` | `0x1u` | openrac_spawn_live.flags: the shot goes off where it is made, on its first update (a blast of the class's own, where the class has one). Since 1.29. |
+| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); and a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do. Since 1.43. |
+| `OPENRAC_SPAWN_FROM_HOSTILE` | `0x2u` |  |
 | `OPENRAC_MOBY_STATUS_NONE` | `0u` | moby_status: none (ends one), frozen (no update and no animation; the update still runs once for each hit posted to it, so it is hurt and dies), slowed to half and to a third (its update and animation every second or third tick). Since 1.29. |
 | `OPENRAC_MOBY_STATUS_FREEZE` | `1u` |  |
 | `OPENRAC_MOBY_STATUS_SLOW_HALF` | `2u` |  |
@@ -886,6 +888,31 @@ speed). Since 1.29.
 | `uint32_t flags` |  |
 | `float position[3]` |  |
 | `float velocity[3]` |  |
+
+## `openrac_spawn_from`
+
+A moby of another level's (openrac_api.moby_spawn_from): its class and that level, where it
+stands, the way it faces (radians about the up axis) and its size (times its own; 0 or less its
+own); and the place it fights in: a box, its centre and how far it goes to each side. What its
+settings name in its own level (the volumes that wake it, the paths it walks) is that box here.
+look, when not 0, is the class of level look_level whose model it wears and keeps: the game has some
+enemies in several (a Tyhrranoid organic, as a tiger and as a robot) and changes them as the story
+goes; its own class as the look keeps it as it is. Only a class made for it fits its animations.
+Since 1.43.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_spawn_from), set by the mod. |
+| `int32_t oclass` |  |
+| `int32_t level` |  |
+| `uint32_t flags` |  |
+| `float position[3]` |  |
+| `float yaw` |  |
+| `float scale` |  |
+| `float centre[3]` |  |
+| `float extent[3]` |  |
+| `int32_t look` |  |
+| `int32_t look_level` |  |
 
 ## `openrac_held_piece`
 
@@ -1722,3 +1749,4 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*menu_view)(openrac_mod* mod, int menu, openrac_menu_view* out)` | What menu `menu` (OPENRAC_MENU_PAGES or OPENRAC_MENU_SAVE_MARKS) shows now, into `out`, whose `size` the mod sets: its title and how many rows are on the screen. Any mod may read it. Only on the game's thread, best from an overlay callback; the strings stay valid until that callback returns. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN while that menu is not on the screen. Since 1.43. |
 | `int (*menu_row)(openrac_mod* mod, int menu, int row, openrac_menu_row* out)` | Row `row` (0 up, from the top) of menu `menu` as OpenRAC shows it now (openrac_menu_row): its label, value, kind, whether it is selected or greyed out, and where it is. As menu_view, and OPENRAC_E_UNKNOWN past the last row. Since 1.43. |
 | `int (*menu_rows_take)(openrac_mod* mod, uint32_t menus)` | This mod draws the rows of `menus` (OPENRAC_MENU_* bits) from now on, and OpenRAC leaves their texts out; 0 gives them all back. OpenRAC keeps the input, the sounds, the values and saving them, and the page's frame, title and hints stay. The mod draws from its overlay callback (on_overlay_phases): OPENRAC_OVERLAY_MENU for the pause menu, OPENRAC_OVERLAY_TITLE for the title's. In a phase its callback was not taken for, OpenRAC draws the rows itself. Each call replaces the mod's last. Only on the game's thread. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for a bit this port has not or a mod without an overlay callback. Since 1.43. |
+| `int (*moby_spawn_from)(openrac_mod* mod, const openrac_spawn_from* spawn)` | moby_spawn_from: makes a moby of class spawn->oclass of story level spawn->level in the level loaded, whether or not that level has the class, and lets the game run it by its own update: an enemy of any level fights here. Its data, code and settings come from the player's disc, its model from the extracted levels. Returns its slot, or OPENRAC_HOOK_UNKNOWN (a game that cannot, outside a level, a class the level has not, no room for the class or the moby). With OPENRAC_SPAWN_FROM_PREPARE it only reads the class in (up to half a second the first time a level is asked for) and returns OPENRAC_HOOK_OK. A class's own sounds are not heard outside its level, and it leaves no bolts and no experience. From the mod's tick callbacks. Since 1.43. |

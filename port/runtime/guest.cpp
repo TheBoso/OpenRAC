@@ -5389,6 +5389,20 @@ void openrac_guest_foreign_set(gaddr address, uint32_t value) {
     }
 }
 
+gaddr openrac_guest_foreign_code(gaddr address) {
+    // No foreign call runs.
+    if (g_foreign.frames.empty()) {
+        return 0;
+    }
+
+    const ForeignFrame& f = g_foreign.frames.back();
+    const std::scoped_lock hold(g_relocation.lock);
+    const LevelMap& map = level_pair_map(f.from, f.loaded);
+    const auto found = map.code.find(address);
+
+    return found != map.code.end() ? found->second : 0;
+}
+
 uint32_t openrac_guest_level_word(int level, gaddr address) {
     const std::scoped_lock hold(g_relocation.lock);
 

@@ -116,6 +116,7 @@ static const char* const rac3_level_names[LEVELS] = {
 #define FRONT_END_LOADING 6
 
 int rac3_level_mode(uint32_t* mode); /* tools.c */
+int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn); /* foreign_class.c */
 
 /* Returns the game's phase and writes the level played or loading to `level` (may be NULL), -1 for
  * none. */
@@ -552,6 +553,7 @@ static openrac_game_play play = {
     .bolts = bolts,
     .hero_moby = hero_moby,
     .mod_blocks = 1,
+    .moby_spawn_from = rac3_moby_spawn_from,
 };
 
 /* The mods' play table, from entry.c's constructor and again from crt0: the mods load before crt0

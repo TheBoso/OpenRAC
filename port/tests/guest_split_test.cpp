@@ -2271,12 +2271,16 @@ void test_a_foreign_call_carries_the_engines_globals_in() {
     CHECK(guest_ref<std::uint32_t>(kData + 0x310) == 0xCCCC'0001u);  // whole, from 0x409310
     CHECK(guest_ref<std::uint32_t>(kData + 0x210) == 0xF0F0'0001u);  // whole, from 0x3FF210
     CHECK(openrac_guest_function(kCode81 + 0x100) == fn<82>());
+    // 80's function as the loaded level has it; none for one it has not.
+    CHECK(openrac_guest_foreign_code(kCode80 + 0x100) == kCode81 + 0x100);
+    CHECK(openrac_guest_foreign_code(kCode80 + 0x700) == 0);
     // Copies of 81's that are no function of 80: the code in memory (jr ra) does nothing.
     CHECK(openrac_guest_function(kCode81 + 0x200) == openrac_guest_function(kCode81 + 0x400));
     CHECK(call(kCode81 + 0x400) == 0);
     openrac_guest_foreign_leave();
     CHECK(openrac_guest_overlay() == 81);
     CHECK(guest_ref<std::uint32_t>(kData + 0x10) == 0u);  // 81's own again
+    CHECK(openrac_guest_foreign_code(kCode80 + 0x100) == 0);  // no foreign call runs
     openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
 }
 

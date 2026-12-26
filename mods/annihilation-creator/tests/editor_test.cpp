@@ -233,7 +233,7 @@ void looked_for() {
     editor.type('z');
     CHECK(editor.view().lines.size() == 4 && editor.view().cursor == 0 && !editor.view().lines[3].enabled);
     // The page of letters, for the pad: what it finds shows under them.
-    editor.press(Key::Choose);
+    editor.press(Key::Add);
     CHECK(editor.writing() && editor.view().title == "Search: 1619z_" && editor.view().note == "Nothing found.");
     editor.press(Key::Remove);
     CHECK(editor.view().note == "1 found: Ninjabot");

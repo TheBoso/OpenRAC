@@ -255,7 +255,7 @@ void Editor::add_group(bool ally) {
     open_list();
 }
 
-// Square: a new one of what the page lists.
+// Square: a new one of what the page lists; on the list to choose from, the search.
 void Editor::add() {
     Place& place = stack_.back();
     if (place.page == Page::Library) {
@@ -276,6 +276,8 @@ void Editor::add() {
         changed_ = true;
     } else if (place.page == Page::Round) {
         add_group(false);
+    } else if (place.page == Page::Pick) {
+        write_text(&search_, kSearchMax);
     }
 }
 
@@ -764,8 +766,8 @@ std::vector<Editor::Row> Editor::text_rows() {
     if (text_ == &search_) {
         // What it finds, while it is written.
         const std::size_t count = found().size();
-        std::string note = count ? std::to_string(count) + " found: " : "Nothing found.";
-        for (std::size_t i = 0; i < std::min<std::size_t>(count, 8); ++i) note += (i ? ", " : "") + found()[i].name;
+        std::string note = search_.empty() ? "A name, a look, a kind or a class." : count ? std::to_string(count) + " found: " : "Nothing found.";
+        for (std::size_t i = 0; !search_.empty() && i < std::min<std::size_t>(count, 8); ++i) note += (i ? ", " : "") + found()[i].name;
         for (Row& row : list) row.note = note;
     }
     return list;
@@ -819,7 +821,8 @@ View Editor::view() {
     if (row.choose && row.enabled) hint(place.page == Page::Text ? "\x10 Type" : "\x10 " "Choose");
     if (row.step) hint("Left/Right Change");
     if (row.move) hint("\x14 \x15 Move");
-    if (place.page == Page::Pick && !row.step) hint("\x14 \x15 Page");
+    if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 Page");
+    if (place.page == Page::Pick) hint("\x13 " "Search");
     if (place.page == Page::Library) hint("\x13 New");
     if (place.page == Page::Rounds || place.page == Page::Round) hint("\x13 " "Add");
     if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "Delete");

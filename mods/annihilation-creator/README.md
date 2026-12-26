@@ -29,7 +29,7 @@ level, on the list (both can be changed in the mod's settings).
 | Arrows or left stick | up and down the list; left and right change a value |
 | L1, R1 | ten at a time; on a round, move it up or down |
 | Cross, Triangle | choose, back |
-| Square | add: a challenge, a round (a copy of the one under the cursor), an enemy |
+| Square | add: a challenge, a round (a copy of the one under the cursor), an enemy; on a list of enemies, search |
 | Circle | delete |
 
 Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
@@ -38,9 +38,9 @@ many, when they come, their size, and whether they must be defeated.
 
 Enemies and allies are chosen from a list:
 
-- **Search**: type on the keyboard and the list follows, or press Cross on the line for a page of
-  letters. It finds names, looks, kinds and class numbers ("tiger", "ranger turret", "boss", "16BD"),
-  and does not mind how "Tyhrranoid" is spelled. Circle takes a letter back, Enter chooses.
+- **Search**: type on the keyboard and the list follows, or press Square for a page of letters. It
+  finds names, looks, kinds and class numbers ("tiger", "ranger turret", "boss", "16BD"), and does not
+  mind how "Tyhrranoid" is spelled. Circle takes a letter back, Enter chooses.
 - **Show**: those that are known to work in the arena, everything, or one kind.
 - **Planet**: only what one level has, taken from there.
 

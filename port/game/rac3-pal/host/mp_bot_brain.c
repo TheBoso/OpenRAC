@@ -179,7 +179,7 @@ void mind_read_place(gaddr from, float out[3]) {
 }
 
 float mind_wrap(float angle) {
-    return remainderf(angle, 2.0f * (float)M_PI);
+    return remainderf(angle, 2.0f * MIND_PI);
 }
 
 void mind_new_nature(void) {

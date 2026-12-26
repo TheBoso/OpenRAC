@@ -32,6 +32,13 @@
 
 #ifdef _WIN32
 #include <windows.h>
+/* Windows makes these two words empty; they are names here. */
+#undef near
+#undef far
+#undef NEAR
+#undef FAR
+#define NEAR
+#define FAR
 #endif
 
 #include "mp/game_protos.h"

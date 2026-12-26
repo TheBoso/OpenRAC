@@ -33,6 +33,8 @@ enum {
 /* The height of a hero's chest and eyes over its place, in units (measured). */
 #define MIND_CHEST 0.9f
 #define MIND_EYES 1.5f
+/* Half a turn, in radians. <math.h>'s M_PI is missing on Windows. */
+#define MIND_PI 3.1415927f
 
 /* Who is bolder than this goes for the other team's flag, whoever is on the way. */
 #define MIND_RAID 0.35f

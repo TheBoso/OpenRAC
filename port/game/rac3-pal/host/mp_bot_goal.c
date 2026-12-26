@@ -578,7 +578,7 @@ static void look_ahead(void) {
 
     /* A player looks around now and then. */
     if (mind.tick > go.glance_at) {
-        go.glance = (mind_chance() - 0.5f) * 1.4f * (float)M_PI;
+        go.glance = (mind_chance() - 0.5f) * 1.4f * MIND_PI;
         go.glance_until = mind.tick + mind_ticks(0.3f, 0.8f);
         go.glance_at = go.glance_until + mind_ticks(2, 6);
     }
@@ -1233,7 +1233,7 @@ static void fetch(void) {
 static void guard(void) {
     /* A post is a few steps from the flag, another one every few seconds. */
     if (mind.tick > go.post_until) {
-        const float angle = mind_chance() * 2.0f * (float)M_PI, far = 3.0f + 7.0f * mind_chance();
+        const float angle = mind_chance() * 2.0f * MIND_PI, far = 3.0f + 7.0f * mind_chance();
 
         go.post[0] = mind.goal[0] + cosf(angle) * far;
         go.post[1] = mind.goal[1] + sinf(angle) * far;
@@ -1243,7 +1243,7 @@ static void guard(void) {
 
     /* A guard looks around. */
     if (mind_walk(go.post, 1.5f) && mind.tick > go.glance_at) {
-        go.glance = mind_chance() * 2.0f * (float)M_PI;
+        go.glance = mind_chance() * 2.0f * MIND_PI;
         go.glance_at = mind.tick + mind_ticks(1, 3);
         mind.look[0] = mind.at[0] + cosf(go.glance) * 12.0f;
         mind.look[1] = mind.at[1] + sinf(go.glance) * 12.0f;

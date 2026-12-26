@@ -639,6 +639,7 @@
       "func_L01_0044F5E8": "int (unsigned int, unsigned int, unsigned int)",
       "func_L01_004538E0": "void (unsigned int, int)",
       "func_L01_00444358": "gaddr (unsigned int, int, int)",
+      "func_L01_00417AD0": "int (unsigned int, int)",
       "func_L01_004C1C68": "void (void)",
       "func_L01_004C1CB0": "void (void)",
       "func_L18_00351750": "int (unsigned int)",

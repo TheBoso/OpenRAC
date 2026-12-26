@@ -83,6 +83,10 @@ void func_L01_00456BD0__game(gaddr moby, int side);
 gaddr func_L01_00447490(gaddr moby, int mask, int keep);
 gaddr func_L01_00447490__game(gaddr moby, int mask, int keep);
 
+/* popup_queue_push, the levels' copy (libraries.tsv, wrap): starts a scene of the level's. */
+int func_L01_0041A120(gaddr queue, int scene);
+int func_L01_0041A120__game(gaddr queue, int scene);
+
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
 
@@ -124,6 +128,10 @@ void func_L01_00456BD0(gaddr moby, int side) {
 
 gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
     return func_L01_00447490__game(moby, mask, keep);
+}
+
+int func_L01_0041A120(gaddr queue, int scene) {
+    return func_L01_0041A120__game(queue, scene);
 }
 
 int rac3_foreign_effect_image(int n, openrac_game_ui_image* out) {
@@ -2386,6 +2394,12 @@ gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
     }
 
     return func_L01_00447490__game(moby, mask, keep);
+}
+
+/* popup_queue_push, the levels' copy: a scene an imported moby starts (a boss's end) is its own
+ * level's, and its number another scene's here. None starts. */
+int func_L01_0041A120(gaddr queue, int scene) {
+    return s_running >= 0 ? 0 : func_L01_0041A120__game(queue, scene);
 }
 
 /* ---- Looks ---- */

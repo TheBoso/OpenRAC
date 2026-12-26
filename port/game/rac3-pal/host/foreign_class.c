@@ -242,6 +242,9 @@ enum {
 #define L1_TEXTURE_UPLOADS 0x001E7880u   /* the effect textures sent this frame */
 #define L1_EFFECT_TEXTURES 0x001E7C80u   /* by number: where each is, 16 bytes */
 #define L1_BLOB_SHADOWS 0x001E8C80u      /* the round shadows drawn this frame */
+/* Which of the 2048 particles are in use, a bit each, and as many bits again for those drawn apart. */
+#define L1_PARTICLES_USED 0x00220840u
+#define PARTICLES_USED_SIZE 0x200u
 #define L1_PARTICLE_SPRITES 0x00221098u  /* by particle type: its list of sprites */
 #define L1_TARGET_CLAIMS 0x0024F9E0u     /* who goes for whom */
 #define L1_PROJECTILE_CURVES 0x00250100u /* the flights of shots */
@@ -2309,7 +2312,8 @@ static void carry_tables(void) {
     /* What foreign code reads and writes past the first words of: the class tables (a moby it
      * makes), the hits waiting for a moby, the layers of a moby's animation and the poses kept for
      * its blends, the mobys that can be aimed at, those that are dying, the grid an attack finds
-     * the hero by and a shot of the hero's the moby, and what its effects are drawn from. */
+     * the hero by and a shot of the hero's the moby, what its effects are drawn from, and
+     * which particles are in use. */
     static const struct {
         gaddr address;
         uint32_t size;
@@ -2332,6 +2336,7 @@ static void carry_tables(void) {
         {L1_EFFECT_TEXTURES, 128u * 16u},
         {L1_BLOB_SHADOWS, 0x400u},
         {L1_PARTICLE_SPRITES, PARTICLE_TYPES * 4u},
+        {L1_PARTICLES_USED, PARTICLES_USED_SIZE},
         {L1_TARGET_CLAIMS, 0x200u},
         {L1_PROJECTILE_CURVES, 0x1000u},
     };

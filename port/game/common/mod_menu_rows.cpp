@@ -43,11 +43,13 @@ float g_across = 1.0f;
 
 // The menu of bit `menu`, or null for no single menu's.
 Menu* find(std::uint32_t menu) {
-    auto* const it = std::find_if(g_menu_rows.begin(), g_menu_rows.end(), [&](const Menu& m) {
+    // Pointers, not the array's iterators: those are a class in Windows' library.
+    Menu* const end = g_menu_rows.data() + g_menu_rows.size();
+    Menu* const it = std::find_if(g_menu_rows.data(), end, [&](const Menu& m) {
         return m.bit == menu;
     });
 
-    return it != g_menu_rows.end() ? it : nullptr;
+    return it != end ? it : nullptr;
 }
 
 }  // namespace

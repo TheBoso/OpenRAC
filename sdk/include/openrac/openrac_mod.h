@@ -3863,6 +3863,14 @@ typedef struct openrac_api {
      * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a mod that does not hold the
      * camera, a position that is no number). Since 1.43. */
     int (*camera_ear)(openrac_mod* mod, const float position[3]);
+
+    /* levels_folder: the folder of the player's extracted levels that the running game draws from,
+     * written to `out` (`size` bytes, zero-terminated). Its level_NN/ folders hold each level's
+     * manifest.json, its meshes (ties/, shrubs/, mobys/, terrain.glb) and its textures. Returns its
+     * length, 0 when the game has none or it does not fit. Read only. prop_create, model_create and
+     * sound_load read its files as "levels:level_NN/...", so a mod shows what the player's own disc
+     * has and ships none of it. Since 1.43. */
+    int (*levels_folder)(openrac_mod* mod, char* out, uint32_t size);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

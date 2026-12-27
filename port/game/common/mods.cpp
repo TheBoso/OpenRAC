@@ -1670,6 +1670,7 @@ void fill_api(const Host& host) {
     g_api.hero_body_set = api_hero_body_set;
     g_api.moby_damage_set = api_moby_damage_set;
     g_api.camera_ear = api_camera_ear;
+    g_api.levels_folder = api_levels_folder;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }
@@ -3327,6 +3328,14 @@ fs::path mod_file(const openrac_mod* mod, const char* path) {
         const char* pack = pack_folder();
 
         root = pack != nullptr ? fs::path(pack) : fs::path();
+    }
+
+    // "levels:<path>": a file of the player's extracted levels (levels_folder), such as a building.
+    if (std::strncmp(path, "levels:", 7) == 0) {
+        path += 7;
+        const char* levels = levels_folder();
+
+        root = levels != nullptr ? fs::path(levels) : fs::path();
     }
 
     // A path with "." or ".." parts could leave the folder.

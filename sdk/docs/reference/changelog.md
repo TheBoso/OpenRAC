@@ -12,6 +12,8 @@ Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_
 
 The hero as Clank or as giant Clank in any story level, with the moves, the attacks and the camera of Holostar Studios, on Up Your Arsenal PAL (hero_body_set, OPENRAC_HERO_BODY_*).
 
+Where the levels extracted from the player's disc are, and their files as meshes and sounds of a mod's with a "levels:" path: a building of any level in the one being played (levels_folder).
+
 The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
 
 How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL (moby_damage_set).
@@ -28,7 +30,7 @@ The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPE
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`.
 
 ## 1.42
 

@@ -698,6 +698,7 @@ int api_open_link(const char* url);
 int api_plugins_folder(char* out, std::uint32_t size);
 // The edited levels' pack the game reads now, or null for none.
 const char* pack_folder();
+const char* levels_folder();
 int api_pack_folder(char* out, std::uint32_t size);
 int api_game_language(char* out, std::uint32_t size);
 int api_identity_key(char* out, std::uint32_t size);
@@ -1012,5 +1013,7 @@ int api_hero_body_set(openrac_mod* mod, int body);
 int api_moby_damage_set(openrac_mod* mod, int slot, float times);
 
 int api_camera_ear(openrac_mod* mod, const float position[3]);
+
+int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size);
 
 }  // namespace openrac::mods::detail

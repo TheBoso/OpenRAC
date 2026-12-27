@@ -3197,6 +3197,23 @@ int main() {
         }
     }
 
+    // Interface 1.43: where the extracted levels are, "" where the port has none or lacks the call.
+    {
+        static const char* levels = "D:/levels";
+        api.levels_folder = [](openrac_mod*, char* out, std::uint32_t size) {
+            return levels != nullptr ? std::snprintf(out, size, "%s", levels) : 0;
+        };
+        CHECK(mod.levels_folder() == "D:/levels");
+        api.api_minor = 42;
+        CHECK(mod.levels_folder().empty());
+        api.api_minor = OPENRAC_MOD_API_MINOR;
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, levels_folder));
+        CHECK(mod.levels_folder().empty());
+        api.size = sizeof api;
+        levels = nullptr;
+        CHECK(mod.levels_folder().empty());
+    }
+
     // Interface 1.43: where the level is heard from, likewise.
     {
         static const float* asked = nullptr;

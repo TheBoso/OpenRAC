@@ -2904,6 +2904,47 @@ void a_mod_reads_the_pack(const fs::path& plugins, const fs::path& dir) {
     mods::reset();
 }
 
+// Interface 1.43: a mod is told where the extracted levels are (levels_folder) and names a file of
+// theirs with a "levels:" path, never one outside them, none in a build without them.
+void a_mod_reads_the_extracted_levels(const fs::path& plugins, const fs::path& dir) {
+    const fs::path levels = dir / "extracted";
+    const fs::path building = levels / "level_04" / "ties" / "tie_6477.glb";
+
+    write(building, "glTF");
+    write(dir / "outside.glb", "glTF");
+    static std::string text;
+
+    text = levels.string();
+    mods::Host h = host(plugins);
+
+    h.levels_folder = [] {
+        return text.c_str();
+    };
+    mods::load(h);
+
+    char folder[1024] = {};
+    openrac_mod mod;
+    const openrac_api& api = mods::api_for_tests();
+
+    CHECK(api.levels_folder(&mod, folder, sizeof folder) == static_cast<int>(text.size()));
+    CHECK(text == folder);
+    CHECK(api.levels_folder(&mod, folder, 3) == 0);
+    CHECK(api.levels_folder(&mod, nullptr, 10) == 0);
+    CHECK(api.levels_folder(nullptr, folder, sizeof folder) == 0);
+    CHECK(mods::mod_file(&mod, "levels:level_04/ties/tie_6477.glb") == building);
+    CHECK(mods::mod_file(&mod, "levels:level_04/ties/tie_1.glb").empty());
+    CHECK(mods::mod_file(&mod, "levels:level_04/ties").empty());
+    CHECK(mods::mod_file(&mod, "levels:../outside.glb").empty());
+    CHECK(mods::mod_file(&mod, "levels:").empty());
+    mods::reset();
+
+    h.levels_folder = nullptr;
+    mods::load(h);
+    CHECK(api.levels_folder(&mod, folder, sizeof folder) == 0);
+    CHECK(mods::mod_file(&mod, "levels:level_04/ties/tie_6477.glb").empty());
+    mods::reset();
+}
+
 // Interface 1.12 on the test's game: the hero's pose set only by the mod holding the hook point the
 // game names for his update, the collision triangles as the game gives them, a prop of a .glb in the
 // mod's folder (none outside it, none missing) drawn at its pose and gone with its level, and a
@@ -4430,6 +4471,7 @@ void run_the_game_and_list_tests(const fs::path& plugins, const fs::path& dir) {
     motion_reaches_the_game(plugins, dir);
     a_scene_reaches_the_game(plugins);
     a_mod_reads_the_pack(plugins, dir);
+    a_mod_reads_the_extracted_levels(plugins, dir);
     a_mod_for_1_5_still_loads(plugins);
     a_library_others_can_change_is_refused(plugins);
     a_mod_gives_sharper_cells(plugins);

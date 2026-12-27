@@ -251,3 +251,4 @@
 249	hero_body_set	1976	int (*)(openrac_mod *, int)
 250	moby_damage_set	1984	int (*)(openrac_mod *, int, float)
 251	camera_ear	1992	int (*)(openrac_mod *, const float *)
+252	levels_folder	2000	int (*)(openrac_mod *, char *, uint32_t)

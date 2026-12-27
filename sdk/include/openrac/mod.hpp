@@ -3345,6 +3345,17 @@ public:
         return says ? text : "";
     }
 
+    // Since 1.43: the folder of the extracted levels the game draws from (level_NN/ in it), whose
+    // files prop_create(), model_create() and sound_load() read as "levels:level_NN/..."; "" when
+    // the port has none or does not say.
+    std::string levels_folder() const {
+        char text[1024] = {};
+        const bool says = m_api->api_minor >= 43
+                          && m_api->size >= offsetof(openrac_api, levels_folder) + sizeof(void*)
+                          && m_api->levels_folder(m_handle, text, sizeof text) > 0;
+        return says ? text : "";
+    }
+
     // Since 1.14: a key that stays the same for this installation; "" when the port has none.
     std::string identity_key() const {
         char text[128] = {};

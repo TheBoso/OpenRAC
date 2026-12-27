@@ -568,6 +568,12 @@ void apply_early_mod_input() {
 }
 #endif
 
+// The folder of the extracted levels: --levels, or the one in the data folder.
+fs::path extracted_levels() {
+    return g_options.levels.empty() ? default_levels(g_options.data)
+                                    : levels_or_flat(g_options.levels);
+}
+
 // The native mods the launcher's list has on (mods.h, docs/port/MODS.md), bound to this disc's hook
 // points (hostgen's hooks.c), once the game's functions are registered and before it runs; the
 // session header says which loaded.
@@ -618,6 +624,12 @@ void load_mods() {
     // Mods ask for the active destination's mods folder, which changes with the destination.
     host.pack_folder = [] {
         return openrac_game_mods_dir;
+    };
+    // Mods read the levels the window draws (openrac_api.levels_folder).
+    host.levels_folder = [] {
+        static const std::string folder = extracted_levels().string();
+
+        return folder.c_str();
     };
 #ifdef OPENRAC_FRONTEND
     // The mods' own sounds (interface 1.12), on the window's sound output.
@@ -1301,8 +1313,7 @@ bool open_window() {
     load_settings();
     choose_enhanced_rendering();
     configure_texture_packs();
-    const fs::path levels = g_options.levels.empty() ? default_levels(g_options.data)
-                                                     : levels_or_flat(g_options.levels);
+    const fs::path levels = extracted_levels();
     const auto vulkan = mods::vulkan_startup(g_options.plugins, g_options.no_mods);
 
     // A mod that creates the device must register its callbacks before the window opens.
@@ -1422,11 +1433,7 @@ int run_game() {
 // without the window cannot, and stops.
 int run_level_check() {
 #ifdef OPENRAC_FRONTEND
-    return check_levels(
-        g_options.levels.empty() ? default_levels(g_options.data)
-                                 : levels_or_flat(g_options.levels),
-        g_options.mods
-    );
+    return check_levels(extracted_levels(), g_options.mods);
 #else
     log::fatalf(
         "--check-levels needs a build with the window (it reads the levels as the window does)"

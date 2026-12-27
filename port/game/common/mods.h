@@ -205,6 +205,9 @@ struct Host {
     // so: no pack, English.
     const char* (*pack_folder)(void) = nullptr;
     int (*language)(void) = nullptr;
+    // The extracted levels the game is drawn from (interface 1.43, openrac_api.levels_folder). Null:
+    // none, and the call says so.
+    const char* (*levels_folder)(void) = nullptr;
     // What a cutscene needs: the game's streams of volume group `group` at `gain` (0
     // to 1, eased; openrac_api.music_volume), and joint `joint` of moby `moby` in the level, as
     // drawn: its x, y, z axes and its place, 12 floats (1, or 0 for none:

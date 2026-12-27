@@ -217,17 +217,21 @@ const char* pack_folder() {
     return g_host != nullptr && g_host->pack_folder != nullptr ? g_host->pack_folder() : nullptr;
 }
 
-// The edited levels' pack this game reads (--mods, or the destination being played): its level_NN/
-// folders hold what the editor packed, cutscenes among them.
-int api_pack_folder(char* out, std::uint32_t size) {
-    const char* pack = pack_folder();
+const char* levels_folder() {
+    return g_host != nullptr && g_host->levels_folder != nullptr ? g_host->levels_folder()
+                                                                 : nullptr;
+}
 
-    // Nothing to answer into, or no pack is read.
-    if (out == nullptr || size == 0 || pack == nullptr) {
+namespace {
+
+// Writes `path` (null for none) to `out`. Returns its length, 0 for none or when it does not fit.
+int write_folder(const char* path, char* out, std::uint32_t size) {
+    // Nothing to answer into, or no such folder.
+    if (out == nullptr || size == 0 || path == nullptr) {
         return 0;
     }
 
-    const std::string folder = pack;
+    const std::string folder = path;
 
     // A path cut short is another path: none rather than that.
     if (folder.empty() || folder.size() >= size) {
@@ -237,6 +241,14 @@ int api_pack_folder(char* out, std::uint32_t size) {
     std::memcpy(out, folder.c_str(), folder.size() + 1);
 
     return static_cast<int>(folder.size());
+}
+
+}  // namespace
+
+// The edited levels' pack this game reads (--mods, or the destination being played): its level_NN/
+// folders hold what the editor packed, cutscenes among them.
+int api_pack_folder(char* out, std::uint32_t size) {
+    return write_folder(pack_folder(), out, size);
 }
 
 // The language the game shows its text in, as a code: "en", "fr", "de", "es", "it" (the PAL
@@ -418,6 +430,11 @@ void run_mods_loaded() {
     for (const FrameCallback& c : g_mods_loaded) {
         c.fn(c.user);
     }
+}
+
+// openrac_api.levels_folder. Since 1.43.
+int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size) {
+    return mod != nullptr ? write_folder(levels_folder(), out, size) : 0;
 }
 
 }  // namespace openrac::mods::detail

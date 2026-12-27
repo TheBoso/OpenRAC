@@ -253,3 +253,4 @@ moby_spawn_from	world	1.43	experimental
 hero_body_set	world	1.43	experimental
 moby_damage_set	world	1.43	experimental
 camera_ear	camera	1.43	experimental
+levels_folder	core	1.43	experimental

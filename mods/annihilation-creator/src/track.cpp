@@ -17,6 +17,7 @@ constexpr gaddr kRecordMotion = 0x0044D4C8;      // moby_record_motion(record, m
 constexpr gaddr kFireStart = 0x003A6C90;         // fire_hazard_activate(moby, position, ?, delay, burn, period, controller, key)
 constexpr gaddr kFallingPlace = 0x003BA000;      // collapsing_platform_place(moby, position, how long it shakes, controller, key)
 constexpr gaddr kFallingReturn = 0x003BA098;     // collapsing_platform_return(moby)
+constexpr gaddr kAttach = 0x00450278;            // moby_attach_to_joint(owner, part, joint, flags)
 constexpr gaddr kParticleFree = 0x004609C0;      // particle_free(particle)
 constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, moby)
 
@@ -44,6 +45,17 @@ constexpr float kOrigin[3] = {462.0f, 245.3f, 426.0f};
 constexpr float kAhead = 1.5707964f, kDegree = 0.017453293f;
 
 // Between two parts of all there is to see of a moby, to and fro.
+// What the game makes in two halves, each with its own class.
+constexpr struct {
+    int legs, upper;
+} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}};
+
+int upper_of(int oclass) {
+    for (const auto& each : kHalves)
+        if (each.legs == oclass) return each.upper;
+    return 0;
+}
+
 std::uint8_t breath(int ticks, float least, float most) {
     const float part = 0.5f + 0.5f * std::sin(static_cast<float>(ticks) * 0.12f);
     return static_cast<std::uint8_t>(128.0f * (least + (most - least) * part));
@@ -145,7 +157,7 @@ void Track::show_hand(const Piece* piece) {
     place(piece->spot, made.home);
     made.home[2] += piece_info(piece->kind).lift;
     put_at(made, made.home);
-    mod_.memory().write<std::uint8_t>(moby(made.slot) + kOpacity, breath(++pointed_ticks_, 0.25f, 0.65f));
+    fade(made, breath(++pointed_ticks_, 0.25f, 0.65f));
 }
 
 const Track::Made* Track::made_of(int index) const {
@@ -159,12 +171,21 @@ bool Track::ball(int index, float (&middle)[3], float& radius) const {
     const Made* made = made_of(index);
     if (!made || gone(*made)) return false;
     const auto& memory = mod_.memory();
-    for (gaddr i = 0; i < 3; ++i) middle[i] = memory.read<float>(moby(made->slot) + kBall + i * 4);
-    radius = memory.read<float>(moby(made->slot) + kBall + 12);
-    if (radius > 100.0f) {
-        // One that has not been drawn yet, as a boss asleep, has it in the units of its model.
-        for (float& each : middle) each /= 1024.0f;
-        radius /= 1024.0f;
+    const auto read = [&](int slot, float (&at)[3]) {
+        for (gaddr i = 0; i < 3; ++i) at[i] = memory.read<float>(moby(slot) + kBall + i * 4);
+        float size = memory.read<float>(moby(slot) + kBall + 12);
+        if (size > 100.0f) {
+            // One that has not been drawn yet, as a boss asleep, has it in the units of its model.
+            for (float& each : at) each /= 1024.0f;
+            size /= 1024.0f;
+        }
+        return size;
+    };
+    radius = read(made->slot, middle);
+    if (has_upper(*made)) {
+        float upper[3];
+        radius = std::max(radius, read(made->upper, upper));
+        for (int i = 0; i < 3; ++i) middle[i] = (middle[i] + upper[i]) / 2;
     }
     return radius > 0.05f && radius < 100.0f;
 }
@@ -173,7 +194,7 @@ void Track::point_at(int index) {
     const auto& memory = mod_.memory();
     if (index != pointed_) {
         if (const Made* before = made_of(pointed_); before && !gone(*before)) {
-            memory.write<std::uint8_t>(moby(before->slot) + kOpacity, before->opacity);
+            fade(*before, before->opacity);
             if (before->piece.moving()) put_at(*before, before->home);
         }
         pointed_ = index;
@@ -181,16 +202,56 @@ void Track::point_at(int index) {
     }
     const Made* here = made_of(index);
     if (!here || gone(*here)) return;
-    memory.write<std::uint8_t>(moby(here->slot) + kOpacity, breath(++pointed_ticks_, 0.55f, 1.0f));
+    fade(*here, breath(++pointed_ticks_, 0.55f, 1.0f));
     if (here->piece.moving()) carry(*here, pointed_ticks_);
 }
 
 void Track::put_at(const Made& made, const float (&position)[3]) const {
     for (gaddr i = 0; i < 3; ++i) mod_.memory().write<float>(moby(made.slot) + kPosition + i * 4, position[i]);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(moby(made.slot));
+    join(made);
+}
+
+// The upper half is on the legs' first joint, as the game holds it there.
+void Track::join(const Made& made) const {
+    if (!has_upper(made)) return;
+    if (const auto attach = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kAttach)) attach(moby(made.slot), moby(made.upper), 0, 0);
+}
+
+bool Track::has_upper(const Made& made) const {
+    if (made.upper < 0) return false;
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(made.upper);
+    return memory.read<std::uint8_t>(at + kState) < 0x80 && memory.read<std::uint16_t>(at + kClass) == upper_of(made.piece.oclass);
+}
+
+void Track::fade(const Made& made, std::uint8_t opacity) const {
+    mod_.memory().write<std::uint8_t>(moby(made.slot) + kOpacity, opacity);
+    if (has_upper(made)) mod_.memory().write<std::uint8_t>(moby(made.upper) + kOpacity, opacity);
+}
+
+void Track::complete(Made& made) const {
+    const auto& memory = mod_.memory();
+    const int upper = made.piece.kind == PieceKind::Object ? upper_of(made.piece.oclass) : 0;
+    if (!upper) return;
+    openrac_spawn_from from{};
+    from.oclass = upper;
+    from.level = made.piece.level;
+    from.scale = made.piece.scale == 1.0f ? 0.0f : made.piece.scale;
+    from.yaw = yaw(made.piece.spot);
+    std::copy(made.home, made.home + 3, from.position);
+    std::copy(made.home, made.home + 3, from.centre);
+    std::fill(from.extent, from.extent + 3, 8.0f);
+    if ((made.upper = mod_.moby_spawn_from(from)) < 0) return;
+    const gaddr at = moby(made.upper);
+    memory.write<gaddr>(at + kUpdate, 0);
+    memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>(memory.read<std::uint16_t>(at + kMode) & ~(kHasRecords | kUnseen)));
+    memory.write<std::uint8_t>(at + kDrawn, 1);
+    memory.write<std::uint16_t>(at + kDrawFrom, kSeenFrom);
 }
 
 void Track::kill(const Made& made) const {
+    if (has_upper(made)) mod_.moby_kill(made.upper);
     if (gone(made)) return;
     if (made.piece.kind == PieceKind::Fire) quench(made);
     mod_.moby_kill(made.slot);
@@ -227,8 +288,10 @@ bool Track::make(const Piece& piece, bool still) {
     }
     set_going(made);
     made.opacity = memory.read<std::uint8_t>(at + kOpacity);
+    if (still || (object && !piece.runs)) complete(made);
     made_.push_back(made);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    join(made);
     return still || piece.kind != PieceKind::Round || fill(piece);
 }
 
@@ -329,6 +392,7 @@ void Track::carry(const Made& made, int ticks) const {
         if (const auto record = mod_.function_at<void (*)(gaddr, gaddr, gaddr, gaddr)>(kRecordMotion)) record(made.vars + kMotion, step, at + kRotation, at + kRotation);
     if (now == before) return;
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    join(made);
 }
 
 void Track::put_back() {

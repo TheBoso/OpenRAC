@@ -54,6 +54,7 @@ private:
         float home[3] = {};
         int checkpoint = -1;          // whose mark it is
         std::uint8_t opacity = 0x80;  // its own
+        int upper = -1;               // the other half of one that is made of two, while it only stands there
     };
 
     openrac::gaddr moby(int slot) const;
@@ -63,6 +64,11 @@ private:
     bool make(const Piece& piece, bool still = false);
     // A round floor has nothing to stand on in its middle: a tile nobody sees fills it.
     bool fill(const Piece& round);
+    // Rangers are legs that bring their upper half with them once they are awake.
+    void complete(Made& made) const;
+    bool has_upper(const Made& made) const;
+    void join(const Made& made) const;
+    void fade(const Made& made, std::uint8_t opacity) const;
     std::size_t free_room() const;
     void kill(const Made& made) const;
     void put_at(const Made& made, const float (&position)[3]) const;

@@ -13,6 +13,7 @@ using namespace level7;
 
 constexpr gaddr kHealth = 0x001A7430, kMostHealth = 0x00142668;  // the hero's, and hero_max_health
 constexpr float kInBall = 0.6f, kInLimbs = 0.2f;  // how much of the ball the game has round it: one that moves has room there for its limbs
+constexpr float kOffGround = 2;
 constexpr int kStartClass = 0x1ACF;                              // the arena's floor button, for the start
 
 // Somebody on the course, as they stand there while it is built.
@@ -116,8 +117,9 @@ std::vector<Solid> Arena::solids() const {
         const bool placed = thing.what == Thing::What::Placed, boss = placed && class_kind(thing.placed.group.oclass) == std::string("Boss"), fighter = placed && !boss;
         float middle[3]{}, radius = 0;
         if (at != shown_.end() && track_.ball(static_cast<int>(at - shown_.begin()), middle, radius)) {
-            // A block in the ball the game has round it, from where it stands.
-            const float reach = std::max(0.4f, radius * (fighter ? kInLimbs : kInBall)), top = middle[2] - origin[2] + reach, foot = std::max(thing.spot().at[2], top - 2 * reach);
+            // A block in the ball the game has round it, from where it stands unless it is high over that.
+            const float reach = std::max(0.4f, radius * (fighter ? kInLimbs : kInBall)), top = middle[2] - origin[2] + reach, ground = thing.spot().at[2];
+            const float foot = top - 2 * reach < ground + kOffGround ? ground : top - 2 * reach;
             solid.box.half = {reach, reach, std::max(0.3f, (top - foot) / 2)};
             solid.box.middle = {middle[0] - origin[0], middle[1] - origin[1], (top + foot) / 2};
         }

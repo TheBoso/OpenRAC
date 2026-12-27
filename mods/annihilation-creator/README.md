@@ -106,7 +106,7 @@ error that says where it is.
 
 - The arena runs a custom challenge in place of one of its own (number 8), whose record comes back at
   the end. It pays no prize and marks nothing in the save.
-- Enemies of other levels leave no bolts and no experience, and their own sounds are not heard.
+- Enemies of other levels leave no bolts and no experience.
 - The arena's fighters come from its pools, so a round has room for only so many (the editor says).
 - PAL only: NTSC-U has no table of its levels' classes in the port yet.
 

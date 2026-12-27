@@ -3,11 +3,13 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "builder.hpp"
 #include "challenge.hpp"
+#include "finder.hpp"
 #include "library.hpp"
 
 namespace annihilation {
@@ -109,15 +111,6 @@ private:
         bool friendly = false;           // of the hero's side
     };
 
-    // A line of the list that enemies and allies are chosen from.
-    struct Found {
-        int oclass;
-        int level;
-        int look;     // 0: none asked for
-        bool tried;   // known to fight here, or to stand by the hero
-        std::string name, value;
-    };
-
     bool is_on(Page page) const { return open_ && !stack_.empty() && stack_.back().page == page; }
 
     std::vector<Row> rows();
@@ -176,10 +169,8 @@ private:
     int round_ = 0;
     int group_ = 0;
     bool ally_ = false;         // whether group_ is one of the round's allies
-    std::string search_;        // the list to choose from: what is looked for,
-    int show_ = 0;              // 0 the tried ones, 1 everything, then the kinds,
-    int planet_ = 0;            // and the level, 0 for any
-    std::string found_for_;     // what found_ answers
+    Search search_;             // the list to choose from,
+    std::optional<Search> searched_;    // and what found_ answers
     std::vector<Found> found_;
     // A course: what builds on it, how often it was changed when it was saved last, and the thing the page
     // is about, which is in hand when it is none of the course's.

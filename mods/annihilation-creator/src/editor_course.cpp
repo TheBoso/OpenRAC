@@ -66,7 +66,7 @@ void Editor::put_in(Thing thing) {
     object_ = Group{};
     object_.oclass = kFirstObject;
     object_.level = kArenaLevel;
-    if (thing_.what == Thing::What::Piece && show_ == 0) show_ = 1;
+    if (thing_.what == Thing::What::Piece && search_.show == 0) search_.show = 1;
     go(Page::Thing);
     open_list();
 }

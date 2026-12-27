@@ -5,7 +5,6 @@
 #include <cmath>
 #include <cstdio>
 #include <exception>
-#include <sstream>
 
 #include "catalogue.hpp"
 #include "exact.hpp"
@@ -113,49 +112,10 @@ void swap_to(std::vector<T>& list, int from, int by, int& cursor) {
 constexpr int kFirstFound = 3;
 constexpr int kSearchMax = 24;
 
-// A name as it is searched: small letters, no apostrophes, and "tyhrranoid" the same as "tyranoid",
-// which is how most will write it.
-std::string plain(const std::string& text) {
-    std::string out;
-    for (char each : text) {
-        const char c = static_cast<char>(std::tolower(static_cast<unsigned char>(each)));
-        if (c == '\'') continue;
-        if (!std::isalnum(static_cast<unsigned char>(c))) {
-            if (!out.empty() && out.back() != ' ') out += ' ';
-            continue;
-        }
-        if (c == 'r' && !out.empty() && out.back() == 'h') out.pop_back();
-        if (c == 'h' && !out.empty() && out.back() == 'y') continue;
-        if (!std::isdigit(static_cast<unsigned char>(c)) && !out.empty() && out.back() == c) continue;
-        out += c;
-    }
-    return out;
-}
-
-// "Tiger One-Eyed Tyhrranoid"
-std::string found_name(int oclass, int look) {
-    Group group;
-    group.oclass = oclass;
-    group.look = look;
-    return group_name(group);
-}
-
 // Takes the last character away, all the bytes of it.
 void take_last(std::string& text) {
     while (!text.empty() && (text.back() & 0xC0) == 0x80) text.pop_back();
     if (!text.empty()) text.pop_back();
-}
-
-// How well `name` answers the words: 0 not at all, 1 has them all, 2 and each begins a word of it.
-int answers(const std::vector<std::string>& words, const std::string& name, const std::string& number) {
-    int best = 2;
-    const std::string spaced = " " + plain(name);
-    for (const std::string& word : words) {
-        if (word == number || spaced.find(" " + word) != std::string::npos) continue;
-        if (spaced.find(word) == std::string::npos) return 0;
-        best = 1;
-    }
-    return best;
 }
 
 }  // namespace
@@ -247,7 +207,7 @@ void Editor::ask(std::string question, std::function<void()> yes) {
 void Editor::type(char c) {
     if (!typing()) return;
     if (!writing()) {
-        text_ = &search_;
+        text_ = &search_.text;
         text_most_ = kSearchMax;
     }
     if (c == '\b') {
@@ -257,7 +217,7 @@ void Editor::type(char c) {
     } else {
         return;
     }
-    if (text_ != &search_ && writing()) {
+    if (text_ != &search_.text && writing()) {
         changed_ = true;
         return;
     }
@@ -330,7 +290,7 @@ void Editor::add() {
     } else if (place.page == Page::Round) {
         add_group(false);
     } else if (place.page == Page::Pick) {
-        write_text(&search_, kSearchMax, "Search");
+        write_text(&search_.text, kSearchMax, "Search");
     }
 }
 
@@ -802,7 +762,7 @@ std::vector<Editor::Row> Editor::group_rows() {
 
 // The list, on the one the group has now.
 void Editor::open_list() {
-    search_.clear();
+    search_.text.clear();
     const Group& here = group();
     int cursor = 0;
     for (std::size_t i = 0; i < found().size() && !cursor; ++i)
@@ -810,74 +770,33 @@ void Editor::open_list() {
     go(Page::Pick, cursor);
 }
 
-// What the search and the filters leave: the tried ones first, then by how well they answer.
-const std::vector<Editor::Found>& Editor::found() {
-    const bool object = on_thing_ && thing_.what == Thing::What::Piece;
-    const std::string wanted = std::to_string(object) + std::to_string(ally_) + ' ' + std::to_string(show_) + ' ' + std::to_string(planet_) + ' ' + search_;
-    if (wanted == found_for_) return found_;
-    found_for_ = wanted;
-    found_.clear();
-
-    std::vector<std::string> words;
-    std::istringstream text(plain(search_));
-    for (std::string word; text >> word;) words.push_back(word);
-    const std::string kind = show_ > 1 ? class_kinds()[static_cast<std::size_t>(show_) - 2] : "";
-    std::vector<Found> begins, has;
-    // `value` is what the line says of it, "" for the level it is taken from.
-    const auto offer = [&](int oclass, int level, bool tried, const std::string& value) {
-        if (!kind.empty() && kind != class_kind(oclass)) return;
-        if (planet_) {
-            if (!has_class(oclass, planet_)) return;
-            level = planet_;
-        }
-        const auto look_at = [&](int look) {
-            const std::string name = found_name(oclass, look);
-            const int good = answers(words, name + " " + class_kind(oclass), plain(class_number(look ? look : oclass)));
-            if (good) (tried ? found_ : good == 2 ? begins : has).push_back({oclass, level, look, tried, name, value.empty() ? level_name(level) : value});
-        };
-        look_at(0);
-        // A look is on the enemy's own page, unless it is looked for.
-        if (!words.empty())
-            for (const Look& look : looks_of(oclass)) look_at(look.oclass);
-    };
-    if (object) {
-        for (int oclass : classes()) offer(oclass, levels_with(oclass).front(), true, class_kind(oclass));
-    } else if (ally_) {
-        for (const Ally& ally : allies()) offer(ally.oclass, ally.level, true, ally.fights ? "Fights" : "Company");
-        for (const Enemy& enemy : enemies())
-            if (fights_beside(enemy.oclass)) offer(enemy.oclass, enemy.level, true, "");
-    } else
-        for (const Enemy& enemy : enemies()) offer(enemy.oclass, enemy.level, true, enemy.boss ? "Boss" : "");
-    // A search goes through everything, whatever is shown without one.
-    if (!object && (show_ > 0 || !words.empty()))
-        for (int oclass : classes())
-            if (find_enemy(oclass) == nullptr && !(ally_ && (find_ally(oclass) != nullptr || sides_with_nobody(oclass))))
-                offer(oclass, levels_with(oclass).front(), false, class_kind(oclass));
-    found_.insert(found_.end(), begins.begin(), begins.end());
-    found_.insert(found_.end(), has.begin(), has.end());
+const std::vector<Found>& Editor::found() {
+    Search wanted = search_;
+    wanted.what = on_thing_ && thing_.what == Thing::What::Piece ? Search::For::Objects : ally_ ? Search::For::Allies : Search::For::Enemies;
+    if (!searched_ || !(*searched_ == wanted)) found_ = find_mobys(wanted);
+    searched_ = wanted;
     return found_;
 }
 
 std::vector<Editor::Row> Editor::pick_rows() {
     std::vector<Row> list;
     list.reserve(found().size() + kFirstFound + 1);
-    list.push_back({"Search", search_.empty() ? "Type a name" : search_, true,
+    list.push_back({"Search", search_.text.empty() ? "Type a name" : search_.text, true,
                     "Type on the keyboard, or press \x10 for the letters. It looks through every moby, by name, look, kind or class.",
-                    [this] { write_text(&search_, kSearchMax, "Search"); }, {}, {}, {}});
-    const std::string shown = show_ == 0 ? "Tried here" : show_ == 1 ? "Everything" : class_kinds()[static_cast<std::size_t>(show_) - 2];
-    list.push_back({"Show", shown, true, "Those that are known to work here, everything there is, or one kind.", {},
+                    [this] { write_text(&search_.text, kSearchMax, "Search"); }, {}, {}, {}});
+    list.push_back({"Show", show_name(search_.show), true, "Those that are known to work here, everything there is, or one kind.", {},
                     [this](int by) {
-                        show_ = turn(show_, by > 0 ? 1 : -1, static_cast<int>(class_kinds().size()) + 2);
+                        search_.show = turn(search_.show, by > 0 ? 1 : -1, show_count());
                     },
                     {}, {}});
-    list.push_back({"Planet", planet_ ? level_name(planet_) : "Any", true, "Only what this level has.", {},
+    list.push_back({"Planet", search_.planet ? level_name(search_.planet) : "Any", true, "Only what this level has.", {},
                     [this](int by) {
                         const auto& all = campaign_levels();
                         int at = 0;
                         for (std::size_t i = 0; i < all.size(); ++i)
-                            if (all[i] == planet_) at = static_cast<int>(i) + 1;
+                            if (all[i] == search_.planet) at = static_cast<int>(i) + 1;
                         at = turn(at, by > 0 ? 1 : -1, static_cast<int>(all.size()) + 1);
-                        planet_ = at ? all[static_cast<std::size_t>(at) - 1] : 0;
+                        search_.planet = at ? all[static_cast<std::size_t>(at) - 1] : 0;
                     },
                     {}, {}});
     for (const Found& each : found()) {
@@ -901,7 +820,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
         for (std::size_t i = 0; i < looks.size(); ++i) note += (i ? ", " : " Looks: ") + std::string(looks[i].name);
     }
     if (found().empty())
-        list.push_back({"Nothing found", "", false, search_.empty() ? "Show everything, or another planet." : "No moby has all of that in its name.", {}, {}, {}, {}});
+        list.push_back({"Nothing found", "", false, search_.text.empty() ? "Show everything, or another planet." : "No moby has all of that in its name.", {}, {}, {}, {}});
     return list;
 }
 
@@ -919,11 +838,11 @@ std::vector<Editor::Row> Editor::text_rows() {
         list.push_back(row);
     }
     list.push_back({"Done", "", true, "", [this] { back(); }, {}, {}, {}});
-    if (text_ == &search_) {
+    if (text_ == &search_.text) {
         // What it finds, while it is written.
         const std::size_t count = found().size();
-        std::string note = search_.empty() ? "A name, a look, a kind or a class." : count ? std::to_string(count) + " found: " : "Nothing found.";
-        for (std::size_t i = 0; !search_.empty() && i < std::min<std::size_t>(count, 5); ++i) note += (i ? ", " : "") + found()[i].name;
+        std::string note = search_.text.empty() ? "A name, a look, a kind or a class." : count ? std::to_string(count) + " found: " : "Nothing found.";
+        for (std::size_t i = 0; !search_.text.empty() && i < std::min<std::size_t>(count, 5); ++i) note += (i ? ", " : "") + found()[i].name;
         for (Row& row : list) row.note = note;
     }
     return list;
@@ -1002,8 +921,8 @@ View Editor::view() {
         view.right = place.page == Page::Text ? "\x12 " "Done" : "\x12 " "Back";
         if (step && place.page != Page::Text) hint("Left/Right: change");
         if (row.move) hint("\x14 \x15 move");
-        if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 page");
-        if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "delete");
+        if (place.page == Page::Pick && !row.step && search_.text.empty()) hint("\x14 \x15 page");
+        if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.text.empty())) hint("\x11 " "delete");
     }
     view.lines.reserve(list.size());
     for (Row& each : list) view.lines.push_back({std::move(each.label), std::move(each.value), each.enabled, each.friendly});

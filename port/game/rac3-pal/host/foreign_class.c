@@ -33,6 +33,7 @@
  * Its sounds: its level's sound bank is loaded beside the loaded level's, and the class's sounds are
  * numbered in it as its level's loader does. The level's own list of sounds, which its code plays by
  * number, is in place of the loaded level's while that code runs. */
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -90,12 +91,43 @@ gaddr func_L01_00447490__game(gaddr moby, int mask, int keep);
 int func_L01_0041A120(gaddr queue, int scene);
 int func_L01_0041A120__game(gaddr queue, int scene);
 
+/* hero_tick, the levels' copy (libraries.tsv, wrap): the hero's frame. */
+void func_L01_004E20E8(void);
+void func_L01_004E20E8__game(void);
+
+/* moby_anim_frame, the levels' copy (libraries.tsv, wrap): a key of a moby's sequence, to `out`. */
+int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out);
+int func_L01_004DFCC8__game(gaddr moby, int sequence, int key, int out);
+
+/* hero_change_state of the program that has Clank and giant Clank (libraries.tsv, wrap). */
+int func_L23_004E3428(int state, int animate);
+int func_L23_004E3428__game(int state, int animate);
+
+int32_t rac3_hero_body(int32_t body);
+
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
 
 int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     (void)spawn;
     return -1;
+}
+
+int32_t rac3_hero_body(int32_t body) {
+    (void)body;
+    return -1;
+}
+
+void func_L01_004E20E8(void) {
+    func_L01_004E20E8__game();
+}
+
+int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out) {
+    return func_L01_004DFCC8__game(moby, sequence, key, out);
+}
+
+int func_L23_004E3428(int state, int animate) {
+    return func_L23_004E3428__game(state, animate);
 }
 
 void func_L01_00439058(gaddr moby, int oclass) {
@@ -173,6 +205,7 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define LATER_MAX 64
 #define UPDATE_DONE (LATER_BASE + LATER_MAX * 16u) /* the update of a moby run already this frame */
 #define DRAW_DONE (UPDATE_DONE + 16u)              /* a draw callback run already */
+#define HERO_CALL (UPDATE_DONE + 32u)              /* the hero's frame in another body */
 
 /* The port's memory, by use: the classes' data, then the live mobys' settings, then the arena. */
 #define BLOBS GUEST_PORT_LOW
@@ -338,6 +371,7 @@ enum {
 #define HIT_SIZE 0x40u
 #define HIT_ATTACKER 0x20u
 #define HIT_FLAGS 0x24u
+#define HIT_DAMAGE 0x2Cu
 #define HIT_VICTIM 0x38u
 #define HIT_FROM_HERO 0x10000u
 #define HIT_FROM_ENEMY 1u
@@ -2882,6 +2916,480 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     return (int32_t)((moby - first) / MOBY_SIZE);
 }
 
+/* ---- The hero in another body ---- */
+
+/* Level 23's program has the hero as Ratchet, as Clank and as giant Clank, in one hero_tick
+ * (rac3-decomp's hero_frame_update); most levels' have only Ratchet's. While a mod has the hero in
+ * another body, the hero's frame is that program's, on a moby of that body's class made in the level
+ * loaded. The hero's own record is in the memory every program shares. */
+#define BODY_LEVEL 23
+#define BODY_TICK 0x004C4280u   /* hero_tick there */
+#define BODY_ENTER 0x004CF590u  /* hero_enter_body(body, state, moby) */
+#define BODY_LEAVE 0x004CF810u  /* hero_leave_body() */
+#define L1_SPRINGS_RESET 0x004E04E8u /* hero_joint_springs_reset */
+
+#define BODY_IDLE 0x004E8188u   /* hero_change_to_idle(1): to the first state of the body he has */
+/* The states each has of his own there: the first, the last, and dead. */
+#define CLANK_FIRST 0x3Fu
+#define CLANK_LAST 0x50u
+#define CLANK_BURNT 0x7Fu
+#define CLANK_DEAD 0x43u
+#define GIANT_CLANK_FIRST 0x5Au
+#define GIANT_CLANK_LAST 0x63u
+#define GIANT_CLANK_DEAD 0x63u
+
+#define L1_HEALTH_SHOW 0x0047B388u /* hud_health_show(frames) */
+#define L1_HEALTH_HUD 0x001D80A4u  /* whether that has a HUD to show it on */
+#define HEALTH_SHOWN_FOR 360
+
+#define HERO_OWN_MOBY 0x001A57D8u     /* Ratchet's, whatever body he has */
+#define HERO_GIANT_HEALTH 0x001A6664u /* giant Clank's own */
+#define HERO_STATE 0x001A71A4u
+#define HERO_BODY_KIND 0x001A71C4u
+#define HERO_HEALTH 0x001A7430u
+#define HERO_UNTOUCHED 0x001A4DBCu /* frames until he can be hit again, and those after a hit */
+#define UNTOUCHED_FOR 64
+#define HERO_DEATH_WAIT 0x001A4DFEu /* frames from the end of his death to the level starting over */
+#define DEATH_WAIT 60
+#define HERO_MAX_HEALTH 0x00142668u
+#define HERO_IDLE 0u /* Ratchet's states: at rest, and dead */
+#define HERO_DEAD 57u
+
+#define CLANK 1
+#define GIANT_CLANK 2
+#define CLANK_HEALTH 4.0f
+#define GIANT_CLANK_HEALTH 1500.0f
+/* How much more than Ratchet giant Clank takes. */
+#define GIANT_CLANK_TOUGH 12.0f
+
+#define HIT_TO_GIANT_CLANK 2u        /* a hit giant Clank feels; he feels no other */
+#define HIT_TO_HERO (HIT_FROM_ENEMY | 8u) /* one Ratchet and Clank feel */
+#define HERO_MOBY_MODE 0x34u
+#define MODE_HIDDEN 0x41u
+
+/* What the hero's moby points at in that program: its poses and what its layers blend in, and its
+ * joints' springs. The level loaded has other things at their addresses, so its moby points at a
+ * copy while that level's code runs. */
+#define HERO_COPY (ARENA + 0x00060000u)
+
+static const struct {
+    gaddr from;
+    uint32_t size;
+    gaddr copy;
+} k_hero_parts[] = {
+    {0x00250540u, 0x73C0u, HERO_COPY},
+    {0x002F5540u, 0x1D90u, HERO_COPY + 0x8000u},
+};
+
+/* The shape a moby is touched by: a head, then upright capsules, each with how high it is, its foot's
+ * middle and its radius, in 1024ths of the moby's size. */
+#define MOBY_SIZE_SCALE 0x2Cu
+#define MOBY_SHAPE 0x98u
+#define SHAPE_PART 0x10u
+#define SHAPE_PART_SIZE 0x20u
+#define SHAPE_PARTS 2u
+#define PART_HEIGHT 0x04u
+#define PART_FOOT 0x18u
+#define PART_RADIUS 0x1Cu
+/* The hero's radius, how fast it changes, and Ratchet's. Giant Clank has that one too: most enemies hit
+ * from a step away from the hero's middle, and round his own, five times that, none comes so near. */
+#define HERO_RADIUS 0x001A4E64u
+#define HERO_RADIUS_SPEED 0x001A4E68u
+#define RATCHET_RADIUS 0.45f
+
+/* A class's sequences, a sequence's keys, and a key's size less one in sixteens. */
+#define CLASS_SEQUENCE 0x48u
+#define SEQUENCE_KEY 0x1Cu
+#define KEY_BLOCKS 6u
+
+/* The body the hero has, 0 his own, and its moby; the program it was loaded with. */
+static int s_body;
+static gaddr s_body_moby;
+static uint32_t s_body_loads;
+
+/* That body's health, 1 all of it, and the hero's health as the level's code was last shown it. */
+static float s_body_health;
+static int s_health_shown;
+/* Ratchet's own health, for when he is back. */
+static int s_own_health;
+/* The body's state when dead, which the level's code was shown as Ratchet's; 0 for none. */
+static uint32_t s_dead_state;
+
+/* Moves the word at `at` between the body's program and the copy when it points into one. */
+static void move_hero_word(gaddr at, int out) {
+    const uint32_t value = GREF(uint32_t, at);
+
+    for (size_t i = 0; i < sizeof k_hero_parts / sizeof k_hero_parts[0]; ++i) {
+        const gaddr from = out ? k_hero_parts[i].from : k_hero_parts[i].copy;
+        const gaddr to = out ? k_hero_parts[i].copy : k_hero_parts[i].from;
+
+        if (value >= from && value < from + k_hero_parts[i].size) {
+            GREF(uint32_t, at) = value - from + to;
+            return;
+        }
+    }
+}
+
+/* In the body's program: `out` 1 copies what the hero's moby points at there and points it at the copy,
+ * before that program leaves; 0 puts both back. The copy is put back whole, for a foreign call takes the
+ * first words of some of it for the level's globals. */
+static void move_hero(int out) {
+    for (size_t i = 0; i < sizeof k_hero_parts / sizeof k_hero_parts[0]; ++i) {
+        const gaddr from = out ? k_hero_parts[i].from : k_hero_parts[i].copy;
+        const gaddr to = out ? k_hero_parts[i].copy : k_hero_parts[i].from;
+
+        memcpy(G(to), G(from), k_hero_parts[i].size);
+
+        /* The springs are a list. */
+        for (uint32_t at = 0; i == 1 && at < k_hero_parts[i].size; at += 4) {
+            move_hero_word(to + at, out);
+        }
+    }
+
+    /* Their layers, their joints' layers and their two poses. */
+    for (uint32_t at = 0x50; at <= 0x5C; at += 4) {
+        move_hero_word(s_body_moby + at, out);
+        move_hero_word(GREF(gaddr, HERO_OWN_MOBY) + at, out);
+    }
+
+    for (uint32_t at = 0; at < POSES * 0x40u; at += 4) {
+        move_hero_word(OPENRAC_LDATA(1, L1_ANIMATION_LAYERS) + at, out);
+    }
+}
+
+/* The body's health as its own program counts it. */
+static int body_health(void) {
+    return (int)ceilf(s_body_health * (s_body == CLANK ? CLANK_HEALTH : GIANT_CLANK_HEALTH));
+}
+
+/* Shows the level's code the body's health: Clank's as it is, since the HUD counts his in fours;
+ * giant Clank's as that share of Ratchet's, which is all of it only while he has lost none. */
+static void show_health(void) {
+    const int whole = GREF(int32_t, HERO_MAX_HEALTH);
+
+    s_health_shown = s_body == CLANK ? body_health() : (int)ceilf(s_body_health * (float)whole);
+
+    if (s_body == GIANT_CLANK && s_body_health < 1.0f && s_health_shown == whole) {
+        s_health_shown = whole - 1;
+    }
+
+    GREF(int32_t, HERO_HEALTH) = s_health_shown;
+}
+
+/* Makes the hit the hero waits with one for the body. Clank loses one of his four whatever hit him;
+ * giant Clank feels only hits meant for one his size, and loses the share of his health Ratchet would
+ * have, less what he is tougher. */
+static void hit_body(void) {
+    const uint8_t at = GREF(uint8_t, s_body_moby + MOBY_HIT);
+    const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE) + at * HIT_SIZE;
+
+    if (at >= HITS || GREF(gaddr, hit + HIT_VICTIM) != s_body_moby) {
+        return;
+    }
+
+    const uint32_t flags = GREF(uint32_t, hit + HIT_FLAGS);
+    float* const damage = (float*)G(hit + HIT_DAMAGE);
+
+    if (s_body == CLANK && *damage > 1.0f) {
+        *damage = 1.0f;
+    }
+
+    if (s_body == GIANT_CLANK && (flags & HIT_TO_HERO) != 0 && (flags & HIT_TO_GIANT_CLANK) == 0) {
+        GREF(uint32_t, hit + HIT_FLAGS) = flags | HIT_TO_GIANT_CLANK;
+        *damage *= GIANT_CLANK_HEALTH / (GIANT_CLANK_TOUGH * (float)GREF(int32_t, HERO_MAX_HEALTH));
+    }
+}
+
+/* Whether `state` is one of the bodies' deaths. */
+static int body_dead(uint32_t state) {
+    return state == CLANK_DEAD || state == CLANK_BURNT || state == GIANT_CLANK_DEAD;
+}
+
+/* The body's state for `state`, which that program's code or the level's asks for. The ground and the
+ * water ask for Ratchet's whatever body he has, and the bodies have not his sequences: the ways he dies
+ * are the body's death, and the rest are none of its. */
+static uint32_t body_state(uint32_t state) {
+    const uint32_t first = s_body == CLANK ? CLANK_FIRST : GIANT_CLANK_FIRST;
+    const uint32_t last = s_body == CLANK ? CLANK_LAST : GIANT_CLANK_LAST;
+
+    if ((state >= first && state <= last) || (s_body == CLANK && state == CLANK_BURNT)) {
+        return state;
+    }
+
+    switch (state) {
+        case HERO_IDLE:
+            return first;
+        /* Looking round, and held still. */
+        case 1:
+        case 0x31:
+        case 0x64:
+        case 0x65:
+        case 0x74:
+        case 0x7A:
+            return state;
+        /* Burnt, dead, sunk, fallen, dissolved. */
+        case 0x38:
+        case HERO_DEAD:
+        case 0x6A:
+        case 0x79:
+        case 0x7D:
+        case 0x7E:
+        case CLANK_BURNT:
+            GREF(int32_t, s_body == CLANK ? HERO_HEALTH : HERO_GIANT_HEALTH) = 0;
+            return s_body == CLANK ? CLANK_DEAD : GIANT_CLANK_DEAD;
+        default:
+            return GREF(uint32_t, HERO_STATE);
+    }
+}
+
+/* Before the body's frame: what the level's code did to Ratchet's health and state is done to the
+ * body's. */
+static void body_from_level(void) {
+    const int change = GREF(int32_t, HERO_HEALTH) - s_health_shown;
+    float share = (float)change / (float)GREF(int32_t, HERO_MAX_HEALTH);
+
+    /* A nanotech crate gives Clank one of his four at the least. */
+    if (s_body == CLANK && change > 0 && share < 1.0f / CLANK_HEALTH) {
+        share = 1.0f / CLANK_HEALTH;
+    }
+
+    s_body_health = fminf(1.0f, fmaxf(0.0f, s_body_health + share));
+    GREF(int32_t, s_body == CLANK ? HERO_HEALTH : HERO_GIANT_HEALTH) = body_health();
+
+    if (s_dead_state != 0 && GREF(uint32_t, HERO_STATE) == HERO_DEAD) {
+        GREF(uint32_t, HERO_STATE) = s_dead_state;
+    }
+
+    s_dead_state = 0;
+    hit_body();
+}
+
+/* Makes giant Clank, and the shape he is touched by, as thin as Ratchet, from the floor to its top. His
+ * program sets both anew each frame. */
+static void slim_giant_clank(void) {
+    const gaddr shape = GREF(gaddr, s_body_moby + MOBY_SHAPE);
+    const float radius = RATCHET_RADIUS * 1024.0f / GREF(float, s_body_moby + MOBY_SIZE_SCALE);
+
+    GREF(float, HERO_RADIUS) = RATCHET_RADIUS;
+    GREF(float, HERO_RADIUS_SPEED) = 0.0f;
+
+    for (uint32_t k = 0; k < SHAPE_PARTS; ++k) {
+        const gaddr part = shape + SHAPE_PART + k * SHAPE_PART_SIZE;
+        const float top = GREF(float, part + PART_FOOT) + GREF(float, part + PART_HEIGHT);
+
+        GREF(float, part + PART_RADIUS) = radius;
+        GREF(float, part + PART_FOOT) = radius;
+        GREF(float, part + PART_HEIGHT) = top - radius;
+    }
+}
+
+/* After it: the body's health and death are shown the level's code as Ratchet's. */
+static void body_to_level(void) {
+    const int before = body_health();
+    const int after = GREF(int32_t, s_body == CLANK ? HERO_HEALTH : HERO_GIANT_HEALTH);
+    const uint32_t state = GREF(uint32_t, HERO_STATE);
+
+    if (after != before) {
+        s_body_health = (float)after / (s_body == CLANK ? CLANK_HEALTH : GIANT_CLANK_HEALTH);
+        s_body_health = fminf(1.0f, fmaxf(0.0f, s_body_health));
+    }
+
+    show_health();
+
+    if (after < before) {
+        /* Giant Clank's program leaves him open to the next hit, a frame later. */
+        if (s_body == GIANT_CLANK) {
+            GREF(int16_t, HERO_UNTOUCHED) = UNTOUCHED_FOR;
+        }
+
+        openrac_guest_call_a0(OPENRAC_LCODE(1, L1_HEALTH_SHOW), HEALTH_SHOWN_FOR);
+    }
+
+    if (body_dead(state)) {
+        s_dead_state = state;
+        GREF(uint32_t, HERO_STATE) = HERO_DEAD;
+    }
+
+    /* That program has Ratchet ride on giant Clank, with a sequence that no level's Ratchet has. */
+    if (s_body == GIANT_CLANK) {
+        GREF(uint16_t, GREF(gaddr, HERO_OWN_MOBY) + HERO_MOBY_MODE) |= MODE_HIDDEN;
+        slim_giant_clank();
+    }
+}
+
+/* A frame of the hero in the body's program, run by run_foreign. */
+static void hero_call(gaddr function, int a0, int a1, gaddr a2) {
+    const uint64_t ints[8] = {(uint64_t)(int64_t)a0, (uint64_t)(int64_t)a1, a2, 0, 0, 0, 0, 0};
+    const float floats[8] = {0};
+    float result;
+
+    /* Entering makes the body its own. */
+    if (function != BODY_ENTER) {
+        move_hero(0);
+    }
+
+    /* Its HUD was never made: the level's own, which hero_foreign puts back, shows his health. */
+    GREF(uint8_t, OPENRAC_LDATA(1, L1_HEALTH_HUD)) = 0;
+
+    /* The level's code puts Ratchet at rest (a round's start, a menu closed), which is no state of the
+     * body's. */
+    if (function == BODY_TICK && GREF(uint32_t, HERO_STATE) == HERO_IDLE) {
+        openrac_guest_call_a0(BODY_IDLE, 1);
+    }
+
+    /* That program looks at giant Clank's health only when he is hit; the level's code can take it. */
+    if (function == BODY_TICK && s_body == GIANT_CLANK && GREF(int32_t, HERO_GIANT_HEALTH) <= 0
+        && GREF(uint32_t, HERO_STATE) != GIANT_CLANK_DEAD) {
+        func_L23_004E3428((int)GIANT_CLANK_DEAD, 1);
+    }
+
+    (void)openrac_guest_call_regs(function, ints, floats, &result, 0);
+    move_hero(1);
+}
+
+/* What the next foreign call of the hero is: run_foreign's calls take one argument. */
+static struct {
+    gaddr function;
+    int a0, a1;
+    gaddr a2;
+} s_hero_call;
+
+static void run_hero(gaddr unused) {
+    (void)unused;
+    hero_call(s_hero_call.function, s_hero_call.a0, s_hero_call.a1, s_hero_call.a2);
+}
+
+static int hero_foreign(gaddr function, int a0, int a1, gaddr a2) {
+    const Call call = {HERO_CALL, 0, 0};
+    const gaddr hud = OPENRAC_LDATA(1, L1_HEALTH_HUD);
+    const uint8_t has_hud = GREF(uint8_t, hud);
+
+    s_hero_call.function = function;
+    s_hero_call.a0 = a0;
+    s_hero_call.a1 = a1;
+    s_hero_call.a2 = a2;
+
+    const int ran = run_foreign(BODY_LEVEL, &call, 1);
+
+    GREF(uint8_t, hud) = has_hud;
+    return ran;
+}
+
+/* Whether he still has the body: a level that starts, or starts over, makes him anew in his own. */
+static void body_check(void) {
+    if (s_body_loads != rac3_program_loads() || GREF(uint8_t, HERO_BODY_KIND) != s_body) {
+        s_body = 0;
+    }
+}
+
+/* openrac_game_play's hero_body. */
+int32_t rac3_hero_body(int32_t body) {
+    static const struct {
+        int oclass, state;
+    } k_bodies[] = {{0, 0}, {87, 0x3F}, {637, 0x5A}};
+
+    if (level_row(openrac_game_loaded_overlay()) < 0 || s_running >= 0 || body < 0 || body > 2) {
+        return -1;
+    }
+
+    body_check();
+
+    if (body == s_body) {
+        return 0;
+    }
+
+    if (s_body != 0) {
+        hero_foreign(BODY_LEAVE, 0, 0, 0);
+        s_body = 0;
+        GREF(int32_t, HERO_HEALTH) = s_own_health;
+        func_L01_00439300(s_body_moby);
+    }
+
+    if (body == 0) {
+        return 0;
+    }
+
+    openrac_game_spawn_from spawn = {0};
+
+    spawn.oclass = k_bodies[body].oclass;
+    spawn.level = BODY_LEVEL;
+
+    for (unsigned i = 0; i < 3; ++i) {
+        spawn.position[i] = spawn.centre[i] = GREF(float, HERO_POSITION + i * 4u);
+        spawn.extent[i] = 64.0f;
+    }
+
+    const int32_t slot = rac3_moby_spawn_from(&spawn);
+
+    if (slot < 0) {
+        return -1;
+    }
+
+    s_body_moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
+    s_body = body;
+    memcpy(G(s_body_moby + MOBY_LIGHT), G(GREF(gaddr, HERO_OWN_MOBY) + MOBY_LIGHT), 8);
+    openrac_guest_call_a0(OPENRAC_LCODE(1, L1_SPRINGS_RESET), 0);
+    s_own_health = GREF(int32_t, HERO_HEALTH);
+    s_body_loads = rac3_program_loads();
+    s_body_health = 1.0f;
+    s_dead_state = 0;
+    hero_foreign(BODY_ENTER, body, k_bodies[body].state, s_body_moby);
+    show_health();
+    return 0;
+}
+
+/* moby_anim_frame */
+int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out) {
+    const gaddr data = GREF(uint32_t, moby + MOBY_CLASS_DATA);
+
+    if (data < BLOBS || data >= BLOBS + BLOBS_SIZE) {
+        return func_L01_004DFCC8__game(moby, sequence, key, out);
+    }
+
+    const gaddr keys = GREF(uint32_t, data + CLASS_SEQUENCE + (uint32_t)sequence * 4u);
+    const gaddr from = GREF(uint32_t, keys + SEQUENCE_KEY + (uint32_t)key * 4u);
+
+    memcpy(G((gaddr)out), G(from), (GREF(uint16_t, from + KEY_BLOCKS) + 1u) * 16u);
+    return out;
+}
+
+/* hero_change_state of the bodies' program */
+int func_L23_004E3428(int state, int animate) {
+    if (s_body != 0) {
+        const uint32_t held = body_state((uint32_t)state);
+
+        /* None of the body's: he stays as he is. */
+        if (held != (uint32_t)state && held == GREF(uint32_t, HERO_STATE)) {
+            return 0;
+        }
+
+        state = (int)held;
+    }
+
+    const int changed = func_L23_004E3428__game(state, animate);
+
+    /* The end of the sequence before would pass for the end of the death's. */
+    if (s_body != 0 && body_dead((uint32_t)state)) {
+        GREF(int16_t, HERO_DEATH_WAIT) = DEATH_WAIT;
+    }
+
+    return changed;
+}
+
+/* hero_tick */
+void func_L01_004E20E8(void) {
+    body_check();
+
+    if (s_body == 0 || s_running >= 0) {
+        func_L01_004E20E8__game();
+        return;
+    }
+
+    body_from_level();
+    hero_foreign(BODY_TICK, 0, 0, 0);
+    body_to_level();
+}
+
 /* The names of a row of eight stand-ins. */
 #define LATER_NAMES(k)                                                                               \
     later_##k##0, later_##k##1, later_##k##2, later_##k##3, later_##k##4, later_##k##5,            \
@@ -2892,7 +3400,7 @@ static void register_stand_ins(void) {
         LATER_NAMES(0), LATER_NAMES(1), LATER_NAMES(2), LATER_NAMES(3),
         LATER_NAMES(4), LATER_NAMES(5), LATER_NAMES(6), LATER_NAMES(7),
     };
-    openrac_fn_entry entries[LATER_MAX + 3];
+    openrac_fn_entry entries[LATER_MAX + 4];
 
     /* Each has its address, 16 bytes apart. */
     for (int k = 0; k < LATER_MAX; ++k) {
@@ -2910,7 +3418,10 @@ static void register_stand_ins(void) {
     entries[LATER_MAX + 2].address = DRAW_DONE;
     entries[LATER_MAX + 2].fn = (openrac_host_fn)draw_done;
     entries[LATER_MAX + 2].name = "foreign_class_draw_done";
-    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 3);
+    entries[LATER_MAX + 3].address = HERO_CALL;
+    entries[LATER_MAX + 3].fn = (openrac_host_fn)run_hero;
+    entries[LATER_MAX + 3].name = "foreign_hero";
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 4);
 }
 
 #endif

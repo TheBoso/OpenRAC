@@ -1007,4 +1007,6 @@ int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus);
 
 int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn);
 
+int api_hero_body_set(openrac_mod* mod, int body);
+
 }  // namespace openrac::mods::detail

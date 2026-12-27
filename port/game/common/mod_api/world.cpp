@@ -671,6 +671,17 @@ int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn) {
     return slot;
 }
 
+// openrac_api.hero_body_set. Since 1.43.
+int api_hero_body_set(openrac_mod* mod, int body) {
+    // A body no port knows, or a game that has only the hero's own.
+    if (mod == nullptr || body < OPENRAC_HERO_BODY_OWN || body > OPENRAC_HERO_BODY_GIANT_CLANK
+        || g_play == nullptr || g_play->hero_body == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    return g_play->hero_body(body) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

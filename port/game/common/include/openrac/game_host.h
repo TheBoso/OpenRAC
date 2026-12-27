@@ -1272,6 +1272,9 @@ typedef struct openrac_game_play {
      * (openrac_api.moby_spawn_from): its slot, 0 when only the class was asked for, -1 for none. NULL
      * for a game without it. */
     int32_t (*moby_spawn_from)(const openrac_game_spawn_from* spawn);
+    /* Puts the hero in another body, 0 his own (openrac_api.hero_body_set's OPENRAC_HERO_BODY_*):
+     * 0 when it did, -1 when it cannot. NULL for a game without it. */
+    int32_t (*hero_body)(int32_t body);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

@@ -3174,6 +3174,29 @@ int main() {
         }
     }
 
+    // Interface 1.43: the hero's body, handed to the port as it is and not asked for where the port
+    // lacks it (an older minor, or a table that stops before it).
+    {
+        static int asked = -1;
+        api.hero_body_set = [](openrac_mod*, int body) {
+            asked = body;
+            return static_cast<int>(body == OPENRAC_HERO_BODY_CLANK ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.has_hero_body() && mod.hero_body_set(OPENRAC_HERO_BODY_CLANK) && asked == 1);
+        CHECK(!mod.hero_body_set(OPENRAC_HERO_BODY_GIANT_CLANK) && asked == 2);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, hero_body_set));
+            }
+            asked = -1;
+            CHECK(!mod.has_hero_body() && !mod.hero_body_set(OPENRAC_HERO_BODY_CLANK) && asked == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

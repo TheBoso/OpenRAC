@@ -940,7 +940,9 @@ void Arena::send_out(Fighter& fighter) {
     if (vars == 0) return;
     const gaddr block = vars + (fighter.oclass == 0x195E ? kGroupBlock195E : kGroupBlock);
     memory.write<gaddr>(block, controller());
-    const auto go = mod_.function_at<void (*)(gaddr)>(memory.read<gaddr>(block + kSendOut));
+    // Its bosses have none: they wait where they are.
+    const gaddr sender = memory.read<gaddr>(block + kSendOut);
+    const auto go = sender ? mod_.function_at<void (*)(gaddr)>(sender) : nullptr;
     if (!go) return;
     go(at);
     fighter.pooled = true;

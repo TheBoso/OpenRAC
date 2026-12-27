@@ -45,6 +45,11 @@ struct Setup {
     std::vector<Setting> settings;
 };
 
+// At home the saucers keep the height their level gave each: about this, where they wait over ground.
+constexpr int kSaucer = 0x18AD;
+constexpr float kSaucerUp = 2.4f;
+constexpr gaddr kSaucerHover = 0x398;  // its height over the ground, below 0 for the one it has
+
 const std::vector<Setup> kSetups = {
     // tyhrranoid_two_eyed_init: not let down by a dropship, not hidden, not tied to another moby.
     {0x16E4, {{0x250, 0}, {0x350, 0}, {0x344, -1}}},
@@ -65,7 +70,10 @@ void prepare(const openrac::Memory& memory, gaddr moby, int oclass) {
     for (const Setup& each : kSetups)
         if (each.oclass == oclass)
             for (const Setting& setting : each.settings) memory.write<std::int32_t>(vars + setting.at, setting.value);
+    if (oclass == kSaucer) memory.write<float>(vars + kSaucerHover, kSaucerUp);
 }
+
+float hovers(int oclass) { return oclass == kSaucer ? kSaucerUp : 0.0f; }
 
 void wake(const openrac::Memory& memory, gaddr moby, int oclass) {
     for (const Wake& each : kWakes) {

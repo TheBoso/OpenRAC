@@ -532,7 +532,7 @@ void Arena::call_allies() {
         const float beside = group.oclass == kShy ? kShyBeside : kBeside;
         float x = pose.position[0] + std::cos(angle) * beside - kCentre[0], y = pose.position[1] + std::sin(angle) * beside - kCentre[1];
         const float out = std::max(1.0f, std::hypot(x, y) / kLanding);
-        const float place[3] = {kCentre[0] + x / out, kCentre[1] + y / out, kCentre[2]};
+        const float place[3] = {kCentre[0] + x / out, kCentre[1] + y / out, kCentre[2] + hovers(group.oclass)};
         if (Bosses::is(group.oclass)) {
             drop(group, true);
             ++alive;
@@ -648,7 +648,7 @@ void Arena::drop(const Group& group, bool ally) {
                 (static_cast<float>(random_() % 2000) / 1000.0f - 1.0f);
     const float ring = Bosses::ring(group.oclass, kRing);
     const float to[3] = {kCentre[0] + std::cos(angle) * ring, kCentre[1] + std::sin(angle) * ring,
-                         kCentre[2] + Bosses::height(group.oclass)};
+                         kCentre[2] + Bosses::height(group.oclass) + hovers(group.oclass)};
     const float from[3] = {to[0], to[1], to[2] + kDropFrom};
     const int slot = make(group, from, ally);
     if (slot < 0) return;
@@ -781,7 +781,8 @@ void Arena::run_machines() {
         for (Fighter& fighter : fighters_) {
             if (fighter.machine != static_cast<int>(i) || fighter.leap.ticks != 0) continue;
             const float side = bearing + (static_cast<float>(turn) - 1.5f) * (machines_[i].out.size() > 1 ? 0.12f : 0.0f);
-            leap(fighter, {kCentre[0] + std::cos(side) * kLanding, kCentre[1] + std::sin(side) * kLanding, kCentre[2]},
+            leap(fighter, {kCentre[0] + std::cos(side) * kLanding, kCentre[1] + std::sin(side) * kLanding,
+                           kCentre[2] + hovers(fighter.oclass)},
                  kLeapHeight, kLeapTicks, turn * kLeapGap);
             ++turn;
         }

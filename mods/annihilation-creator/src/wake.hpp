@@ -11,4 +11,7 @@ namespace annihilation {
 void prepare(const openrac::Memory& memory, openrac::gaddr moby, int oclass);
 void wake(const openrac::Memory& memory, openrac::gaddr moby, int oclass);
 
+// How high over the floor one of a class that hovers is put, 0 for one that stands.
+float hovers(int oclass);
+
 }  // namespace annihilation

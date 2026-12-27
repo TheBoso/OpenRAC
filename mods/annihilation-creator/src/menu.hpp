@@ -40,6 +40,8 @@ public:
     std::optional<Ask> take_ask();
     // The challenge of ours under the cursor, for the editor; null when it is on another line.
     const Entry* challenge() const;
+    // A message in the description's place, "" for none.
+    void say(std::string message) { message_ = std::move(message); }
     // What the description says of the editor's button, "R3 or F6"; empty for none.
     void set_edit_button(std::string name) { edit_button_ = std::move(name); }
 
@@ -47,7 +49,7 @@ private:
     int selected() const;   // the line of ours under the cursor, 0 the first, -1 none
     int games_own() const;  // how many lines the game has
     void load();
-    void write_lines();
+    bool write_lines();     // whether there was anything new to write
     void move_to(int line);
     void set_text(std::uint32_t element, int place, const std::string& text);
 
@@ -57,6 +59,7 @@ private:
     bool loaded_ = false;
     std::vector<Entry> entries_;        // the lines after the first
     std::string edit_button_;
+    std::string message_, said_;
     int drawn_cursor_ = -1, drawn_scroll_ = -1;
     std::optional<Ask> ask_;
 };

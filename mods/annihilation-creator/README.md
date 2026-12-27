@@ -26,6 +26,9 @@ level, on the list (both can be changed in the mod's settings).
 
 ## The editor
 
+It is one of the game's own menus: its frame, lists, fonts, button pictures and sounds, made with the
+functions the level's other menus are made with. What the buttons do is at its foot and under the note.
+
 | Button | |
 |---|---|
 | Arrows or left stick | up and down the list; left and right change a value |
@@ -115,6 +118,7 @@ error that says where it is.
 `CMakeLists.txt` says how. `ctest` runs the tests of the file format and of the editor, without the
 game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
 `src/mobys_data.inc` from it and the disc, and `src/health_data.inc`, the enemies' own health.
+`tools/gen_gui.py` makes `src/gui_data.inc`, where each level has the game's menu functions.
 
 ## Credits
 

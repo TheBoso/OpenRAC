@@ -113,6 +113,7 @@ void Menu::load() {
 void Menu::tick() {
     if (!open()) {
         loaded_ = false;
+        said_.clear();
         return;
     }
     if (!loaded_) load();
@@ -122,7 +123,11 @@ void Menu::tick() {
     memory.write<std::uint8_t>(vars + kOpenCount, static_cast<std::uint8_t>(lines - memory.read<std::uint8_t>(vars + kDoneCount)));
     // The folder lost some since.
     if (memory.read<std::uint8_t>(kCursor) >= lines) move_to(lines - 1);
-    write_lines();
+    // What was said goes: the game writes its description again, or we ours.
+    if (message_.empty() && !said_.empty()) move_to(memory.read<std::uint8_t>(kCursor));
+    const bool wrote = write_lines();
+    if (!message_.empty() && (wrote || message_ != said_)) set_text(kDescription, kDescriptionPlace, message_);
+    said_ = message_;
 }
 
 void Menu::set_text(std::uint32_t element, int place, const std::string& text) {
@@ -134,17 +139,17 @@ void Menu::set_text(std::uint32_t element, int place, const std::string& text) {
 
 // The lines of ours in sight, and what the menu says of the one under the cursor. The game writes its own
 // each time the cursor moves; this follows it.
-void Menu::write_lines() {
+bool Menu::write_lines() {
     const auto& memory = mod_.memory();
     const int cursor = memory.read<std::uint8_t>(kCursor), scroll = memory.read<std::uint8_t>(kScroll);
-    if (cursor == drawn_cursor_ && scroll == drawn_scroll_) return;
+    if (cursor == drawn_cursor_ && scroll == drawn_scroll_) return false;
     drawn_cursor_ = cursor;
     drawn_scroll_ = scroll;
-    if (!mod_.guest_block("menu", kPlace * kPlaces)) return;
+    if (!mod_.guest_block("menu", kPlace * kPlaces)) return false;
     const auto colour = mod_.function_at<int (*)(std::uint32_t, std::uint32_t)>(kSetColour);
     const auto sprite = mod_.function_at<int (*)(std::uint32_t, int)>(kSetSprite);
     const auto flags = mod_.function_at<int (*)(std::uint32_t, int, int)>(kSetFlags);
-    if (!colour || !sprite || !flags) return;
+    if (!colour || !sprite || !flags) return false;
 
     const int own = games_own();
     for (int i = 0; i < kVisible; ++i) {
@@ -158,7 +163,7 @@ void Menu::write_lines() {
     }
 
     const int line = cursor - own;
-    if (line < 0) return;
+    if (line < 0) return true;
     int icons[3] = {0, 0, 0};
     std::string count = "-";
     if (line == 0) {
@@ -181,6 +186,7 @@ void Menu::write_lines() {
         if (icons[i]) sprite(kIcons + i, icons[i]);
     }
     sprite(kPicture, kPictureShown);
+    return true;
 }
 
 // The cursor to `line`, in sight, as the game's own steps leave it.

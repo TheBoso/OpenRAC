@@ -221,8 +221,7 @@ std::string Arena::status() const {
         case Phase::Travel: return "On the way to Annihilation Nation";
         case Phase::Prepare:
             if (prepared_ >= classes_.size()) return "";
-            return "Fetching " + class_name(classes_[prepared_].oclass) + " (" +
-                   std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size()) + ")";
+            return "Getting everyone ready: " + std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size());
         default: return "";
     }
 }

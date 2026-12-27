@@ -85,7 +85,7 @@ void a_challenge_from_nothing() {
     editor.press(Key::Choose);
     CHECK(editor.view().title == "Round 2");
     CHECK(desk.choose("Add an enemy"));
-    CHECK(editor.view().title == "Choose an enemy (8 of " + std::to_string(enemies().size()) + ")");  // on the one that is there
+    CHECK(editor.view().title == "Choose an enemy" && editor.view().place == "8 of " + std::to_string(enemies().size()));  // on the one that is there
     CHECK(desk.choose("Mecha-Tyhrranoid"));
     CHECK(editor.view().title == "Round 2: enemy");
     // A look goes with its enemy: round the list and back to the game's own, and gone with another enemy.
@@ -206,7 +206,7 @@ void allies_beside_the_hero() {
     CHECK(desk.choose("Rounds") && desk.choose("Round 1") && desk.choose("Add an ally"));
     // Those who are at home, and every enemy but the bosses.
     const auto fighters = std::count_if(enemies().begin(), enemies().end(), [](const Enemy& each) { return !each.boss; });
-    CHECK(editor.view().title == "Choose an ally (1 of " + std::to_string(static_cast<int>(allies().size()) + fighters) + ")");
+    CHECK(editor.view().title == "Choose an ally" && editor.view().place == "1 of " + std::to_string(static_cast<int>(allies().size()) + fighters));
     CHECK(!desk.find("Scorpio"));
     CHECK(desk.choose("Three-Eyed Tyhrranoid"));
     CHECK(editor.view().title == "Round 1: ally" && !desk.find("Must be defeated"));
@@ -253,11 +253,11 @@ void looked_for() {
     CHECK(editor.view().lines.size() == 4 && editor.view().cursor == 0 && !editor.view().lines[3].enabled);
     // The page of letters, for the pad: what it finds shows under them.
     editor.press(Key::Add);
-    CHECK(editor.writing() && editor.view().title == "Search: 1619z_" && editor.view().note == "Nothing found.");
+    CHECK(editor.writing() && editor.view().title == "Search" && editor.view().written == "1619z" && editor.view().note == "Nothing found.");
     editor.at_keyboard(true);
-    CHECK(editor.view().hint == "Backspace Delete   Enter Done");
+    CHECK(editor.view().hint == "Backspace: delete" && editor.view().right == "Enter: Done");
     editor.at_keyboard(false);
-    CHECK(editor.view().hint.find("Esc") == std::string::npos);
+    CHECK(editor.view().right == "\x12 " "Done");
     editor.press(Key::Remove);
     CHECK(editor.view().note == "1 found: Ninjabot");
     editor.press(Key::Back);
@@ -291,7 +291,7 @@ void sharing() {
     editor.press(Key::Choose);
     CHECK(editor.view().title == "Annihilation Creator");
     editor.press(Key::Remove);
-    CHECK(editor.view().title == "Delete broken.json?" && desk.line().label == "No");
+    CHECK(editor.view().question == "Delete broken.json?" && desk.line().label == "No");
     editor.press(Key::Choose);
     CHECK(fs::exists(desk.folder / "broken.json"));
     CHECK(desk.find("broken.json"));
@@ -311,7 +311,7 @@ void names_left_alone() {
     desk.clipboard = format_challenge(named);
     CHECK(desk.choose("Import from the clipboard") && desk.choose("Name"));
     editor.type('\b');
-    CHECK(editor.view().title == "Jos_");
+    CHECK(editor.view().written == "Jos");
     for (int i = 0; i < 5; ++i) editor.type('\b');
     editor.close();
     desk.library.refresh();

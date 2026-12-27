@@ -195,7 +195,8 @@ void Editor::edit(const Challenge& challenge, const std::filesystem::path& path)
     go(Page::Challenge);
 }
 
-void Editor::write_text(std::string* text, int most) {
+void Editor::write_text(std::string* text, int most, std::string name) {
+    text_name_ = std::move(name);
     text_ = text;
     text_most_ = most;
     column_ = 0;
@@ -293,7 +294,7 @@ void Editor::add() {
     } else if (place.page == Page::Round) {
         add_group(false);
     } else if (place.page == Page::Pick) {
-        write_text(&search_, kSearchMax);
+        write_text(&search_, kSearchMax, "Search");
     }
 }
 
@@ -306,35 +307,50 @@ void Editor::press(Key key) {
     place.cursor = clamp(place.cursor, 0, std::max(0, count - 1));
     // Copied: what a row does can build the page again.
     const Row row = count ? list[static_cast<std::size_t>(place.cursor)] : Row{};
+    Sound sound = Sound::None;
     switch (key) {
         case Key::Up:
         case Key::Down:
             if (count) place.cursor = turn(place.cursor, key == Key::Up ? -1 : 1, count);
+            sound = Sound::Move;
             break;
         case Key::Left:
         case Key::Right:
             if (row.step) row.step(key == Key::Left ? -1 : 1);
+            if (row.step) sound = row.enabled ? Sound::Move : Sound::Refuse;
             break;
         case Key::Less:
         case Key::More:
             if (row.move) row.move(key == Key::Less ? -1 : 1);
             else if (row.step) row.step(key == Key::Less ? -10 : 10);
             else if (count) place.cursor = clamp(place.cursor + (key == Key::Less ? -10 : 10), 0, count - 1);
+            sound = Sound::Move;
             break;
         case Key::Choose:
             if (row.choose && row.enabled) row.choose();
+            sound = row.choose && row.enabled ? Sound::Choose : Sound::Refuse;
             break;
         case Key::Add:
             add();
+            sound = Sound::Choose;
             break;
         case Key::Remove:
             if (typing()) type('\b');
             else if (row.remove) row.remove();
+            sound = typing() || row.remove ? Sound::Choose : Sound::Refuse;
             break;
         case Key::Back:
             back();
+            sound = Sound::Choose;
             break;
     }
+    if (sound != Sound::None) sound_ = sound;
+}
+
+Sound Editor::take_sound() {
+    const Sound sound = sound_;
+    sound_ = Sound::None;
+    return sound;
 }
 
 std::vector<Editor::Row> Editor::rows() {
@@ -401,7 +417,7 @@ std::vector<Editor::Row> Editor::library_rows() {
 std::vector<Editor::Row> Editor::challenge_rows() {
     const std::string wrong = problem(challenge_);
     std::vector<Row> list;
-    list.push_back({"Play", "", wrong.empty(), wrong.empty() ? challenge_.description : wrong,
+    list.push_back({"Play", "", wrong.empty(), !wrong.empty() ? wrong : challenge_.description.empty() ? "Starts the challenge." : challenge_.description,
                     [this] {
                         if (changed_ && !save()) return;
                         const std::string refused = host_.play ? host_.play(challenge_) : "";
@@ -413,10 +429,10 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                     [this] { go(Page::Rounds); }, {}, {}, {}});
     list.push_back({"Rules", "", true, "Time, damage, weapons, the turret and the obstacles.",
                     [this] { go(Page::Rules); }, {}, {}, {}});
-    list.push_back({"Name", challenge_.name, true, "", [this] { write_text(&challenge_.name, kNameMax); }, {}, {}, {}});
-    list.push_back({"Author", challenge_.author, true, "", [this] { write_text(&challenge_.author, kNameMax); }, {}, {}, {}});
-    list.push_back({"Description", challenge_.description, true, "",
-                    [this] { write_text(&challenge_.description, kTextMax); }, {}, {}, {}});
+    list.push_back({"Name", challenge_.name, true, "", [this] { write_text(&challenge_.name, kNameMax, "Name"); }, {}, {}, {}});
+    list.push_back({"Author", challenge_.author, true, "", [this] { write_text(&challenge_.author, kNameMax, "Author"); }, {}, {}, {}});
+    list.push_back({"Description", challenge_.description, true, challenge_.description,
+                    [this] { write_text(&challenge_.description, kTextMax, "Description"); }, {}, {}, {}});
     list.push_back({"Export", "", true,
                     path_.empty() ? "Writes the challenge's file and copies it as text."
                                   : "Copies the challenge as text. Its file: " + shown(path_.filename()),
@@ -733,7 +749,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
     list.reserve(found().size() + kFirstFound + 1);
     list.push_back({"Search", search_.empty() ? "Type a name" : search_, true,
                     "Type on the keyboard, or press \x10 for the letters. It looks through every moby, by name, look, kind or class.",
-                    [this] { write_text(&search_, kSearchMax); }, {}, {}, {}});
+                    [this] { write_text(&search_, kSearchMax, "Search"); }, {}, {}, {}});
     const std::string shown = show_ == 0 ? "Tried here" : show_ == 1 ? "Everything" : class_kinds()[static_cast<std::size_t>(show_) - 2];
     list.push_back({"Show", shown, true, "Those that are known to work here, everything there is, or one kind.", {},
                     [this](int by) {
@@ -781,14 +797,8 @@ std::vector<Editor::Row> Editor::text_rows() {
         const std::string& letters = kLetters[i];
         const int column = std::min(column_, static_cast<int>(letters.size()) - 1);
         Row row;
-        for (int j = 0; j < static_cast<int>(letters.size()); ++j) {
-            const std::string shown = letters[static_cast<std::size_t>(j)] == ' ' ? "_" : letters.substr(static_cast<std::size_t>(j), 1);
-            const bool here = j == column && stack_.back().cursor == i;
-            row.label += here ? "[" + shown + "]" : " " + shown + " ";
-        }
+        row.label = letters;
         const char letter = letters[static_cast<std::size_t>(column)];
-        // The overlay's small letters look like its capitals.
-        row.note = letter >= 'A' && letter <= 'Z' ? "Capital letters." : letter >= 'a' && letter <= 'z' ? "Small letters." : "";
         row.choose = [this, letter] { type(letter); };
         const int size = static_cast<int>(letters.size());
         row.step = [this, column, size](int by) { column_ = turn(column, by > 0 ? 1 : -1, size); };
@@ -799,7 +809,7 @@ std::vector<Editor::Row> Editor::text_rows() {
         // What it finds, while it is written.
         const std::size_t count = found().size();
         std::string note = search_.empty() ? "A name, a look, a kind or a class." : count ? std::to_string(count) + " found: " : "Nothing found.";
-        for (std::size_t i = 0; !search_.empty() && i < std::min<std::size_t>(count, 8); ++i) note += (i ? ", " : "") + found()[i].name;
+        for (std::size_t i = 0; !search_.empty() && i < std::min<std::size_t>(count, 5); ++i) note += (i ? ", " : "") + found()[i].name;
         for (Row& row : list) row.note = note;
     }
     return list;
@@ -825,13 +835,9 @@ std::string Editor::title() {
         case Page::Rounds: return "Rounds";
         case Page::Round: return "Round " + std::to_string(round_ + 1);
         case Page::Group: return "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");
-        case Page::Pick: {
-            const std::string what = ally_ ? "Choose an ally" : "Choose an enemy";
-            const int at = stack_.back().cursor - kFirstFound + 1, count = static_cast<int>(found().size());
-            return at > 0 && count ? what + " (" + std::to_string(at) + " of " + std::to_string(count) + ")" : what;
-        }
-        case Page::Text: return (text_ == &search_ ? "Search: " : "") + *text_ + "_";
-        case Page::Confirm: return question_;
+        case Page::Pick: return ally_ ? "Choose an ally" : "Choose an enemy";
+        case Page::Text: return text_name_;
+        case Page::Confirm: return "Are you sure?";
     }
     return "";
 }
@@ -848,25 +854,38 @@ View Editor::view() {
     if (!message_.empty()) view.note = message_;
 
     const Row row = list.empty() ? Row{} : list[static_cast<std::size_t>(place.cursor)];
+    const bool choose = row.choose && row.enabled, step = row.step && row.enabled;
+    if (place.page == Page::Confirm) view.question = question_;
+    if (place.page == Page::Pick && place.cursor >= kFirstFound && !found().empty())
+        view.place = std::to_string(place.cursor - kFirstFound + 1) + " of " + std::to_string(found().size());
+    if (place.page == Page::Text) {
+        view.written = *text_;
+        view.letters.assign(std::begin(kLetters), std::end(kLetters));
+        view.column = column_;
+    }
     // The buttons as the game draws them (OPENRAC_UI_CROSS ... OPENRAC_UI_R1).
     const auto hint = [&view](const char* text) { view.hint += (view.hint.empty() ? "" : "   ") + std::string(text); };
     if (keyboard_ && typing()) {
         // The letters are the text's here, whatever button they are elsewhere.
-        if (place.page == Page::Pick) hint("Type to search");
-        if (row.choose && row.enabled && !writing()) hint("Enter Choose");
-        if (row.step && !writing()) hint("Left/Right Change");
-        if (writing()) hint("Backspace Delete");
-        hint(writing() ? "Enter Done" : "Esc Back");
+        if (writing()) {
+            hint("Backspace: delete");
+            view.right = "Enter: Done";
+        } else {
+            if (choose) view.left = "Enter: OK";
+            view.right = "Esc: Back";
+            hint("Type to search");
+            if (step) hint("Left/Right: change");
+        }
     } else {
-        if (row.choose && row.enabled) hint(place.page == Page::Text ? "\x10 Type" : "\x10 " "Choose");
-        if (row.step) hint("Left/Right Change");
-        if (row.move) hint("\x14 \x15 Move");
-        if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 Page");
-        if (place.page == Page::Pick) hint("\x13 " "Search");
-        if (place.page == Page::Library) hint("\x13 New");
-        if (place.page == Page::Rounds || place.page == Page::Round) hint("\x13 " "Add");
-        if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "Delete");
-        hint(place.page == Page::Library ? "\x12 " "Close" : "\x12 " "Back");
+        if (choose) view.left = place.page == Page::Text ? "\x10 Type" : "\x10 Select";
+        if (place.page == Page::Library) view.middle = "\x13 New";
+        if (place.page == Page::Rounds || place.page == Page::Round) view.middle = "\x13 " "Add";
+        if (place.page == Page::Pick) view.middle = "\x13 Search";
+        view.right = place.page == Page::Text ? "\x12 " "Done" : "\x12 " "Back";
+        if (step && place.page != Page::Text) hint("Left/Right: change");
+        if (row.move) hint("\x14 \x15 move");
+        if (place.page == Page::Pick && !row.step && search_.empty()) hint("\x14 \x15 page");
+        if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "delete");
     }
     view.lines.reserve(list.size());
     for (Row& each : list) view.lines.push_back({std::move(each.label), std::move(each.value), each.enabled});

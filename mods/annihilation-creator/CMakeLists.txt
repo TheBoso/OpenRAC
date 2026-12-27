@@ -22,7 +22,7 @@ find_package(OpenRACMod 1.43 REQUIRED)
 set(model src/catalogue.cpp src/challenge.cpp src/editor.cpp src/json.cpp src/library.cpp)
 
 openrac_add_mod(annihilation_creator MANIFEST openrac-mod.json
-  SOURCES src/mod.cpp src/arena.cpp src/bosses.cpp src/clipboard.cpp src/menu.cpp src/turncoats.cpp src/wake.cpp ${model})
+  SOURCES src/mod.cpp src/arena.cpp src/bosses.cpp src/clipboard.cpp src/menu.cpp src/screen.cpp src/turncoats.cpp src/wake.cpp ${model})
 if(WIN32)
   target_link_libraries(annihilation_creator PRIVATE user32)
 endif()

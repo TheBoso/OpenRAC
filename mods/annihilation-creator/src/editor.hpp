@@ -1,5 +1,5 @@
 // The in-game editor: its pages, what the buttons do on them and what they show. It knows nothing of
-// the game or of drawing (mod.cpp does both), so its tests press its buttons (tests/editor_test.cpp).
+// the game or of drawing (mod.cpp and screen.cpp do), so its tests press its buttons (tests/editor_test.cpp).
 #pragma once
 
 #include <functional>
@@ -32,10 +32,20 @@ struct Line {
 struct View {
     std::string title;
     std::vector<Line> lines;
-    int cursor = 0;             // the line under the cursor
-    std::string note;           // under the list: a description, a problem
-    std::string hint;           // what the buttons do
+    int cursor = 0;                     // the line under the cursor
+    std::string place;                  // "8 of 94", on a list that is long
+    std::string question;               // over the lines, which answer it
+    std::string note;                   // under the list: a description, a problem
+    std::string left, middle, right;    // what the main buttons do, as at the foot of the game's menus
+    std::string hint;                   // what the others do
+    // The page of letters: what is written, the letters of the first lines and the column of the cursor.
+    std::string written;
+    std::vector<std::string> letters;
+    int column = 0;
 };
+
+// What a press did, for its sound.
+enum class Sound { None, Move, Choose, Refuse };
 
 class Editor {
 public:
@@ -57,7 +67,10 @@ public:
     void at_keyboard(bool yes) { keyboard_ = yes; }
     View view();
 
-    // Shown at the top of the list until the next press: how the last challenge ended.
+    // Of the presses since the last call.
+    Sound take_sound();
+
+    // Shown under the list until the next press: how the last challenge ended.
     void announce(std::string message) { message_ = std::move(message); }
 
 private:
@@ -106,7 +119,7 @@ private:
     void back();
     bool save();
     void edit(const Challenge& challenge, const std::filesystem::path& path);
-    void write_text(std::string* text, int most);
+    void write_text(std::string* text, int most, std::string name);
     void ask(std::string question, std::function<void()> yes);
     void pick(int oclass, int level, int look = 0);
     void open_list();
@@ -126,6 +139,7 @@ private:
     bool keyboard_ = false;
     std::vector<Place> stack_;
     std::string message_;
+    Sound sound_ = Sound::None;
 
     Challenge challenge_;
     std::filesystem::path path_;
@@ -140,6 +154,7 @@ private:
     std::vector<Found> found_;
     std::string* text_ = nullptr;
     int text_most_ = 0;
+    std::string text_name_;
     int column_ = 0;            // the letter chosen on a row of them
     std::string question_;
     std::function<void()> yes_;

@@ -50,6 +50,10 @@ constexpr int kSaucer = 0x18AD;
 constexpr float kSaucerUp = 2.4f;
 constexpr gaddr kSaucerHover = 0x398;  // its height over the ground, below 0 for the one it has
 
+// A walker's block (walker_check_ground): its radius first, how high a step it takes and how steep a ground.
+constexpr gaddr kWalker = 0x1C, kVarsMost = 0x2000, kStepUp = 0x08, kSlope = 0x10;
+constexpr float kUpright = 1.6f;
+
 const std::vector<Setup> kSetups = {
     // tyhrranoid_two_eyed_init: not let down by a dropship, not hidden, not tied to another moby.
     {0x16E4, {{0x250, 0}, {0x350, 0}, {0x344, -1}}},
@@ -71,6 +75,19 @@ void prepare(const openrac::Memory& memory, gaddr moby, int oclass) {
         if (each.oclass == oclass)
             for (const Setting& setting : each.settings) memory.write<std::int32_t>(vars + setting.at, setting.value);
     if (oclass == kSaucer) memory.write<float>(vars + kSaucerHover, kSaucerUp);
+}
+
+// Most take no ground steeper than 75 degrees, and the discs' rims are. One whose step ends on a rim is put
+// back, and tries that same step for ever: the Two-Eyed Tyhrranoid never came near enough to fire.
+void let_over_rims(const openrac::Memory& memory, gaddr moby) {
+    const gaddr vars = memory.read<gaddr>(moby + kVars);
+    if (vars == 0) return;
+    // moby_get_walker: a block among its own variables. A class that does not walk has something else there.
+    const gaddr walker = memory.read<gaddr>(vars + kWalker);
+    if (walker <= vars || walker >= vars + kVarsMost) return;
+    const float radius = memory.read<float>(walker), up = memory.read<float>(walker + kStepUp), slope = memory.read<float>(walker + kSlope);
+    if (!(radius > 0.05f && radius < 10.0f && up > 0.05f && up < 10.0f && slope > 0.1f && slope < kUpright)) return;
+    memory.write<float>(walker + kSlope, kUpright);
 }
 
 float hovers(int oclass) { return oclass == kSaucer ? kSaucerUp : 0.0f; }

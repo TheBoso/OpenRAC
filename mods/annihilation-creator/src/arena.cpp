@@ -823,6 +823,7 @@ void Arena::wake_fighters() {
     for (Fighter& fighter : fighters_)
         if (fighter.wake_in > 0 && --fighter.wake_in == 0) {
             if (!fighter.ally || fights_beside(fighter.oclass)) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
+            if (!find_native(fighter.oclass, fighter.level)) let_over_rims(mod_.memory(), moby(fighter.slot));
             turncoats_.start(fighter.slot);
             if (fighter.ally && find_native(fighter.oclass, fighter.level)) send_out(fighter);
             // Some set themselves up in their first tick.

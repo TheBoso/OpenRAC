@@ -13,5 +13,7 @@ void wake(const openrac::Memory& memory, openrac::gaddr moby, int oclass);
 
 // How high over the floor one of a class that hovers is put, 0 for one that stands.
 float hovers(int oclass);
+// Lets a walker of another level over the rims of the arena's floor discs, once it is set up.
+void let_over_rims(const openrac::Memory& memory, openrac::gaddr moby);
 
 }  // namespace annihilation

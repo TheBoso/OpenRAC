@@ -544,6 +544,14 @@ std::vector<rac1::JointMatrix> moby_palette(
     return evaluate_moby(ram, moby, true, &keys);
 }
 
+std::span<const std::uint8_t> moby_memory(
+    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t bytes
+) {
+    const auto where = locate(ram, address, bytes);
+
+    return where ? where->first.subspan(where->second, bytes) : std::span<const std::uint8_t>{};
+}
+
 std::vector<rac1::JointMatrix> moby_pose_matrices(
     std::span<const std::uint8_t> ram, std::uint32_t moby, std::span<const std::uint8_t> wanted
 ) {

@@ -6,7 +6,11 @@
 // keeps pvars larger than a pool slot's there (port/game/rac2/host/enemy_copies.c), and with them
 // the joint modifier a Megacorp Chickenbot turns its head by. Read as RAM, the node was the
 // executable's code and the copy's joints went to infinity: triangles across the screen.
+//
+// And that scene::moby_shadows finds the shadow of a class kept past RAM (set_moby_class_region),
+// as another level's is.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -15,6 +19,7 @@
 #include <vector>
 
 #include "polaris/features/scene/moby_pose.h"
+#include "polaris/features/scene/moby_shadow.h"
 #include "tests/check.h"
 
 namespace {
@@ -30,6 +35,9 @@ constexpr std::uint32_t kRamNode = 0x3000;
 // The game address the port's memory starts at, and the modifier node's offset in it.
 constexpr std::uint32_t kPortBase = 0xE0000000u;
 constexpr std::uint32_t kPortNode = 0x40;
+// The game address the region of the classes past RAM starts at, and a shadow sphere's bytes.
+constexpr std::uint32_t kRegion = 0x50000000u;
+constexpr std::uint32_t kSphere = 0x20;
 constexpr std::uint32_t kFields = 0x40;  // Going Commando's animation fields
 // A key's rotation component of 1, as a signed 16-bit fixed-point value.
 constexpr std::int16_t kOne = 0x7FFF;
@@ -52,6 +60,45 @@ void modifier(std::vector<std::uint8_t>& memory, std::uint32_t at, float w) {
     for (std::uint32_t k = 0; k < 3; ++k) {
         put<float>(memory, at + 0x20 + 4 * k, 1.0f);
     }
+}
+
+// The class of `ram`, given a shadow of one sphere on joint 1, casts the same shadow from the class
+// region as from RAM.
+void test_shadow_past_ram(std::vector<std::uint8_t>& ram) {
+    namespace scene = openrac::scene;
+
+    // The sphere ends where the skeleton starts: a last record of type 0, joint 1, its radius.
+    const std::uint32_t sphere = kSkeleton - kSphere;
+
+    ram[kClass + 0x0F] = kSphere / 16;
+    ram[sphere + 1] = 1;
+    put<std::uint16_t>(ram, sphere + 2, kSphere);
+    put<std::uint32_t>(ram, sphere + 4, 1);
+    put<float>(ram, sphere + 0x1C, 512.0f);
+
+    const auto model = openrac::renderer::identity();
+    const auto in_ram = scene::moby_shadows(ram, kMoby, model, 1.0f);
+
+    // The same bytes in the region, their pointers there, and no class left in RAM.
+    std::vector<std::uint8_t> region(ram.begin(), ram.begin() + kKey);
+
+    put<std::uint32_t>(region, kClass + 0x14, kRegion + kSkeleton);
+    put<std::uint32_t>(region, kClass + 0x18, kRegion + kRest);
+    std::fill(ram.begin() + kClass, ram.begin() + kKey, std::uint8_t{0});
+    put<std::uint32_t>(ram, kMoby + 0x24, kRegion + kClass);
+    CHECK(scene::moby_shadows(ram, kMoby, model, 1.0f).empty());
+    scene::set_moby_class_region(region, kRegion);
+    const auto past_ram = scene::moby_shadows(ram, kMoby, model, 1.0f);
+
+    // The test goes on only with a shadow in both.
+    if (in_ram.size() != 1 || past_ram.size() != 1) {
+        CHECK(in_ram.size() == 1 && past_ram.size() == 1);
+        return;
+    }
+
+    CHECK(in_ram[0].a[0] == 64.0f / 1024.0f && in_ram[0].radius_a == 0.5f);
+    CHECK(past_ram[0].a == in_ram[0].a && past_ram[0].radius_a == in_ram[0].radius_a);
+    scene::set_moby_class_region({}, 0);
 }
 
 }  // namespace
@@ -111,6 +158,9 @@ int main() {
     // A pose that comes out NaN is not drawn posed (the moby is drawn as stored).
     put<float>(port, kPortNode + 0x10, std::numeric_limits<float>::quiet_NaN());
     CHECK(scene::moby_palette(ram, kMoby).empty());
+
+    put<std::uint32_t>(ram, kMoby + kFields + 0x14, 0);
+    test_shadow_past_ram(ram);
 
     return openrac::test::result();
 }

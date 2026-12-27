@@ -4,57 +4,41 @@
 #include <cmath>
 #include <cstring>
 
+#include "arena_memory.hpp"
 #include "catalogue.hpp"
 #include "wake.hpp"
 
 namespace annihilation {
 namespace {
 
-using openrac::gaddr;
+using namespace level7;
 
 // The PAL level's globals and functions.
-constexpr gaddr kMobys = 0x001DF41C;            // annihilation_moby_base
-constexpr gaddr kTerminal = 0x001DE550;         // arena_terminal_moby
-constexpr gaddr kFade = 0x001DED50;             // annihilation_screen_fade: 0 clear, 1 black
 constexpr gaddr kChallenges = 0x002B0D40;       // arena_challenge_table: 16 bytes each
 constexpr gaddr kSeen = 0x001426E0 + 0xAD;      // story_flags: a bit for each challenge seen
 constexpr gaddr kOwned = 0x00142CA0;            // item_owned: a byte for each item
 constexpr gaddr kRoulette = 0x002B0EB0;         // the weapon roulette's sixteen items {item, shots}
-constexpr gaddr kStartSelected = 0x003C0F40;    // arena_start_selected_challenge(terminal)
 constexpr gaddr kChallengeEnd = 0x00330F30;     // arena_challenge_end(controller)
 constexpr gaddr kAnnounceWin = 0x00335230;      // arena_announce_win(controller)
 constexpr gaddr kSendMachine = 0x003B0FC0;      // enemy_l07_spawner_activate(spawner)
-constexpr gaddr kUpdateBounds = 0x0043CC00;     // moby_update_bounds(moby)
-constexpr gaddr kMobysEnd = 0x001DF420;         // annihilation_moby_end
 constexpr gaddr kAttach = 0x00450278;          // moby_attach_to_joint(owner, part, joint, flags)
 constexpr gaddr kRosterAdd = 0x004570F0;        // enemy_roster_add(moby, side)
-constexpr gaddr kHeroTeleport = 0x004F3E70;     // hero_teleport(position, angles, state, whether the camera follows)
-constexpr std::int32_t kHeroIdle = 0;
 constexpr gaddr kTimeLeft = 0xA4;               // of the controller's variables, in its own frames
 constexpr std::int16_t kLastMoment = 3;
 constexpr gaddr kClassChange = 0x004464A0;      // moby_class_change(moby, class, the class whose moves it has)
 
-// A moby's fields, and the controller's and the terminal's own.
+// More of a moby's fields, and the controller's own.
 constexpr gaddr kRadius = 0x0C;                 // of the sphere round it, in 1024ths
 constexpr gaddr kUpdate = 0x64;                 // the function that runs it, 0 for none
 constexpr gaddr kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kParent = 0xB8;
-constexpr gaddr kState = 0x20, kPosition = 0x10, kVars = 0x68, kClass = 0xAA, kYaw = 0xF8, kRotation = 0xF0;
-constexpr gaddr kHits = 0x98;                   // the shape it is hit by, 0 when nothing can touch it
-constexpr gaddr kMode = 0x34;                   // its flags
 constexpr std::uint16_t kTakesHits = 0x20;      // its first variable is its damage record
 constexpr std::uint16_t kAttached = 0x06;      // what kAttach leaves it with: no update, and turned as the joint is
 constexpr int kHerosSide = 1, kEnemiesSide = 3; // of who can be looked for
 constexpr gaddr kMostHealth = 4;                // in that; what is left of it comes first
 constexpr gaddr kRound = 0x9F;                  // the controller's round
-constexpr gaddr kControllerSlot = 4, kSelected = 0x38;  // the terminal's
-constexpr gaddr kOutcome = 0x30, kAllDone = 0x3B;       // and what its panel says of a challenge
-constexpr std::int32_t kWonNoBolts = -1;
-constexpr gaddr kPrevious = 0x94, kTimer = 0x96, kEntered = 0xBE;
 
 // The controller's states (arena_controller_update).
 enum { kScreenBack = 3, kRoundSetup = 4, kRoundOpening = 5, kFighting = 6, kRoundOver = 7, kEnding = 8 };
-// The terminal's (arena_terminal_update).
-enum { kWaiting = 1, kMenu = 4, kWatching = 6, kShowing = 7, kFadeOut = 8, kFadeIn = 9 };
 
 // A machine's (enemy_l07_spawner_update), and its own fields: how many of each type of the arena's own
 // it lets out, and the mobys its lid waits for while they are inside (enemy_spawner_is_clear).
@@ -102,6 +86,7 @@ constexpr float kBehind = 5.0f, kAside = 2.2f;  // where they land, from its mid
 // has one set of rules for all its rounds and no other after it does; its record comes back at the end.
 constexpr int kBorrowed = 7;
 constexpr int kBorrowedLine = 10;
+constexpr int kBorrowedCourse = 12;               // the same of a course
 
 // The arena: the middle of its floor, how far out the floor goes before the live rim round it, and
 // where an enemy is lost.
@@ -153,7 +138,7 @@ constexpr int kLeapTicks = 45, kLeapGap = 12, kDropTicks = 50;
 
 }  // namespace
 
-Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), random_(std::random_device{}()) {
+Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), track_(mod), random_(std::random_device{}()) {
     const auto prey = [this](int slot, openrac_pose& pose) { return this->prey(slot, pose); };
     bosses_.look_for(prey);
     turncoats_.look_for(prey);
@@ -161,7 +146,7 @@ Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoat
 
 bool Arena::pooled(const Group& group) const {
     const Native* native = find_native(group.oclass, group.level);
-    return native && (!watched() || native->boss >= 0);
+    return native && !challenge_.course && (!watched() || native->boss >= 0);
 }
 
 gaddr Arena::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + (static_cast<gaddr>(slot) << 8); }
@@ -219,6 +204,7 @@ std::string Arena::start(const Challenge& challenge) {
             if (!pooled(group)) want(group);
         for (const Group& ally : round.allies) want(ally);
     }
+    if (challenge.course) want_course(want);
     // And what they hold and fire.
     for (std::size_t i = 0, count = classes_.size(); i < count; ++i) {
         Group own;
@@ -281,7 +267,7 @@ std::string Arena::status() const {
         case Phase::Prepare:
             if (prepared_ >= classes_.size()) return "";
             return "Getting everyone ready: " + std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size());
-        case Phase::Play: return verdict_.empty() ? spectator_.hint() : verdict_;
+        case Phase::Play: return challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
         // The menu says it too, but not the dark before it.
         case Phase::Leave: return watching() ? verdict_ : "";
         default: return "";
@@ -482,12 +468,17 @@ void Arena::undress_natives() {
     looks_.clear();
 }
 
-int Arena::make(const Group& group, const float (&position)[3], bool ally) {
+int Arena::make(const Group& group, const float (&position)[3], bool ally, const Placed* placed) {
+    Turncoats::Ground ground{};
+    std::copy(kCentre, kCentre + 3, ground.centre);
+    std::copy(kReach, kReach + 3, ground.extent);
+    ground.reach = kRing + 3.0f;
+    if (placed) ground = ground_of(*placed);
     openrac_spawn_from from{};
     from.oclass = group.oclass;
     from.level = Bosses::home(group.oclass, group.level);
     std::copy(position, position + 3, from.position);
-    from.yaw = std::atan2(kCentre[1] - position[1], kCentre[0] - position[0]);
+    from.yaw = placed ? Track::yaw(placed->spot) : std::atan2(kCentre[1] - position[1], kCentre[0] - position[0]);
     const float scale = group.scale * Bosses::size(group.oclass);
     from.scale = scale == 1.0f ? 0.0f : scale;
     if (Turncoats::is(group.oclass))
@@ -495,8 +486,8 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally) {
     else if (ally && fights_beside(group.oclass))
         from.flags = OPENRAC_SPAWN_FROM_FRIENDLY;
     if (watched() && !ally) from.flags |= OPENRAC_SPAWN_FROM_NO_HERO;
-    std::copy(kCentre, kCentre + 3, from.centre);
-    std::copy(kReach, kReach + 3, from.extent);
+    std::copy(ground.centre, ground.centre + 3, from.centre);
+    std::copy(ground.extent, ground.extent + 3, from.extent);
     from.look = group.look;
     from.look_level = look_level(group.look, group.level);
     const int slot = mod_.moby_spawn_from(from);
@@ -509,14 +500,15 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally) {
                     fighters_.end());
     fighters_.push_back({slot, group.oclass, group.required, ally});
     fighters_.back().level = group.level;
+    fighters_.back().ground = ground;
     blows_.set(slot, group.oclass, group.damage);
     prepare(mod_.memory(), moby(slot), group.oclass);
-    if (Turncoats::is(group.oclass)) turncoats_.add(slot, ally, group.health ? group.health : default_health(group.oclass, group.level, ally));
+    if (Turncoats::is(group.oclass)) turncoats_.add(slot, ally, group.health ? group.health : default_health(group.oclass, group.level, ally), ground);
     if (!Turncoats::is(group.oclass)) {
         fighters_.back().health = group.health;
         if (group.health) set_health(moby(slot), group.health);
     }
-    bosses_.add(slot, group.oclass, ally, kCentre, kReach);
+    bosses_.add(slot, group.oclass, ally, ground.centre, ground.extent, ground.reach);
     arm(fighters_.back(), from.scale);
     return slot;
 }
@@ -533,8 +525,8 @@ void Arena::arm(Fighter& fighter, float scale) {
     for (gaddr i = 0; i < 3; ++i) from.position[i] = memory.read<float>(at + kPosition + i * 4);
     from.yaw = memory.read<float>(at + kYaw);
     from.scale = scale;
-    std::copy(kCentre, kCentre + 3, from.centre);
-    std::copy(kReach, kReach + 3, from.extent);
+    std::copy(fighter.ground.centre, fighter.ground.centre + 3, from.centre);
+    std::copy(fighter.ground.extent, fighter.ground.extent + 3, from.extent);
     fighter.part = mod_.moby_spawn_from(from);
     if (fighter.part < 0) {
         mod_.warn("could not make the " + class_name(part->part) + " of a " + class_name(fighter.oclass));
@@ -794,7 +786,7 @@ void Arena::unload_dropships() {
             if (fighters_[i].loads >= kDropLoads || fighters_[i].pause < kNextLoad) continue;
             fighters_[i].pause = 0;
             fighters_[i].unloaded = 0;
-            bosses_.unload_again(ship, kCentre);
+            bosses_.unload_again(ship);
             continue;
         }
         const int side = static_cast<int>(std::count_if(fighters_.begin(), fighters_.end(), [ally](const Fighter& f) { return f.ally == ally; }));
@@ -1026,7 +1018,7 @@ void Arena::choose_sides() {
     const auto add = mod_.function_at<void (*)(gaddr, int)>(kRosterAdd);
     if (!add || std::none_of(fighters_.begin(), fighters_.end(), [](const Fighter& f) { return f.ally; })) return;
     for (const Fighter& fighter : fighters_) {
-        if (fighter.machine >= 0 || fighter.ride >= 0 || fighter.leap.ticks != 0 || Turncoats::is(fighter.oclass)) continue;
+        if (fighter.machine >= 0 || fighter.ride >= 0 || fighter.leap.ticks != 0 || fighter.notices >= 0 || Turncoats::is(fighter.oclass)) continue;
         if (!fighter.ally || fights_beside(fighter.oclass)) add(moby(fighter.slot), fighter.ally ? kHerosSide : kEnemiesSide);
     }
 }
@@ -1047,13 +1039,14 @@ void Arena::count_fighters() {
                                drop_part(fighter);
                                return true;
                            }
-                           const float across = std::hypot(memory.read<float>(at + kPosition) - kCentre[0],
-                                                           memory.read<float>(at + kPosition + 4) - kCentre[1]);
-                           const float up = memory.read<float>(at + kPosition + 8) - kCentre[2];
+                           const float (&middle)[3] = fighter.ground.centre;
+                           const float across = std::hypot(memory.read<float>(at + kPosition) - middle[0],
+                                                           memory.read<float>(at + kPosition + 4) - middle[1]);
+                           const float up = memory.read<float>(at + kPosition + 8) - middle[2];
                            const bool out = !(across < kLostAcross && up < kLostUp && up > -kLostDown);
                            fighter.outside = out ? fighter.outside + 1 : 0;
                            // One that hides from everything would hold the round for ever.
-                           const bool in = fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0;
+                           const bool in = fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0 && fighter.notices < 0;
                            fighter.untouchable = in && (!fighter.ally || (watched() && foes && fights_beside(fighter.oclass))) && memory.read<gaddr>(at + kHits) == 0 ? fighter.untouchable + 1 : 0;
                            if (fighter.outside < kLostTicks && fighter.untouchable < kUntouchableTicks) return false;
                            // As the arena does with its own strays: nobody could reach it.
@@ -1187,7 +1180,7 @@ void Arena::close() {
 // ---- the challenge -----------------------------------------------------------------------------------
 
 void Arena::begin() {
-    write_tables();
+    if (!challenge_.course) write_tables();
     const auto& memory = mod_.memory();
     const auto start = mod_.function_at<void (*)(gaddr)>(kStartSelected);
     if (!start) throw openrac::Error("this disc's arena is not the one the mod knows");
@@ -1206,7 +1199,7 @@ void Arena::begin() {
     healths_.clear();
     waiting_.clear();
     machines_ = {};
-    memory.write<std::uint8_t>(memory.read<gaddr>(terminal() + kVars) + kSelected, kBorrowedLine);
+    memory.write<std::uint8_t>(memory.read<gaddr>(terminal() + kVars) + kSelected, challenge_.course ? kBorrowedCourse : kBorrowedLine);
     // The menu starts what is under its cursor, and puts itself away: its button is pressed for it.
     if (!from_menu_) start(terminal());
     phase_ = Phase::Start;
@@ -1231,6 +1224,7 @@ void Arena::refuse(std::string why) {
 
 void Arena::leave() {
     leave_body();
+    clear_course();
     spectator_.end();
     blows_.spare_hero(false);
     remove_fighters();
@@ -1247,6 +1241,7 @@ void Arena::forget() {
     lend_weapon(false);
     weapon_lent_ = -1;
     body_on_ = false;
+    track_.clear();
     spectator_.end();
     blows_.spare_hero(false);
     tables_ours_ = false;
@@ -1267,6 +1262,7 @@ void Arena::stop() {
     if (!busy()) return;
     if (in_arena_level() && mod_.play_status().loads == loads_) {
         leave_body();
+        clear_course();
         remove_fighters();
         restore_tables();
     }
@@ -1288,8 +1284,8 @@ void Arena::run_round() {
     }
     const int round = memory.read<std::uint8_t>(memory.read<gaddr>(arena + kVars) + kRound);
     if (round != round_ && round < static_cast<int>(challenge_.rounds.size())) start_round(round);
-    bosses_.tick(kCentre);
-    turncoats_.tick(kCentre, kReach, kRing + 3.0f);
+    bosses_.tick();
+    turncoats_.tick();
     dress_natives();
     count_fighters();
     choose_sides();
@@ -1399,6 +1395,11 @@ void Arena::tick() {
                 break;
             }
             from_menu_ = false;
+            if (challenge_.course) {
+                if (course_is_starting()) begin_course();
+                else if (ticks_ > kStartTicks) finish("The course did not start.", false, false);
+                break;
+            }
             // The hero stands in the arena by the time the screen comes back.
             if (watched() && state_of(controller()) >= kScreenBack) watch();
             if (phase_ != Phase::Start) break;
@@ -1415,7 +1416,8 @@ void Arena::tick() {
             }
             break;
         case Phase::Play:
-            run_round();
+            if (challenge_.course) run_course();
+            else run_round();
             break;
         case Phase::Leave: {
             // The terminal shows how it ended, fades out, sends the hero back to itself and opens its menu.

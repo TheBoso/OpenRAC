@@ -66,7 +66,9 @@ constexpr float kOverFloor = 0.2f, kMissilesReach = 20.0f;
 // over, the hero is on and it flies to, {train, car} of sixteen bits.
 constexpr gaddr kCars = 0x1F0, kCarNow = 0x210, kCarHero = 0x214, kCarNext = 0x218;
 constexpr int kKlunkOver = 12;
-constexpr float kCarsApart = 11.0f;
+constexpr float kCarsApart = 11.0f, kCarsIn = 0.7f;
+constexpr gaddr kBeside = 0x250, kLandsAt = 0x260;  // how far beside a car it lands, and where that is
+constexpr int kComesDown = 4, kOnItsWay = 5, kStuckTicks = 90;
 
 // obani_boss_update's: her modes, which the talk of her fight sets at home. Two shots, a wave and a charge.
 constexpr gaddr kFightCount = 0x001426E0 + 0xD5;    // story_flags: how many times she was fought
@@ -90,6 +92,8 @@ bool Bosses::is(int oclass) {
 
 // Courtney keeps within nine of the middle, and does not move when she begins outside.
 float Bosses::ring(int oclass, float usual) { return oclass == kCourtney ? 6.0f : usual; }
+
+bool Bosses::roams(int oclass) { return flies(oclass) || oclass == kKlunk; }
 
 bool Bosses::flies(int oclass) { return oclass == kGunship || oclass == kDropship || oclass == kDaxxShip; }
 
@@ -152,12 +156,14 @@ void Bosses::drop_marks(const Boss& boss) const {
     if (boss.pilot >= 0 && mod_.memory().read<std::uint16_t>(moby(boss.pilot) + kOclass) == kPilot) mod_.moby_kill(boss.pilot);
 }
 
-void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3]) {
+void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3], float roams) {
     if (!is(oclass)) return;
     const auto& memory = mod_.memory();
     const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
     if (vars == 0) return;
     Boss boss{slot, oclass};
+    std::copy(centre, centre + 3, boss.centre);
+    boss.roams = roams;
     if (oclass == kDropship) {
         openrac_spawn_from from{};
         from.oclass = kPilot;
@@ -194,7 +200,7 @@ void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], cons
     } else if (oclass == kKlunk) {
         // One train, across the arena.
         for (gaddr i = 0; i < 3; ++i) {
-            const float place[3] = {centre[0], centre[1] + (static_cast<float>(i) - 1.0f) * kCarsApart, centre[2]};
+            const float place[3] = {centre[0], centre[1] + (static_cast<float>(i) - 1.0f) * std::min(kCarsApart, roams * kCarsIn), centre[2]};
             boss.marks.push_back(mark(place, centre, reach));
             for (const gaddr train : {kCars, kCars + 12}) memory.write<std::int32_t>(vars + train + i * 4, boss.marks.back());
         }
@@ -397,11 +403,11 @@ void Bosses::unloaded(int slot) {
     }
 }
 
-void Bosses::unload_again(int slot, const float (&centre)[3]) {
+void Bosses::unload_again(int slot) {
     for (Boss& boss : all_) {
         if (boss.slot != slot || boss.flight != Boss::Fighting) continue;
         boss.flight = Boss::Coming;
-        choose_landing(boss, centre);
+        choose_landing(boss, boss.centre);
     }
 }
 
@@ -455,6 +461,22 @@ void Bosses::klunk(Boss& boss) {
     put(kCarNow, now);
     put(kCarHero, nearest(hero.position[0], hero.position[1]));
     if (memory.read<std::int16_t>(vars + kCarNext) < 0) put(kCarNext, now);
+    const float most = boss.roams * kCarsIn, beside = memory.read<float>(vars + kBeside);
+    if (std::fabs(beside) > most) memory.write<float>(vars + kBeside, std::copysign(most, beside));
+    // Where a rock is in its way it lands before that.
+    const float x = memory.read<float>(at + kPosition), y = memory.read<float>(at + kPosition + 4);
+    const int state = memory.read<std::uint8_t>(at + kState);
+    if ((state != kOnItsWay && state != kComesDown) || std::hypot(x - boss.was[0], y - boss.was[1]) > 0.5f) {
+        boss.was[0] = x;
+        boss.was[1] = y;
+        boss.stuck = 0;
+    } else if (++boss.stuck > kStuckTicks) {
+        const gaddr car = moby(boss.marks[static_cast<std::size_t>(std::clamp<int>(memory.read<std::int16_t>(vars + kCarNext + 2), 0, 2))]);
+        memory.write<float>(vars + kBeside, x - memory.read<float>(car + kPosition));
+        memory.write<float>(vars + kBeside + 4, y - memory.read<float>(car + kPosition + 4));
+        memory.write<float>(vars + kLandsAt, x);
+        memory.write<float>(vars + kLandsAt + 4, y);
+    }
 }
 
 // Her attacks one after another, with a rest between. False once she is done.
@@ -490,7 +512,7 @@ bool Bosses::nefarious(Boss& boss) {
     return true;
 }
 
-void Bosses::tick(const float (&centre)[3]) {
+void Bosses::tick() {
     const auto& memory = mod_.memory();
     for (std::size_t i = 0; i < all_.size();) {
         Boss& boss = all_[i];
@@ -503,12 +525,12 @@ void Bosses::tick(const float (&centre)[3]) {
             // The first tick of its own sets it up.
             if (state == 0) {
             } else if (boss.oclass == kGunship) {
-                gunship(boss, centre);
+                gunship(boss, boss.centre);
             } else if (boss.oclass == kDropship) {
-                done = !dropship(boss, centre);
+                done = !dropship(boss, boss.centre);
                 blast = false;
             } else if (boss.oclass == kDaxxShip) {
-                daxx_ship(boss, centre);
+                daxx_ship(boss, boss.centre);
                 done = state >= kDaxxOver;
                 blast = false;
             } else if (boss.oclass == kKlunk) {

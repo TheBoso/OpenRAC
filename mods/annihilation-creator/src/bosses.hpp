@@ -25,6 +25,8 @@ public:
     static float ring(int oclass, float usual);
     static float height(int oclass);
     static bool flies(int oclass);
+    // It goes from place to place as its fight has it, over whatever lies between: nothing holds it back.
+    static bool roams(int oclass);
     // How big it is here, of its size at home.
     static float size(int oclass);
     // The Tyhrranoids' dropship: it flies in, lets a crew down and fights. Its pilot is a moby of its own.
@@ -36,15 +38,16 @@ public:
     static int home(int oclass, int level) { return lands_crew(oclass) ? kPilotLevel : level; }
 
     // One was just made in `slot`, and does not run yet.
-    void add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3]);
+    // `roams`: how far from the centre it may go, of one that goes from place to place.
+    void add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3], float roams);
     // It has arrived, and runs from the next tick.
     void start(int slot);
-    void tick(const float (&centre)[3]);
+    void tick();
     // Whether the dropship in `slot` hangs still with its hatch open. It does until it is told that all are
     // out, and comes back for more when it is told to.
     bool unloading(int slot) const;
     void unloaded(int slot);
-    void unload_again(int slot, const float (&centre)[3]);
+    void unload_again(int slot);
     // The arena has removed them: what was made for them goes too.
     void remove();
     // The level they were in is gone.
@@ -54,6 +57,10 @@ private:
     struct Boss {
         int slot;
         int oclass;
+        float centre[3] = {};      // of where it fights
+        float roams = 0;
+        float was[2] = {};         // where it was, of one that may get stuck, and for how long it has been
+        int stuck = 0;
         bool started = false;
         int ticks = 0;             // since it started
         int wait = 0;              // until its next attack

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <openrac/mod.hpp>
 #include <optional>
@@ -21,6 +22,7 @@
 #include "bosses.hpp"
 #include "challenge.hpp"
 #include "spectator.hpp"
+#include "track.hpp"
 #include "turncoats.hpp"
 
 namespace annihilation {
@@ -104,6 +106,9 @@ private:
         int loads = 0;      // how many crews it has brought,
         int pause = 0;      // and ticks until the next one's turn
         bool pooled = false;  // one of the arena's own on its own: it does not die but waits to be used again
+        Turncoats::Ground ground{};  // where it fights
+        int notices = -1;   // on a course: how near the hero wakes it, -1 once it is awake,
+        int roams = -1;     // and how far from its place it goes, -1 for anywhere
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
@@ -150,7 +155,8 @@ private:
     void release_machine(Machine& machine, openrac::gaddr at);
     openrac::gaddr machine_at(std::size_t index) const;
     // Makes one of `group` at `position`, and returns its slot, -1 when it cannot be made.
-    int make(const Group& group, const float (&position)[3], bool ally = false);
+    // One that is `placed` waits on a course.
+    int make(const Group& group, const float (&position)[3], bool ally = false, const Placed* placed = nullptr);
     void call_allies();
     void arm(Fighter& fighter, float scale);
     void carry_parts();
@@ -171,6 +177,24 @@ private:
     bool held() const;
     void finish(std::string result, bool won, bool shown);
     void refuse(std::string why);
+    // ---- a course (arena_course.cpp)
+    void want_course(const std::function<void(const Group&)>& want) const;
+    static Turncoats::Ground ground_of(const Placed& placed);
+    openrac::gaddr course_controller() const;
+    bool course_is_starting() const;
+    void begin_course();
+    void run_course();
+    bool rules_hold(const openrac_pose& hero);
+    void hold_weapon() const;
+    void wake_placed(const openrac_pose& hero);
+    void keep_to_places();
+    void stand_at(const Spot& spot) const;
+    const Spot& last_spot() const;
+    void fall(bool dead);
+    void end_course(std::string text, bool won);
+    void hide_placers(bool hidden) const;
+    void clear_course();
+    std::string course_status() const;
     void leave();
     void forget();
 
@@ -179,6 +203,19 @@ private:
     Bosses bosses_;
     Turncoats turncoats_;
     Spectator spectator_;
+    Track track_;
+    struct Run {
+        bool on = false;
+        int checkpoint = -1;     // the last one reached
+        int falls = 0;
+        int rising = 0;          // ticks for the hero to be up again after one
+        int ticks = 0;           // of play
+        int health = 0;          // the most the hero has had
+        float drained = 0;
+        float dark = 0;          // of the screen, after a fall
+        std::string note;        // what the line at the foot says, for a while
+        int note_ticks = 0;
+    } run_;
     std::mt19937 random_;
     Phase phase_ = Phase::Idle;
     Challenge challenge_;

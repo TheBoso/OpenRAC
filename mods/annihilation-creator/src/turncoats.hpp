@@ -30,12 +30,17 @@ public:
     // Whether it stands still by itself before start(), so that its update may run: a Ranger's makes
     // its upper half.
     static bool waits(int oclass);
+    // The floor one may run about on, `reach` from its middle, and how far the place around it goes.
+    struct Ground {
+        float centre[3], extent[3];
+        float reach;
+    };
     // `slot`'s was just made: set up, and waiting.
-    void add(int slot, bool friendly, int health);
+    void add(int slot, bool friendly, int health, const Ground& ground);
     // It is on the floor: to the fight.
     void start(int slot);
-    // Each tick. `centre` and `reach`: the floor they may run about on; `extent`: how far the arena goes.
-    void tick(const float (&centre)[3], const float (&extent)[3], float reach);
+    // Each tick.
+    void tick();
     // The shot a Ranger's gun makes, to be read in with him, and its level.
     static constexpr int kShot = 0x19C5, kShotLevel = 4;
     // The arena has removed them: what is left of them goes too.
@@ -61,6 +66,7 @@ private:
         int next_shot = 0;        // and until he fires on the way
         float twist = 0;          // how far his upper half is turned from his legs
         float to[2] = {};         // and where
+        Ground ground{};
     };
 
     openrac::gaddr moby(int slot) const;
@@ -72,11 +78,11 @@ private:
     void forget_hits(openrac::gaddr moby) const;
     void pace(Turncoat& each) const;
     void turret(Turncoat& each);
-    void ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach);
-    bool plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach);
-    void walk(Turncoat& each, const openrac_pose& hero, bool seen, const float (&centre)[3], const float (&extent)[3]);
+    void ranger(Turncoat& each);
+    bool plan_walk(Turncoat& each, const openrac_pose& hero);
+    void walk(Turncoat& each, const openrac_pose& hero, bool seen);
     void twist(Turncoat& each, float angle);
-    void shoot(const Turncoat& each, float yaw, const float (&centre)[3], const float (&extent)[3]);
+    void shoot(const Turncoat& each, float yaw);
     void see_to_shots();
     void drop_torso(const Turncoat& each) const;
     float random(float from, float to);

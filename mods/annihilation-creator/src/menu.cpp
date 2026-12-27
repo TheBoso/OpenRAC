@@ -70,7 +70,7 @@ std::string capitals(std::string text) {
 std::string description(const Entry& entry) {
     const Challenge& challenge = entry.challenge;
     const auto rounds = challenge.rounds.size();
-    std::string text = std::to_string(rounds) + (rounds == 1 ? " round. " : " rounds. ");
+    std::string text = challenge.course ? "A course. " : std::to_string(rounds) + (rounds == 1 ? " round. " : " rounds. ");
     if (!challenge.author.empty()) text += "By " + challenge.author + ". ";
     return text + challenge.description;
 }

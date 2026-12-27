@@ -107,13 +107,14 @@ void Turncoats::set_state(gaddr moby, int state, int substate) const {
     memory.write<std::uint8_t>(moby + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(moby + kEntered) & ~3u));
 }
 
-void Turncoats::add(int slot, bool friendly, int health) {
+void Turncoats::add(int slot, bool friendly, int health, const Ground& ground) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
     const int oclass = memory.read<std::uint16_t>(at + kOclass);
     if (vars == 0 || !is(oclass)) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(), [slot](const Turncoat& each) { return each.slot == slot; }), all_.end());
     all_.push_back({slot, oclass == kRanger, friendly, static_cast<float>(health), health});
+    all_.back().ground = ground;
     forget_hits(at);
     if (!friendly) memory.write<std::uint32_t>(at + kColour, kRed);
     if (oclass == kRanger) {
@@ -247,7 +248,7 @@ void Turncoats::turret(Turncoat& each) {
     if (each.dying >= kDyingTicks) mod_.moby_kill(each.slot);
 }
 
-void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach) {
+void Turncoats::ranger(Turncoat& each) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
     each.torso = memory.read<gaddr>(vars + kTorsoAt);
@@ -290,15 +291,15 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
         memory.write<float>(at + kYaw, turn(yaw + std::clamp(off, -kFollowRate, kFollowRate)));
     }
     if (state == kShooting && memory.read<std::int16_t>(at + kTimer) == kShotTick && seen)
-        shoot(each, memory.read<float>(at + kYaw), centre, extent);
-    if (state == kKneeling && each.was != kKneeling && seen && each.torso && random_() % 5 < 2 && plan_walk(each, hero, centre, reach)) {
+        shoot(each, memory.read<float>(at + kYaw));
+    if (state == kKneeling && each.was != kKneeling && seen && each.torso && random_() % 5 < 2 && plan_walk(each, hero)) {
         memory.write<float>(vars + kRunLimit, 1.0e9f);
         set_state(at, kRunning, kNoPlan);
         state = kRunning;
     }
     if (state != kRunning && each.twist != 0.0f) twist(each, 0.0f);
     if (state == kRunning) {
-        walk(each, hero, seen, centre, extent);
+        walk(each, hero, seen);
     } else if (state != kKnocked && memory.read<std::uint8_t>(at + kSubstate) == kNoPlan) {
         // Knocked over on the run.
         set_state(at, kChoosing, kFights);
@@ -308,7 +309,8 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
 
 // Picks where he walks to: a few steps to a side of the hero, or nearer when far. False when the arena
 // leaves no room for them.
-bool Turncoats::plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach) {
+bool Turncoats::plan_walk(Turncoat& each, const openrac_pose& hero) {
+    const float (&centre)[3] = each.ground.centre, reach = each.ground.reach;
     const auto& memory = mod_.memory();
     const gaddr at = moby(each.slot);
     const float from[2] = {memory.read<float>(at + kPosition), memory.read<float>(at + kPosition + 4)};
@@ -341,7 +343,7 @@ void Turncoats::twist(Turncoat& each, float angle) {
 
 // A tick of his walk. The game's state is a run-up with both halves in step: here his legs walk and his
 // upper half aims and fires.
-void Turncoats::walk(Turncoat& each, const openrac_pose& hero, bool seen, const float (&centre)[3], const float (&extent)[3]) {
+void Turncoats::walk(Turncoat& each, const openrac_pose& hero, bool seen) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
     const float from[2] = {memory.read<float>(at + kPosition), memory.read<float>(at + kPosition + 4)};
@@ -371,11 +373,11 @@ void Turncoats::walk(Turncoat& each, const openrac_pose& hero, bool seen, const 
     if (--each.next_shot > 0 || std::fabs(turn(bearing - yaw - each.twist)) > kOnTarget) return;
     each.next_shot = kWalkShotTicks;
     blend(each.torso, kGunMoves, 0, 2);
-    shoot(each, yaw + each.twist, centre, extent);
+    shoot(each, yaw + each.twist);
 }
 
 // At home his gun stays silent when it is the hero he looks at. `yaw`: where it points.
-void Turncoats::shoot(const Turncoat& each, float yaw, const float (&centre)[3], const float (&extent)[3]) {
+void Turncoats::shoot(const Turncoat& each, float yaw) {
     const auto& memory = mod_.memory();
     openrac_pose hero{};
     hero.size = sizeof hero;
@@ -384,8 +386,8 @@ void Turncoats::shoot(const Turncoat& each, float yaw, const float (&centre)[3],
     openrac_spawn_from from{};
     from.oclass = kShot;
     from.level = kShotLevel;
-    std::copy(centre, centre + 3, from.centre);
-    std::copy(extent, extent + 3, from.extent);
+    std::copy(each.ground.centre, each.ground.centre + 3, from.centre);
+    std::copy(each.ground.extent, each.ground.extent + 3, from.extent);
     from.yaw = yaw;
     from.flags = OPENRAC_SPAWN_FROM_HOSTILE;
     from.position[0] = memory.read<float>(each.torso + kPosition) + std::cos(yaw) * kMuzzleAhead;
@@ -435,7 +437,7 @@ void Turncoats::drop_torso(const Turncoat& each) const {
         mod_.moby_kill(static_cast<int>((each.torso - memory.read<gaddr>(kMobys)) / kMobySize));
 }
 
-void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float reach) {
+void Turncoats::tick() {
     if (all_.empty()) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(),
                               [this](const Turncoat& each) {
@@ -448,7 +450,7 @@ void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float r
     hits_on_allies();
     for (Turncoat& each : all_) {
         if (each.ranger)
-            ranger(each, centre, extent, reach);
+            ranger(each);
         else {
             pace(each);
             if (!each.friendly) turret(each);

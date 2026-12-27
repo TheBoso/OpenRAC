@@ -62,6 +62,8 @@ public:
     // What is at the cursor, that act(), copy() and remove() are about.
     Which under() const;
     Thing at(const Which& which) const;
+    // Whether there is one: not after some were taken away.
+    bool has(const Which& which) const { return which && which.index <= last(which.what).index; }
     // All there is, as the list of it shows: floors last.
     std::vector<Which> all() const;
 
@@ -82,6 +84,24 @@ public:
     void set(const Which& which, const Thing& thing);
     void put_mark(Thing::What what);
 
+    // ---- by what is chosen, as the mouse has it (studio.hpp): the last of it is the one the rest goes by
+    const std::vector<Which>& chosen() const { return chosen_; }
+    bool is_chosen(const Which& which) const;
+    // Only this, or nothing; `also`: as well as the rest, or no more when it is.
+    void choose(const Which& which, bool also = false);
+    void choose(std::vector<Which> list);
+    // All the changes until this one are one for undo().
+    void done() { open_change_ = false; }
+    void place(const Which& which, const Spot& spot);
+    // What is in hand is put down at the cursor, whatever is there, and is what is chosen then.
+    bool put_down();
+    // All of these are put down, and chosen.
+    bool put_down(const std::vector<Thing>& things);
+    bool remove_chosen();
+    bool redo();
+    bool can_undo() const { return !undo_.empty(); }
+    bool can_redo() const { return !redo_.empty(); }
+
     // How often the course has been changed.
     unsigned changes() const { return changes_; }
     // What to say of the last press, once.
@@ -89,7 +109,15 @@ public:
     void say(std::string note) { note_ = std::move(note); }
 
 private:
+    struct State {
+        Course course;
+        std::vector<Which> chosen;
+    };
+
     bool put(const Thing& thing);
+    Which last(Thing::What what) const;
+    void take_off(const Which& which);
+    void go_back(std::vector<State>& from, std::vector<State>& to);
     void keep();
     bool near(const Spot& spot) const;
     bool would_lift(const Which& there) const;
@@ -101,7 +129,8 @@ private:
     Thing before_;          // in hand before something was picked up
     bool carrying_ = false;
     std::vector<Placed> known_;     // whom was chosen, an enemy and an ally
-    std::vector<Course> undo_;
+    std::vector<Which> chosen_;
+    std::vector<State> undo_, redo_;
     bool open_change_ = false;
     unsigned changes_ = 0;
     std::string note_;

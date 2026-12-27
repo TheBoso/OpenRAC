@@ -49,7 +49,9 @@ void Builder::begin(Course& course) {
     if (course.pieces.empty()) cursor_.at[1] = 8.0f;
     hand_ = {};
     carrying_ = false;
+    chosen_.clear();
     undo_.clear();
+    redo_.clear();
     open_change_ = false;
     note_.clear();
     ++changes_;
@@ -198,9 +200,7 @@ bool Builder::act() {
         const Thing thing = at(there);
         keep();
         // The start and the finish are always somewhere: they stay until they are put down.
-        if (there.what == Thing::What::Piece) take_out(course_->pieces, there.index);
-        else if (there.what == Thing::What::Placed) take_out(course_->placed, there.index);
-        else if (there.what == Thing::What::Checkpoint) take_out(course_->checkpoints, there.index);
+        take_off(there);
         before_ = hand_;
         hand_ = thing;
         carrying_ = true;
@@ -296,16 +296,15 @@ bool Builder::remove(const Which& which) {
         return false;
     }
     keep();
-    if (which.what == Thing::What::Piece) take_out(course_->pieces, which.index);
-    else if (which.what == Thing::What::Placed) take_out(course_->placed, which.index);
-    else take_out(course_->checkpoints, which.index);
+    take_off(which);
     note_ = name + " taken away";
     return true;
 }
 
 void Builder::keep() {
     if (undo_.size() >= kUndoMost) undo_.erase(undo_.begin());
-    undo_.push_back(*course_);
+    undo_.push_back({*course_, chosen_});
+    redo_.clear();
     open_change_ = false;
     ++changes_;
 }
@@ -317,11 +316,124 @@ bool Builder::undo() {
     }
     if (carrying_) hand_ = before_;
     carrying_ = false;
-    *course_ = undo_.back();
-    undo_.pop_back();
+    go_back(undo_, redo_);
+    note_ = "Undone";
+    return true;
+}
+
+bool Builder::redo() {
+    if (redo_.empty() || carrying_) {
+        note_ = "Nothing to do again.";
+        return false;
+    }
+    go_back(redo_, undo_);
+    note_ = "Done again";
+    return true;
+}
+
+void Builder::go_back(std::vector<State>& from, std::vector<State>& to) {
+    to.push_back({*course_, chosen_});
+    *course_ = std::move(from.back().course);
+    chosen_ = std::move(from.back().chosen);
+    from.pop_back();
     open_change_ = false;
     ++changes_;
-    note_ = "Undone";
+}
+
+// Off the course, and what is chosen is the same things still.
+void Builder::take_off(const Which& which) {
+    if (which.what == Thing::What::Piece) take_out(course_->pieces, which.index);
+    else if (which.what == Thing::What::Placed) take_out(course_->placed, which.index);
+    else if (which.what == Thing::What::Checkpoint) take_out(course_->checkpoints, which.index);
+    else return;
+    chosen_.erase(std::remove(chosen_.begin(), chosen_.end(), which), chosen_.end());
+    for (Which& each : chosen_)
+        if (each.what == which.what && each.index > which.index) --each.index;
+}
+
+Which Builder::last(Thing::What what) const {
+    switch (what) {
+        case Thing::What::Piece: return {what, static_cast<int>(course_->pieces.size()) - 1};
+        case Thing::What::Placed: return {what, static_cast<int>(course_->placed.size()) - 1};
+        case Thing::What::Checkpoint: return {what, static_cast<int>(course_->checkpoints.size()) - 1};
+        default: return {what, 0};
+    }
+}
+
+bool Builder::is_chosen(const Which& which) const { return std::find(chosen_.begin(), chosen_.end(), which) != chosen_.end(); }
+
+void Builder::choose(const Which& which, bool also) {
+    open_change_ = false;
+    const auto there = std::find(chosen_.begin(), chosen_.end(), which);
+    if (also && there != chosen_.end()) {
+        chosen_.erase(there);
+        return;
+    }
+    if (!also) chosen_.clear();
+    if (!which) return;
+    chosen_.push_back(which);
+    if (!carrying_) go(at(which).spot());
+}
+
+void Builder::choose(std::vector<Which> list) {
+    open_change_ = false;
+    chosen_ = std::move(list);
+}
+
+void Builder::place(const Which& which, const Spot& spot) {
+    Thing thing = at(which);
+    if (thing.spot() == spot) return;
+    thing.spot() = spot;
+    set(which, thing);
+}
+
+bool Builder::put_down() {
+    const Thing thing = hand();
+    if (!carrying_) keep();
+    if (!put(thing)) {
+        if (!carrying_) undo_.pop_back();
+        return false;
+    }
+    chosen_ = {last(thing.what)};
+    note_ = thing_name(thing) + " placed";
+    if (carrying_) hand_ = before_;
+    carrying_ = false;
+    ++changes_;
+    return true;
+}
+
+bool Builder::put_down(const std::vector<Thing>& things) {
+    if (things.empty() || carrying_) return false;
+    keep();
+    chosen_.clear();
+    for (const Thing& thing : things) {
+        // There is one start and one finish.
+        if (thing.what == Thing::What::Start || thing.what == Thing::What::Finish) continue;
+        if (!put(thing)) break;
+        chosen_.push_back(last(thing.what));
+    }
+    if (chosen_.empty()) {
+        go_back(undo_, redo_);
+        redo_.pop_back();
+        return false;
+    }
+    ++changes_;
+    return true;
+}
+
+bool Builder::remove_chosen() {
+    if (chosen_.empty()) return false;
+    // The start and the finish stay.
+    std::vector<Which> gone = chosen_;
+    gone.erase(std::remove_if(gone.begin(), gone.end(), [](const Which& each) { return each.what == Thing::What::Start || each.what == Thing::What::Finish; }),
+               gone.end());
+    if (gone.empty()) return remove(chosen_.back());
+    const std::string name = gone.size() == 1 ? thing_name(at(gone[0])) : std::to_string(gone.size()) + " things";
+    keep();
+    // From the ends of the lists, so that the places of the others still hold.
+    std::sort(gone.begin(), gone.end(), [](const Which& a, const Which& b) { return a.index > b.index; });
+    for (const Which& each : gone) take_off(each);
+    note_ = name + " taken away";
     return true;
 }
 

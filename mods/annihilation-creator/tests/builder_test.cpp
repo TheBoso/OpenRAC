@@ -71,6 +71,68 @@ void placing() {
     CHECK(!builder.undo());
 }
 
+void what_is_chosen() {
+    Course course = small();
+    Builder builder;
+    builder.begin(course);
+    const auto floor = [](int index) { return Which{Thing::What::Piece, index}; };
+    builder.go({{0, 14, 0}, 0});
+    CHECK(builder.put_down());
+    builder.go({{0, 20, 0}, 0});
+    CHECK(builder.put_down());
+    CHECK(course.pieces.size() == 3);
+    CHECK(builder.chosen() == std::vector<Which>{floor(2)});
+    // On top of another as well: the mouse picks things up by choosing them.
+    CHECK(builder.put_down());
+    CHECK(course.pieces.size() == 4);
+    CHECK(builder.undo());
+
+    // One more, and one less.
+    builder.choose(floor(0));
+    builder.choose(floor(2), true);
+    CHECK(builder.chosen().size() == 2);
+    CHECK(builder.is_chosen(floor(0)) && !builder.is_chosen(floor(1)));
+    builder.choose(floor(0), true);
+    CHECK(builder.chosen() == std::vector<Which>{floor(2)});
+
+    // A way that is dragged is one step for undo.
+    for (int i = 1; i <= 5; ++i) builder.place(floor(2), {{static_cast<float>(i), 20, 0}, 0});
+    builder.done();
+    CHECK(course.pieces[2].spot.at[0] == 5.0f);
+    builder.place(floor(2), {{5, 20, 3}, 0});
+    CHECK(builder.undo());
+    CHECK(course.pieces[2].spot.at[0] == 5.0f && course.pieces[2].spot.at[2] == 0.0f);
+    CHECK(builder.undo());
+    CHECK(course.pieces[2].spot.at[0] == 0.0f);
+    CHECK(builder.redo());
+    CHECK(builder.redo());
+    CHECK(!builder.redo());
+    CHECK(course.pieces[2].spot.at[2] == 3.0f);
+    CHECK(builder.chosen() == std::vector<Which>{floor(2)});
+
+    // What is chosen is the same thing when one before it goes.
+    CHECK(builder.remove(floor(0)));
+    CHECK(builder.chosen() == std::vector<Which>{floor(1)});
+    CHECK(builder.undo());
+    builder.choose({floor(0), {Thing::What::Finish, 0}, floor(2)});
+    CHECK(builder.remove_chosen());
+    CHECK(course.pieces.size() == 1);
+    CHECK(course.pieces[0].spot.at[1] == 14.0f);
+    builder.choose({Thing::What::Start, 0});
+    CHECK(!builder.remove_chosen());
+
+    // Copies of several at once.
+    CHECK(builder.undo());
+    CHECK(course.pieces.size() == 3);
+    CHECK(builder.put_down({builder.at(floor(0)), builder.at({Thing::What::Start, 0}), builder.at(floor(1))}));
+    CHECK(course.pieces.size() == 5);
+    CHECK(builder.chosen() == (std::vector<Which>{floor(3), floor(4)}));
+    const Course before = course;
+    CHECK(!builder.put_down({builder.at({Thing::What::Start, 0})}));
+    CHECK(course.pieces == before.pieces);
+    CHECK(builder.chosen().size() == 2);
+}
+
 void one_on_another() {
     Course course = small();
     Builder builder;
@@ -144,6 +206,7 @@ int main() {
     the_cursor();
     placing();
     one_on_another();
+    what_is_chosen();
     the_marks();
     what_is_next();
     return result("builder_test");

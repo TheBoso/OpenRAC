@@ -44,7 +44,8 @@ functions the level's other menus are made with. What the buttons do is at its f
 | Square | add: a challenge, a round (a copy of the one under the cursor), an enemy; on a list of enemies, search |
 | Circle | delete |
 
-Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
+The mouse works in it too: click a line to choose it or to change its value (with Shift, the other way),
+turn the wheel to go up and down, and right click to go back. Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
 its enemies, then its allies in blue, the items and the obstacles; an enemy's page has its level, its look, how
 many, their health, how hard they hit, when they come, their size, and whether they must be defeated.
 
@@ -88,13 +89,44 @@ scenery.
 A course is a challenge with a way to go in place of rounds: from the pad in the canyon to a finish. In the
 editor's list, **New course** starts one from a few floors, and **Copy an arena course** (left and right
 choose which, at Annihilation Nation only) from one of the game's own. On its page, **Build** goes to
-the canyon with a cursor in place of the hero:
+the canyon with an editor around it, made for a mouse and a keyboard:
+
+- **On the left**, all that is on the course. Click a line to select it.
+- **At the foot**, what can be put there: the pieces, and enemies, allies and objects of any planet with
+  a search. Drag one in, or click it and then where it goes; a floor held down lays a row.
+- **On the right**, everything about what is selected: health, damage, look, size, where it is, how far it
+  goes to and fro. Click a value and type, or drag it, or turn the wheel on it. With several selected, a
+  change is for all of them. With nothing selected, it is the course: hero, lives, time limit, weapon.
+- **At the top**, undo, duplicate, delete, the grid, the height things are put at, **Play here** and
+  **Play from the start**.
+
+What is there already is moved by dragging it, or by its arrows (one way only) and its ring (turn).
+
+| Mouse and keyboard | |
+|---|---|
+| Click, Shift+click, drag from nothing | select one, one more, all in a frame |
+| Drag a thing | move it, over the floors and the grid; Alt takes it off the grid |
+| Arrow keys, Page Up, Page Down | move it a step; higher and lower |
+| R, Shift+R | turn it |
+| Right button held | look round; with W A S D fly, Q and E down and up, Shift faster |
+| Wheel, middle button held | zoom; slide |
+| F | look at what is selected, or at the whole course |
+| 1 to 9 | place a piece |
+| Right click, Escape | stop placing; with nothing left to stop, Escape is the pause menu |
+| Ctrl+D, C, X, V | duplicate, copy, cut, paste at the pointer |
+| Ctrl+Z, Ctrl+Y | undo, redo |
+| Ctrl+A, Delete | select everything; remove it |
+| G, Ctrl+F, Ctrl+S | grid size, search, save |
+| F6, Shift+F6 | play from what is selected, from the start; F6 comes back |
+| Tab, H | hide the panels; all of these keys |
+
+A pad works as well, and takes over as soon as it is used:
 
 | Button | |
 |---|---|
 | Left stick | the cursor, a step of the grid at a time |
 | D-pad | up and down: height; left and right: turn |
-| Right stick or mouse | look round |
+| Right stick | look round |
 | L2, R2 | farther, nearer |
 | Cross | put down what is in hand; on a thing, pick it up |
 | Square | take the thing under the cursor in hand, as another of it |
@@ -103,9 +135,10 @@ the canyon with a cursor in place of the hero:
 | L3 | undo |
 | Triangle | the menu |
 
-The menu has what else there is: **Try it from here** or from the start (R3 or F6 comes back), what is in
+Its menu has what else there is: **Try it from here** or from the start (R3 or F6 comes back), what is in
 hand, enemies, allies and objects from the same searchable lists as elsewhere, checkpoints, the finish and
-the start, the grid, and a list of all that is on the course, to go to any of it. **Change what is here** is the page of one thing:
+the start, the grid, and a list of all that is on the course, to go to any of it. **Change what is here** is the page of one thing.
+What a thing can have is the same with either:
 
 - A floor, block, wall, gate or object can go to and fro, and whoever stands on it goes along.
 - A falling floor has how long it holds; a fire floor how long it burns and rests.
@@ -223,8 +256,8 @@ error that says where it is.
 
 ## Build
 
-`CMakeLists.txt` says how. `ctest` runs the tests of the file format, the editor and the builder, without the
-game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
+`CMakeLists.txt` says how. `ctest` runs the tests of the file format, the editor, the builder
+and its panels, without the game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
 `src/mobys_data.inc` from it and the disc, and `src/health_data.inc`, the enemies' own health.
 `tools/gen_gui.py` makes `src/gui_data.inc`, where each level has the game's menu functions.
 

@@ -24,6 +24,8 @@ Mod-owned visual definitions (moby_visual_register): native model copies with ca
 
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
+A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view).
+
 Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`.
 
 ## 1.42

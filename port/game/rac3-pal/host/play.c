@@ -45,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "camera_override.h"
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -555,6 +556,8 @@ static openrac_game_play play = {
     .bolts = bolts,
     .hero_moby = hero_moby,
     .mod_blocks = 1,
+    .camera_set = rac3_camera_set,
+    .camera_view = rac3_camera_view,
     .moby_spawn_from = rac3_moby_spawn_from,
     .hero_body = rac3_hero_body,
     .moby_damage = rac3_moby_damage,

@@ -144,6 +144,13 @@ void a_challenge_from_nothing() {
     CHECK(desk.line().value == "Wrench");
     CHECK(desk.choose("Weapon roulette"));
     CHECK(desk.find("Weapon") && !desk.line().enabled);
+    CHECK(desk.find("Hero") && desk.line().value == "Ratchet");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "Clank");
+    CHECK(desk.find("Machine gun turret") && !desk.line().enabled && desk.line().value == "Ratchet only");
+    CHECK(desk.find("Hero"));
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "Ratchet");
     editor.press(Key::Back);
 
     // Out of the page saves it; it is there when the list is read again.

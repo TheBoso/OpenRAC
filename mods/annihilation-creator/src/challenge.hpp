@@ -74,7 +74,16 @@ enum class TurretMode {
     Never,
 };
 
+// Who the player is. The bodies are Holostar Studios' own: Clank has his hands and four health, giant
+// Clank his fists and missiles. Neither carries Ratchet's weapons nor takes the turret's seat.
+enum class Hero {
+    Ratchet,
+    Clank,
+    GiantClank,
+};
+
 struct Rules {
+    Hero hero = Hero::Ratchet;
     int time_limit = 0;             // seconds for the whole challenge, 0 none
     bool no_damage = false;         // one hit and it is over
     bool health_drain = false;
@@ -104,6 +113,9 @@ public:
 Challenge parse_challenge(std::string_view text);
 // The JSON text of a challenge, two spaces a level. parse_challenge reads it back the same.
 std::string format_challenge(const Challenge& challenge);
+
+// The rules that hold for the hero they name: those about weapons and the turret are Ratchet's.
+Rules rules_in_force(const Rules& rules);
 
 // Why a challenge cannot be played as it is, or "" when it can.
 std::string problem(const Challenge& challenge);

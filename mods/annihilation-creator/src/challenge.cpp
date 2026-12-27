@@ -18,6 +18,7 @@ const char* const kItems[] = {"none", "crates", "special"};
 const char* const kModes[] = {"rounds", "fixed", "shuffle", "off"};
 const char* const kCentre[] = {"off", "pedestal", "turret"};
 const char* const kTurret[] = {"rounds", "always", "never"};
+const char* const kHeroes[] = {"ratchet", "clank", "giant clank"};
 constexpr const char* kOwnLook = "Default";
 
 [[noreturn]] void fail(const std::string& where, const std::string& what) {
@@ -195,6 +196,9 @@ Round read_round(const json::Value& value, const std::string& where) {
 Rules read_rules(const json::Value& value) {
     Reader reader(value, "rules");
     Rules rules;
+    int hero = 0;
+    reader.choice("hero", hero, kHeroes);
+    rules.hero = static_cast<Hero>(hero);
     reader.number("time_limit", rules.time_limit, 0, kTimeMax);
     reader.flag("no_damage", rules.no_damage);
     reader.flag("health_drain", rules.health_drain);
@@ -319,6 +323,7 @@ std::string format_challenge(const Challenge& challenge) {
                           {"author", challenge.author},
                           {"description", challenge.description},
                           {"rules", object({
+                                        {"hero", kHeroes[static_cast<int>(rules.hero)]},
                                         {"time_limit", rules.time_limit},
                                         {"no_damage", rules.no_damage},
                                         {"health_drain", rules.health_drain},
@@ -375,6 +380,16 @@ int enemy_count(const Round& round) {
     int count = 0;
     for (const Group& group : round.groups) count += group.count;
     return count;
+}
+
+Rules rules_in_force(const Rules& rules) {
+    Rules held = rules;
+    if (rules.hero != Hero::Ratchet) {
+        held.weapon_roulette = false;
+        held.weapon = -1;
+        held.turret = TurretMode::Never;
+    }
+    return held;
 }
 
 std::string problem(const Challenge& challenge) {
@@ -495,6 +510,19 @@ const std::vector<Challenge>& examples() {
         raid.rounds[2].groups = {group(0x19B1, 2), group(0x16E5, 2, 6)};
         raid.rounds[2].items = Items::Special;
         list.push_back(raid);
+
+        Challenge giant;
+        giant.name = "Giant Among Rangers";
+        giant.author = "Annihilation Creator";
+        giant.description = "You are giant Clank. They have been warned.";
+        giant.rules.hero = Hero::GiantClank;
+        giant.rounds.resize(3);
+        giant.rounds[0].groups = {group(0x16BD, 6)};
+        giant.rounds[1].groups = {group(0x1A92, 3), group(0x16E5, 2, 6)};
+        giant.rounds[1].items = Items::Crates;
+        giant.rounds[2].groups = {group(0x18A2, 1), group(0x1A92, 4, 8)};
+        giant.rounds[2].items = Items::Crates;
+        list.push_back(giant);
 
         Challenge bosses;
         bosses.name = "Boss Rush";

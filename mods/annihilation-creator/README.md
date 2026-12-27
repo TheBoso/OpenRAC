@@ -8,6 +8,7 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
   Gears, Giant Klunk, the Daxx dropship, and the arena's own).
 - **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
 - **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses.
+- **Play as Clank or giant Clank** in place of Ratchet, with the moves they have in Holostar Studios.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -68,7 +69,7 @@ there, and it is in the list.
   "format": "openrac-annihilation-challenge",
   "version": 1,
   "name": "Two Planets",
-  "rules": { "time_limit": 120, "weapon": "Any", "turret": "rounds", "obstacles": "rounds", "max_alive": 12 },
+  "rules": { "hero": "ratchet", "time_limit": 120, "weapon": "Any", "turret": "rounds", "obstacles": "rounds", "max_alive": 12 },
   "rounds": [
     {
       "items": "crates",
@@ -85,6 +86,7 @@ there, and it is in the list.
 
 | Member | Values | Left out |
 |---|---|---|
+| `rules.hero` | `"ratchet"`, `"clank"`, `"giant clank"` | `"ratchet"` |
 | `rules.time_limit` | seconds, 0 none, up to 1800 | 0 |
 | `rules.no_damage`, `health_drain`, `weapon_roulette` | true, false | false |
 | `rules.weapon` | a weapon's name as in the editor, `"Any"` | `"Any"` |
@@ -109,6 +111,10 @@ error that says where it is.
 
 - The arena runs a custom challenge in place of one of its own (number 8), whose record comes back at
   the end. It pays no prize and marks nothing in the save.
+- The Clanks have no weapons and cannot use the turret, so those rules are Ratchet's.
+  - Clank has his four health and loses one a hit, whatever hits him.
+  - Giant Clank stands twelve times what Ratchet does. Circle fires his missiles, triangle a charged
+    shot, L1 aims, and he crushes what he lands on.
 - Enemies of other levels leave no bolts and no experience.
 - The arena's fighters come from its pools, so a round has room for only so many (the editor says).
 - PAL only: NTSC-U has no table of its levels' classes in the port yet.

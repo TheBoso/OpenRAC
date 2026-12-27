@@ -48,7 +48,7 @@ constexpr std::int32_t kWonNoBolts = -1;
 constexpr gaddr kPrevious = 0x94, kTimer = 0x96, kEntered = 0xBE;
 
 // The controller's states (arena_controller_update).
-enum { kRoundSetup = 4, kRoundOpening = 5, kFighting = 6, kRoundOver = 7, kEnding = 8 };
+enum { kScreenBack = 3, kRoundSetup = 4, kRoundOpening = 5, kFighting = 6, kRoundOver = 7, kEnding = 8 };
 // The terminal's (arena_terminal_update).
 enum { kWaiting = 1, kMenu = 4, kWatching = 6, kShowing = 7, kFadeIn = 9 };
 
@@ -110,6 +110,12 @@ constexpr float kStep = 0.12f;                  // a frame, of one that is turne
 // A machine's room: how far its enemies stand from its middle, and the most one may measure to use it.
 constexpr float kMachineSpread = 2.0f, kMachineDrop = 2.5f, kMachineFits = 3.0f;
 
+// The hero's other bodies, by Hero.
+constexpr int kBodyLevel = 23;
+constexpr struct {
+    int oclass, body;
+} kBodies[] = {{0, OPENRAC_HERO_BODY_OWN}, {0x57, OPENRAC_HERO_BODY_CLANK}, {0x27D, OPENRAC_HERO_BODY_GIANT_CLANK}};
+
 constexpr float kPromptReach = 8.0f;
 
 constexpr int kTicks = 60;                      // a second
@@ -167,6 +173,7 @@ std::string Arena::start(const Challenge& challenge) {
     from_menu_ = in_menu();
     if (play.phase != OPENRAC_PLAY_PLAYING && !from_menu_) return "Load a game first.";
     challenge_ = challenge;
+    challenge_.rules = rules_in_force(challenge.rules);
     result_ready_ = false;
     ticks_ = 0;
     classes_.clear();
@@ -193,6 +200,14 @@ std::string Arena::start(const Challenge& challenge) {
             own.level = Turncoats::kShotLevel;
             want(own);
         }
+    }
+    if (challenge.rules.hero != Hero::Ratchet) {
+        if (!mod_.has_hero_body()) return "This OpenRAC has only Ratchet to play as: it needs an update.";
+        Group body;
+        body.oclass = kBodies[static_cast<int>(challenge.rules.hero)].oclass;
+        body.level = kBodyLevel;
+        body.look = 0;
+        want(body);
     }
     if (!classes_.empty() && !mod_.has_moby_spawn_from())
         return "This OpenRAC cannot bring in other levels' enemies: it needs an update.";
@@ -304,6 +319,18 @@ void Arena::lend_weapon(bool on) {
     if (weapon_lent_ <= 0 || on == weapon_out_) return;
     mod_.memory().write<std::uint8_t>(kOwned + static_cast<gaddr>(weapon_lent_), on ? 1 : 0);
     weapon_out_ = on;
+}
+
+// The hero in the challenge's body; false when the game has not got it.
+bool Arena::enter_body() {
+    if (body_on_ || challenge_.rules.hero == Hero::Ratchet) return true;
+    body_on_ = mod_.hero_body_set(kBodies[static_cast<int>(challenge_.rules.hero)].body);
+    return body_on_;
+}
+
+void Arena::leave_body() {
+    if (body_on_) mod_.hero_body_set(OPENRAC_HERO_BODY_OWN);
+    body_on_ = false;
 }
 
 void Arena::restore_tables() {
@@ -908,6 +935,7 @@ void Arena::finish(std::string result, bool won, bool shown) {
 
 // The challenge does not start.
 void Arena::refuse(std::string why) {
+    leave_body();
     restore_tables();
     phase_ = Phase::Idle;
     result_ = {std::move(why), false};
@@ -915,6 +943,7 @@ void Arena::refuse(std::string why) {
 }
 
 void Arena::leave() {
+    leave_body();
     remove_fighters();
     restore_tables();
     phase_ = Phase::Idle;
@@ -928,6 +957,7 @@ void Arena::forget() {
     restore_seen();
     lend_weapon(false);
     weapon_lent_ = -1;
+    body_on_ = false;
     tables_ours_ = false;
     fighters_.clear();
     bosses_.clear();
@@ -944,6 +974,7 @@ void Arena::forget() {
 void Arena::stop() {
     if (!busy()) return;
     if (in_arena_level() && mod_.play_status().loads == loads_) {
+        leave_body();
         remove_fighters();
         restore_tables();
     }
@@ -1020,8 +1051,12 @@ void Arena::tick() {
         return;
     }
     if (play.level != kArenaLevel || play.loads != loads_) {
-        mod_.info("the level was left");
-        return forget();
+        // A death starts the level over, which may be before the terminal has shown how it ended.
+        const bool over = phase_ == Phase::Leave;
+        forget();
+        if (over) result_ready_ = true;
+        mod_.info(over ? result_.text : "the level was left");
+        return;
     }
     // Nothing moves under the pause menu. The terminal's is up before the start and at the end.
     const bool menu = in_menu();
@@ -1061,6 +1096,11 @@ void Arena::tick() {
                 break;
             }
             from_menu_ = false;
+            // The hero stands in the arena by the time the screen comes back.
+            if (state_of(controller()) >= kScreenBack && !enter_body()) {
+                finish("This game has only Ratchet to play as.", false, false);
+                break;
+            }
             if (state_of(controller()) >= kRoundSetup) {
                 restore_seen();
                 phase_ = Phase::Play;

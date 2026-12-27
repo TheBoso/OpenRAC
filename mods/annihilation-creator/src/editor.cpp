@@ -60,6 +60,10 @@ const char* turret_name(TurretMode mode) {
     return mode == TurretMode::Rounds ? "Set each round" : mode == TurretMode::Always ? "Every round" : "Never";
 }
 
+const char* hero_name(Hero hero) {
+    return hero == Hero::Ratchet ? "Ratchet" : hero == Hero::Clank ? "Clank" : "Giant Clank";
+}
+
 std::string plural(int count, const char* one) {
     return std::to_string(count) + " " + one + (count == 1 ? "" : "s");
 }
@@ -427,7 +431,7 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                     {}, {}, {}});
     list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "What comes in, round by round.",
                     [this] { go(Page::Rounds); }, {}, {}, {}});
-    list.push_back({"Rules", "", true, "Time, damage, weapons, the turret and the obstacles.",
+    list.push_back({"Rules", "", true, "Who you are, time, damage, weapons and the obstacles.",
                     [this] { go(Page::Rules); }, {}, {}, {}});
     list.push_back({"Name", challenge_.name, true, "", [this] { write_text(&challenge_.name, kNameMax, "Name"); }, {}, {}, {}});
     list.push_back({"Author", challenge_.author, true, "", [this] { write_text(&challenge_.author, kNameMax, "Author"); }, {}, {}, {}});
@@ -458,14 +462,25 @@ std::vector<Editor::Row> Editor::rules_rows() {
     Rules& rules = challenge_.rules;
     std::vector<Row> list;
     // A line that switches between yes and no, whichever button it is.
-    const auto flag = [&](const char* label, bool& value, const char* note) {
+    const auto flag = [&](const char* label, bool& value, const char* note, bool open = true) {
         bool* at = &value;
         const auto flip = [this, at] {
             *at = !*at;
             changed_ = true;
         };
-        list.push_back({label, yes_no(value), true, note, flip, [flip](int) { flip(); }, {}, {}});
+        list.push_back({label, open ? yes_no(value) : "Ratchet only", open, note, flip, [flip](int) { flip(); }, {}, {}});
     };
+    const bool ratchet = rules.hero == Hero::Ratchet;
+    list.push_back({"Hero", hero_name(rules.hero), true,
+                    ratchet ? "Who you play as."
+                    : rules.hero == Hero::Clank ? "Clank fights with his hands, and has four health. No weapons, no turret."
+                                                : "Giant Clank has his fists and his missiles. No weapons, no turret.",
+                    {},
+                    [this](int by) {
+                        challenge_.rules.hero = static_cast<Hero>(turn(static_cast<int>(challenge_.rules.hero), by, 3));
+                        changed_ = true;
+                    },
+                    {}, {}});
     list.push_back({"Time limit", clock(rules.time_limit), true, "For the whole challenge. L1 and R1 step by minutes.", {},
                     [this](int by) {
                         // Ten seconds a step, a minute for the shoulder buttons.
@@ -476,8 +491,9 @@ std::vector<Editor::Row> Editor::rules_rows() {
                     {}, {}});
     flag("No damage", rules.no_damage, "One hit and the challenge is over.");
     flag("Health drains", rules.health_drain, "Your health runs down through the rounds.");
-    flag("Weapon roulette", rules.weapon_roulette, "The arena picks your weapon, and changes it.");
-    list.push_back({"Weapon", rules.weapon_roulette ? "Roulette" : weapon_name(rules.weapon), !rules.weapon_roulette,
+    flag("Weapon roulette", rules.weapon_roulette, "The arena picks your weapon, and changes it.", ratchet);
+    list.push_back({"Weapon", !ratchet ? "Ratchet only" : rules.weapon_roulette ? "Roulette" : weapon_name(rules.weapon),
+                    ratchet && !rules.weapon_roulette,
                     "The only weapon allowed. When its ammo runs out the challenge is lost.", {},
                     [this](int by) {
                         const auto& all = weapons();
@@ -488,7 +504,7 @@ std::vector<Editor::Row> Editor::rules_rows() {
                         changed_ = true;
                     },
                     {}, {}});
-    list.push_back({"Machine gun turret", turret_name(rules.turret), true, "The turret the arena's middle raises.", {},
+    list.push_back({"Machine gun turret", ratchet ? turret_name(rules.turret) : "Ratchet only", ratchet, "The turret the arena's middle raises.", {},
                     [this](int by) {
                         challenge_.rules.turret = static_cast<TurretMode>(turn(static_cast<int>(challenge_.rules.turret), by, 3));
                         changed_ = true;

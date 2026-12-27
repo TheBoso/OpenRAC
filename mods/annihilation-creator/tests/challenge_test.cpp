@@ -88,6 +88,7 @@ void written_and_read_back() {
     for (Challenge challenge : examples()) {
         CHECK(problem(challenge).empty());
         challenge.rules.time_limit = 90;
+        challenge.rules.hero = Hero::GiantClank;
         challenge.rules.weapon = 71;
         challenge.rules.turret = TurretMode::Always;
         challenge.rounds[0].groups[0].scale = 1.35f;
@@ -107,13 +108,29 @@ void written_and_read_back() {
         CHECK(format_challenge(again) == text);
         CHECK(again.name == challenge.name && again.description == challenge.description);
         CHECK(again.rounds.size() == challenge.rounds.size());
-        CHECK(again.rules.weapon == 71 && again.rules.turret == TurretMode::Always);
+        CHECK(again.rules.weapon == 71 && again.rules.turret == TurretMode::Always && again.rules.hero == Hero::GiantClank);
         CHECK(again.rounds[1].allies.size() == 1 && again.rounds[1].allies[0].count == 2 && again.rounds[0].allies.size() == challenge.rounds[0].allies.size());
         CHECK(!again.rounds[1].allies[0].required);
         CHECK(again.rounds[0].groups[0].health == 77 && again.rounds[1].allies[0].health == 90 && again.rounds[1].groups[0].health == 0);
         CHECK(again.rounds[0].groups[0].look == challenge.rounds[0].groups[0].look);
         CHECK(again.rounds[0].groups[0].scale == 1.35f && !again.rounds[0].groups[0].required);
     }
+}
+
+void the_hero() {
+    CHECK(parse_challenge(file("[]")).rules.hero == Hero::Ratchet);
+    CHECK(parse_challenge(file("[]", R"("rules": {"hero": "clank"}, )")).rules.hero == Hero::Clank);
+    CHECK(mentions(complaint(file("[]", R"("rules": {"hero": "qwark"}, )")), "\"ratchet\", \"clank\", \"giant clank\""));
+    // What only Ratchet can do is kept in the file, and does not hold.
+    Rules rules;
+    rules.weapon = 71;
+    rules.weapon_roulette = true;
+    rules.turret = TurretMode::Always;
+    rules.time_limit = 90;
+    CHECK(rules_in_force(rules).weapon == 71 && rules_in_force(rules).turret == TurretMode::Always);
+    rules.hero = Hero::Clank;
+    const Rules held = rules_in_force(rules);
+    CHECK(held.weapon == -1 && !held.weapon_roulette && held.turret == TurretMode::Never && held.time_limit == 90);
 }
 
 void the_short_form() {
@@ -240,6 +257,7 @@ int main() {
     the_catalogue();
     hostile_files();
     written_and_read_back();
+    the_hero();
     the_short_form();
     refused();
     what_can_be_played();

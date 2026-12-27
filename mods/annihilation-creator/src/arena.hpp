@@ -105,6 +105,8 @@ private:
     void restore_tables();
     void restore_seen();
     void lend_weapon(bool on);
+    bool enter_body();
+    void leave_body();
     void start_round(int round);
     void run_round();
     void set_health(openrac::gaddr moby, int health) const;
@@ -178,6 +180,7 @@ private:
     bool seen_ours_ = false;              // the borrowed challenge is marked as seen for us
     int weapon_lent_ = -1;                // the weapon the player does not have, and whether they have it now
     bool weapon_out_ = false;
+    bool body_on_ = false;                // the hero is in the challenge's body
     std::uint32_t used_loads_ = 0;        // the visit to the arena that has read classes in
     std::uint32_t leaving_ = 0;           // the one being left, on a flight
     bool flown_again_ = false;            // it was left to make room

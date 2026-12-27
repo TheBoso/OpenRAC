@@ -110,14 +110,12 @@ std::optional<renderer::Vec3> axis_direction(
     return std::nullopt;
 }
 
-// Returns the shadow block of `size` bytes that ends at `skeleton`, or nothing when it does not
-// parse (a loading frame, or a class without a complete proxy block).
-std::optional<assets::rac1::ShadowBlock> read_shadow_block(
-    std::span<const std::uint8_t> ram, std::uint32_t skeleton, std::uint32_t size
-) {
+// Returns the shadow block in `bytes`, or nothing when it does not parse (a loading frame, or a
+// class without a complete proxy block).
+std::optional<assets::rac1::ShadowBlock> read_shadow_block(std::span<const std::uint8_t> bytes) {
     // A block that does not parse gives no proxies.
     try {
-        return assets::rac1::parse_shadow_block(assets::ByteView(ram).sub(skeleton - size, size));
+        return assets::rac1::parse_shadow_block(assets::ByteView(bytes));
     } catch (const assets::AssetError&) {
         return std::nullopt;
     }
@@ -365,31 +363,24 @@ std::vector<renderer::ShadowCapsule> moby_shadows(
         return out;
     }
 
-    // Reads a pointer at `at` with its top bits masked off, or 0 when it does not fit in RAM.
-    const auto word = [&](std::uint32_t at) {
-        std::uint32_t value = 0;
+    // The class may lie past RAM: a class of another level's is kept in the port's memory.
+    const auto cls = read_ram<std::uint32_t>(ram, moby + 0x24);
+    const auto header = moby_memory(ram, cls, 0x48);
 
-        // A read past the end of RAM leaves 0.
-        if (at <= ram.size() && ram.size() - at >= 4) {
-            std::memcpy(&value, ram.data() + at, 4);
-        }
-
-        return value & 0x01ffffffu;
-    };
-    const auto cls = word(moby + 0x24);
-
-    // A missing class, or one whose header does not fit in RAM, has nothing to read.
-    if (!cls || cls > ram.size() || ram.size() - cls < 0x48) {
+    // A missing class, or one whose header no memory holds, has nothing to read.
+    if (!cls || header.empty()) {
         return out;
     }
 
-    const auto size = static_cast<std::uint32_t>(ram[cls + 0xf]) * 16u;
-    const auto skeleton = word(cls + 0x14);
+    const auto size = static_cast<std::uint32_t>(header[0xf]) * 16u;
+    const auto skeleton = read_ram<std::uint32_t>(header, 0x14);
 
     // The proxy block sits right before the skeleton, so it must have a size and fit below it.
-    if (!size || skeleton < size || skeleton > ram.size()) {
+    if (!size || skeleton < size) {
         return out;
     }
+
+    const auto bytes = moby_memory(ram, skeleton - size, size);
 
     const auto pose = keys ? moby_pose_matrices(ram, moby, *keys) : moby_pose_matrices(ram, moby);
 
@@ -398,7 +389,7 @@ std::vector<renderer::ShadowCapsule> moby_shadows(
         return out;
     }
 
-    const auto block = read_shadow_block(ram, skeleton, size);
+    const auto block = read_shadow_block(bytes);
 
     // A block that does not parse leaves the list empty.
     if (block) {

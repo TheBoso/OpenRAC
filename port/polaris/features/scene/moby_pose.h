@@ -52,6 +52,12 @@ void set_moby_class_region(std::span<const std::uint8_t> bytes, std::uint32_t ad
 // Said once, as above; until then such addresses read as RAM's.
 void set_port_memory(std::uint32_t base, std::span<const std::uint8_t> memory);
 
+// The `bytes` bytes at game address `address`, from whichever memory holds them: the class region,
+// the port's own memory or RAM. Empty when none holds them all.
+std::span<const std::uint8_t> moby_memory(
+    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t bytes
+);
+
 // Keys and blend to pose a moby with in place of its own animation fields: a pose the port gives a
 // moby the game leaves asleep (game/common/frontend/sleeping_mobys.h). `a` and `b` are game
 // addresses of two frames of its class, `t` the blend, `plain` whether they are consecutive keys

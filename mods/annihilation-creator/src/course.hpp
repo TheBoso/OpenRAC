@@ -56,7 +56,7 @@ struct Piece {
     int look = 0;         // of somebody shown as an object while the course is built: Group's
     // Of a falling floor: how long it holds, in seconds.
     float holds = 1.0f;
-    // Of a fire floor: how long it burns and rests, and how far into a rest it begins.
+    // Of a fire floor: how long it burns and rests, and how long before it first burns.
     float burns = 1.0f, rests = 1.5f, late = 0.0f;
     // To and fro: how far it goes, how long that takes and how long it waits at either end.
     float move[3] = {0, 0, 0};

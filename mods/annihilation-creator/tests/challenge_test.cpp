@@ -88,6 +88,11 @@ void hostile_files() {
 void written_and_read_back() {
     for (Challenge challenge : examples()) {
         CHECK(problem(challenge).empty());
+        if (challenge.course) {
+            const Challenge again = parse_challenge(format_challenge(challenge));
+            CHECK(again.course && again.course->pieces == challenge.course->pieces && again.course->placed == challenge.course->placed);
+            continue;
+        }
         challenge.rules.time_limit = 90;
         challenge.rules.hero = Hero::GiantClank;
         challenge.rules.weapon = 71;

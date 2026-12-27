@@ -12,6 +12,9 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
   in with a blue light.
 - **Play as Clank or giant Clank** in place of Ratchet, with the moves they have in Holostar Studios.
 - **Or as nobody**: watch your allies fight the enemies, with a camera you move.
+- **Courses**: build your own way through the lava canyon, from inside the game, out of the arena's
+  floors, traps, walls and crates and any moby of any level. Enemies and allies of any planet wait where
+  you put them. The arena's own eight courses can be copied and built on.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -80,6 +83,38 @@ A search looks through every moby of the campaign. Those that are not "Tried her
 tried: many do nothing, some cannot be hit, and some may stop the game. Say no to "Must be defeated" for
 scenery.
 
+## Courses
+
+A course is a challenge with a way to go in place of rounds: from the pad in the canyon to a finish. In the
+editor's list, **New course** starts one from a few floors, and **Copy an arena course** (left and right
+choose which, at Annihilation Nation only) from one of the game's own. On its page, **Build** goes to
+the canyon with a cursor in place of the hero:
+
+| Button | |
+|---|---|
+| Left stick | the cursor, a step of the grid at a time |
+| D-pad | up and down: height; left and right: turn |
+| Right stick or mouse | look round |
+| L2, R2 | farther, nearer |
+| Cross | put down what is in hand; on a thing, pick it up |
+| Square | take the thing under the cursor in hand, as another of it |
+| Circle | remove it |
+| L1, R1 | to the thing before, and the next |
+| L3 | undo |
+| Triangle | the menu |
+
+The menu has what else there is: **Try it from here** or from the start (R3 or F6 comes back), what is in
+hand, enemies, allies and objects from the same searchable lists as elsewhere, checkpoints, the finish and
+the start, the grid, and all that is on the course. **Change what is here** is the page of one thing:
+
+- A floor, block, wall, gate or object can go to and fro, and whoever stands on it goes along.
+- A falling floor has how long it holds; a fire floor how long it burns and rests.
+- An enemy has its health, damage, look and size, how near you have to be before it **notices** you, and
+  how far it **goes about** from its place.
+- An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
+
+A course has checkpoints, and lives if you want them. It is saved as you leave.
+
 ## Share
 
 **Export** writes the challenge's file and copies it as text; **Import from the clipboard** takes such
@@ -106,6 +141,32 @@ there, and it is in the list.
 }
 ```
 
+A course has `"version": 2` and a `course` in place of the `rounds`. Places are right, ahead and up from the
+middle of the pad where it starts, in the game's units (a floor is 4 wide); `turn` is in degrees to the left.
+
+```json
+{
+  "format": "openrac-annihilation-challenge",
+  "version": 2,
+  "name": "Short Walk",
+  "rules": { "hero": "ratchet" },
+  "course": {
+    "lives": 5,
+    "start": { "at": [0, 0, 0] },
+    "finish": { "at": [0, 30, 2] },
+    "checkpoints": [ { "at": [0, 16, 0] } ],
+    "pieces": [
+      { "piece": "floor", "at": [0, 8, 0] },
+      { "piece": "falling floor", "at": [0, 12, 0], "holds": 1 },
+      { "piece": "floor", "at": [0, 16, 0] },
+      { "piece": "floor", "at": [0, 20, 0], "move": [0, 4, 2], "takes": 3, "waits": 1 },
+      { "piece": "round floor", "at": [0, 30, 2] }
+    ],
+    "enemies": [ { "class": "16BD", "at": [0, 32, 2], "turn": 180, "notices": 15, "roams": 2 } ]
+  }
+}
+```
+
 | Member | Values | Left out |
 |---|---|---|
 | `rules.hero` | `"ratchet"`, `"clank"`, `"giant clank"`, `"none"` to watch | `"ratchet"` |
@@ -127,6 +188,21 @@ there, and it is in the list.
 | `look` | a look's name as in the editor, `"Default"` as the game has it | `"Default"` |
 | `required` | whether the round waits for them (enemies only) | true for the tried enemies |
 
+And in a course:
+
+| Member | Values | Left out |
+|---|---|---|
+| `lives` | 0 to 99, 0 for no end of them | 0 |
+| `piece` | `"floor"`, `"round floor"`, `"falling floor"`, `"fire floor"`, `"block"`, `"wall"`, `"gate"`, `"wooden crate"`, `"ammo crate"`, `"nanotech crate"`, `"metal crate"`, `"explosive crate"`, `"object"` | needed |
+| `at`, `turn` | three numbers; 0 to 359 | needed; 0 |
+| `move`, `takes`, `waits` | how far to and fro; seconds one way, and at either end | stands still; 3; 1 |
+| `holds` | seconds, of a falling floor | 1 |
+| `burns`, `rests`, `late` | seconds, of a fire floor; `late` is how long before it first burns | 1; 1.5; 0 |
+| `class`, `level`, `scale`, `runs` | of an object; `runs` lets it do what it does | `runs` false |
+| `notices`, `roams` | of an enemy or ally: 0 to 60, and 0 to 30 units | 25; 6 |
+
+At most 200 pieces (a round floor counts as two), 30 enemies and allies, and 10 checkpoints.
+
 At most 100 rounds, 10 kinds of enemy and 4 of ally in a round. A name the mod does not know is an
 error that says where it is.
 
@@ -134,6 +210,9 @@ error that says where it is.
 
 - The arena runs a custom challenge in place of one of its own (number 8), whose record comes back at
   the end. It pays no prize and marks nothing in the save.
+- Copying one of the arena's courses reads it from your own game. What you share of it is
+  places and class numbers.
+- Enemies on a course keep to the floor they stand on, as well as they can.
 - The Clanks have no weapons and cannot use the turret, so those rules are Ratchet's.
   - Clank has his four health and loses one a hit, whatever hits him.
   - Giant Clank stands twelve times what Ratchet does. Circle fires his missiles, triangle a charged
@@ -144,7 +223,7 @@ error that says where it is.
 
 ## Build
 
-`CMakeLists.txt` says how. `ctest` runs the tests of the file format and of the editor, without the
+`CMakeLists.txt` says how. `ctest` runs the tests of the file format, the editor and the builder, without the
 game. `tools/names.txt` has the name of every class; `tools/gen_mobys.py` makes
 `src/mobys_data.inc` from it and the disc, and `src/health_data.inc`, the enemies' own health.
 `tools/gen_gui.py` makes `src/gui_data.inc`, where each level has the game's menu functions.

@@ -458,6 +458,58 @@ Group group(int oclass, int count, int delay = 0) {
     return made;
 }
 
+Spot spot(float right, float ahead, float up, float turn = 0) { return {{right, ahead, up}, turn}; }
+
+// The example of a course: out from the pad, left past two fires, over on a floor that goes to and fro, and
+// up along the canyon's wall.
+Challenge over_the_lava() {
+    Challenge made;
+    made.name = "Over the Lava";
+    made.author = "Annihilation Creator";
+    made.description = "Every kind of floor, and some who live there. Do not stand still for long.";
+    Course course;
+    const auto piece = [&course](PieceKind kind, const Spot& where) -> Piece& {
+        course.pieces.push_back({kind, where});
+        return course.pieces.back();
+    };
+    const auto someone = [&course](int oclass, const Spot& where, int notices, bool ally = false) -> Placed& {
+        course.placed.push_back({group(oclass, 1), ally, where, notices, 2});
+        course.placed.back().group.required = !ally;
+        return course.placed.back();
+    };
+    for (const float ahead : {8.0f, 12.0f}) piece(PieceKind::Floor, spot(0, ahead, 0));
+    for (const float ahead : {16.0f, 20.0f}) piece(PieceKind::Falling, spot(0, ahead, 0)).holds = 1.5f;
+    course.checkpoints.push_back(spot(0, 25, 0));
+    piece(PieceKind::Round, spot(0, 27, 0));
+    someone(0x16BD, spot(-1.8f, 29, 0, 180), 9);
+    someone(0x16BD, spot(0.5f, 30, 0, 180), 9);
+    someone(0x16BD, spot(2.6f, 28.6f, 0, 180), 9);
+    for (const float right : {-6.0f, -10.0f}) {
+        Piece& fire = piece(PieceKind::Fire, spot(right, 27, 0));
+        fire.burns = 1.5f;
+        fire.rests = 2.0f;
+        fire.late = right < -6.0f ? 1.0f : 0.0f;
+    }
+    piece(PieceKind::Floor, spot(-14, 27, 0));
+    Piece& ferry = piece(PieceKind::Floor, spot(-18, 27, 0));
+    ferry.move[0] = -8;
+    ferry.move[2] = 3;
+    ferry.waits = 2;
+    course.checkpoints.push_back(spot(-32, 25, 3));
+    piece(PieceKind::Round, spot(-32, 27, 3));
+    piece(PieceKind::AmmoCrate, spot(-34.5f, 24.5f, 3));
+    piece(PieceKind::NanotechCrate, spot(-34.5f, 29.5f, 3));
+    someone(0x18A2, spot(-33.8f, 28.5f, 3, 270), 12).group.damage = 0.5f;
+    someone(0x16E5, spot(-30.5f, 29.5f, 3, 270), 12);
+    someone(0x1A92, spot(2.6f, 24.6f, 0), 3, true);
+    piece(PieceKind::Floor, spot(-32, 34, 4));
+    piece(PieceKind::Falling, spot(-32, 38, 5)).holds = 1.5f;
+    piece(PieceKind::Round, spot(-32, 45, 6));
+    course.finish = spot(-32, 47, 6);
+    made.course = course;
+    return made;
+}
+
 }  // namespace
 
 Challenge parse_challenge(std::string_view text) {
@@ -760,6 +812,7 @@ const std::vector<Challenge>& examples() {
         for (Round& each : stand.rounds)
             for (Group& ally : each.allies) ally.required = false;
         list.push_back(stand);
+        list.push_back(over_the_lava());
 
         Challenge bosses;
         bosses.name = "Boss Rush";

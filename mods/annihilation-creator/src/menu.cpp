@@ -31,8 +31,8 @@ constexpr int kMenuState = 4;
 constexpr std::uint32_t kTitle = 0x47000F, kDescription = 0x470012, kIcons = 0x470014, kPicture = 0x47001C, kLines = 0x470024;
 constexpr int kVisible = 5;
 constexpr int kMostLines = 200;                // the counts are bytes
-// Its pictures are numbered from 10 by challenge; this one shows the arena full of enemies.
-constexpr int kPictureShown = 10 + 10;
+// Its pictures are numbered from 10 by challenge: one of the arena full of enemies, and one of a course.
+constexpr int kPictureShown = 10 + 10, kCoursePicture = 10 + 30;
 // The icons of the rules (arena_challenge_rule_icons).
 constexpr int kNoDamage = 0xEC56, kDrain = 0xEC57, kOneWeapon = 0xEC58, kRoulette = 0xEC59, kTimed = 0xEC5A;
 
@@ -164,7 +164,7 @@ bool Menu::write_lines() {
 
     const int line = cursor - own;
     if (line < 0) return true;
-    int icons[3] = {0, 0, 0};
+    int icons[3] = {0, 0, 0}, picture = kPictureShown;
     std::string count = "-";
     if (line == 0) {
         set_text(kTitle, kTitlePlace, "Create a challenge");
@@ -173,6 +173,7 @@ bool Menu::write_lines() {
     } else {
         const Entry& entry = entries_[static_cast<std::size_t>(line) - 1];
         const Rules& rules = entry.challenge.rules;
+        if (entry.challenge.course) picture = kCoursePicture;
         set_text(kTitle, kTitlePlace, entry.challenge.name);
         set_text(kDescription, kDescriptionPlace, description(entry) + (edit_button_.empty() ? "" : " " + edit_button_ + ": edit."));
         count = std::to_string(std::min(wins_(entry.challenge), 9999));
@@ -185,7 +186,7 @@ bool Menu::write_lines() {
         flags(kIcons + i, 1, icons[i] ? 1 : 0);
         if (icons[i]) sprite(kIcons + i, icons[i]);
     }
-    sprite(kPicture, kPictureShown);
+    sprite(kPicture, picture);
     return true;
 }
 

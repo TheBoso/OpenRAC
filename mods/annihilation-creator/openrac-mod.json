@@ -2,7 +2,7 @@
   "format": 2,
   "id": "annihilation-creator",
   "name": "Annihilation Creator",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "author": "TheBoso",
   "description": "Make your own Annihilation Nation challenges in the game: pick the hero, the enemies from any level, the rounds, the turret, the obstacles and the rules, and share them as JSON.",
   "license": "MIT",

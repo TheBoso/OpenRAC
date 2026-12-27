@@ -26,6 +26,7 @@ struct Line {
     std::string label;
     std::string value;
     bool enabled = true;
+    bool friendly = false;              // of the hero's side: in another colour
 };
 
 // What is on the screen.
@@ -90,6 +91,7 @@ private:
         std::function<void(int)> step;
         std::function<void()> remove;
         std::function<void(int)> move;   // moves the row up or down its list
+        bool friendly = false;           // of the hero's side
     };
 
     // A line of the list that enemies and allies are chosen from.

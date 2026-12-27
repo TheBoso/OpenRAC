@@ -40,7 +40,7 @@ functions the level's other menus are made with. What the buttons do is at its f
 | Circle | delete |
 
 Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
-its enemies, then its allies, the items and the obstacles; an enemy's page has its level, its look, how
+its enemies, then its allies in blue, the items and the obstacles; an enemy's page has its level, its look, how
 many, their health, when they come, their size, and whether they must be defeated.
 
 **Health** starts at what the game gives the enemy on that level, and choosing the line puts that back.

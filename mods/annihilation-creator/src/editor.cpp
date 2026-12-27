@@ -563,6 +563,7 @@ void Editor::add_groups(std::vector<Row>& list, bool ally) {
         const Group& each = groups[static_cast<std::size_t>(i)];
         Row row;
         row.label = group_name(each);
+        row.friendly = ally;
         row.value = "x" + std::to_string(each.count);
         row.note = std::string(ally ? "On your side. From " : "From ") + level_name(each.level) +
                    (each.delay ? ", after " + plural(each.delay, "second") : std::string()) + ".";
@@ -593,7 +594,7 @@ std::vector<Editor::Row> Editor::round_rows() {
     list.push_back({"Add an enemy", "", true, "From any planet: a round can mix as many as you like.", [this] { add_group(false); }, {}, {}, {}});
     add_groups(list, true);
     list.push_back({"Add an ally", "", true, "Someone on your side. They come in beside you and stay for the rest of the challenge.",
-                    [this] { add_group(true); }, {}, {}, {}});
+                    [this] { add_group(true); }, {}, {}, {}, true});
     list.push_back({"Items", items_name(here.items), true, "What the arena's machines throw in at the start of the round.", {},
                     [this](int by) {
                         round().items = static_cast<Items>(turn(static_cast<int>(round().items), by, 3));
@@ -904,7 +905,7 @@ View Editor::view() {
         if (row.remove || place.page == Page::Text || (place.page == Page::Pick && !search_.empty())) hint("\x11 " "delete");
     }
     view.lines.reserve(list.size());
-    for (Row& each : list) view.lines.push_back({std::move(each.label), std::move(each.value), each.enabled});
+    for (Row& each : list) view.lines.push_back({std::move(each.label), std::move(each.value), each.enabled, each.friendly});
     return view;
 }
 

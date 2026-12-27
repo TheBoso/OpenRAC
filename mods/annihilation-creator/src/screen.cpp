@@ -31,7 +31,7 @@ constexpr int kColumns = 13, kLetterLines = 6;
 
 // The game's colours, as its own pages use them.
 constexpr std::uint32_t kText = 0x8066CCFF, kDim = 0x80808080, kCursorDim = 0x66D6EEFA, kCursorBright = 0x80FFFFFF,
-                        kEdge = 0x332299DE, kThin = 0x202299DE;
+                        kFriend = 0x80FFB04C, kFriendDim = 0x66FFC070, kFriendBright = 0x80FFECC8, kEdge = 0x332299DE, kThin = 0x202299DE;
 constexpr int kWide = 0, kNarrow = 1;       // its fonts: of the lists, and of the descriptions
 constexpr float kLabelScale = 0.80f, kValueScale = 0.95f, kNoteScale = 0.95f;
 
@@ -256,7 +256,7 @@ void Screen::write(const Functions& gui, const View& view) {
     set_text(gui, kPlace, kPlaceAt, view.place);
 
     pulse_ = pulse_ >= 2.0f ? 0.0f : pulse_ + 0.06f;    // as arena_menu_input
-    const std::uint32_t bright = between(kCursorDim, kCursorBright, std::min(1.0f, pulse_ <= 1.0f ? pulse_ : 2.0f - pulse_));
+    const float glow = std::min(1.0f, pulse_ <= 1.0f ? pulse_ : 2.0f - pulse_);
     const bool letters = !view.letters.empty();
     show_element(gui, kGrid, letters);
     const int count = static_cast<int>(view.lines.size());
@@ -278,7 +278,8 @@ void Screen::write(const Functions& gui, const View& view) {
         set_text(gui, kLabel + at, kLabelAt + i, fit(gui, kWide, kLabelScale, capitals(line.label), room));
         gui.set_alignment(kLabel + at, centred ? kCentre : kStart, kCentre);
         gui.set_position(kLabel + at, centred ? kMiddle : kLeft, kFirstRow + kRowStep * static_cast<float>(i));
-        const std::uint32_t colour = number == view.cursor ? bright : line.enabled ? kText : kDim;
+        const std::uint32_t bright = line.friendly ? between(kFriendDim, kFriendBright, glow) : between(kCursorDim, kCursorBright, glow);
+        const std::uint32_t colour = number == view.cursor ? bright : !line.enabled ? kDim : line.friendly ? kFriend : kText;
         gui.set_colour(kLabel + at, colour);
         gui.set_colour(kValue + at, colour);
         show_element(gui, kRule + at, i > top);

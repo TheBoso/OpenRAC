@@ -230,6 +230,10 @@ void allies_beside_the_hero() {
     editor.press(Key::Back);
     CHECK(desk.find("Ranger Node Turret"));
     CHECK(editor.view().note == "On your side. From Marcadia.");
+    // Theirs are the lines in the other colour.
+    CHECK(desk.line().friendly && desk.find("Add an ally") && desk.line().friendly);
+    CHECK(desk.find("One-Eyed Tyhrranoid") && !desk.line().friendly && desk.find("Add an enemy") && !desk.line().friendly);
+    CHECK(desk.find("Ranger Node Turret"));
     editor.press(Key::Remove);
     CHECK(!desk.find("Ranger Node Turret") && desk.find("One-Eyed Tyhrranoid"));
 }

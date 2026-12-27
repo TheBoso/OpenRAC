@@ -28,6 +28,8 @@ constexpr float kListEdge = 5 * kPixelY;       // between the lines and their bo
 constexpr float kNoteTop = 0.697f, kNoteHeight = 0.170f;
 constexpr float kTrackX = 0.880f;
 constexpr int kColumns = 13, kLetterLines = 6;
+constexpr float kLetterStep = 0.056f;
+constexpr float kFootTop = 0.890f, kFootHeight = 0.075f, kFootPart = 0.18f;    // the buttons at the foot
 
 // The game's colours, as its own pages use them.
 constexpr std::uint32_t kText = 0x8066CCFF, kDim = 0x80808080, kCursorDim = 0x66D6EEFA, kCursorBright = 0x80FFFFFF,
@@ -238,7 +240,7 @@ void Screen::build_page(const Functions& gui) {
         gui.container_create(line);
         gui.container_add(kGrid, line);
         for (int j = 0; j < kColumns; ++j)
-            text(line, kLetter + static_cast<std::uint32_t>(i * 16 + j), kWide, kMiddle + 0.056f * static_cast<float>(j - kColumns / 2),
+            text(line, kLetter + static_cast<std::uint32_t>(i * 16 + j), kWide, kMiddle + kLetterStep * static_cast<float>(j - kColumns / 2),
                  kFirstRow + kRowStep * (2.0f + static_cast<float>(i) * 1.05f), 0.95f, kCentre);
     }
     gui.slot_assign(kPageSlot, kPage);
@@ -395,6 +397,33 @@ void Screen::show(const View* view, const std::string& message) {
         gui->slot_release(kMessageSlot);
         message_ = false;
     }
+}
+
+Screen::Under Screen::under(const View& view, float x, float y) const {
+    Under found;
+    if (y > kNoteTop + kNoteHeight) {
+        if (y > kFootTop && y < kFootTop + kFootHeight && std::fabs(x - kMiddle) < kBoxWidth / 2) {
+            if (x < kMiddle - kFootPart) found.button = Key::Choose;
+            else if (x > kMiddle + kFootPart) found.button = Key::Back;
+            else if (!view.middle.empty()) found.button = Key::Add;
+        }
+        return found;
+    }
+    const int row = static_cast<int>(std::floor((y - kListTop) / kRowStep)), count = static_cast<int>(view.lines.size());
+    if (std::fabs(x - kMiddle) > kBoxWidth / 2 || row < 0 || row >= kVisible) return found;
+    const bool letters = !view.letters.empty();
+    const int skipped = static_cast<int>(view.letters.size()), top = letters ? kVisible - 1 : view.question.empty() ? 0 : 4;
+    if (letters && row < top) {
+        // Those lines are a little further apart.
+        const int line = static_cast<int>(std::lround(((y - kFirstRow) / kRowStep - 2.0f) / 1.05f)), column = static_cast<int>(std::lround((x - kMiddle) / kLetterStep)) + kColumns / 2;
+        if (line < 0 || line >= skipped || column < 0 || column >= static_cast<int>(view.letters[static_cast<std::size_t>(line)].size())) return found;
+        found.line = line;
+        found.column = column;
+        return found;
+    }
+    const int line = row - top + skipped + first_;
+    if (row >= top && line < count) found.line = line;
+    return found;
 }
 
 void Screen::hide_hud(bool hidden) {

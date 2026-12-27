@@ -344,6 +344,23 @@ void Editor::press(Key key) {
     if (sound != Sound::None) sound_ = sound;
 }
 
+void Editor::point(int line, int column) {
+    if (!open_ || stack_.empty() || line < 0) return;
+    Place& place = stack_.back();
+    if (place.cursor == line && (column < 0 || column == column_)) return;
+    place.cursor = line;
+    if (column >= 0) column_ = column;
+    sound_ = Sound::Move;
+}
+
+void Editor::click(bool back) {
+    if (!open_ || stack_.empty()) return;
+    const std::vector<Row> list = rows();
+    const std::size_t at = static_cast<std::size_t>(std::max(0, stack_.back().cursor));
+    const bool steps = at < list.size() && list[at].step && (!list[at].choose || back) && !writing();
+    press(!steps ? Key::Choose : back ? Key::Left : Key::Right);
+}
+
 Sound Editor::take_sound() {
     const Sound sound = sound_;
     sound_ = Sound::None;

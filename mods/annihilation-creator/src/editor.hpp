@@ -69,6 +69,10 @@ public:
     void open_new();
     void close();
     void press(Key key);
+    // The mouse: the cursor to a line, and to a letter of it; and a click there, which chooses it or steps its
+    // value on, or `back`.
+    void point(int line, int column);
+    void click(bool back);
     // A character typed on the keyboard ('\b' takes one back): only while `typing`.
     void type(char c);
     // Whether letters go into a text: on the page of letters, and on a list that can be searched.

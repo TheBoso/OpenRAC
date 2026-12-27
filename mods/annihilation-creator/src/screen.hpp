@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <openrac/mod.hpp>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -20,6 +21,13 @@ public:
     bool available() const;
     // After each frame: the page on the screen, or null for none, and a message under it or alone.
     void show(const View* view, const std::string& message);
+    // What of the page is at a place of the 4:3 picture, 0 to 1 across and down: a line of the view, with the
+    // letter in it, or a button at the foot.
+    struct Under {
+        int line = -1, column = -1;
+        std::optional<Key> button;
+    };
+    Under under(const View& view, float x, float y) const;
     void play(Sound sound);
     // The hero's health, weapon and bolts, each frame: away while `hidden`.
     void hide_hud(bool hidden);

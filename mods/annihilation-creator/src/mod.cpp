@@ -37,6 +37,7 @@ const PadKey kPadKeys[] = {
 };
 constexpr int kRepeatAfter = 20, kRepeatEach = 4;  // reports
 constexpr int kNoticeTicks = 5 * 60;
+constexpr int kClicked = 4;
 
 // HID usages (openrac/keys.h).
 constexpr int kKeyA = 0x04, kKeyOne = 0x1E, kKeyEnter = 0x28, kKeyEscape = 0x29, kKeyBackspace = 0x2A,
@@ -70,6 +71,7 @@ struct State {
     bool typed = false;          // it was taken as typing: not the button it is to the game too, until it is up
     bool may_type = false;       // the keys were up since typing began: the one that began it is not a letter
     bool was_open = false;       // the editor, at the last frame
+    int clicked = 0;             // ticks for which a button is the mouse's, to the game
 } state;
 
 bool can_open() {
@@ -140,6 +142,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
     }
     const std::uint32_t buttons = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
     const bool open = state.editor->is_open();
+    if (open && state.mod->has_input() && (state.mod->input().raw().mouse_held | state.mod->input().raw().mouse_pressed)) state.clicked = kClicked;
     state.arena->workshop().hold(buttons);
     const std::uint32_t down = open ? buttons | stick(report, size) : buttons;
     const std::uint32_t pressed = down & ~state.held;
@@ -151,7 +154,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
         toggle();
         // The button may do something in the game too: not this time.
         if (open || state.editor->is_open() || state.arena->building()) state.swallow = true;
-    } else if (open && !state.typed && !(state.editor->typing() && state.key_down)) {
+    } else if (open && !state.typed && !state.clicked && !(state.editor->typing() && state.key_down)) {
         for (const PadKey& each : kPadKeys) {
             const bool again = each.repeats && (down & each.button) && state.held_for >= kRepeatAfter &&
                                (state.held_for - kRepeatAfter) % kRepeatEach == 0;
@@ -219,6 +222,23 @@ void read_keyboard() {
     if (state.open_key && input.pressed(state.open_key)) toggle();
 }
 
+// The editor's own pages, with the mouse. In menus OpenRAC gives the game buttons for it too.
+void point_at_page() {
+    if (!state.mod->has_input()) return;
+    const auto input = state.mod->input();
+    if (state.clicked > 0) --state.clicked;
+    if (!state.editor->is_open() || !input.focused() || input.overlay()) return;
+    const openrac_input& raw = input.raw();
+    if (raw.mouse_held || raw.mouse_pressed || raw.wheel_y != 0) state.clicked = kClicked;
+    const auto under = state.screen->under(state.editor->view(), input.pointer_x(), input.pointer_y());
+    if (raw.mouse_dx != 0 || raw.mouse_dy != 0 || raw.mouse_pressed) state.editor->point(under.line, under.column);
+    if (raw.wheel_y != 0) state.editor->press(raw.wheel_y > 0 ? Key::Up : Key::Down);
+    if (raw.mouse_pressed & OPENRAC_MOUSE_RIGHT) state.editor->press(Key::Back);
+    if (!(raw.mouse_pressed & OPENRAC_MOUSE_LEFT)) return;
+    if (under.button) state.editor->press(*under.button);
+    else if (under.line >= 0) state.editor->click(input.held(kKeyLeftShift) || input.held(kKeyRightShift));
+}
+
 // ---- the frame -----------------------------------------------------------------------------------------
 
 // Near the arena's terminal, waiting, the player hears of the editor.
@@ -233,6 +253,7 @@ void frame() {
     if (state.editor->is_open() && state.mod->play_status().phase != OPENRAC_PLAY_PLAYING && !state.menu->open())
         state.editor->close();
     read_keyboard();
+    point_at_page();
     state.arena->tick();
     if (state.editor->building() && !state.arena->builds()) state.editor->stop_building();
     if (const auto result = state.arena->take_result()) {

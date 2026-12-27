@@ -99,13 +99,13 @@ the canyon with a cursor in place of the hero:
 | Cross | put down what is in hand; on a thing, pick it up |
 | Square | take the thing under the cursor in hand, as another of it |
 | Circle | remove it |
-| L1, R1 | to the thing before, and the next |
+| L1, R1 | what is in hand: the kinds of piece, whoever you put in before, a checkpoint, the start, the finish |
 | L3 | undo |
 | Triangle | the menu |
 
 The menu has what else there is: **Try it from here** or from the start (R3 or F6 comes back), what is in
 hand, enemies, allies and objects from the same searchable lists as elsewhere, checkpoints, the finish and
-the start, the grid, and all that is on the course. **Change what is here** is the page of one thing:
+the start, the grid, and a list of all that is on the course, to go to any of it. **Change what is here** is the page of one thing:
 
 - A floor, block, wall, gate or object can go to and fro, and whoever stands on it goes along.
 - A falling floor has how long it holds; a fire floor how long it burns and rests.

@@ -5,6 +5,7 @@
 #include "arena.hpp"
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
+#include "studio.hpp"
 
 namespace annihilation {
 namespace {
@@ -60,6 +61,10 @@ std::string Arena::start_building(const Challenge& challenge, Builder& builder) 
 // Its class, read in the first time it is wanted. False when there is no room for it.
 bool Arena::bring(const Piece& piece) {
     if (piece_class(piece) == 0) return false;
+    if (piece.kind == PieceKind::Scenery && !scenery_.shape(scenery_of(piece))) {
+        builder_->say(piece_name(piece) + " of " + level_name(piece.level) + " is not among this player's levels: it is left out.");
+        return false;
+    }
     const Wanted wanted{piece_class(piece), piece_level(piece), piece.look};
     const auto has = [&wanted](const std::vector<Wanted>& list) { return std::find(list.begin(), list.end(), wanted) != list.end(); };
     if (has(brought_)) return true;
@@ -112,6 +117,11 @@ std::vector<Solid> Arena::solids() const {
     for (const Which& which : builder_->all()) {
         const Thing thing = builder_->at(which);
         Solid solid{which, box_of(thing)};
+        if (thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery) {
+            if (const Shape* shape = scenery_.shape(scenery_of(thing.piece))) solid = solid_of(which, thing.piece, *shape);
+            list.push_back(solid);
+            continue;
+        }
         const bool shaped = thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object;
         const auto at = shaped && current ? std::find(shown_.begin(), shown_.end(), which) : shown_.end();
         const bool placed = thing.what == Thing::What::Placed, boss = placed && class_kind(thing.placed.group.oclass) == std::string("Boss"), fighter = placed && !boss;

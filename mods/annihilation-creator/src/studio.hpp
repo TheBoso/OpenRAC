@@ -32,7 +32,11 @@ struct Hands {
 struct Solid {
     Which which;
     Box box;
+    const Shape* shape = nullptr;                // of scenery: it is hit where it is, not where its block is
+    Vec at;                                      // the middle of its foot
+    float scale = 1;
 };
+Solid solid_of(const Which& which, const Piece& piece, const Shape& shape);
 
 // Where the eye is to go.
 struct Steer {
@@ -74,7 +78,7 @@ public:
 
 private:
     enum class Doing { Nothing, Press, Move, Axis, Ring, Area, Paint, Look, Pan, Scrub, Tile, ListBar, WaysBar, TilesBar };
-    enum class Tab { Pieces, Enemies, Allies, Objects };
+    enum class Tab { Pieces, Areas, Scenery, Enemies, Allies, Objects };
     // A text that is being typed.
     struct Field {
         enum class On { Nothing, Row, Search };
@@ -124,6 +128,8 @@ private:
     void move_by(const Vec& by);
     void nudge(int side, int ahead, int up);
     void put_in_hand();
+    // From far enough to see all of what is in hand; never nearer.
+    void step_back();
     void stop_placing();
     void look_at_chosen();
     void duplicate();
@@ -132,13 +138,17 @@ private:
     void choose(const Which& which, bool also);
     std::optional<Which> thing_at(const Ray& ray) const;
     // Of what was there as the tick began: whether it still is, and is a floor.
-    bool carries(const Solid& solid) const { return builder().has(solid.which) && builder().at(solid.which).floor(); }
+    bool carries(const Solid& solid) const { return builder().has(solid.which) && (solid.shape || builder().at(solid.which).floor()); }
     Box room_of(const Which& which) const;
     // The place on the course at the pointer, for something to stand there or for a floor.
     std::optional<Vec> spot_at(const Ray& ray, bool floor, bool but_chosen) const;
     float snapped(float value, float step) const;
     float handle_length(const Vec& at) const;
     int handle_at(const Vec& at) const;
+    // Where a thing's handles are: at its place, but over the lava of a tower that rises out of it.
+    Vec handles_of(const Which& which) const;
+    // Whether the mouse moves it at its own height, and not from floor to floor.
+    bool slides(const Which& which) const;
     void draw_course();
     void draw_box(const Box& box, float thick, std::uint32_t colour);
     void draw_circle(const Vec& middle, float radius, float thick, std::uint32_t colour);
@@ -171,6 +181,13 @@ private:
     void end_field(bool keep);
     void take_piece(int tile);
     void take_found(const Found& found);
+    void take_scenery(const SceneryKey& key);
+    void draw_scenery(float x, float y, float w, float h, bool here);
+    void draw_around(float x, float y, float w, const Piece& area);
+    void add_beside(const Piece& area, int right, int ahead, std::vector<Thing>& to) const;
+    bool has_beside(const Piece& area, int right, int ahead) const;
+    void draw_search(float x, float y, float w, const char* empty, const char* tip);
+    bool draw_filter(float x, float y, float w, const std::string& value, const std::string& tip);
     const std::vector<Found>& found();
     Search::For looked_for() const { return tab_ == Tab::Allies ? Search::For::Allies : tab_ == Tab::Objects ? Search::For::Objects : Search::For::Enemies; }
 
@@ -190,6 +207,7 @@ private:
     float gone_ = 0;                 // and how far it went since
     std::vector<Start> starts_;      // what is being moved, and where it was: the first is the one held
     Vec grip_;                       // from its place to where it is held
+    Vec pivot_;                      // where the handle or the hand had it
     float grip_at_ = 0;              // along an axis, or round
     int axis_ = -1;
     bool new_choice_ = false;        // the press chose it: its release does not again
@@ -206,7 +224,7 @@ private:
     int note_ticks_ = 0;
     int idle_ = 0;                   // ticks since the mouse moved
     int list_first_ = 0;
-    bool shut_[4] = {};              // the parts of the list
+    bool shut_[5] = {};              // the parts of the list
     Which list_shows_;               // the choice it has been brought to
     int ways_first_ = 0;
     Tab tab_ = Tab::Pieces;
@@ -214,6 +232,8 @@ private:
     std::optional<Search> searched_;
     std::vector<Found> found_;
     int tiles_first_ = 0;
+    int planet_ = 0;                 // whose scenery is shown, 0 before the first time
+    int sizes_ = 0;                  // and which of it
     bool replacing_ = false;         // the next one chosen takes the place of what is chosen
     Field field_;
     std::string scrubbed_;           // the row whose number is dragged

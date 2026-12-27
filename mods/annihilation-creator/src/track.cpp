@@ -37,6 +37,14 @@ constexpr std::uint32_t kCarries = 0x10;          // as the arena's sliding bloc
 
 constexpr float kRoundLower = 0.06f;              // how much lower one stands on a round floor than on a tile
 
+// Scenery. A moby's own size, its class and the shape the game's collision has of it; and of a class.
+constexpr gaddr kScale = 0x2C, kClassAt = 0x24, kShape = 0x98, kClassShape = 0x10, kClassBall = 0x30;
+constexpr std::uint32_t kClassSize = 0x100, kSceneryMemory = 0x34000;
+// How near the hero scenery is solid, and until how far; so much nearer for anyone else. And for how many
+// shells at once, each a moby.
+constexpr float kSolidFrom = 48.0f, kSolidUntil = 60.0f, kOthersLess = 34.0f;
+constexpr int kHullsMost = 100;
+
 constexpr int kSeenFrom = 200, kRunsFrom = 100;  // units
 
 // Where the arena's own courses start: the edge of the pad in the canyon lies six units ahead of it, and
@@ -169,7 +177,7 @@ const Track::Made* Track::made_of(int index) const {
 
 bool Track::ball(int index, float (&middle)[3], float& radius) const {
     const Made* made = made_of(index);
-    if (!made || gone(*made)) return false;
+    if (!made || gone(*made) || made->prop >= 0) return false;
     const auto& memory = mod_.memory();
     const auto read = [&](int slot, float (&at)[3]) {
         for (gaddr i = 0; i < 3; ++i) at[i] = memory.read<float>(moby(slot) + kBall + i * 4);
@@ -207,8 +215,8 @@ void Track::point_at(int index) {
 }
 
 void Track::put_at(const Made& made, const float (&position)[3]) const {
-    for (gaddr i = 0; i < 3; ++i) mod_.memory().write<float>(moby(made.slot) + kPosition + i * 4, position[i]);
-    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(moby(made.slot));
+    each_moby(made, position);
+    show_prop(made, position, 1.0f);
     join(made);
 }
 
@@ -226,6 +234,12 @@ bool Track::has_upper(const Made& made) const {
 }
 
 void Track::fade(const Made& made, std::uint8_t opacity) const {
+    if (made.prop >= 0) {
+        // It is not seen through: less bright.
+        float at[3];
+        for (gaddr i = 0; i < 3; ++i) at[i] = mod_.memory().read<float>(moby(made.slot) + kPosition + i * 4);
+        return show_prop(made, at, 0.5f + 0.5f * static_cast<float>(opacity) / 128.0f);
+    }
     mod_.memory().write<std::uint8_t>(moby(made.slot) + kOpacity, opacity);
     if (has_upper(made)) mod_.memory().write<std::uint8_t>(moby(made.upper) + kOpacity, opacity);
 }
@@ -250,8 +264,10 @@ void Track::complete(Made& made) const {
     memory.write<std::uint16_t>(at + kDrawFrom, kSeenFrom);
 }
 
-void Track::kill(const Made& made) const {
+void Track::kill(Made& made) {
     if (has_upper(made)) mod_.moby_kill(made.upper);
+    if (made.prop >= 0) mod_.prop_remove(made.prop);
+    for (std::size_t i = 0; i < made.hulls.size(); ++i) soften(made, i);
     if (gone(made)) return;
     if (made.piece.kind == PieceKind::Fire) quench(made);
     mod_.moby_kill(made.slot);
@@ -263,7 +279,8 @@ bool Track::make(const Piece& piece, bool still) {
     openrac_spawn_from from{};
     from.oclass = piece_class(piece);
     from.level = piece_level(piece);
-    from.scale = piece.scale == 1.0f ? 0.0f : piece.scale;
+    const bool scenery = piece.kind == PieceKind::Scenery;
+    from.scale = piece.scale == 1.0f || scenery ? 0.0f : piece.scale;
     from.look = piece.look;
     from.look_level = look_level(piece.look, piece.level);
     place(piece.spot, from.position);
@@ -292,7 +309,170 @@ bool Track::make(const Piece& piece, bool still) {
     made_.push_back(made);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
     join(made);
+    if (scenery) dress(made_.back(), !still && piece.solid);
     return still || piece.kind != PieceKind::Round || fill(piece);
+}
+
+// Its class, and with it its shape, once for all that are alike: 0 for no room.
+gaddr Track::take_block(const SceneryKey& key, std::size_t shell, gaddr base) {
+    const auto same = std::find_if(blocks_.begin(), blocks_.end(), [&](const Block& each) { return each.key == key && each.shell == shell; });
+    if (same != blocks_.end()) {
+        ++same->uses;
+        return same->at;
+    }
+    const auto& memory = mod_.memory();
+    const Shell& from = scenery_.shells(key)[shell];
+    const gaddr all = mod_.guest_block("scenery", kSceneryMemory);
+    const auto size = kClassSize + static_cast<std::uint32_t>(from.bytes.size());
+    if (!all) return 0;
+    // The first gap it goes in. One that nobody uses stays until its room is wanted.
+    for (const bool sweep : {false, true}) {
+        if (sweep) blocks_.erase(std::remove_if(blocks_.begin(), blocks_.end(), [](const Block& each) { return each.uses == 0; }), blocks_.end());
+        gaddr at = all;
+        auto next = blocks_.begin();
+        while (next != blocks_.end() && next->at - at < size) at = next->at + next->size, ++next;
+        if (next == blocks_.end() && at + size > all + kSceneryMemory) continue;
+        std::memcpy(memory.pointer(at), memory.pointer(base), kClassSize);
+        std::memcpy(memory.pointer(at + kClassSize), from.bytes.data(), from.bytes.size());
+        memory.write<gaddr>(at + kClassShape, at + kClassSize);
+        for (gaddr i = 0; i < 4; ++i) memory.write<float>(at + kClassBall + i * 4, from.ball[i]);
+        blocks_.insert(next, {at, size, key, shell, 1});
+        return at;
+    }
+    return 0;
+}
+
+void Track::dress(Made& made, bool solid) {
+    const auto& memory = mod_.memory();
+    const SceneryKey key = scenery_of(made.piece);
+    if (!scenery_.shape(key)) return;
+    const gaddr at = moby(made.slot);
+    made.prop = mod_.prop_create(scenery_.prop(key));
+    made.base = memory.read<gaddr>(at + kClassAt);
+    memory.write<std::uint16_t>(at + kDrawFrom, 0);
+    memory.write<gaddr>(at + kShape, 0);
+    if (solid) made.hulls.resize(scenery_.shells(key).size());
+    if (!made.hulls.empty()) made.hulls[0].slot = made.slot;
+    put_at(made, made.home);
+}
+
+bool Track::harden(Made& made, std::size_t shell) {
+    const auto& memory = mod_.memory();
+    Hull& hull = made.hulls[shell];
+    const SceneryKey key = scenery_of(made.piece);
+    const gaddr block = take_block(key, shell, made.base);
+    if (!block) return false;
+    hull.block = block;
+    float here[3];
+    for (gaddr i = 0; i < 3; ++i) here[i] = memory.read<float>(moby(made.slot) + kPosition + i * 4);
+    if (shell > 0) {
+        openrac_spawn_from from{};
+        from.oclass = piece_class(made.piece);
+        from.level = piece_level(made.piece);
+        from.yaw = yaw(made.piece.spot);
+        std::copy(here, here + 3, from.position);
+        std::copy(here, here + 3, from.centre);
+        std::fill(from.extent, from.extent + 3, 8.0f);
+        if ((hull.slot = mod_.moby_spawn_from(from)) < 0) {
+            soften(made, shell);
+            return false;
+        }
+        // It has the first one's variables, and so how that one moves.
+        const gaddr at = moby(hull.slot);
+        memory.write<gaddr>(at + kUpdate, 0);
+        memory.write<gaddr>(at + kVars, made.vars);
+        memory.write<std::uint16_t>(at + kMode, memory.read<std::uint16_t>(moby(made.slot) + kMode));
+        memory.write<std::uint8_t>(at + kDrawn, 1);
+        memory.write<std::uint16_t>(at + kDrawFrom, 0);
+    }
+    const gaddr at = moby(hull.slot);
+    memory.write<gaddr>(at + kClassAt, block);
+    memory.write<gaddr>(at + kShape, block + kClassSize);
+    memory.write<float>(at + kScale, scenery_.shells(key)[shell].scale * made.piece.scale);
+    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    return true;
+}
+
+void Track::soften(Made& made, std::size_t shell) {
+    const auto& memory = mod_.memory();
+    Hull& hull = made.hulls[shell];
+    if (!hull.block) return;
+    for (Block& each : blocks_)
+        if (each.at == hull.block) --each.uses;
+    hull.block = 0;
+    if (hull.slot < 0 || (shell == 0 && gone(made))) return;
+    // The game looks at a moby once more after it is told to go.
+    memory.write<gaddr>(moby(hull.slot) + kShape, 0);
+    memory.write<gaddr>(moby(hull.slot) + kClassAt, made.base);
+    if (shell == 0) return;
+    mod_.moby_kill(hull.slot);
+    hull.slot = -1;
+}
+
+float Track::away(const Made& made, const Shell& shell, const std::vector<Vec>& about) const {
+    const float turn = yaw(made.piece.spot), c = std::cos(turn), s = std::sin(turn), k = made.piece.scale;
+    const Vec middle = (shell.least + shell.most) * (0.5f * k), half = (shell.most - shell.least) * (0.5f * k);
+    float best = 1.0e9f;
+    for (std::size_t i = 0; i < about.size(); ++i) {
+        const Vec d = about[i] - Vec{made.home[0], made.home[1], made.home[2]};
+        const Vec out{std::max(0.0f, std::fabs(d.x * c + d.y * s - middle.x) - half.x), std::max(0.0f, std::fabs(d.y * c - d.x * s - middle.y) - half.y),
+                      std::max(0.0f, std::fabs(d.z - middle.z) - half.z)};
+        best = std::min(best, length(out) + (i > 0 ? kOthersLess : 0.0f));
+    }
+    const float* move = made.piece.move;
+    return best - (made.piece.moving() ? length({move[0], move[1], move[2]}) : 0.0f);
+}
+
+void Track::tend(const std::vector<Vec>& about) {
+    struct Near {
+        float away;
+        std::size_t made, shell;
+    };
+    std::vector<Near> near;
+    for (std::size_t i = 0; i < made_.size(); ++i) {
+        const Made& made = made_[i];
+        if (made.hulls.empty()) continue;
+        const std::vector<Shell>& shells = scenery_.shells(scenery_of(made.piece));
+        for (std::size_t j = 0; j < shells.size(); ++j) near.push_back({away(made, shells[j], about), i, j});
+    }
+    std::sort(near.begin(), near.end(), [](const Near& a, const Near& b) { return a.away < b.away; });
+    // The nearest have the room there is; those that lose theirs go first.
+    std::vector<bool> stays(near.size());
+    std::uint32_t filled = 0;
+    int hulls = 0;
+    for (std::size_t i = 0; i < near.size(); ++i) {
+        const Made& made = made_[near[i].made];
+        if (near[i].away > (made.hulls[near[i].shell].block ? kSolidUntil : kSolidFrom)) continue;
+        filled += kClassSize + static_cast<std::uint32_t>(scenery_.shells(scenery_of(made.piece))[near[i].shell].bytes.size());
+        stays[i] = filled <= kSceneryMemory && ++hulls <= kHullsMost;
+    }
+    for (std::size_t i = 0; i < near.size(); ++i)
+        if (!stays[i]) soften(made_[near[i].made], near[i].shell);
+    for (std::size_t i = 0; i < near.size(); ++i)
+        if (Made& made = made_[near[i].made]; stays[i] && !made.hulls[near[i].shell].block && !harden(made, near[i].shell)) return;
+}
+
+void Track::show_prop(const Made& made, const float (&position)[3], float bright) const {
+    const Shape* shape = made.prop >= 0 ? scenery_.shape(scenery_of(made.piece)) : nullptr;
+    if (!shape) return;
+    const float turn = yaw(made.piece.spot), c = std::cos(turn), s = std::sin(turn), k = made.piece.scale;
+    const Vec& foot = shape->foot;
+    const float matrix[16] = {c * k, s * k, 0, 0, -s * k, c * k, 0, 0, 0, 0, k, 0,
+                              position[0] - (foot.x * c - foot.y * s) * k, position[1] - (foot.x * s + foot.y * c) * k, position[2] - foot.z * k, 1};
+    const float tint[4] = {bright, bright, bright, 1};
+    mod_.prop_pose(made.prop, matrix, tint, OPENRAC_PROP_OPAQUE);
+}
+
+// All that it is made of goes to a place.
+void Track::each_moby(const Made& made, const float (&position)[3]) const {
+    const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds);
+    const auto place_one = [&](int slot) {
+        for (gaddr i = 0; i < 3; ++i) mod_.memory().write<float>(moby(slot) + kPosition + i * 4, position[i]);
+        if (bounds) bounds(moby(slot));
+    };
+    place_one(made.slot);
+    for (std::size_t i = 1; i < made.hulls.size(); ++i)
+        if (made.hulls[i].block) place_one(made.hulls[i].slot);
 }
 
 bool Track::fill(const Piece& round) {
@@ -360,6 +540,7 @@ void Track::tick() {
     ++ticks_;
     for (std::size_t i = 0; i < made_.size();) {
         if (gone(made_[i])) {
+            kill(made_[i]);
             made_.erase(made_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
@@ -383,15 +564,18 @@ void Track::carry(const Made& made, int ticks) const {
     const float now = away(ticks), before = away(ticks - 1);
     const gaddr at = moby(made.slot), step = mod_.guest_block("step", 16);
     if (!step) return;
+    float there[3];
     for (gaddr i = 0; i < 3; ++i) {
-        memory.write<float>(at + kPosition + i * 4, made.home[i] + piece.move[i] * now);
+        there[i] = made.home[i] + piece.move[i] * now;
+        memory.write<float>(at + kPosition + i * 4, there[i]);
         memory.write<float>(step + i * 4, piece.move[i] * (now - before));
     }
     memory.write<float>(step + 12, 0.0f);
     if (made.vars)
         if (const auto record = mod_.function_at<void (*)(gaddr, gaddr, gaddr, gaddr)>(kRecordMotion)) record(made.vars + kMotion, step, at + kRotation, at + kRotation);
     if (now == before) return;
-    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    each_moby(made, there);
+    show_prop(made, there, 1.0f);
     join(made);
 }
 
@@ -422,8 +606,8 @@ void Track::quench(const Made& made) const {
 }
 
 void Track::remove() {
-    for (const std::vector<Made>* each : {&made_, &hand_})
-        for (const Made& made : *each) kill(made);
+    for (std::vector<Made>* each : {&made_, &hand_})
+        for (Made& made : *each) kill(made);
     clear();
 }
 

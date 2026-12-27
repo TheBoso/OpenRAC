@@ -10,6 +10,8 @@
 
 namespace annihilation {
 
+inline constexpr float kPi = 3.14159265f;
+
 struct Vec {
     float x = 0, y = 0, z = 0;
     Vec operator+(const Vec& o) const { return {x + o.x, y + o.y, z + o.z}; }
@@ -17,6 +19,7 @@ struct Vec {
     Vec operator*(float by) const { return {x * by, y * by, z * by}; }
 };
 inline float dot(const Vec& a, const Vec& b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
+inline Vec cross(const Vec& a, const Vec& b) { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; }
 inline float length(const Vec& a) { return std::sqrt(dot(a, a)); }
 inline Vec at_spot(const Spot& spot) { return {spot.at[0], spot.at[1], spot.at[2]}; }
 

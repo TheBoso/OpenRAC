@@ -15,6 +15,8 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 - **Courses**: build your own way through the lava canyon, from inside the game, out of the arena's
   floors, traps, walls and crates and any moby of any level. Enemies and allies of any planet wait where
   you put them. The arena's own eight courses can be copied and built on.
+- **Other planets' scenery**: any building, rock or plant of any level, and whole areas, ground and all,
+  to stand on and to build a level out of.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -148,6 +150,23 @@ What a thing can have is the same with either:
 
 A course has checkpoints, and lives if you want them. It is saved as you leave.
 
+### Other planets
+
+Two of the lists at the foot are of what the planets themselves are made of. Choose the planet above the
+pictures.
+
+- **Areas** are squares of a planet, 32 units wide: its ground with all that stands on it. Put one down, and
+  the panel on the right has pictures of what is round it there: click one and it goes where it belongs,
+  without a seam, or **All of them**. The ground is at the height you put it.
+- **Scenery** is single buildings, rocks, pipes and plants, the biggest first, to be made larger or smaller.
+
+You can stand on all of it and bump into it, unless "Solid" is off, and it can go to and fro. What has no
+floor on its own planet, such as the houses far away, has none here. All of it may reach down into the lava.
+
+It needs the levels extracted from your disc, which OpenRAC has made. A challenge's file says only which
+planet and which number: whoever plays it has the scenery from their own disc. The mod puts an area together
+the first time it is used and keeps it in its own folder (`areas`), which can be deleted at any time.
+
 ## Share
 
 **Export** writes the challenge's file and copies it as text; **Import from the clipboard** takes such
@@ -193,6 +212,8 @@ middle of the pad where it starts, in the game's units (a floor is 4 wide); `tur
       { "piece": "falling floor", "at": [0, 12, 0], "holds": 1 },
       { "piece": "floor", "at": [0, 16, 0] },
       { "piece": "floor", "at": [0, 20, 0], "move": [0, 4, 2], "takes": 3, "waits": 1 },
+      { "piece": "scenery", "level": 4, "area": 5863, "at": [0, 60, 0] },
+      { "piece": "scenery", "level": 4, "structure": 6500, "at": [-6, 22, 0], "scale": 0.3, "solid": true },
       { "piece": "round floor", "at": [0, 30, 2] }
     ],
     "enemies": [ { "class": "16BD", "at": [0, 32, 2], "turn": 180, "notices": 15, "roams": 2 } ]

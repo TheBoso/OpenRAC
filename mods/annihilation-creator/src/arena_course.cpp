@@ -104,7 +104,7 @@ void Arena::open_doors(bool open) const {
     }
 }
 
-void Arena::stand_at(const Spot& spot) const {
+void Arena::stand_at(const Spot& spot) {
     const auto& memory = mod_.memory();
     const auto teleport = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kHeroTeleport);
     const gaddr place = mod_.guest_block("away", 32);
@@ -124,6 +124,7 @@ void Arena::stand_at(const Spot& spot) const {
     // Nobody dead does anything else (hero_can_change_state): only the level starting again undoes it.
     if (memory.read<std::int32_t>(kHeroDoing) == kDying) memory.write<std::int32_t>(kHeroDoing, 0);
     for (gaddr i = 0; i < 8; ++i) memory.write<float>(place + i * 4, i < 3 ? at[i] : i == 3 ? 1.0f : i == 6 ? Track::yaw(spot) : 0.0f);
+    track_.tend({{at[0], at[1], at[2]}});
     teleport(place, place + 16, kHeroIdle, 1);
 }
 
@@ -185,7 +186,18 @@ void Arena::run_course() {
     count_fighters();
     openrac_pose hero{};
     hero.size = sizeof hero;
-    if (state == kCourseFading || !mod_.hero_pose(hero)) return;
+    const bool there = mod_.hero_pose(hero);
+    if (there) {
+        std::vector<Vec> about{{hero.position[0], hero.position[1], hero.position[2]}};
+        for (const Fighter& fighter : fighters_) {
+            // One that still sleeps does not fall.
+            if (fighter.notices >= 0) continue;
+            const gaddr at = moby(fighter.slot) + kPosition;
+            about.push_back({memory.read<float>(at), memory.read<float>(at + 4), memory.read<float>(at + 8)});
+        }
+        track_.tend(about);
+    }
+    if (state == kCourseFading || !there) return;
     ++run_.ticks;
     if (run_.note_ticks > 0) --run_.note_ticks;
     if (run_.dark > 0) {

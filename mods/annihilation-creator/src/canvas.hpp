@@ -9,20 +9,22 @@
 #include <vector>
 
 #include "geometry.hpp"
+#include "scenery.hpp"
 
 namespace annihilation {
 
 class Canvas {
 public:
-    enum class What { Fill, Quad, Line, Text, World };
+    enum class What { Fill, Quad, Line, Text, World, Picture };
     struct Mark {
         What what;
-        float xy[8];             // Fill: left, top, width, height. Quad: its corners, round it. Line: its ends. Text: left, top
+        float xy[8];             // Fill, Picture: left, top, width, height. Quad: its corners, round it. Line: its ends. Text: left, top
         float size;              // Text: its height. Line, World: how thick
         std::uint32_t colour;
         std::string text;
         Vec from, to;            // World: a line on the course
         bool bold;
+        SceneryKey of = {};      // Picture: a portrait of it
     };
 
     void clear() { marks_.clear(); }
@@ -44,6 +46,7 @@ public:
     void text(float x, float y, float size, std::uint32_t colour, std::string text, bool bold = false) {
         if (!text.empty()) marks_.push_back({What::Text, {x, y}, size, colour, std::move(text), {}, {}, bold});
     }
+    void picture(float x, float y, float w, float h, const SceneryKey& of) { marks_.push_back({What::Picture, {x, y, w, h}, 0, 0xFFFFFFFF, {}, {}, {}, false, of}); }
     void world(const Vec& from, const Vec& to, float thick, std::uint32_t colour) {
         marks_.push_back({What::World, {}, thick, colour, {}, from, to, false});
     }

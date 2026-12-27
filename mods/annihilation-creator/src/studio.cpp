@@ -9,7 +9,6 @@
 namespace annihilation {
 namespace {
 
-constexpr float kPi = 3.1415927f;
 constexpr float kLookRate = 0.0032f;            // radians a pixel
 constexpr float kPanRate = 0.03f;               // units a pixel
 constexpr float kFly = 0.32f, kFast = 3.0f;     // units a tick
@@ -18,10 +17,14 @@ constexpr float kClickReach = 4.0f;             // how far a press may go and st
 constexpr float kGrabReach = 7.0f;              // of a handle
 constexpr float kFarthest = 220.0f;             // from the eye, for a place under the pointer
 constexpr float kUpStep = 0.5f;
+constexpr float kOverHit = 1.0f;
+constexpr float kOverLava = -3.0f;
+constexpr float kSmallScenery = 6.0f;          // across: such a one goes from floor to floor as an enemy does
 constexpr float kFromEdge = 0.5f;               // for what stands on a floor
 constexpr int kTurnStep = 15;                   // degrees
 constexpr int kTurns = 3;                       // of those, each press
 constexpr int kNoteTicks = 3 * 60;
+constexpr float kSeesWhole = 2.0f, kBackMost = 110.0f;  // how far back from one in hand, for its width
 constexpr float kLookFrom = 1.1f;               // of how big it is
 constexpr float kHandle = 84.0f;                // how long a handle is on the picture
 constexpr float kRingPart = 0.72f;
@@ -37,10 +40,10 @@ float to_segment(float x, float y, float x0, float y0, float x1, float y1) {
 
 float limited(float value, int axis) { return std::clamp(value, kCourseLeast[axis], kCourseMost[axis]); }
 
-Spot moved(Spot spot, const Vec& by) {
+Spot moved(const Thing& thing, Spot spot, const Vec& by) {
     spot.at[0] = limited(spot.at[0] + by.x, 0);
     spot.at[1] = limited(spot.at[1] + by.y, 1);
-    spot.at[2] = limited(spot.at[2] + by.z, 2);
+    spot.at[2] = std::clamp(spot.at[2] + by.z, thing.lowest(), kCourseMost[2]);
     return spot;
 }
 
@@ -67,6 +70,27 @@ Box box_of(const Thing& thing) {
     return box;
 }
 
+Solid solid_of(const Which& which, const Piece& piece, const Shape& shape) {
+    Solid solid{which, {}, &shape, at_spot(piece.spot), piece.scale};
+    solid.box.half = Vec{shape.size[0], shape.size[1], shape.size[2]} * (piece.scale / 2);
+    solid.box.middle = solid.at + Vec{0, 0, solid.box.half.z - shape.under * piece.scale};
+    solid.box.turn = piece.spot.turn * kPi / 180.0f;
+    // As thin as a leaf, it still has a block round it.
+    solid.box.half = {std::max(solid.box.half.x, 0.05f), std::max(solid.box.half.y, 0.05f), std::max(solid.box.half.z, 0.05f)};
+    return solid;
+}
+
+namespace {
+
+// How far along the ray the thing is; `top`: at a place where something could stand.
+std::optional<float> meets(const Ray& ray, const Solid& solid, bool* top = nullptr) {
+    if (!solid.shape) return meets(ray, solid.box, top);
+    const auto far = solid.shape->meets(ray, solid.at, solid.box.turn, solid.scale, top);
+    return far && *far > 0.05f ? far : std::nullopt;
+}
+
+}  // namespace
+
 void Studio::begin() {
     doing_ = Doing::Nothing;
     placing_ = replacing_ = help_ = escaped_ = false;
@@ -80,7 +104,7 @@ void Studio::begin() {
     note_.clear();
     note_ticks_ = 0;
     // New floors go on where the course has got to.
-    level_ = builder().cursor().at[2];
+    level_ = limited(builder().cursor().at[2], 2);
 }
 
 void Studio::say(const std::string& note) {
@@ -234,7 +258,7 @@ void Studio::shortcuts() {
             copy();
             it.remove_chosen();
         } else if (pressed(key::kF)) {
-            if (tab_ == Tab::Pieces) tab_ = Tab::Enemies;
+            if (tab_ == Tab::Pieces || tab_ == Tab::Areas || tab_ == Tab::Scenery) tab_ = Tab::Enemies;
             panels_ = true;
             field_ = {Field::On::Search, "", search_.text, 24, false, !search_.text.empty()};
         }
@@ -299,7 +323,7 @@ void Studio::nudge(int side, int ahead, int up) {
 // As the game has it, for what has a shape the course does not know.
 Box Studio::room_of(const Which& which) const {
     const Thing thing = builder().at(which);
-    if (thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object)
+    if (thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object || thing.piece.kind == PieceKind::Scenery)
         for (const Solid& each : solids_)
             if (each.which == which) return each.box;
     return box_of(thing);
@@ -309,13 +333,26 @@ void Studio::choose(const Which& which, bool also) {
     placing_ = replacing_ = false;
     builder().let_go();
     builder().choose(which, also);
-    if (which) level_ = builder().at(which).spot().at[2];
+    if (which) level_ = limited(builder().at(which).spot().at[2], 2);
 }
 
 void Studio::put_in_hand() {
     if (!placing_) builder().choose(Which{});
     placing_ = true;
     replacing_ = false;
+}
+
+void Studio::step_back() {
+    const Piece& piece = builder().hand().piece;
+    const Shape* shape = editor_.scenery() ? editor_.scenery()->shape(scenery_of(piece)) : nullptr;
+    if (!shape) return;
+    float area[4];
+    view_area(area);
+    const Vec along = eye_.through(area[0] + area[2] / 2, area[1] + area[3] / 2, hands_.width).along;
+    const float away = std::min(std::max(shape->size[0], shape->size[1]) * piece.scale * kSeesWhole, kBackMost);
+    const auto on = meets_level({eye_.at, along}, level_, 1.0e4f);
+    if (!on) return;
+    if (const float now = length(*on - eye_.at); now < away) steer_.go_to = *on - along * away;
 }
 
 void Studio::stop_placing() {
@@ -356,9 +393,9 @@ void Studio::duplicate() {
     float across = 0;
     for (const Which& each : builder().chosen()) {
         things.push_back(builder().at(each));
-        across = std::max(across, box_of(things.back()).half.x * 2);
+        across = std::max(across, room_of(each).half.x * 2);
     }
-    for (Thing& thing : things) thing.spot() = moved(thing.spot(), {std::ceil(across / builder().step()) * builder().step(), 0, 0});
+    for (Thing& thing : things) thing.spot() = moved(thing, thing.spot(), {std::ceil(across / builder().step()) * builder().step(), 0, 0});
     if (builder().put_down(things)) say("Duplicated: drag it to its place.");
 }
 
@@ -367,7 +404,7 @@ void Studio::paste() {
     std::vector<Thing> things = copied_;
     if (const auto to = in_view_ ? spot_at(eye_.through(hands_.x, hands_.y, hands_.width), things[0].floor(), false) : std::nullopt) {
         const Vec by = *to - at_spot(things[0].spot());
-        for (Thing& thing : things) thing.spot() = moved(thing.spot(), by);
+        for (Thing& thing : things) thing.spot() = moved(thing, thing.spot(), by);
     }
     if (builder().put_down(things)) say("Pasted.");
 }
@@ -407,11 +444,11 @@ std::optional<Which> Studio::thing_at(const Ray& ray) const {
     const Solid* best = nullptr;
     float least = kFarthest * 2;
     for (const Solid& each : solids_) {
-        const auto far = meets(ray, each.box);
+        const auto far = meets(ray, each);
         if (!far || *far > kFarthest * 2 || !builder().has(each.which)) continue;
         // The nearest, but one that stands in the room of a bigger one goes before it.
-        const bool within = best && best->box.size() > each.box.size() && best->box.holds(ray.at(*far));
-        const bool round = best && each.box.size() > best->box.size() && each.box.holds(ray.at(least));
+        const bool within = best && !best->shape && best->box.size() > each.box.size() && best->box.holds(ray.at(*far));
+        const bool round = best && !each.shape && each.box.size() > best->box.size() && each.box.holds(ray.at(least));
         if (best && !within && (round || *far >= least)) continue;
         least = *far;
         best = &each;
@@ -423,18 +460,24 @@ float Studio::snapped(float value, float step) const { return alt() ? std::round
 
 std::optional<Vec> Studio::spot_at(const Ray& ray, bool floor, bool but_chosen) const {
     const float step = builder().step();
-    const Box* on = nullptr;
+    const Solid* found = nullptr;
     float least = kFarthest;
     if (!floor)
         for (const Solid& each : solids_) {
             if ((but_chosen && builder().is_chosen(each.which)) || !carries(each)) continue;
             bool top = false;
-            const auto far = meets(ray, each.box, &top);
+            const auto far = meets(ray, each, &top);
             if (!far || *far >= least) continue;
             least = *far;
-            on = top ? &each.box : nullptr;
+            found = top ? &each : nullptr;
         }
-    if (on) {
+    if (found && found->shape) {
+        // As high as it is on the grid, if that is about as high; or just where the pointer is.
+        const Vec at = ray.at(least), over{snapped(at.x, step), snapped(at.y, step), at.z + kOverHit};
+        const auto down = meets({over, {0, 0, -1}}, *found);
+        return down && std::fabs(*down - kOverHit) < kOverHit ? Vec{over.x, over.y, over.z - *down} : at;
+    }
+    if (const Box* on = found ? &found->box : nullptr) {
         // On the floor, and not over its edge.
         const Vec at = ray.at(least);
         const float dx = snapped(at.x, step) - on->middle.x, dy = snapped(at.y, step) - on->middle.y, c = std::cos(on->turn), s = std::sin(on->turn);
@@ -442,7 +485,7 @@ std::optional<Vec> Studio::spot_at(const Ray& ray, bool floor, bool but_chosen) 
         // Where one floor meets another is no edge.
         const auto under = [&there](const Solid& each) {
             const float ax = there.x - each.box.middle.x, ay = there.y - each.box.middle.y, ac = std::cos(each.box.turn), as = std::sin(each.box.turn);
-            return std::fabs(each.box.top() - there.z) < 0.1f && std::fabs(ax * ac + ay * as) < each.box.half.x + 0.01f && std::fabs(ay * ac - ax * as) < each.box.half.y + 0.01f;
+            return !each.shape && std::fabs(each.box.top() - there.z) < 0.1f && std::fabs(ax * ac + ay * as) < each.box.half.x + 0.01f && std::fabs(ay * ac - ax * as) < each.box.half.y + 0.01f;
         };
         if (std::count_if(solids_.begin(), solids_.end(), [&](const Solid& each) { return carries(each) && under(each); }) > 1) return there;
         const float room_x = std::max(0.0f, on->half.x - kFromEdge), room_y = std::max(0.0f, on->half.y - kFromEdge);
@@ -547,9 +590,10 @@ void Studio::press_view() {
     const Ray ray = eye_.through(hands_.x, hands_.y, hands_.width);
     const bool also = ctrl() || shift();
     if (!builder().chosen().empty() && !also) {
-        const Vec at = at_spot(builder().at(builder().chosen().back()).spot());
+        const Vec at = handles_of(builder().chosen().back());
         if (const int handle = handle_at(at); handle >= 0) {
             begin_move();
+            pivot_ = at;
             axis_ = handle;
             doing_ = handle == kRing ? Doing::Ring : Doing::Axis;
             if (handle != kRing) {
@@ -578,12 +622,12 @@ void Studio::begin_move() {
 }
 
 void Studio::move_by(const Vec& by) {
-    for (const Start& each : starts_) builder().place(each.which, moved(each.spot, by));
+    for (const Start& each : starts_) builder().place(each.which, moved(builder().at(each.which), each.spot, by));
 }
 
 void Studio::drop() {
     builder().done();
-    if (!starts_.empty()) level_ = builder().at(starts_[0].which).spot().at[2];
+    if (!starts_.empty()) level_ = limited(builder().at(starts_[0].which).spot().at[2], 2);
     starts_.clear();
 }
 
@@ -608,9 +652,15 @@ void Studio::drag() {
         for (Start& each : starts_)
             if (held_one && each.which == *held_one) std::swap(starts_[0], each);
         const Vec at = at_spot(starts_[0].spot);
-        const auto grip = meets_level(from, at.z, kFarthest);
+        // What slides is held where the pointer took it: it stays under the pointer that way.
+        pivot_ = at;
+        if (slides(starts_[0].which) && !builder().at(starts_[0].which).floor())
+            for (const Solid& each : solids_)
+                if (each.which == starts_[0].which)
+                    if (const auto far = meets(from, each)) pivot_.z = from.at(*far).z;
+        const auto grip = meets_level(from, pivot_.z, kFarthest);
         grip_ = grip ? *grip - at : Vec{};
-        level_ = at.z;
+        level_ = limited(at.z, 2);
         doing_ = Doing::Move;
     }
     if (doing_ == Doing::Area && !hands_.left) {
@@ -638,25 +688,25 @@ void Studio::drag_one(const Ray& ray) {
     if (doing_ == Doing::Move) {
         // A floor stays at its height; what stands goes over the floors, from one to another.
         std::optional<Vec> to;
-        if (!builder().at(starts_[0].which).floor()) {
+        if (!slides(starts_[0].which)) {
             Ray beside = ray;
             beside.from = beside.from - Vec{grip_.x, grip_.y, 0};
             to = spot_at(beside, false, true);
-        } else if (const auto on = meets_level(ray, at.z, kFarthest)) {
+        } else if (const auto on = meets_level(ray, pivot_.z, kFarthest)) {
             to = Vec{snapped(on->x - grip_.x, step), snapped(on->y - grip_.y, step), at.z};
         }
         if (to) move_by(*to - at);
     } else if (doing_ == Doing::Axis) {
-        const float went = nearest_along(ray, at, axis_of(axis_)) - grip_at_, was = axis_ == 0 ? at.x : axis_ == 1 ? at.y : at.z;
+        const float went = nearest_along(ray, pivot_, axis_of(axis_)) - grip_at_, was = axis_ == 0 ? at.x : axis_ == 1 ? at.y : at.z;
         if (std::fabs(went) < kFarthest) move_by(axis_of(axis_) * (snapped(was + went, axis_ == 2 ? kUpStep : step) - was));
-    } else if (const auto on = meets_level(ray, at.z, kFarthest)) {
+    } else if (const auto on = meets_level(ray, pivot_.z, kFarthest)) {
         const float went = std::remainder(std::atan2(on->y - at.y, on->x - at.x) - grip_at_, 2 * kPi) * 180.0f / kPi, was = starts_[0].spot.turn;
         const float by = alt() ? std::round(went) : std::round((was + went) / kTurnStep) * kTurnStep - was;
         const float c = std::cos(by * kPi / 180.0f), s = std::sin(by * kPi / 180.0f);
         // Several go round the one that is held.
         for (const Start& each : starts_) {
             const float dx = each.spot.at[0] - at.x, dy = each.spot.at[1] - at.y;
-            Spot spot = moved(each.spot, {dx * c - dy * s - dx, dx * s + dy * c - dy, 0});
+            Spot spot = moved(builder().at(each.which), each.spot, {dx * c - dy * s - dx, dx * s + dy * c - dy, 0});
             spot.turn = turned(spot.turn + by);
             builder().place(each.which, spot);
         }
@@ -667,6 +717,20 @@ void Studio::drag_one(const Ray& ray) {
 
 // The handles are as long on the picture however far they are.
 float Studio::handle_length(const Vec& at) const { return std::max(0.5f, eye_.depth(at)) * eye_.high * 2 * kHandle / kScreenHigh; }
+
+Vec Studio::handles_of(const Which& which) const {
+    const Thing thing = builder().at(which);
+    Vec at = at_spot(thing.spot());
+    if (thing.lowest() < kCourseLeast[2]) at.z = std::max(at.z, std::min(kOverLava, room_of(which).top()));
+    return at;
+}
+
+bool Studio::slides(const Which& which) const {
+    const Thing thing = builder().at(which);
+    if (thing.what != Thing::What::Piece || thing.piece.kind != PieceKind::Scenery) return thing.floor();
+    const Box room = room_of(which);
+    return std::max(room.half.x, room.half.y) > kSmallScenery / 2;
+}
 
 int Studio::handle_at(const Vec& at) const {
     float x0, y0;
@@ -725,7 +789,7 @@ void Studio::draw_grid(const Vec& middle) {
 
 void Studio::draw_handles() {
     if (builder().chosen().empty()) return;
-    const Vec at = at_spot(builder().at(builder().chosen().back()).spot());
+    const Vec at = handles_of(builder().chosen().back());
     float x, y;
     if (!eye_.shows(at, hands_.width, x, y)) return;
     const float reach = handle_length(at);

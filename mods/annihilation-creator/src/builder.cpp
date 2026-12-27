@@ -72,7 +72,7 @@ void Builder::move(int right, int ahead, int up) {
         const float each = i == 2 ? kUpStep : step(), from = cursor_.at[i] / each;
         // Off the lines, the first step is to the next of them.
         const float line = by[i] > 0 ? std::floor(from + 0.001f) : std::ceil(from - 0.001f);
-        cursor_.at[i] = std::clamp((line + static_cast<float>(by[i])) * each, kCourseLeast[i], kCourseMost[i]);
+        cursor_.at[i] = std::clamp((line + static_cast<float>(by[i])) * each, i == 2 ? hand_.lowest() : kCourseLeast[i], kCourseMost[i]);
     }
 }
 
@@ -107,10 +107,10 @@ void Builder::next(int by) {
     for (int i = 0; i < static_cast<int>(PieceKind::Count); ++i) {
         Thing each;
         each.piece.kind = static_cast<PieceKind>(i);
-        if (each.piece.kind == PieceKind::Object) continue;
+        if (each.piece.kind == PieceKind::Object || each.piece.kind == PieceKind::Scenery) continue;
         row.push_back(each);
     }
-    if (hand_.what == Thing::What::Piece && hand_.piece.kind == PieceKind::Object) row.push_back(hand_);
+    if (hand_.what == Thing::What::Piece && (hand_.piece.kind == PieceKind::Object || hand_.piece.kind == PieceKind::Scenery)) row.push_back(hand_);
     for (const Placed& each : known_) {
         Thing one;
         one.what = Thing::What::Placed;

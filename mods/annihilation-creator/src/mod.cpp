@@ -17,6 +17,7 @@
 #include "originals.hpp"
 #include "painter.hpp"
 #include "records.hpp"
+#include "scenery.hpp"
 #include "screen.hpp"
 #include "studio.hpp"
 #include "studio_look.hpp"
@@ -53,6 +54,7 @@ constexpr int kKeyA = 0x04, kKeyOne = 0x1E, kKeyEnter = 0x28, kKeyEscape = 0x29,
 struct State {
     openrac::Mod* mod = nullptr;
     std::unique_ptr<annihilation::Library> library;
+    std::unique_ptr<annihilation::Scenery> scenery;
     std::unique_ptr<annihilation::Editor> editor;
     std::unique_ptr<annihilation::Arena> arena;
     std::unique_ptr<annihilation::Menu> menu;
@@ -334,6 +336,7 @@ void build_by_hand() {
         } else {
             state.studio->show(state.painter->width(), eye, state.arena->solids());
         }
+        state.painter->prepare(state.studio->canvas());
         state.panels = true;
     } else if (at_course()) {
         state.desk = false;  // an OpenRAC without pictures for it: the pad's way alone
@@ -451,7 +454,8 @@ void load(openrac::Mod& mod) {
     if (state.open_key) state.open_name += (state.open_name.empty() ? "" : " or ") + key;
     state.prompt = mod.setting<bool>("prompt");
     state.library = std::make_unique<annihilation::Library>(std::filesystem::u8path(mod.data_dir()) / "challenges");
-    state.arena = std::make_unique<annihilation::Arena>(mod);
+    state.scenery = std::make_unique<annihilation::Scenery>(std::filesystem::u8path(mod.levels_folder()), std::filesystem::u8path(mod.data_dir()));
+    state.arena = std::make_unique<annihilation::Arena>(mod, *state.scenery);
     state.editor = std::make_unique<annihilation::Editor>(
         *state.library,
         annihilation::EditorHost{
@@ -470,8 +474,9 @@ void load(openrac::Mod& mod) {
             [] { state.arena->stop_building(); },
             [] { return annihilation::original_names(*state.mod); },
             [](int index) { return annihilation::original(*state.mod, index); },
+            state.scenery->any() ? state.scenery.get() : nullptr,
         });
-    state.painter = std::make_unique<annihilation::Painter>(mod);
+    state.painter = std::make_unique<annihilation::Painter>(mod, *state.scenery);
     state.studio = std::make_unique<annihilation::Studio>(
         *state.editor, annihilation::StudioHost{[](const std::string& text, float size, bool bold) { return state.painter->measure(text, size, bold); }, &try_course,
                                                 [] { state.arena->stop_building(); }});

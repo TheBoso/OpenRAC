@@ -19,11 +19,13 @@ constexpr float kOverlayWide = 512.0f, kOverlayHigh = 448.0f;
 constexpr int kCell = 56, kAcross = 16, kDown = 12;  // of the picture of letters, a cell for each
 constexpr int kLetterSize = 40, kLeft = 6;           // the size they are drawn at there, and from where in their cell
 constexpr float kLongest = 3.0f;                     // units, of a line on the course that is drawn as one
+constexpr int kPortraitWide = 168, kPortraitHigh = 108, kPortraitsEach = 2;
+constexpr std::size_t kPortraitsMost = 200;
 constexpr float kPlainStep = 0.62f;                  // of OpenRAC's own letters
 
 }  // namespace
 
-Painter::Painter(openrac::Mod& mod) : mod_(mod) {
+Painter::Painter(openrac::Mod& mod, Scenery& scenery) : mod_(mod), scenery_(scenery) {
     if (!mod.has_overlay() || !mod.has_overlay_images()) return;
     const std::vector<std::uint8_t> white(2 * 2 * 4, 0xFF);
     white_ = mod.overlay_image_create(2, 2, white.data(), false);
@@ -32,6 +34,30 @@ Painter::Painter(openrac::Mod& mod) : mod_(mod) {
     for (int i = 0; i < 4; ++i) soft[static_cast<std::size_t>(i * 4 + 3)] = soft[static_cast<std::size_t>((12 + i) * 4 + 3)] = 0;
     line_ = mod.overlay_image_create(4, 4, soft.data());
     make_letters();
+}
+
+void Painter::prepare(const Canvas& canvas) {
+    if (!works()) return;
+    ++ticks_;
+    int made = 0;
+    for (const Canvas::Mark& mark : canvas.marks()) {
+        if (mark.what != Canvas::What::Picture) continue;
+        const auto known = portraits_.find(mark.of);
+        if (known != portraits_.end()) {
+            known->second.used = ticks_;
+            continue;
+        }
+        if (made++ >= kPortraitsEach) continue;
+        // OpenRAC keeps so many pictures of a mod: the one that was not seen for longest goes.
+        if (portraits_.size() >= kPortraitsMost) {
+            const auto oldest = std::min_element(portraits_.begin(), portraits_.end(), [](const auto& a, const auto& b) { return a.second.used < b.second.used; });
+            if (oldest->second.image) mod_.overlay_image_destroy(oldest->second.image);
+            portraits_.erase(oldest);
+        }
+        const Picture picture = scenery_.portrait(mark.of, kPortraitWide, kPortraitHigh);
+        const int image = picture ? mod_.overlay_image_create(picture.width, picture.height, picture.rgba.data()) : 0;
+        portraits_[mark.of] = {std::max(0, image), ticks_};
+    }
 }
 
 void Painter::make_letters() {
@@ -193,6 +219,10 @@ void Painter::paint(const openrac_overlay* overlay, const Canvas& canvas, const 
             case Canvas::What::Line: line(overlay, at[0], at[1], at[2], at[3], mark.size, mark.colour); break;
             case Canvas::What::Text: text(overlay, mark); break;
             case Canvas::What::World: world(overlay, mark, origin); break;
+            case Canvas::What::Picture:
+                if (const auto known = portraits_.find(mark.of); known != portraits_.end() && known->second.image)
+                    quad(overlay, known->second.image, {at[0], at[1], at[0] + at[2], at[1], at[0], at[1] + at[3], at[0] + at[2], at[1] + at[3]}, {0, 0, 1, 0, 0, 1, 1, 1}, mark.colour);
+                break;
         }
     }
 }

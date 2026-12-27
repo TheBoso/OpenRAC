@@ -137,7 +137,8 @@ constexpr int kLeapTicks = 45, kLeapGap = 12, kDropTicks = 50;
 
 }  // namespace
 
-Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), track_(mod), workshop_(mod), random_(std::random_device{}()) {
+Arena::Arena(openrac::Mod& mod, Scenery& scenery)
+    : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), scenery_(scenery), track_(mod, scenery), workshop_(mod), random_(std::random_device{}()) {
     const auto prey = [this](int slot, openrac_pose& pose) { return this->prey(slot, pose); };
     bosses_.look_for(prey);
     turncoats_.look_for(prey);

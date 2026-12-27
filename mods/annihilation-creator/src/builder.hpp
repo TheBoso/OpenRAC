@@ -21,6 +21,8 @@ struct Thing {
     const Spot& spot() const { return const_cast<Thing*>(this)->spot(); }
     // Whether it is something to stand on.
     bool floor() const;
+    // How low it may be.
+    float lowest() const { return what == What::Piece && piece.kind == PieceKind::Scenery ? kSceneryLowest : kCourseLeast[2]; }
     bool operator==(const Thing& o) const {
         return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : mark == o.mark);
     }

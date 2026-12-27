@@ -14,6 +14,8 @@ namespace {
 // The most of the arena's own fighters one round releases: its six spawners take four each, and the
 // game goes round five of them.
 constexpr int kNativeGround = 20;
+constexpr int kSceneryNumberMax = 65535;
+constexpr const char* kScenerySorts[] = {"structure", "detail", "area"};
 
 const char* const kItems[] = {"none", "crates", "special"};
 const char* const kModes[] = {"rounds", "fixed", "shuffle", "off"};
@@ -302,8 +304,9 @@ void read_seconds(Reader& reader, const char* key, float& out, double least) {
     out = static_cast<float>(rounded(static_cast<float>(found->as_double())));
 }
 
-void read_spot(Reader& reader, Spot& spot) {
-    read_numbers(reader, "at", spot.at, kCourseLeast, kCourseMost, true);
+void read_spot(Reader& reader, Spot& spot, float lowest = kCourseLeast[2]) {
+    const float least[3] = {kCourseLeast[0], kCourseLeast[1], lowest};
+    read_numbers(reader, "at", spot.at, least, kCourseMost, true);
     int turn = 0;
     reader.number("turn", turn, 0, 359);
     spot.turn = static_cast<float>(turn);
@@ -324,13 +327,30 @@ Piece read_piece(Reader& reader) {
     if (!reader.get("piece", true)) return piece;
     reader.choice("piece", kind, keys);
     piece.kind = static_cast<PieceKind>(kind);
-    read_spot(reader, piece.spot);
+    read_spot(reader, piece.spot, piece.kind == PieceKind::Scenery ? kSceneryLowest : kCourseLeast[2]);
     if (piece.kind == PieceKind::Object) {
         const Group group = read_moby(reader);
         piece.oclass = group.oclass;
         piece.level = group.level;
         piece.scale = group.scale;
         reader.flag("runs", piece.runs);
+    }
+    if (piece.kind == PieceKind::Scenery) {
+        // Each sort has numbers of its own.
+        int sorts = 0;
+        for (int i = 0; i < 3; ++i)
+            if (reader.get(kScenerySorts[i])) {
+                piece.sort = static_cast<ScenerySort>(i);
+                if (++sorts > 1) fail(reader.at(kScenerySorts[i]), "cannot be there beside another of the three: \"structure\", \"detail\" and \"area\"");
+            }
+        reader.number(kScenerySorts[static_cast<int>(piece.sort)], piece.oclass, piece.sort == ScenerySort::Area ? 0 : 1, kSceneryNumberMax, true);
+        reader.number("level", piece.level, 1, 36, true);
+        if (const json::Value* scale = reader.get("scale")) {
+            if (!scale->is_number() || !(scale->as_double() >= 0.1 && scale->as_double() <= static_cast<double>(kSceneryMost)))
+                fail(reader.at("scale"), "must be a number from 0.1 to " + std::to_string(static_cast<int>(kSceneryMost)));
+            piece.scale = static_cast<float>(scale->as_double());
+        }
+        reader.flag("solid", piece.solid);
     }
     if (piece.kind == PieceKind::Falling) read_seconds(reader, "holds", piece.holds, 0.1);
     if (piece.kind == PieceKind::Fire) {
@@ -414,6 +434,12 @@ json::Value write_course(const Course& course) {
             made.set("level", piece.level);
             made.set("scale", rounded(piece.scale));
             made.set("runs", piece.runs);
+        }
+        if (piece.kind == PieceKind::Scenery) {
+            made.set("level", piece.level);
+            made.set(kScenerySorts[static_cast<int>(piece.sort)], piece.oclass);
+            made.set("scale", rounded(piece.scale));
+            made.set("solid", piece.solid);
         }
         write_spot(made, piece.spot);
         if (piece.kind == PieceKind::Falling) made.set("holds", rounded(piece.holds));

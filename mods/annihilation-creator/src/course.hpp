@@ -15,9 +15,11 @@ inline constexpr int kCheckpointsMax = 10;
 inline constexpr int kLivesMax = 99;
 inline constexpr int kNoticesMax = 60;       // units
 inline constexpr int kRoamsMax = 30;
+inline constexpr float kSceneryLeast = 0.1f, kSceneryMost = 5.0f;  // times its own size
 inline constexpr float kMotionMax = 60.0f;   // units, and seconds
 // How far a course goes from where it starts: the canyon's walls, its lava and its roof.
 inline constexpr float kCourseLeast[3] = {-105.0f, -70.0f, -4.0f}, kCourseMost[3] = {80.0f, 260.0f, 80.0f};
+inline constexpr float kSceneryLowest = -150.0f;  // a tower may rise out of the lava
 
 // A place on the course, in the game's units: to the right, ahead and up from where the arena's own courses
 // start, which is the pad in the canyon; and the way it faces, in degrees to the left of straight ahead. A
@@ -30,8 +32,12 @@ struct Spot {
 };
 
 enum class PieceKind {
-    Floor, Round, Falling, Fire, Block, Wall, Gate, Object, WoodenCrate, AmmoCrate, NanotechCrate, MetalCrate, ExplosiveCrate, Count,
+    Floor, Round, Falling, Fire, Block, Wall, Gate, Object, WoodenCrate, AmmoCrate, NanotechCrate, MetalCrate, ExplosiveCrate, Scenery, Count,
 };
+
+// What a level's scenery is of: a building or a rock, a tie as the level files call it; a plant or another
+// small thing, a shrub; or an area, a square of the ground with all that stands there (area.hpp).
+enum class ScenerySort { Structure, Detail, Area };
 
 // What there is to know of a kind.
 struct PieceInfo {
@@ -49,10 +55,13 @@ const PieceInfo& piece_info(PieceKind kind);
 struct Piece {
     PieceKind kind = PieceKind::Floor;
     Spot spot;
-    // Of an object, any moby of any level: which, and how big. It stands still unless it `runs`.
+    // Of an object, any moby of any level: which, and how big. It stands still unless it `runs`. Of scenery,
+    // any level's as well (scenery.hpp): its number there, and whether anybody can stand on it.
     int oclass = 0, level = 0;
     float scale = 1.0f;
     bool runs = false;
+    ScenerySort sort = ScenerySort::Structure;
+    bool solid = true;
     int look = 0;         // of somebody shown as an object while the course is built: Group's
     // Of a falling floor: how long it holds, in seconds.
     float holds = 1.0f;
@@ -64,7 +73,8 @@ struct Piece {
     bool moving() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
 
     bool operator==(const Piece& o) const {
-        return kind == o.kind && spot == o.spot && oclass == o.oclass && level == o.level && scale == o.scale && runs == o.runs && look == o.look &&
+        return kind == o.kind && spot == o.spot && oclass == o.oclass && level == o.level && scale == o.scale && runs == o.runs && sort == o.sort &&
+               solid == o.solid && look == o.look &&
                holds == o.holds && burns == o.burns && rests == o.rests && late == o.late && move[0] == o.move[0] && move[1] == o.move[1] &&
                move[2] == o.move[2] && takes == o.takes && waits == o.waits;
     }

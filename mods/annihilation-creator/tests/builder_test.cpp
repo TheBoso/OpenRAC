@@ -195,8 +195,8 @@ void what_is_next() {
         builder.next(1);
         ++others;
     } while (others < 100 && !(builder.hand().what == first.what && builder.hand().piece.kind == first.piece.kind));
-    // Every piece but an object, and the three marks.
-    CHECK(others == static_cast<int>(PieceKind::Count) - 1 + 3);
+    // Every piece but an object and scenery, and the three marks.
+    CHECK(others == static_cast<int>(PieceKind::Count) - 2 + 3);
     CHECK(builder.hand().spot().turn == 15.0f);
 }
 

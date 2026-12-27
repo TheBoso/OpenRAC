@@ -31,7 +31,7 @@ namespace annihilation {
 
 class Arena {
 public:
-    explicit Arena(openrac::Mod& mod);
+    Arena(openrac::Mod& mod, Scenery& scenery);
 
     // Starts the challenge, after the flight to Annihilation Nation when it is not loaded. Returns why
     // it cannot, or "".
@@ -211,7 +211,7 @@ private:
     void wake_placed(const openrac_pose& hero);
     void keep_to_places();
     void keep_on_floor(Fighter& fighter);
-    void stand_at(const Spot& spot) const;
+    void stand_at(const Spot& spot);
     const Spot& last_spot() const;
     void fall(bool dead);
     void place_fighters();
@@ -235,6 +235,7 @@ private:
     Bosses bosses_;
     Turncoats turncoats_;
     Spectator spectator_;
+    Scenery& scenery_;
     Track track_;
     Workshop workshop_;
     Builder* builder_ = nullptr;          // while a course is built

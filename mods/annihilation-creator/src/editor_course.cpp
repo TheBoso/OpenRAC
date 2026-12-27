@@ -140,6 +140,49 @@ void Editor::take(Search::For what, const Found& found) {
     replace(found);
 }
 
+void Editor::take(const SceneryKey& key) {
+    Thing thing;
+    thing.piece.kind = PieceKind::Scenery;
+    begin_thing({}, std::move(thing));
+    replace(key);
+}
+
+void Editor::replace(const SceneryKey& key) {
+    if (!on_thing_ || thing_.what != Thing::What::Piece || thing_.piece.kind != PieceKind::Scenery) return;
+    thing_.piece.level = key.level;
+    thing_.piece.sort = key.sort;
+    thing_.piece.oclass = key.number;
+    commit_thing();
+}
+
+// The next of its planet's.
+void Editor::next_scenery(int by) {
+    if (!host_.scenery) return;
+    const std::vector<SceneryItem>& list = host_.scenery->like(thing_.piece.level, thing_.piece.sort);
+    if (list.empty()) return;
+    const SceneryKey now = scenery_of(thing_.piece);
+    const auto here = std::find_if(list.begin(), list.end(), [&now](const SceneryItem& item) { return item.key == now; });
+    const int count = static_cast<int>(list.size()), at = here == list.end() ? 0 : static_cast<int>(here - list.begin());
+    const SceneryKey next = list[static_cast<std::size_t>(((at + by) % count + count) % count)].key;
+    thing_.piece.sort = next.sort;
+    thing_.piece.oclass = next.number;
+}
+
+void Editor::next_planet(int by) {
+    if (!host_.scenery) return;
+    const std::vector<int>& levels = campaign_levels();
+    int at = static_cast<int>(std::find(levels.begin(), levels.end(), thing_.piece.level) - levels.begin());
+    for (std::size_t tried = 0; tried < levels.size(); ++tried) {
+        at = around(at, by, static_cast<int>(levels.size()));
+        const std::vector<SceneryItem>& list = host_.scenery->like(levels[static_cast<std::size_t>(at)], thing_.piece.sort);
+        if (list.empty()) continue;
+        thing_.piece.level = levels[static_cast<std::size_t>(at)];
+        thing_.piece.sort = list[0].key.sort;
+        thing_.piece.oclass = list[0].key.number;
+        return;
+    }
+}
+
 // One was chosen from the list for the thing.
 void Editor::picked() {
     if (thing_.what == Thing::What::Piece) {
@@ -197,6 +240,24 @@ std::vector<Editor::Row> Editor::build_rows() {
                         Thing thing;
                         thing.piece.kind = PieceKind::Object;
                         put_in(std::move(thing));
+                    },
+                    {}, {}, {}});
+    list.push_back({"Put in scenery", "", host_.scenery != nullptr, "A building, a rock, a plant or a whole area of any planet.",
+                    [this] {
+                        if (builder_.carrying()) {
+                            message_ = "Put down what is in hand first.";
+                            return;
+                        }
+                        // The one that was in hand, or the first there is.
+                        Thing thing = builder_.hand();
+                        if (thing.what != Thing::What::Piece || thing.piece.kind != PieceKind::Scenery) {
+                            thing = Thing{};
+                            thing.piece.kind = PieceKind::Scenery;
+                        }
+                        begin_thing({}, std::move(thing));
+                        if (thing_.piece.oclass == 0) next_planet(1);
+                        commit_thing();
+                        show_thing({});
                     },
                     {}, {}, {}});
     const auto mark = [this](Thing::What what) {
@@ -292,13 +353,33 @@ std::vector<Editor::Row> Editor::thing_rows() {
             list.push_back({"Does what it does", piece.runs ? "Yes" : "No", true,
                             "No: it only stands there, or goes where you send it. Yes: as in its own level, which not everything can here.", flip,
                             [flip](int) { flip(); }, {}, {}});
+        } else if (piece.kind == PieceKind::Scenery) {
+            const Shape* shape = host_.scenery ? host_.scenery->shape(scenery_of(piece)) : nullptr;
+            std::string note = "This level's files do not have it: it is left out.";
+            if (shape && piece.sort == ScenerySort::Area) note = "Its middle is at the height that most of its floor has.";
+            else if (shape) note = units(shape->size[0]) + " wide, " + units(shape->size[1]) + " deep and " + units(shape->size[2]) + " high at its own size.";
+            list.push_back({"Scenery", piece_name(piece), true, note, {}, [this](int by) { next_scenery(by); }, {}, {}});
+            list.back().picks = true;
+            const auto other = [this] {
+                // The first of the other list.
+                thing_.piece.sort = thing_.piece.sort == ScenerySort::Area ? ScenerySort::Structure : ScenerySort::Area;
+                next_scenery(0);
+            };
+            if (!beside_)
+                list.push_back({"Is", piece.sort == ScenerySort::Area ? "An area" : "A building or a plant", true, "A building or a plant alone, or a whole area of the planet with all that is there.", other, [other](int) { other(); }, {}, {}});
+            list.push_back({"From", level_name(piece.level), true, "The planet it is taken from.", {}, [this](int by) { next_planet(by); }, {}, {}});
+            char scale[16];
+            std::snprintf(scale, sizeof scale, "x%.2f", static_cast<double>(piece.scale));
+            amount("Size", &piece.scale, 0.05f, kSceneryLeast, kSceneryMost, scale, "Times its own.");
+            const auto flip = [this] { thing_.piece.solid = !thing_.piece.solid; };
+            list.push_back({"Solid", piece.solid ? "Yes" : "No", true, "Yes: it can be stood on and is in the way. No: it is only there to see.", flip, [flip](int) { flip(); }, {}, {}});
         } else {
             // One kind for another, where it is.
             list.push_back({"Kind", info.name, true, info.note, {},
                             [this](int by) {
                                 int kind = static_cast<int>(thing_.piece.kind);
                                 do kind = around(kind, by, static_cast<int>(PieceKind::Count));
-                                while (static_cast<PieceKind>(kind) == PieceKind::Object);
+                                while (static_cast<PieceKind>(kind) == PieceKind::Object || static_cast<PieceKind>(kind) == PieceKind::Scenery);
                                 thing_.piece.kind = static_cast<PieceKind>(kind);
                                 if (!piece_info(thing_.piece.kind).moves) std::fill(thing_.piece.move, thing_.piece.move + 3, 0.0f);
                             },
@@ -328,7 +409,14 @@ std::vector<Editor::Row> Editor::thing_rows() {
                     [this](float number) { thing_.spot().turn = turned(number); }, plain_number(spot.turn)});
     if (!which_) return list;
     const char* axes[] = {"Right", "Ahead", "Up"};
-    for (int i = 0; i < 3; ++i) amount(axes[i], &spot.at[i], 0.5f, kCourseLeast[i], kCourseMost[i], units(spot.at[i]), "Where it is, from the start pad's middle.");
+    for (int i = 0; i < 3; ++i) amount(axes[i], &spot.at[i], 0.5f, i == 2 ? thing_.lowest() : kCourseLeast[i], kCourseMost[i], units(spot.at[i]), "Where it is, from the start pad's middle.");
+    if (const Shape* shape = thing_.what == Thing::What::Piece && thing_.piece.kind == PieceKind::Scenery && thing_.piece.sort != ScenerySort::Area && host_.scenery ? host_.scenery->shape(scenery_of(thing_.piece)) : nullptr) {
+        // To make a floor of its roof: how far that is up, whatever its size.
+        const float high = shape->size[2] * thing_.piece.scale, top = std::round((spot.at[2] + high) * 100) / 100;
+        const auto set = [this, high](float number) { thing_.spot().at[2] = std::clamp(number - high, thing_.lowest(), kCourseMost[2]); };
+        list.push_back({"Its top", units(top), true, "How high its highest point is. At 0 it is as high as the start pad, to walk onto.", {},
+                        [set, top](int by) { set((std::round(top / 0.5f) + static_cast<float>(by)) * 0.5f); }, {}, {}, false, set, plain_number(top)});
+    }
     if (!beside_ && which_.what != Thing::What::Start && which_.what != Thing::What::Finish)
         list.push_back({"Take it away", "", true, "",
                         [this] {

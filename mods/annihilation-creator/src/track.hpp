@@ -4,16 +4,18 @@
 #pragma once
 
 #include <cstdint>
+#include <map>
 #include <openrac/mod.hpp>
 #include <vector>
 
 #include "course.hpp"
+#include "scenery.hpp"
 
 namespace annihilation {
 
 class Track {
 public:
-    explicit Track(openrac::Mod& mod) : mod_(mod) {}
+    Track(openrac::Mod& mod, Scenery& scenery) : mod_(mod), scenery_(scenery) {}
 
     // Where a spot is in the level, and the way it faces there, in radians.
     static void place(const Spot& spot, float (&position)[3]);
@@ -34,6 +36,9 @@ public:
     void reached(int checkpoint);
     // Before each of the game's frames in play.
     void tick();
+    // Scenery is solid only round `about`, the hero first: a planet's worth of it is more than the game has
+    // room for.
+    void tend(const std::vector<Vec>& about);
     // The floors that fell are back.
     void put_back();
     void remove();
@@ -43,9 +48,23 @@ public:
         hand_.clear();
         shown_.clear();
         pointed_ = -1;
+        blocks_.clear();
     }
 
 private:
+    // One shell of a piece of scenery, while it is solid: the moby that has it, and its block of memory.
+    struct Hull {
+        int slot = -1;
+        openrac::gaddr block = 0;     // 0 while it is not
+    };
+    // A class of our own and the shape after it, for all pieces that are alike.
+    struct Block {
+        openrac::gaddr at;
+        std::uint32_t size;
+        SceneryKey key;
+        std::size_t shell;
+        int uses;
+    };
     struct Made {
         int slot;
         Piece piece;
@@ -55,6 +74,10 @@ private:
         int checkpoint = -1;          // whose mark it is
         std::uint8_t opacity = 0x80;  // its own
         int upper = -1;               // the other half of one that is made of two, while it only stands there
+        // Of scenery: what is seen of it, and what is to be stood on. The first hull is its own moby.
+        int prop = -1;
+        std::vector<Hull> hulls;
+        openrac::gaddr base = 0;      // its moby's own class
     };
 
     openrac::gaddr moby(int slot) const;
@@ -70,15 +93,26 @@ private:
     void join(const Made& made) const;
     void fade(const Made& made, std::uint8_t opacity) const;
     std::size_t free_room() const;
-    void kill(const Made& made) const;
+    void kill(Made& made);
     void put_at(const Made& made, const float (&position)[3]) const;
     // Gives it variables of its own, in the mod's memory: 0 for no room.
     openrac::gaddr own_vars(openrac::gaddr moby, std::size_t index, bool kept) const;
     void set_going(const Made& made) const;
     void quench(const Made& made) const;
     void carry(const Made& made, int ticks) const;
+    // Scenery: OpenRAC draws it, and the game's collision has its shape.
+    void dress(Made& made, bool solid);
+    bool harden(Made& made, std::size_t shell);
+    void soften(Made& made, std::size_t shell);
+    // How far the nearest of `about` is from one of its shells, less what each is worth.
+    float away(const Made& made, const Shell& shell, const std::vector<Vec>& about) const;
+    openrac::gaddr take_block(const SceneryKey& key, std::size_t shell, openrac::gaddr base);
+    void show_prop(const Made& made, const float (&position)[3], float bright) const;
+    void each_moby(const Made& made, const float (&position)[3]) const;
 
     openrac::Mod& mod_;
+    Scenery& scenery_;
+    std::vector<Block> blocks_;       // in the mod's memory, from its start on
     std::vector<Made> made_;
     int ticks_ = 0;
     std::vector<Made> hand_;          // one at most

@@ -24,6 +24,9 @@ constexpr float kFoundWide = 214, kFoundHigh = 22;
 constexpr float kScrub = 6;                    // how far a number is dragged for a step
 constexpr int kStillTicks = 110;               // after which the port hides the system's pointer
 constexpr int kPopupLines = 14;
+// Of scenery, by its longest side.
+constexpr const char* kSizes[] = {"All sizes", "Large", "Medium", "Small"};
+constexpr float kLarge = 20, kSmallest = 6;
 
 // What there is to put down, in the order of the kinds and with the marks after them.
 constexpr PieceKind kKinds[] = {PieceKind::Floor, PieceKind::Round, PieceKind::Falling, PieceKind::Fire, PieceKind::Block, PieceKind::Wall, PieceKind::Gate,
@@ -59,7 +62,7 @@ std::string number(float value) {
 int part_of(const Which& which, const Thing& thing) {
     if (which.what == Thing::What::Placed) return 1;
     if (which.what != Thing::What::Piece) return 0;
-    return thing.floor() ? 3 : 2;
+    return thing.floor() ? 4 : thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery ? 3 : 2;
 }
 
 std::string lower(std::string text) {
@@ -242,6 +245,20 @@ void Studio::draw_icon(const Thing& thing, float x, float y, float size) {
         case PieceKind::NanotechCrate: return block(4, 4, 8, 0x5AA9F0FF);
         case PieceKind::MetalCrate: return block(4, 4, 8, 0x9AA3ADFF);
         case PieceKind::ExplosiveCrate: return block(4, 4, 8, 0xE0523CFF);
+        case PieceKind::Scenery:
+            // A tower between two houses; or a tree.
+            if (thing.piece.sort == ScenerySort::Area) {
+                block(5, 5, 1.5f, 0x9C7B52FF);
+                return block(2.5f, 2.5f, 2, 0xB8946AFF, 2);
+            }
+            if (thing.piece.sort == ScenerySort::Detail) {
+                canvas_.fill(x + 9 * unit, y + 12 * unit, 2 * unit, 6 * unit, 0x8A6A48FF);
+                canvas_.quad(x + 10 * unit, y + 1 * unit, x + 10 * unit, y + 1 * unit, x + 16 * unit, y + 13 * unit, x + 4 * unit, y + 13 * unit, 0x6FBF73FF);
+                return;
+            }
+            canvas_.fill(x + 2 * unit, y + 10 * unit, 16 * unit, 8 * unit, 0x7C8FA3FF);
+            canvas_.fill(x + 7 * unit, y + 2 * unit, 6 * unit, 16 * unit, 0xB9C6D2FF);
+            return;
         default: return block(3.5f, 3.5f, 6, 0xB59AD6FF);
     }
 }
@@ -303,9 +320,9 @@ void Studio::draw_list() {
         Which which;  // none for the part's own line
     };
     std::vector<Line> lines;
-    const char* names[] = {"Start and finish", "Enemies and allies", "Props", "Floors"};
-    int counts[4] = {};
-    for (int part = 0; part < 4; ++part) {
+    const char* names[] = {"Start and finish", "Enemies and allies", "Props", "Scenery", "Floors"};
+    int counts[5] = {};
+    for (int part = 0; part < 5; ++part) {
         lines.push_back({part, {}});
         for (const Which& each : all) {
             if (part_of(each, builder().at(each)) != part) continue;
@@ -447,7 +464,7 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
             // Another in its place, from the panel below.
             const Which which = placing_ || builder().chosen().empty() ? Which{} : builder().chosen().back();
             const Thing thing = which ? builder().at(which) : builder().hand();
-            tab_ = thing.what != Thing::What::Placed ? Tab::Objects : thing.placed.ally ? Tab::Allies : Tab::Enemies;
+            tab_ = thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery ? (thing.piece.sort == ScenerySort::Area ? Tab::Areas : Tab::Scenery) : thing.what != Thing::What::Placed ? Tab::Objects : thing.placed.ally ? Tab::Allies : Tab::Enemies;
             replacing_ = !replacing_;
             tiles_first_ = 0;
         }
@@ -522,6 +539,11 @@ void Studio::draw_ways() {
     const bool here = over(x, y, w, h) && !popup_.open;
     scroll_bar(x + w - 9, top, room, count, visible, ways_first_, Doing::WaysBar);
     for (int i = 0; i < visible && ways_first_ + i < count; ++i) draw_row(list[static_cast<std::size_t>(ways_first_ + i)], x + kPad, top + static_cast<float>(i) * kRow, w - 2 * kPad - 6);
+    if (chosen == 1 && !placing_ && editor_.scenery() && count <= visible) {
+        const Thing thing = builder().at(builder().chosen().back());
+        const float under = top + static_cast<float>(count) * kRow + 8;
+        if (thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery && thing.piece.sort == ScenerySort::Area && under + 250 < y + h - kNoteHigh) draw_around(x + kPad, under, w - 2 * kPad, thing.piece);
+    }
     // What a row did not take.
     if (here) ways_first_ -= static_cast<int>(std::lround(std::exchange(hands_.wheel, 0.0f) * 2));
     // Of the row under the pointer, in lines.
@@ -593,15 +615,210 @@ const std::vector<Found>& Studio::found() {
     return found_;
 }
 
+// Where what is looked for is typed.
+void Studio::draw_search(float x, float y, float w, const char* empty, const char* tip) {
+    const bool typed = field_.on == Field::On::Search, here = over(x, y, w, 22) && !popup_.open;
+    canvas_.fill(x, y, w, 22, here || typed ? kFieldOver : kField);
+    canvas_.frame(x, y, w, 22, typed ? kStrong : kEdge);
+    canvas_.line(x + 13, y + 13, x + 17, y + 17, 2, kDim);
+    for (int i = 0; i < 8; ++i) {
+        const float a = static_cast<float>(i) * 0.7853982f, b = a + 0.7853982f;
+        canvas_.line(x + 10 + 4 * std::cos(a), y + 10 + 4 * std::sin(a), x + 10 + 4 * std::cos(b), y + 10 + 4 * std::sin(b), 1.5f, kDim);
+    }
+    const std::string& text = search_.text;
+    canvas_.text(x + 24, y + 4, kSmall, text.empty() ? kOff : kBright, text.empty() && !typed ? empty : fit(text, kSmall, w - 34));
+    if (typed && idle_ / 24 % 2 == 0) canvas_.fill(x + 25 + width_of(text, kSmall), y + 4, 1.5f, 14, kBright);
+    if (here) tip_ = tip;
+    if (typed && hands_.left_down && !here) field_ = {};
+    if (click(x, y, w, 22)) field_ = {Field::On::Search, "", text, 24, false, false};
+}
+
+// A button that opens a list to choose from.
+bool Studio::draw_filter(float x, float y, float w, const std::string& value, const std::string& tip) {
+    const bool on = over(x, y, w, 22) && !popup_.open;
+    canvas_.fill(x, y, w, 22, on ? kButtonOver : kButton);
+    canvas_.frame(x, y, w, 22, kEdge);
+    canvas_.text(x + 7, y + 4, kSmall, kText, fit(value, kSmall, w - 24));
+    canvas_.quad(x + w - 14, y + 9, x + w - 6, y + 9, x + w - 10, y + 14, x + w - 10, y + 14, kDim);
+    if (on) tip_ = tip;
+    return click(x, y, w, 22);
+}
+
+// A planet's areas, or its buildings, rocks and plants, by their pictures.
+void Studio::draw_scenery(float x, float y, float w, float h, bool here) {
+    const float inside = x + kPad, wide = w - 2 * kPad - 8, line = y + kTitle + 5;
+    Scenery* scenery = editor_.scenery();
+    if (!scenery) {
+        canvas_.text(inside, line + 4, kSmall, kDim, "This OpenRAC does not show the levels' files to mods: it needs an update.");
+        return;
+    }
+    const std::vector<int>& levels = campaign_levels();
+    if (planet_ == 0) planet_ = levels[0];
+    constexpr float filter_w = 190;
+    const bool areas = tab_ == Tab::Areas;
+    if (draw_filter(inside, line, filter_w, level_name(planet_), areas ? "The planet that the areas are of." : "Whose buildings, rocks and plants there are to choose from.")) {
+        std::vector<std::string> names;
+        int now = 0;
+        for (const int level : levels) {
+            if (level == planet_) now = static_cast<int>(names.size());
+            names.push_back(level_name(level));
+        }
+        open_popup(inside, line - 284, filter_w, std::move(names), now, [this](int i) {
+            planet_ = campaign_levels()[static_cast<std::size_t>(i)];
+            tiles_first_ = 0;
+        });
+    }
+    // The next planet and the one before, without the list.
+    if (const int by = stepper("", "Planet", inside + filter_w + 6, line, 0, 84, "The planet before, and the next. The wheel works as well.")) {
+        const int count = static_cast<int>(levels.size()), at = static_cast<int>(std::find(levels.begin(), levels.end(), planet_) - levels.begin());
+        planet_ = levels[static_cast<std::size_t>(((at + by) % count + count) % count)];
+        tiles_first_ = 0;
+    }
+    if (!areas && draw_filter(inside + filter_w + 96, line, 120, kSizes[sizes_], "Only those of a size: a floor is four wide.")) {
+        open_popup(inside + filter_w + 96, line - 110, 120, {std::begin(kSizes), std::end(kSizes)}, sizes_, [this](int i) {
+            sizes_ = i;
+            tiles_first_ = 0;
+        });
+    }
+    std::vector<const SceneryItem*> list;
+    for (const SceneryItem& item : scenery->like(planet_, areas ? ScenerySort::Area : ScenerySort::Structure)) {
+        const float big = std::max({item.size[0], item.size[1], item.size[2]});
+        if (areas || sizes_ == 0 || (sizes_ == 1 && big >= kLarge) || (sizes_ == 2 && big < kLarge && big >= kSmallest) || (sizes_ == 3 && big < kSmallest)) list.push_back(&item);
+    }
+    const std::string count_text = replacing_ ? "Choose what goes in its place" : std::to_string(list.size()) + " here";
+    canvas_.text(inside + wide - width_of(count_text, 12), line + 5, 12, replacing_ ? kStrongOver : kOff, count_text);
+
+    constexpr float tile_w = 84, tile_h = 54;
+    constexpr int visible = 2;
+    const int across = std::max(1, static_cast<int>((wide + kTileGap) / (tile_w + kTileGap))), count = static_cast<int>(list.size()), lines = (count + across - 1) / across;
+    const float top = line + 28;
+    if (here) tiles_first_ -= static_cast<int>(std::lround(std::exchange(hands_.wheel, 0.0f)));
+    scroll_bar(x + w - 9, top, y + h - 5 - top, lines, visible, tiles_first_, Doing::TilesBar);
+    if (list.empty()) canvas_.text(inside, top + 6, kSmall, kDim, "None of that size here: another size, or another planet.");
+    const Piece& hand = builder().hand().piece;
+    for (int i = tiles_first_ * across; i < std::min(count, (tiles_first_ + visible) * across); ++i) {
+        const SceneryItem& item = *list[static_cast<std::size_t>(i)];
+        const float tx = inside + static_cast<float>(i % across) * (tile_w + kTileGap), ty = top + static_cast<float>(i / across - tiles_first_) * (tile_h + 3);
+        const bool on = over(tx, ty, tile_w, tile_h) && !popup_.open, now = placing_ && builder().hand().what == Thing::What::Piece && hand.kind == PieceKind::Scenery && scenery_of(hand) == item.key;
+        canvas_.fill(tx, ty, tile_w, tile_h, on ? kButtonOver : kButton);
+        canvas_.picture(tx + 1, ty + 1, tile_w - 2, tile_h - 2, item.key);
+        canvas_.frame(tx, ty, tile_w, tile_h, now ? kStrongOver : kEdge);
+        if (now) canvas_.frame(tx + 1, ty + 1, tile_w - 2, tile_h - 2, kStrongOver);
+        if (on) {
+            Piece piece;
+            piece.kind = PieceKind::Scenery;
+            piece.sort = item.key.sort;
+            piece.oclass = item.key.number;
+            const auto whole = [](float value) { return value < 10 ? number(value) : std::to_string(std::lround(value)); };
+            if (areas) tip_ = piece_name(piece) + ": " + whole(kAreaSide) + " by " + whole(kAreaSide) + ", with " + std::to_string(item.things) + " buildings and plants. Click, then click in the world; or drag it there.";
+            else tip_ = piece_name(piece) + ": " + whole(item.size[0]) + " wide, " + whole(item.size[1]) + " deep, " + whole(item.size[2]) + " high. Click, then click in the world; or drag it there.";
+        }
+        if (!click(tx, ty, tile_w, tile_h)) continue;
+        const bool replaces = replacing_;
+        take_scenery(item.key);
+        if (replaces) return;
+        doing_ = Doing::Tile;
+        from_x_ = hands_.x;
+        from_y_ = hands_.y;
+        gone_ = 0;
+        return;
+    }
+}
+
+// The place of the area beside one, as the planet has them, put together with that one's.
+void Studio::add_beside(const Piece& area, int right, int ahead, std::vector<Thing>& to) const {
+    const auto next = editor_.scenery()->beside(scenery_of(area), right, ahead);
+    if (!next) return;
+    Thing thing;
+    thing.piece = area;
+    thing.piece.oclass = next->key.number;
+    const float turn = area.spot.turn * kPi / 180.0f, c = std::cos(turn) * area.scale, s = std::sin(turn) * area.scale;
+    const float by[3] = {next->from.x * c - next->from.y * s, next->from.x * s + next->from.y * c, next->from.z * area.scale};
+    for (int i = 0; i < 3; ++i) {
+        // To the hundredth, as the file has it.
+        thing.piece.spot.at[i] = std::round((area.spot.at[i] + by[i]) * 100) / 100;
+        if (thing.piece.spot.at[i] < (i == 2 ? thing.lowest() : kCourseLeast[i]) || thing.piece.spot.at[i] > kCourseMost[i]) return;
+    }
+    to.push_back(std::move(thing));
+}
+
+bool Studio::has_beside(const Piece& area, int right, int ahead) const {
+    std::vector<Thing> there;
+    add_beside(area, right, ahead, there);
+    if (there.empty()) return false;
+    const Piece& wanted = there[0].piece;
+    const std::vector<Piece>& pieces = editor_.challenge().course->pieces;
+    return std::any_of(pieces.begin(), pieces.end(), [&wanted](const Piece& each) {
+        return each.kind == PieceKind::Scenery && scenery_of(each) == scenery_of(wanted) && length(at_spot(each.spot) - at_spot(wanted.spot)) < 1.0f;
+    });
+}
+
+// The areas round one, on the planet it is of: a click puts one there, where it belongs.
+void Studio::draw_around(float x, float y, float w, const Piece& area) {
+    canvas_.text(x, y + 3, kSmall, kDim, std::string("What is round it on ") + level_name(area.level));
+    const float tile_w = (w - 8) / 3, tile_h = tile_w * 0.64f;
+    y += 24;
+    std::vector<Thing> all, one;
+    for (int i = 0; i < 9; ++i) {
+        const int right = i % 3 - 1, ahead = 1 - i / 3;
+        const float tx = x + static_cast<float>(i % 3) * (tile_w + 4), ty = y + static_cast<float>(i / 3) * (tile_h + 4);
+        const auto next = editor_.scenery()->beside(scenery_of(area), right, ahead);
+        canvas_.fill(tx, ty, tile_w, tile_h, kField);
+        if (!next) continue;
+        const bool here = i == 4 || has_beside(area, right, ahead), on = !here && over(tx, ty, tile_w, tile_h) && !popup_.open && doing_ == Doing::Nothing;
+        canvas_.fill(tx, ty, tile_w, tile_h, on ? kButtonOver : kButton);
+        canvas_.picture(tx + 1, ty + 1, tile_w - 2, tile_h - 2, next->key);
+        canvas_.frame(tx, ty, tile_w, tile_h, i == 4 ? kStrongOver : here ? kStrong : kEdge);
+        if (here) continue;
+        const std::size_t before = all.size();
+        add_beside(area, right, ahead, all);
+        if (all.size() == before) {
+            if (on) tip_ = "There it would be past the canyon's walls.";
+            continue;
+        }
+        if (on) tip_ = "Click: this area goes beside it, as on the planet.";
+        if (click(tx, ty, tile_w, tile_h)) one = {all.back()};
+    }
+    y += 3 * (tile_h + 4) + 2;
+    if (!all.empty() && button("All of them", x, y, w, true, "The areas all round it at once.")) one = all;
+    if (one.empty()) return;
+    const std::vector<Which> chosen = builder().chosen();
+    if (builder().put_down(one)) say(one.size() == 1 ? "Put beside it." : std::to_string(one.size()) + " areas put round it.");
+    // It stays chosen, for the next one.
+    builder().choose(chosen);
+}
+
+void Studio::take_scenery(const SceneryKey& key) {
+    if (replacing_) {
+        replacing_ = false;
+        if (placing_) {
+            editor_.about(Which{});
+            editor_.replace(key);
+            return;
+        }
+        const std::vector<Which> chosen = builder().chosen();
+        for (const Which& each : chosen) {
+            editor_.about(each);
+            editor_.replace(key);
+        }
+        builder().done();
+        return;
+    }
+    if (builder().carrying()) builder().let_go();
+    editor_.take(key);
+    put_in_hand();
+    step_back();
+}
+
 void Studio::draw_things() {
     const float x = kListWide, w = hands_.width - kListWide - kWaysWide, y = kScreenHigh - kFoot - kThings, h = kThings;
     panel(x, y, w, h, "");
     canvas_.fill(x, y, w, kTitle, kHead);
     canvas_.fill(x, y + kTitle - 1, w, 1, kStrong);
     const bool here = over(x, y, w, h) && !popup_.open;
-    const char* names[] = {"Pieces", "Enemies", "Allies", "Objects"};
+    const char* names[] = {"Pieces", "Areas", "Scenery", "Enemies", "Allies", "Objects"};
     float at = x + 4;
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < static_cast<int>(std::size(names)); ++i) {
         const float wide = width_of(names[i], kPlain, true) + 20;
         const bool now = static_cast<int>(tab_) == i, on = over(at, y, wide, kTitle) && !popup_.open;
         if (now) canvas_.fill(at, y + 2, wide, kTitle - 2, kStrong);
@@ -644,34 +861,17 @@ void Studio::draw_things() {
         return;
     }
 
+    if (tab_ == Tab::Scenery || tab_ == Tab::Areas) return draw_scenery(x, y, w, h, here);
     // Any moby: what is looked for, and what there is.
     const float line = y + kTitle + 5, search_w = std::clamp(wide * 0.36f, 120.0f, 260.0f);
-    const bool typed = field_.on == Field::On::Search, on_search = over(inside, line, search_w, 22) && !popup_.open;
-    canvas_.fill(inside, line, search_w, 22, on_search || typed ? kFieldOver : kField);
-    canvas_.frame(inside, line, search_w, 22, typed ? kStrong : kEdge);
-    canvas_.line(inside + 13, line + 13, inside + 17, line + 17, 2, kDim);
-    for (int i = 0; i < 8; ++i) {
-        const float a = static_cast<float>(i) * 0.7853982f, b = a + 0.7853982f;
-        canvas_.line(inside + 10 + 4 * std::cos(a), line + 10 + 4 * std::sin(a), inside + 10 + 4 * std::cos(b), line + 10 + 4 * std::sin(b), 1.5f, kDim);
-    }
+    draw_search(inside, line, search_w, "Search every moby (Ctrl+F)", "A name, a look, a kind or a class: \"tiger\", \"ranger turret\", \"boss\", \"16BD\".");
     const std::string& text = search_.text;
-    canvas_.text(inside + 24, line + 4, kSmall, text.empty() ? kOff : kBright, text.empty() && !typed ? "Search every moby (Ctrl+F)" : fit(text, kSmall, search_w - 34));
-    if (typed && idle_ / 24 % 2 == 0) canvas_.fill(inside + 25 + width_of(text, kSmall), line + 4, 1.5f, 14, kBright);
-    if (on_search) tip_ = "A name, a look, a kind or a class: \"tiger\", \"ranger turret\", \"boss\", \"16BD\".";
-    if (typed && hands_.left_down && !on_search) field_ = {};
-    if (click(inside, line, search_w, 22)) field_ = {Field::On::Search, "", text, 24, false, false};
     float fx = inside + search_w + 10;
     const float filter_w = std::min(150.0f, (inside + wide - fx) / 2 - 6);
     const auto filter = [&](const std::string& value, const std::string& tip) {
         const float bx = fx;
-        const bool on = over(bx, line, filter_w, 22) && !popup_.open;
-        canvas_.fill(bx, line, filter_w, 22, on ? kButtonOver : kButton);
-        canvas_.frame(bx, line, filter_w, 22, kEdge);
-        canvas_.text(bx + 7, line + 4, kSmall, kText, fit(value, kSmall, filter_w - 24));
-        canvas_.quad(bx + filter_w - 14, line + 9, bx + filter_w - 6, line + 9, bx + filter_w - 10, line + 14, bx + filter_w - 10, line + 14, kDim);
-        if (on) tip_ = tip;
         fx += filter_w + 6;
-        return click(bx, line, filter_w, 22);
+        return draw_filter(bx, line, filter_w, value, tip);
     };
     const bool objects = tab_ == Tab::Objects;
     const int show = objects ? std::max(1, search_.show) : search_.show;

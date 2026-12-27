@@ -24,6 +24,8 @@ const PieceInfo kPieces[] = {
     {"nanotech crate", "Nanotech crate", "Health.", 0x1F5, kArenaLevel, {1, 1, 1}, 0.0f, 0, false},
     {"metal crate", "Metal crate", "Does not break by hand.", 0x1F6, 19, {1, 1, 1}, 0.0f, 0, false},
     {"explosive crate", "Explosive crate", "Counts down, and goes off.", 0x1F9, 4, {1, 1, 1}, 0.0f, 0, false},
+    // A tile nobody sees has its place.
+    {"scenery", "Scenery", "A building, a rock, a plant or a whole area of any planet.", 0x197F, kArenaLevel, {4, 4, 4}, 0.0f, 0, true},
 };
 static_assert(std::size(kPieces) == static_cast<std::size_t>(PieceKind::Count));
 
@@ -37,7 +39,10 @@ int piece_class(const Piece& piece) { return piece.kind == PieceKind::Object ? p
 
 int piece_level(const Piece& piece) { return piece.kind == PieceKind::Object ? piece.level : piece_info(piece.kind).level; }
 
-std::string piece_name(const Piece& piece) { return piece.kind == PieceKind::Object ? class_name(piece.oclass) : piece_info(piece.kind).name; }
+std::string piece_name(const Piece& piece) {
+    if (piece.kind == PieceKind::Scenery) return (piece.sort == ScenerySort::Structure ? "Structure " : piece.sort == ScenerySort::Detail ? "Detail " : "Area ") + std::to_string(piece.oclass);
+    return piece.kind == PieceKind::Object ? class_name(piece.oclass) : piece_info(piece.kind).name;
+}
 
 Piece mark_of(const Spot& spot, bool finish) {
     Piece mark;

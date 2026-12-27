@@ -45,6 +45,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "camera_override.h"
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -552,6 +553,8 @@ static openrac_game_play play = {
     .bolts = bolts,
     .hero_moby = hero_moby,
     .mod_blocks = 1,
+    .camera_set = rac3_camera_set,
+    .camera_view = rac3_camera_view,
 };
 
 /* The mods' play table, from entry.c's constructor and again from crt0: the mods load before crt0

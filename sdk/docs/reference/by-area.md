@@ -280,8 +280,8 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | Member | Since | Status | rac1 | rac2 | rac3 |
 |---|---|---|---|---|---|
 | `camera_position` | 1.9 | stable | yes | yes | no |
-| `camera_view` | 1.12 | stable | yes | no | no |
-| `camera_set` | 1.12 | stable | yes | part | part |
+| `camera_view` | 1.12 | stable | yes | no | yes |
+| `camera_set` | 1.12 | stable | yes | part | yes |
 | `on_camera_script` | 1.14 | stable | yes | no | no |
 | `camera_script_play` | 1.14 | stable | yes | no | no |
 | `camera_script_view` | 1.14 | stable | yes | no | no |

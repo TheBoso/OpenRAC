@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "catalogue.hpp"
+#include "exact.hpp"
 
 namespace annihilation {
 namespace {
@@ -944,6 +945,7 @@ std::string Editor::title() {
 }
 
 View Editor::view() {
+    const Exact exact;
     View view;
     if (!open_ || stack_.empty()) return view;
     std::vector<Row> list = rows();

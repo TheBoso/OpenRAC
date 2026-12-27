@@ -5,6 +5,7 @@
 #include <initializer_list>
 
 #include "catalogue.hpp"
+#include "exact.hpp"
 #include "json.hpp"
 
 namespace annihilation {
@@ -460,6 +461,7 @@ Group group(int oclass, int count, int delay = 0) {
 }  // namespace
 
 Challenge parse_challenge(std::string_view text) {
+    const Exact exact;
     if (text.size() > kChallengeBytes) fail("", "too long to be a challenge");
     json::Value document;
     try {
@@ -499,6 +501,7 @@ Challenge parse_challenge(std::string_view text) {
 }
 
 std::string format_challenge(const Challenge& challenge) {
+    const Exact exact;
     const Rules& rules = challenge.rules;
     json::Value rounds = json::Value::array();
     for (const Round& round : challenge.rounds) {

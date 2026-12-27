@@ -1,6 +1,7 @@
 // The challenge model: its JSON read, written and refused, its limits, and the catalogue behind it.
 #include "challenge.hpp"
 
+#include <cfenv>
 #include <chrono>
 #include <set>
 
@@ -335,9 +336,25 @@ void the_courses() {
     CHECK(!complaint(course_file("\"pieces\": [" + many + "]")).empty());
 }
 
+// The game rounds towards 0; its files do not show it.
+void numbers_as_written() {
+    Challenge challenge = new_course_challenge();
+    challenge.course->pieces[0].spot.at[1] = 7.98f;
+    challenge.course->pieces[1].spot.at[1] = 244.3f;
+    std::fesetround(FE_TOWARDZERO);
+    const std::string text = format_challenge(challenge);
+    const Challenge back = parse_challenge(text);
+    CHECK(std::fegetround() == FE_TOWARDZERO);
+    std::fesetround(FE_TONEAREST);
+    CHECK(mentions(text, "[0, 7.98, 0]"));
+    CHECK(mentions(text, "[0, 244.3, 0]"));
+    CHECK(back.course->pieces == challenge.course->pieces);
+}
+
 }  // namespace
 
 int main() {
+    numbers_as_written();
     the_catalogue();
     hostile_files();
     written_and_read_back();

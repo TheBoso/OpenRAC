@@ -24,7 +24,11 @@ Value::~Value() = default;
 Value::Value(double d) : type_(Type::Number), number_(d) {
     if (std::isfinite(d) && std::floor(d) == d && std::fabs(d) < 9.2e18) int_ = static_cast<std::int64_t>(d);
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%.17g", d);
+    // As few digits as say it.
+    for (int digits = 6; digits <= 17; ++digits) {
+        std::snprintf(buf, sizeof buf, "%.*g", digits, d);
+        if (std::strtod(buf, nullptr) == d) break;
+    }
     text_ = buf;
 }
 

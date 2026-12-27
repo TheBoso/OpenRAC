@@ -6,6 +6,7 @@
 
 #include "arena_memory.hpp"
 #include "camera.hpp"
+#include "exact.hpp"
 #include "track.hpp"
 
 namespace annihilation {
@@ -156,6 +157,7 @@ float Workshop::clear(const float (&from)[3], const float (&eye)[3]) const {
 
 std::string Workshop::hint(const Builder& builder) const {
     if (note_ticks_ > 0) return note_;
+    const Exact exact;
     const Spot& cursor = builder.cursor();
     char at[48];
     std::snprintf(at, sizeof at, " at %g, %g, %g", static_cast<double>(cursor.at[0]), static_cast<double>(cursor.at[1]), static_cast<double>(cursor.at[2]));

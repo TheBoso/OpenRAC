@@ -30,7 +30,9 @@
  * sprites of the particle types the loaded level lacks, are copied to the port's memory as they are
  * drawn (foreign_textures.h).
  *
- * Sounds: a class's own are in its level's sound bank, which is not loaded; they are silent. */
+ * Its sounds: its level's sound bank is loaded beside the loaded level's, and the class's sounds are
+ * numbered in it as its level's loader does. The level's own list of sounds, which its code plays by
+ * number, is in place of the loaded level's while that code runs. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,6 +42,7 @@
 #include "openrac/foreign.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "openrac/sound_engine.h"
 #include "pal60_data.h"
 #include "rac3_version.h"
 
@@ -235,7 +238,11 @@ enum {
 };
 
 #define SOUND_ROW 0x20u
-#define SOUND_NUMBER 0x1Au /* in a row: the sound's number in the level's bank, -1 none */
+#define SOUND_NUMBER 0x1Au /* in a row: the sound's number in its bank, -1 none */
+#define SOUND_BANK 0x1Cu   /* the bank: a place in SOUND_BANKS */
+/* The banks loaded (their handles, 0 or -1 for none): the level's, then its chunks'. */
+#define SOUND_BANKS 0x001A3140u
+#define BANKS_OF_LEVEL 4u
 
 /* A placed moby's words in the gameplay file (seen in game code: func_L01_00428098). */
 enum {
@@ -271,6 +278,10 @@ enum {
 /* The sprites each particle type uses: {types, sprites, -, -}, by type the place of its list from
  * the block's start (0 for none), then the lists, a byte a sprite. */
 #define INDEX_PARTICLE_TYPES 0x6Cu
+/* Its sounds: spans of the block it names, each {offset, count} (s16). First the level's own rows,
+ * then their numbers in the bank, then a span for each row of the class table: which bank (-1 the
+ * level's, else a chunk's), and the numbers. A number is four bytes, the first two of use. */
+#define INDEX_SOUNDS 0x70u
 
 /* The engine's tables, at Veldin's addresses (OPENRAC_LDATA). */
 #define L1_TEXTURE_UPLOADS 0x001E7880u   /* the effect textures sent this frame */
@@ -352,6 +363,8 @@ enum {
 #define L1_PATH_COUNT 0x001E0134u
 #define L1_PATHS 0x0021F6C0u
 #define L1_ZONES 0x001DFC4Cu
+#define L1_SOUND_COUNT 0x001DFB68u /* the level's own sounds, and their rows (level_sound_play) */
+#define L1_SOUND_ROWS 0x001DFB6Cu
 #define GROUPS 272u
 #define PATHS 254u
 #define DEATHS 64u
@@ -488,6 +501,14 @@ static struct {
 } s_sprites[SPRITES_MAX];
 static int s_sprite_count;
 static uint64_t s_sprites_from;
+/* The sound banks of the levels imported from: the handles, BANKS_OF_LEVEL words a level, 0 for one
+ * not asked for yet and -1 for none. The game finds one as it finds its own (SOUND_BANK). */
+static gaddr s_banks;
+/* And each level's own sounds, 0 for a level not imported from. */
+static struct {
+    gaddr rows;
+    uint32_t count;
+} s_sounds[LEVELS];
 static uint64_t s_entered_before; /* the levels whose program this one has entered */
 /* The level whose code runs now, -1 for the loaded one's own, and the mobys made meanwhile. */
 static int s_running = -1;
@@ -555,6 +576,17 @@ static uint32_t word_of(const uint8_t* bytes, size_t size, size_t at) {
     /* A word past the end reads as 0. */
     if (size >= 4 && at <= size - 4) {
         memcpy(&value, bytes + at, 4);
+    }
+
+    return value;
+}
+
+/* Returns the signed half word at `at` of `bytes`, 0 past its end. */
+static int half_of(const uint8_t* bytes, size_t size, size_t at) {
+    int16_t value = 0;
+
+    if (size >= 2 && at <= size - 2) {
+        memcpy(&value, bytes + at, 2);
     }
 
     return value;
@@ -992,6 +1024,14 @@ static void set_middle(int level) {
             memcpy(&value, &a->zones[0].bounds[axis], sizeof value);
             openrac_guest_foreign_set(k_middles[i].at + axis * 4u, value);
         }
+    }
+}
+
+/* In level `level`'s program just entered: its own sounds in place of the loaded level's. */
+static void set_sounds(int level) {
+    if (s_sounds[level].rows != 0) {
+        openrac_guest_foreign_set(OPENRAC_LDATA(1, L1_SOUND_ROWS), s_sounds[level].rows);
+        openrac_guest_foreign_set(OPENRAC_LDATA(1, L1_SOUND_COUNT), s_sounds[level].count);
     }
 }
 
@@ -1587,6 +1627,7 @@ static int run_foreign(int level, const Call* calls, int count) {
 
     set_places(first);
     set_middle(level);
+    set_sounds(level);
     enter_interfaces(level);
     relink_poses();
     uint32_t draws[DRAW_LISTS];
@@ -1674,6 +1715,99 @@ static void run_later(int k, gaddr argument) {
     run_foreign(s_later[k].level, calls, s_running < 0 ? gather_draws(k, argument, calls) : 1);
 }
 
+/* ---- Its sounds ---- */
+
+/* openrac_game_level_part's `take` for a sound bank: loads it, its handle to `user`. */
+static void load_bank(void* user, const uint8_t* bytes, size_t size) {
+    *(uint32_t*)user = openrac_sound_load_bank(bytes, size);
+}
+
+/* Returns level `level`'s bank `bank` (0 its own, 1 to 3 its chunks') as a sound's row names it: its
+ * place in SOUND_BANKS, though it is past the game's own. Loads it the first time. */
+static int32_t bank_place(int level, uint32_t bank) {
+    if (s_banks == 0) {
+        s_banks = openrac_guest_static(LEVELS * BANKS_OF_LEVEL * 4u);
+    }
+
+    const gaddr at = s_banks + ((uint32_t)level * BANKS_OF_LEVEL + bank) * 4u;
+
+    if (GREF(uint32_t, at) == 0) {
+        uint32_t handle = 0;
+
+        openrac_game_level_part(
+            level, OPENRAC_LEVEL_PART_SOUND_BANK + (int)bank, load_bank, &handle
+        );
+        GREF(uint32_t, at) = handle != 0 ? handle : 0xFFFFFFFFu;
+    }
+
+    return ((int32_t)at - (int32_t)SOUND_BANKS) / 4;
+}
+
+/* Unloads the banks of the levels imported from. */
+static void unload_banks(void) {
+    for (uint32_t k = 0; s_banks != 0 && k < LEVELS * BANKS_OF_LEVEL; ++k) {
+        const uint32_t handle = GREF(uint32_t, s_banks + k * 4u);
+
+        if (handle != 0 && handle != 0xFFFFFFFFu) {
+            openrac_sound_unload_bank(handle);
+        }
+
+        GREF(uint32_t, s_banks + k * 4u) = 0;
+    }
+}
+
+/* Copies the sounds level `level`'s code plays by number, as its loader does (level_load_core). */
+static void import_sounds(int level, const LevelClasses* l) {
+    const uint32_t block = word_of(l->index, l->index_size, INDEX_SOUNDS);
+    const int rows = half_of(l->index, l->index_size, block);
+    const int count = half_of(l->index, l->index_size, block + 2u);
+    const int numbers = half_of(l->index, l->index_size, block + 4u);
+    const int numbered = half_of(l->index, l->index_size, block + 6u);
+    const uint32_t size = count > 0 ? (uint32_t)count * SOUND_ROW : 0;
+
+    /* Copied already, none, or no room. */
+    if (s_sounds[level].rows != 0 || block == 0 || size == 0 || block + rows + size > l->index_size
+        || size > BLOBS + BLOBS_SIZE - s_blobs_end) {
+        return;
+    }
+
+    const gaddr at = s_blobs_end;
+
+    memcpy(G(at), l->index + block + rows, size);
+    s_blobs_end = (at + size + 63u) & ~63u;
+    s_sounds[level].rows = at;
+    s_sounds[level].count = (uint32_t)count;
+
+    for (uint32_t row = at; row < at + size; row += SOUND_ROW) {
+        const int k = GREF(int16_t, row + SOUND_NUMBER);
+
+        GREF(int16_t, row + SOUND_NUMBER) =
+            k >= 0 && k < numbered
+                ? (int16_t)half_of(l->index, l->index_size, block + numbers + (uint32_t)k * 4u)
+                : -1;
+        GREF(int32_t, row + SOUND_BANK) = bank_place(level, 0);
+    }
+}
+
+/* Numbers the sounds of the class of row `row` of level `level`'s table, its data at `data`. */
+static void number_sounds(int level, const LevelClasses* l, int row, gaddr data) {
+    const uint32_t block = word_of(l->index, l->index_size, INDEX_SOUNDS);
+    const int span = half_of(l->index, l->index_size, block + 8u + (uint32_t)row * 4u);
+    const uint32_t bank = word_of(l->index, l->index_size, block + span) + 1u;
+    const gaddr sounds = GREF(uint32_t, data + CLASS_SOUND_TABLE);
+    const uint32_t count = sounds != 0 ? GREF(uint8_t, data + CLASS_SOUNDS) : 0;
+    const int known = block != 0 && bank < BANKS_OF_LEVEL;
+
+    for (uint32_t k = 0; k < count; ++k) {
+        const gaddr at = sounds + k * SOUND_ROW;
+
+        /* A class whose bank cannot be told is silent. */
+        GREF(int16_t, at + SOUND_NUMBER) =
+            known ? (int16_t)half_of(l->index, l->index_size, block + span + 4u + k * 4u) : -1;
+        GREF(int32_t, at + SOUND_BANK) = known ? bank_place(level, bank) : 0;
+    }
+}
+
 /* ---- The classes ---- */
 
 /* Forgets what was imported into the program before the one loaded. */
@@ -1694,6 +1828,8 @@ static void forget_old_program(void) {
     memset(s_settings_moby, 0, sizeof s_settings_moby);
     memset(s_moby_level, 0, sizeof s_moby_level);
     memset(s_effects, 0, sizeof s_effects);
+    memset(s_sounds, 0, sizeof s_sounds);
+    unload_banks();
     s_sprite_count = 0;
     s_sprites_from = 0;
     openrac_guest_forget_foreign();
@@ -1837,15 +1973,10 @@ static int register_class(Foreign* f, const LevelClasses* l, int row) {
          OPENRAC_LDATA(1, f->modelless ? L1_MODELLESS_INTERFACES : L1_CLASS_INTERFACES) + f->slot) =
         s_running >= 0 ? f->interface : s_plain_interface;
 
-    /* Its textures are not in the GS memory and its sounds in no bank loaded. */
+    /* Its textures are not in the GS memory, and its sounds are in its level's bank. */
     if (!f->modelless) {
         GREF(uint32_t, OPENRAC_LDATA(1, L1_TEXTURE_PLACES) + f->slot * 4u) = 0xFFFC0000u;
-        const gaddr sounds = GREF(uint32_t, at + CLASS_SOUND_TABLE);
-
-        /* Each of its sounds. */
-        for (uint32_t k = 0; sounds != 0 && k < GREF(uint8_t, at + CLASS_SOUNDS); ++k) {
-            GREF(int16_t, sounds + k * SOUND_ROW + SOUND_NUMBER) = -1;
-        }
+        number_sounds(f->level, l, row, at);
     }
 
     return 1;
@@ -2043,6 +2174,7 @@ static Foreign* import_class(int oclass, int level) {
     }
 
     import_sprites(level, l);
+    import_sounds(level, l);
 
     Foreign f = {.oclass = oclass, .level = level, .settings = -1};
     const int row = class_row(l, oclass);

@@ -287,10 +287,27 @@ bool rac3_level_part(int level, int part, std::vector<std::uint8_t>* bytes) {
 
         const auto file = static_cast<std::uint64_t>(rac3_word(disc->toc, *header + 4));
 
-        // The gameplay file has its own sectors, named by the header.
+        std::size_t range = 0;
+
+        // The gameplay file and the sound banks have their own sectors, named by the header
+        // (docs/engine/formats/LATER_GAMES.md).
         if (part == OPENRAC_LEVEL_PART_GAMEPLAY) {
-            const auto sector = static_cast<std::uint64_t>(rac3_word(disc->toc, *header + 0x20));
-            const std::int32_t sectors = rac3_word(disc->toc, *header + 0x24);
+            range = 0x20;
+        } else if (part == OPENRAC_LEVEL_PART_SOUND_BANK) {
+            range = 0x18;
+        } else if (part > OPENRAC_LEVEL_PART_SOUND_BANK
+                   && part < OPENRAC_LEVEL_PART_SOUND_BANKS_END) {
+            range = 0x48 + static_cast<std::size_t>(part - OPENRAC_LEVEL_PART_SOUND_BANK - 1) * 8;
+        }
+
+        if (range != 0) {
+            const auto sector = static_cast<std::uint64_t>(rac3_word(disc->toc, *header + range));
+            const std::int32_t sectors = rac3_word(disc->toc, *header + range + 4);
+
+            // A level with fewer chunks names none.
+            if (sector == 0 || sectors <= 0) {
+                return false;
+            }
 
             return rac3_read_part(
                 *disc,

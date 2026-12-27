@@ -63,8 +63,9 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size);
 void openrac_game_clear_level_programs(void);
 
 /* A part of a level as the player's disc has it (program/levels.cpp), decompressed: its program,
- * its core index and core data (its classes' data, by the index's tables) and its gameplay file
- * (its placed mobys and their settings). openrac_game_level_part hands the bytes to `take`, for the
+ * its core index and core data (its classes' data, by the index's tables), its gameplay file (its
+ * placed mobys and their settings), and its sound bank and those of its three chunks (as
+ * openrac_sound_load_bank takes them). openrac_game_level_part hands the bytes to `take`, for the
  * call only, and returns 1, or 0 when the disc has no such part (Up Your Arsenal's disc only). Read
  * from the disc at each call: a core data is some 20 MB. */
 enum {
@@ -72,6 +73,8 @@ enum {
     OPENRAC_LEVEL_PART_CORE_INDEX = 1,
     OPENRAC_LEVEL_PART_CORE_DATA = 2,
     OPENRAC_LEVEL_PART_GAMEPLAY = 3,
+    OPENRAC_LEVEL_PART_SOUND_BANK = 4, /* and 5, 6, 7: its chunks' */
+    OPENRAC_LEVEL_PART_SOUND_BANKS_END = 8,
 };
 int openrac_game_level_part(
     int level,

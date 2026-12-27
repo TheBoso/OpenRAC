@@ -28,6 +28,8 @@ public:
     void show_hand(const Piece* piece);
     // One of those shown stands out, and goes its way if it has one: -1 for none.
     void point_at(int index);
+    // The ball one of those shown is in, as the game has it. False when it has none.
+    bool ball(int index, float (&middle)[3], float& radius) const;
     // The hero has been at this checkpoint: its mark goes.
     void reached(int checkpoint);
     // Before each of the game's frames in play.
@@ -56,6 +58,7 @@ private:
 
     openrac::gaddr moby(int slot) const;
     bool gone(const Made& made) const;
+    const Made* made_of(int index) const;
     // Makes one, at the end of those made. `still`: while the course is built.
     bool make(const Piece& piece, bool still = false);
     // A round floor has nothing to stand on in its middle: a tile nobody sees fills it.

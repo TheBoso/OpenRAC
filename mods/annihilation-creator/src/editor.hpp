@@ -89,6 +89,34 @@ public:
     bool building() const { return building_; }
     Builder& builder() { return builder_; }
     const Challenge& challenge() const { return challenge_; }
+    // A line of a page: what it says and what the buttons do on it.
+    struct Row {
+        std::string label;
+        std::string value;
+        bool enabled = true;
+        std::string note;
+        std::function<void()> choose;
+        std::function<void(int)> step;
+        std::function<void()> remove;
+        std::function<void(int)> move;   // moves the row up or down its list
+        bool friendly = false;           // of the hero's side
+        // For the keyboard, beside the course (studio.hpp): a number that can be typed and what it is now, or
+        // words; and whether choosing it is choosing a moby.
+        std::function<void(float)> write = {};
+        std::string number = {};
+        std::string* text = nullptr;
+        int most = 0;
+        bool picks = false;
+    };
+    // The lines about one thing of the course, about what is in hand for none, or about the course itself.
+    // They hold until the next call; after what one of them does, did().
+    std::vector<Row> about(const Which& which);
+    std::vector<Row> about_course();
+    void did();
+    // One that was found: in hand, or in the place of what about() was asked for.
+    void take(Search::For what, const Found& found);
+    void replace(const Found& found);
+    bool save_now() { return !unsaved() || save(); }
     // The canyon is left, however that came: the course is saved, and the page is the challenge's again.
     void stop_building();
 
@@ -101,18 +129,6 @@ private:
     struct Place {
         Page page;
         int cursor = 0;
-    };
-
-    struct Row {
-        std::string label;
-        std::string value;
-        bool enabled = true;
-        std::string note;
-        std::function<void()> choose;
-        std::function<void(int)> step;
-        std::function<void()> remove;
-        std::function<void(int)> move;   // moves the row up or down its list
-        bool friendly = false;           // of the hero's side
     };
 
     bool is_on(Page page) const { return open_ && !stack_.empty() && stack_.back().page == page; }
@@ -149,6 +165,8 @@ private:
     // ---- a course (editor_course.cpp)
     void show_thing(const Which& which);
     void put_in(Thing thing);
+    void begin_thing(const Which& which, Thing thing);
+    static Thing somebody(bool ally);
     void commit_thing();
     void picked();
     bool unsaved() const { return changed_ || (challenge_.course && builder_.changes() != saved_); }
@@ -182,6 +200,7 @@ private:
     unsigned saved_ = 0;
     bool building_ = false;
     bool on_thing_ = false;
+    bool beside_ = false;       // its lines are for about(), not for a page
     bool new_thing_ = false;    // it goes to the cursor once it is chosen
     Which which_;
     Thing thing_;

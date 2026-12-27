@@ -15,8 +15,12 @@
 #include "library.hpp"
 #include "menu.hpp"
 #include "originals.hpp"
+#include "painter.hpp"
 #include "records.hpp"
 #include "screen.hpp"
+#include "studio.hpp"
+#include "studio_look.hpp"
+#include "track.hpp"
 
 namespace {
 
@@ -37,7 +41,9 @@ const PadKey kPadKeys[] = {
 };
 constexpr int kRepeatAfter = 20, kRepeatEach = 4;  // reports
 constexpr int kNoticeTicks = 5 * 60;
+constexpr int kPadAfter = 10;   // ticks without the keyboard and mouse, for a button to be the pad's
 constexpr int kClicked = 4;
+constexpr int kPauses = 4, kPlainPlay = 30;
 
 // HID usages (openrac/keys.h).
 constexpr int kKeyA = 0x04, kKeyOne = 0x1E, kKeyEnter = 0x28, kKeyEscape = 0x29, kKeyBackspace = 0x2A,
@@ -51,6 +57,8 @@ struct State {
     std::unique_ptr<annihilation::Arena> arena;
     std::unique_ptr<annihilation::Menu> menu;
     std::unique_ptr<annihilation::Screen> screen;
+    std::unique_ptr<annihilation::Painter> painter;
+    std::unique_ptr<annihilation::Studio> studio;
     annihilation::Records records;
     std::uint32_t open_button = 0;
     int open_key = 0;
@@ -72,6 +80,16 @@ struct State {
     bool may_type = false;       // the keys were up since typing began: the one that began it is not a letter
     bool was_open = false;       // the editor, at the last frame
     int clicked = 0;             // ticks for which a button is the mouse's, to the game
+
+    // While a course is built: who has it, and the mouse, which the game holds for itself in play.
+    bool desk = true;            // the keyboard and mouse, not the pad
+    int quiet = 0;               // ticks since one of them did anything
+    bool panels = false;         // the studio has something to show
+    int pauses = 0;              // ticks that Start is held for the keyboard
+    int backspace = 0;           // ticks it has been down
+    bool mouse_free = false;     // for us
+    bool mouse_looks = true;     // in play the game has it
+    int plain_play = 0;          // ticks of that
 } state;
 
 bool can_open() {
@@ -92,8 +110,20 @@ void notify(std::string text) {
     state.notice_seen = false;
 }
 
+// The course is there and nothing is over it.
+bool at_course() {
+    return state.arena->building() && !state.editor->is_open() && state.mod->play_status().phase == OPENRAC_PLAY_PLAYING;
+}
+
 void try_course(bool here) {
-    if (state.editor->builder().carrying()) state.editor->builder().say("Put it down first.");
+    annihilation::Builder& builder = state.editor->builder();
+    if (at_course() && state.desk) {
+        builder.let_go();
+        if (here) builder.go(state.studio->here());
+        else if (const std::string wrong = annihilation::problem(state.editor->challenge()); !wrong.empty()) return state.studio->say(wrong);
+        state.editor->save_now();
+    }
+    if (builder.carrying()) builder.say("Put it down first.");
     else state.arena->try_course(state.editor->challenge(), here);
 }
 
@@ -132,8 +162,18 @@ void on_pad(int port, std::uint8_t* report, int size) {
         return;
     }
     // A course is built: the cursor's, but for the button that lets the player try it.
-    if (state.arena->building() && !state.editor->is_open() && state.mod->play_status().phase == OPENRAC_PLAY_PLAYING) {
+    if (at_course()) {
         const std::uint32_t down = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
+        // The keyboard's keys are buttons to the game: only what no key can have done is the pad's.
+        if (state.desk && state.quiet > kPadAfter && (down | stick(report, size))) state.desk = false;
+        if (state.desk) {
+            state.held = down;
+            state.swallow = true;
+            state.arena->workshop().hold(down);
+            clear(report, size);
+            if (state.pauses > 0) report[0] &= static_cast<std::uint8_t>(~OPENRAC_PAD_START);
+            return;
+        }
         if (down & ~state.held & state.open_button) try_course(true);
         state.held = down;
         state.swallow = true;
@@ -201,6 +241,12 @@ void read_keyboard() {
     for (int usage = kKeyA; usage < OPENRAC_KEY_COUNT; ++usage)
         if (input.held(usage) || input.pressed(usage)) state.any_key = true;
     if (state.any_key) state.editor->at_keyboard(true);
+    if (at_course()) {
+        // The studio has the keys but for the one that tries the course.
+        if (state.open_key && input.pressed(state.open_key) && !state.studio->typing())
+            try_course(!(input.held(kKeyLeftShift) || input.held(kKeyRightShift)));
+        return;
+    }
     if (!state.editor->typing()) state.may_type = false;
     else {
         const bool shift = input.held(kKeyLeftShift) || input.held(kKeyRightShift);
@@ -222,6 +268,80 @@ void read_keyboard() {
     if (state.open_key && input.pressed(state.open_key)) toggle();
 }
 
+// ---- the course, by keyboard and mouse -------------------------------------------------------------------
+
+annihilation::Hands read_hands(const openrac::Input& input) {
+    annihilation::Hands hands;
+    hands.width = state.painter->width();
+    // The pointer is given on the 4:3 middle of the picture, the panels are on all of it.
+    const float middle = std::min(hands.width, annihilation::kScreenHigh * 4 / 3);
+    hands.x = hands.width / 2 + (input.pointer_x() - 0.5f) * middle;
+    hands.y = input.pointer_y() * annihilation::kScreenHigh;
+    if (!input.focused() || input.overlay()) return hands;
+    const openrac_input& raw = input.raw();
+    hands.left = (raw.mouse_held & OPENRAC_MOUSE_LEFT) != 0;
+    hands.middle = (raw.mouse_held & OPENRAC_MOUSE_MIDDLE) != 0;
+    hands.right = (raw.mouse_held & OPENRAC_MOUSE_RIGHT) != 0;
+    hands.left_down = (raw.mouse_pressed & OPENRAC_MOUSE_LEFT) != 0;
+    hands.middle_down = (raw.mouse_pressed & OPENRAC_MOUSE_MIDDLE) != 0;
+    hands.right_down = (raw.mouse_pressed & OPENRAC_MOUSE_RIGHT) != 0;
+    hands.dx = raw.mouse_dx;
+    hands.dy = raw.mouse_dy;
+    hands.wheel = raw.wheel_y;
+    hands.keys = raw.keys;
+    const bool shift = input.held(kKeyLeftShift) || input.held(kKeyRightShift);
+    for (int usage = kKeyA; usage <= kKeySlash; ++usage)
+        if (const char c = input.pressed(usage) ? letter(usage, shift) : 0) hands.typed += c;
+    state.backspace = input.held(kKeyBackspace) ? state.backspace + 1 : 0;
+    if (state.backspace > kRepeatAfter && state.backspace % kRepeatEach == 0) hands.typed += '\b';
+    return hands;
+}
+
+// The game has the mouse in play, to look round with; while there is something to point at it is free.
+void share_mouse(const openrac::Input& input) {
+    const bool playing = state.mod->play_status().phase == OPENRAC_PLAY_PLAYING, free = (at_course() && state.desk) || state.editor->is_open();
+    if (free) {
+        state.mod->capture_mouse(at_course() && state.studio->steer().holds_mouse);
+        state.plain_play = 0;
+    } else if (state.mouse_free) {
+        if (playing) state.mod->capture_mouse(state.mouse_looks);
+    } else if (playing && input.focused() && !input.overlay() && ++state.plain_play > kPlainPlay) {
+        state.mouse_looks = input.captured();
+    }
+    state.mouse_free = free;
+}
+
+void build_by_hand() {
+    if (!state.mod->has_input()) return;
+    const auto input = state.mod->input();
+    if (state.pauses > 0) --state.pauses;
+    state.panels = false;
+    if (at_course() && state.painter->works()) {
+        const openrac_input& raw = input.raw();
+        const bool used = state.any_key || raw.mouse_held || raw.mouse_pressed || raw.wheel_y != 0 || std::fabs(raw.mouse_dx) + std::fabs(raw.mouse_dy) > 1;
+        state.quiet = used ? 0 : state.quiet + 1;
+        if (used) state.desk = true;
+        auto& workshop = state.arena->workshop();
+        workshop.at_desk(state.desk);
+        annihilation::Eye eye = workshop.eye();
+        eye.wide = state.painter->wide();
+        eye.high = state.painter->high();
+        if (state.desk) {
+            state.studio->say(state.editor->builder().take_note());
+            state.studio->tick(read_hands(input), eye, state.arena->solids());
+            workshop.steer(state.studio->steer(), state.studio->placing());
+            if (state.studio->take_escape()) state.pauses = kPauses;
+        } else {
+            state.studio->show(state.painter->width(), eye, state.arena->solids());
+        }
+        state.panels = true;
+    } else if (at_course()) {
+        state.desk = false;  // an OpenRAC without pictures for it: the pad's way alone
+        state.arena->workshop().at_desk(false);
+    }
+    share_mouse(input);
+}
+
 // The editor's own pages, with the mouse. In menus OpenRAC gives the game buttons for it too.
 void point_at_page() {
     if (!state.mod->has_input()) return;
@@ -239,6 +359,14 @@ void point_at_page() {
     else if (under.line >= 0) state.editor->click(input.held(kKeyLeftShift) || input.held(kKeyRightShift));
 }
 
+void draw_panels(void*, const openrac_overlay* overlay) {
+    if (!state.panels || !at_course()) return;
+    float origin[3];
+    annihilation::Track::place({}, origin);
+    state.painter->look(overlay, state.arena->workshop().eye(), origin);
+    state.painter->paint(overlay, state.studio->canvas(), origin);
+}
+
 // ---- the frame -----------------------------------------------------------------------------------------
 
 // Near the arena's terminal, waiting, the player hears of the editor.
@@ -254,6 +382,7 @@ void frame() {
         state.editor->close();
     read_keyboard();
     point_at_page();
+    build_by_hand();
     state.arena->tick();
     if (state.editor->building() && !state.arena->builds()) state.editor->stop_building();
     if (const auto result = state.arena->take_result()) {
@@ -331,7 +460,10 @@ void load(openrac::Mod& mod) {
             [] { return annihilation::clipboard_text(); },
             [](const annihilation::Challenge& challenge) {
                 std::string wrong = state.arena->start_building(challenge, state.editor->builder());
-                if (wrong.empty()) state.from_editor = true;
+                if (wrong.empty()) {
+                    state.from_editor = true;
+                    state.studio->begin();
+                }
                 return wrong;
             },
             &try_course,
@@ -339,12 +471,18 @@ void load(openrac::Mod& mod) {
             [] { return annihilation::original_names(*state.mod); },
             [](int index) { return annihilation::original(*state.mod, index); },
         });
+    state.painter = std::make_unique<annihilation::Painter>(mod);
+    state.studio = std::make_unique<annihilation::Studio>(
+        *state.editor, annihilation::StudioHost{[](const std::string& text, float size, bool bold) { return state.painter->measure(text, size, bold); }, &try_course,
+                                                [] { state.arena->stop_building(); }});
     state.menu = std::make_unique<annihilation::Menu>(
         mod, *state.library, [](const annihilation::Challenge& challenge) { return state.records.wins(challenge); });
     state.menu->set_edit_button(state.open_name);
+    state.arena->set_open_name(state.open_name);
     state.records.follow(mod);
     state.screen = std::make_unique<annihilation::Screen>(mod);
     if (!mod.has_guest_block()) throw openrac::Error("this OpenRAC cannot show the editor");
+    mod.on_overlay(&draw_panels);
     mod.on_pad(&on_pad);
     mod.on_tick_boundary([](auto) { frame(); });
     mod.on_frame([] { state.arena->before_drawing(); });

@@ -12,6 +12,7 @@ namespace {
 using namespace level7;
 
 constexpr gaddr kHealth = 0x001A7430, kMostHealth = 0x00142668;  // the hero's, and hero_max_health
+constexpr float kInBall = 0.6f, kInLimbs = 0.2f;  // how much of the ball the game has round it: one that moves has room there for its limbs
 constexpr int kStartClass = 0x1ACF;                              // the arena's floor button, for the start
 
 // Somebody on the course, as they stand there while it is built.
@@ -94,12 +95,35 @@ void Arena::run_building() {
         }
         track_.show(all);
     }
-    // What a press is about stands out; what is in hand is seen where it would go.
-    const bool lifts = builder_->lifts();
-    const auto at = std::find(shown_.begin(), shown_.end(), builder_->under());
+    // What a press of the pad is about stands out; what is in hand is seen where it would go.
+    const auto at = workshop_.desk() ? shown_.end() : std::find(shown_.begin(), shown_.end(), builder_->under());
     track_.point_at(at == shown_.end() ? -1 : static_cast<int>(at - shown_.begin()));
     const Piece hand = shape_of(builder_->hand());
-    track_.show_hand(!lifts && bring(hand) ? &hand : nullptr);
+    track_.show_hand(workshop_.shows_hand(*builder_) && bring(hand) ? &hand : nullptr);
+}
+
+std::vector<Solid> Arena::solids() const {
+    std::vector<Solid> list;
+    if (!building()) return list;
+    float origin[3];
+    Track::place({}, origin);
+    const bool current = built_ == builder_->changes();
+    for (const Which& which : builder_->all()) {
+        const Thing thing = builder_->at(which);
+        Solid solid{which, box_of(thing)};
+        const bool shaped = thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object;
+        const auto at = shaped && current ? std::find(shown_.begin(), shown_.end(), which) : shown_.end();
+        const bool placed = thing.what == Thing::What::Placed, boss = placed && class_kind(thing.placed.group.oclass) == std::string("Boss"), fighter = placed && !boss;
+        float middle[3]{}, radius = 0;
+        if (at != shown_.end() && track_.ball(static_cast<int>(at - shown_.begin()), middle, radius)) {
+            // A block in the ball the game has round it, from where it stands.
+            const float reach = std::max(0.4f, radius * (fighter ? kInLimbs : kInBall)), top = middle[2] - origin[2] + reach, foot = std::max(thing.spot().at[2], top - 2 * reach);
+            solid.box.half = {reach, reach, std::max(0.3f, (top - foot) / 2)};
+            solid.box.middle = {middle[0] - origin[0], middle[1] - origin[1], (top + foot) / 2};
+        }
+        list.push_back(solid);
+    }
+    return list;
 }
 
 void Arena::try_course(const Challenge& challenge, bool from_cursor) {
@@ -152,7 +176,7 @@ void Arena::stop_trying(std::string note) {
     run_ = {};
     run_.on = true;
     built_ = builder_->changes() - 1;
-    workshop_.begin(*builder_);
+    workshop_.begin(*builder_, true);
     if (!note.empty()) builder_->say(std::move(note));
 }
 

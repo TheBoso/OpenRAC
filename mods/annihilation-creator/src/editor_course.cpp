@@ -17,6 +17,13 @@ std::string units(float value) {
     return text;
 }
 
+// As it is typed: "1.5", "8".
+std::string plain_number(float value) {
+    char text[24];
+    std::snprintf(text, sizeof text, "%g", static_cast<double>(value) + 0.0);
+    return text;
+}
+
 std::string seconds(float value) { return units(value) + " s"; }
 
 // "0 right, 12 ahead, 1.5 up"
@@ -41,14 +48,18 @@ void Editor::stop_building() {
     if (unsaved()) save();
 }
 
-void Editor::show_thing(const Which& which) {
+void Editor::begin_thing(const Which& which, Thing thing) {
     which_ = which;
-    thing_ = which ? builder_.at(which) : builder_.hand();
+    thing_ = std::move(thing);
     on_thing_ = true;
     ally_ = thing_.what == Thing::What::Placed && thing_.placed.ally;
     object_ = Group{};
     object_.oclass = thing_.piece.oclass;
     object_.level = thing_.piece.level;
+}
+
+void Editor::show_thing(const Which& which) {
+    begin_thing(which, which ? builder_.at(which) : builder_.hand());
     if (which && building_) builder_.go(thing_.spot());
     go(Page::Thing);
 }
@@ -59,16 +70,74 @@ void Editor::put_in(Thing thing) {
         message_ = "Put down what is in hand first.";
         return;
     }
-    which_ = {};
-    thing_ = std::move(thing);
-    on_thing_ = new_thing_ = true;
-    ally_ = thing_.what == Thing::What::Placed && thing_.placed.ally;
-    object_ = Group{};
+    begin_thing({}, std::move(thing));
+    new_thing_ = true;
     object_.oclass = kFirstObject;
     object_.level = kArenaLevel;
     if (thing_.what == Thing::What::Piece && search_.show == 0) search_.show = 1;
     go(Page::Thing);
     open_list();
+}
+
+Thing Editor::somebody(bool ally) {
+    Thing thing;
+    thing.what = Thing::What::Placed;
+    thing.placed.ally = ally;
+    if (ally) {
+        thing.placed.group.oclass = allies()[0].oclass;
+        thing.placed.group.level = allies()[0].level;
+    }
+    thing.placed.group.required = false;
+    return thing;
+}
+
+// ---- beside the course
+
+std::vector<Editor::Row> Editor::about(const Which& which) {
+    begin_thing(which, which ? builder_.at(which) : builder_.hand());
+    beside_ = true;
+    std::vector<Row> list = thing_rows();
+    beside_ = false;
+    return list;
+}
+
+std::vector<Editor::Row> Editor::about_course() {
+    on_thing_ = false;
+    std::vector<Row> list;
+    const auto words = [&list](const char* label, std::string& text, int most, const char* note) {
+        Row row;
+        row.label = label;
+        row.value = text;
+        row.note = note;
+        row.text = &text;
+        row.most = most;
+        list.push_back(std::move(row));
+    };
+    words("Name", challenge_.name, kNameMax, "What the arena's menu calls it.");
+    words("Author", challenge_.author, kNameMax, "");
+    words("Description", challenge_.description, kTextMax, "The arena's menu shows it under the picture.");
+    beside_ = true;
+    for (Row& row : course_rules_rows()) list.push_back(std::move(row));
+    beside_ = false;
+    return list;
+}
+
+void Editor::did() {
+    if (on_thing_) commit_thing();
+    else changed_ = true;
+}
+
+void Editor::replace(const Found& found) {
+    if (!on_thing_) return;
+    pick(found.oclass, found.level, found.look);
+    commit_thing();
+}
+
+void Editor::take(Search::For what, const Found& found) {
+    Thing thing = what == Search::For::Objects ? Thing{} : somebody(what == Search::For::Allies);
+    if (what == Search::For::Objects) thing.piece.kind = PieceKind::Object;
+    begin_thing({}, std::move(thing));
+    replace(found);
 }
 
 // One was chosen from the list for the thing.
@@ -121,21 +190,8 @@ std::vector<Editor::Row> Editor::build_rows() {
                         else show_thing({});
                     },
                     [this](int by) { builder_.next(by > 0 ? 1 : -1); }, {}, {}});
-    const auto somebody = [this](bool ally) {
-        return [this, ally] {
-            Thing thing;
-            thing.what = Thing::What::Placed;
-            thing.placed.ally = ally;
-            if (ally) {
-                thing.placed.group.oclass = allies()[0].oclass;
-                thing.placed.group.level = allies()[0].level;
-            }
-            thing.placed.group.required = false;
-            put_in(std::move(thing));
-        };
-    };
-    list.push_back({"Put in an enemy", "", true, "From any planet. It waits where you put it until the player is near.", somebody(false), {}, {}, {}});
-    list.push_back({"Put in an ally", "", true, "Someone on the player's side, from any planet.", somebody(true), {}, {}, {}, true});
+    list.push_back({"Put in an enemy", "", true, "From any planet. It waits where you put it until the player is near.", [this] { put_in(somebody(false)); }, {}, {}, {}});
+    list.push_back({"Put in an ally", "", true, "Someone on the player's side, from any planet.", [this] { put_in(somebody(true)); }, {}, {}, {}, true});
     list.push_back({"Put in an object", "", true, "Any moby of any level, to stand there or to stand on.",
                     [this] {
                         Thing thing;
@@ -201,10 +257,11 @@ std::vector<Editor::Row> Editor::thing_rows() {
                         [value, step, least, most](int by) {
                             *value = std::clamp((std::round(*value / step) + static_cast<float>(by)) * step, least, most);
                         },
-                        {}, {}});
+                        {}, {}, false, [value, least, most](float number) { *value = std::clamp(number, least, most); }, plain_number(*value)});
     };
     const auto whole = [&list](const char* label, int* value, int most, std::string shown, std::string note) {
-        list.push_back({label, std::move(shown), true, std::move(note), {}, [value, most](int by) { *value = std::clamp(*value + by, 0, most); }, {}, {}});
+        list.push_back({label, std::move(shown), true, std::move(note), {}, [value, most](int by) { *value = std::clamp(*value + by, 0, most); }, {}, {}, false,
+                        [value, most](float number) { *value = std::clamp(static_cast<int>(number), 0, most); }, std::to_string(*value)});
     };
     if (thing_.what == Thing::What::Placed) {
         list = group_rows();
@@ -219,6 +276,7 @@ std::vector<Editor::Row> Editor::thing_rows() {
         if (piece.kind == PieceKind::Object) {
             list.push_back({"Object", piece_name(piece), true, std::string(class_kind(piece.oclass)) + ", class " + class_number(piece.oclass) + ".",
                             [this] { open_list(); }, {}, {}, {}});
+            list.back().picks = true;
             const std::vector<int> levels = levels_with(piece.oclass);
             list.push_back({"From", level_name(piece.level), true, "The level it is taken from.", {},
                             [this, levels](int by) {
@@ -257,7 +315,7 @@ std::vector<Editor::Row> Editor::thing_rows() {
             const char* ways[] = {"Goes right", "Goes ahead", "Goes up"};
             for (int i = 0; i < 3; ++i)
                 amount(ways[i], &piece.move[i], 0.5f, -kMotionMax, kMotionMax, piece.move[i] == 0 ? "No" : units(piece.move[i]),
-                       "To there and back, and whoever stands on it along. Below nothing it is the other way.");
+                       "How far it goes, there and back, with whoever stands on it. Below 0: the other way.");
             if (piece.moving()) {
                 amount("Takes", &piece.takes, 0.5f, 0.5f, kMotionMax, seconds(piece.takes), "From one end to the other.");
                 amount("Waits", &piece.waits, 0.5f, 0.0f, kMotionMax, seconds(piece.waits), "At either end.");
@@ -265,12 +323,13 @@ std::vector<Editor::Row> Editor::thing_rows() {
         }
     }
     Spot& spot = thing_.spot();
-    list.push_back({"Faces", units(spot.turn), true, "Degrees to the left of straight ahead. L1 and R1 turn it by 90.", {},
-                    [this](int by) { thing_.spot().turn = turned(thing_.spot().turn + static_cast<float>(by == 10 || by == -10 ? by * 9 : by * 15)); }, {}, {}});
+    list.push_back({"Faces", units(spot.turn), true, beside_ ? "Degrees to the left of straight ahead." : "Degrees to the left of straight ahead. L1 and R1 turn it by 90.", {},
+                    [this](int by) { thing_.spot().turn = turned(thing_.spot().turn + static_cast<float>(by == 10 || by == -10 ? by * 9 : by * 15)); }, {}, {}, false,
+                    [this](float number) { thing_.spot().turn = turned(number); }, plain_number(spot.turn)});
     if (!which_) return list;
     const char* axes[] = {"Right", "Ahead", "Up"};
     for (int i = 0; i < 3; ++i) amount(axes[i], &spot.at[i], 0.5f, kCourseLeast[i], kCourseMost[i], units(spot.at[i]), "Where it is, from the start pad's middle.");
-    if (which_.what != Thing::What::Start && which_.what != Thing::What::Finish)
+    if (!beside_ && which_.what != Thing::What::Start && which_.what != Thing::What::Finish)
         list.push_back({"Take it away", "", true, "",
                         [this] {
                             const Which gone = which_;
@@ -302,7 +361,7 @@ std::vector<Editor::Row> Editor::course_rules_rows() {
                     },
                     {}, {}});
     const int lives = challenge_.course->lives;
-    list.push_back({"Lives", lives ? std::to_string(lives) : "No end of them", true, "How often the player may fall or be beaten. They go on from the last checkpoint.", {},
+    list.push_back({"Lives", lives ? std::to_string(lives) : "Unlimited", true, "How often the player may fall or be beaten. They go on from the last checkpoint.", {},
                     [this](int by) {
                         challenge_.course->lives = std::clamp(challenge_.course->lives + by, 0, kLivesMax);
                         changed_ = true;
@@ -310,12 +369,17 @@ std::vector<Editor::Row> Editor::course_rules_rows() {
                     {}, {}});
     char time[16];
     std::snprintf(time, sizeof time, "%d:%02d", rules.time_limit / 60, rules.time_limit % 60);
-    list.push_back({"Time limit", rules.time_limit ? time : "None", true, "L1 and R1 step by minutes.", {},
+    list.push_back({"Time limit", rules.time_limit ? time : "None", true, beside_ ? "In seconds." : "L1 and R1 step by minutes.", {},
                     [this](int by) {
                         challenge_.rules.time_limit = std::clamp(challenge_.rules.time_limit + (by == 10 || by == -10 ? by * 6 : by * 10), 0, kTimeMax);
                         changed_ = true;
                     },
-                    {}, {}});
+                    {}, {}, false,
+                    [this](float number) {
+                        challenge_.rules.time_limit = std::clamp(static_cast<int>(number), 0, kTimeMax);
+                        changed_ = true;
+                    },
+                    std::to_string(rules.time_limit)});
     flag("No damage", rules.no_damage, "One hit and the course is over.");
     flag("Health drains", rules.health_drain, "Your health runs down on the way.");
     list.push_back({"Weapon", ratchet ? weapon_name(rules.weapon) : "Ratchet only", ratchet, "The only weapon allowed.", {},

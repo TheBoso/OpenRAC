@@ -22,15 +22,15 @@ constexpr float kOverCursor = 1.0f, kOffWall = 0.6f, kClearRate = 0.02f;
 constexpr float kLeastUp = 421.5f;                         // of the camera: the lava is under it
 constexpr float kTilted = 0.45f;                           // a stick that far over is a step
 constexpr int kAgainAfter = 16;
+constexpr float kBeside = 25.0f;                           // units it goes from the canyon's own
+constexpr float kGoing = 0.18f, kThere = 0.2f;
 constexpr int kNoteTicks = 2 * 60, kHelpTicks = 20 * 60;
 
 }  // namespace
 
-void Workshop::begin(const Builder& builder) {
+void Workshop::begin(const Builder& builder, bool again) {
     on_ = true;
-    yaw_ = 1.5707964f;
-    pitch_ = kStart;
-    away_ = kUsual;
+    going_.reset();
     clear_ = 1.0f;
     held_ = ~0u;
     pressed_ = 0;
@@ -38,12 +38,64 @@ void Workshop::begin(const Builder& builder) {
     menu_ = false;
     note_.clear();
     note_ticks_ = 0;
+    if (again && desk_) return;
     Track::place(builder.cursor(), target_);
+    if (again) return;
+    yaw_ = 1.5707964f;
+    pitch_ = kStart;
+    away_ = kUsual;
+    const float flat = std::cos(pitch_) * away_;
+    eye_[0] = target_[0] - std::cos(yaw_) * flat;
+    eye_[1] = target_[1] - std::sin(yaw_) * flat;
+    eye_[2] = target_[2] - std::sin(pitch_) * away_;
 }
 
 void Workshop::end() {
     if (on_) mod_.camera_release();
     on_ = false;
+}
+
+void Workshop::at_desk(bool yes) {
+    if (yes == desk_) return;
+    desk_ = yes;
+    going_.reset();
+    if (yes) return;
+    // The pad's camera goes round its cursor: from what this one looks at.
+    const float flat = std::cos(pitch_) * away_;
+    target_[0] = eye_[0] + std::cos(yaw_) * flat;
+    target_[1] = eye_[1] + std::sin(yaw_) * flat;
+    target_[2] = eye_[2] + std::sin(pitch_) * away_;
+    clear_ = 1.0f;
+}
+
+Eye Workshop::eye() const {
+    float origin[3];
+    Track::place({}, origin);
+    Eye eye;
+    eye.at = {eye_[0] - origin[0], eye_[1] - origin[1], eye_[2] - origin[2]};
+    eye.yaw = yaw_;
+    eye.pitch = pitch_;
+    return eye;
+}
+
+void Workshop::steer(const Steer& steer, bool shows_hand) {
+    shows_hand_ = shows_hand;
+    yaw_ = std::remainder(yaw_ + steer.turn, 6.2831853f);
+    pitch_ = std::clamp(pitch_ + steer.tilt, kLowest, kHighest);
+    if (steer.go_to) going_ = *steer.go_to;
+    else if (steer.turn != 0 || steer.tilt != 0 || dot(steer.move, steer.move) > 0) going_.reset();
+    Vec to = steer.move;
+    if (going_) {
+        const Vec left = *going_ - eye().at;
+        to = left * kGoing;
+        if (length(left) < kThere) going_.reset();
+    }
+    float least[3], most[3];
+    Track::place({{kCourseLeast[0], kCourseLeast[1], kCourseLeast[2]}, 0}, least);
+    Track::place({{kCourseMost[0], kCourseMost[1], kCourseMost[2]}, 0}, most);
+    const float by[3] = {to.x, to.y, to.z};
+    for (int i = 0; i < 3; ++i) eye_[i] = std::clamp(eye_[i] + by[i], least[i] - kBeside, most[i] + kBeside);
+    eye_[2] = std::max(eye_[2], kLeastUp);
 }
 
 void Workshop::pad(std::uint8_t* report, int size) {
@@ -102,6 +154,7 @@ void Workshop::press(Builder& builder) {
 bool Workshop::tick(Builder& builder) {
     if (!on_) return false;
     ++shown_;
+    if (desk_) return set_camera(mod_, eye_, yaw_, pitch_);
     if (mine_) press(builder);
     if (std::string note = builder.take_note(); !note.empty()) {
         note_ = std::move(note);
@@ -133,6 +186,7 @@ bool Workshop::look(const Builder& builder) {
     float eye[3] = {from[0] - std::cos(yaw_) * flat, from[1] - std::sin(yaw_) * flat, std::max(kLeastUp, target_[2] - std::sin(pitch_) * away_)};
     clear_ = std::min(clear(from, eye), clear_ + kClearRate);
     for (int i = 0; i < 3; ++i) eye[i] = from[i] + (eye[i] - from[i]) * clear_;
+    std::copy(eye, eye + 3, eye_);
     return set_camera(mod_, eye, yaw_, pitch_);
 }
 

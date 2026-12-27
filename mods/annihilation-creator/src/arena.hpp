@@ -46,6 +46,10 @@ public:
     void try_course(const Challenge& challenge, bool from_cursor);
     void stop_trying(std::string note);
     void stop_building();
+    // The button that opens the editor, by its name: it ends a try too.
+    void set_open_name(std::string name) { open_name_ = std::move(name); }
+    // What is on the course that is built, and the room each takes in the level.
+    std::vector<Solid> solids() const;
     // After each of the game's frames.
     void tick();
     // After what is in the level has moved, and before it is drawn.
@@ -75,6 +79,7 @@ public:
     std::string status() const;
 
 private:
+    std::string open_name_;
     enum class Phase { Idle, Travel, Prepare, Start, Play, Leave };
 
     struct Waiting {

@@ -126,6 +126,7 @@ void Editor::open() {
     open_ = true;
     if (building_) {
         stack_.back().cursor = 0;
+        if (is_on(Page::Build)) on_thing_ = false;
         return;
     }
     library_.refresh();
@@ -680,6 +681,7 @@ std::vector<Editor::Row> Editor::group_rows() {
     std::vector<Row> list;
     list.push_back({ally_ ? "Ally" : "Enemy", class_name(here.oclass), true, std::string(class_kind(here.oclass)) + ", class " + class_number(here.oclass) + ".",
                     [this] { open_list(); }, {}, {}, {}});
+    list.back().picks = true;
     const auto levels = levels_with(here.oclass);
     list.push_back({"From", level_name(here.level), true,
                     levels.size() > 1 ? "The level it is taken from: its strength and looks are that level's." : "", {},
@@ -728,7 +730,13 @@ std::vector<Editor::Row> Editor::group_rows() {
                             group().health = now == health ? 0 : now;
                             changed_ = true;
                         },
-                        {}, {}});
+                        {}, {}, false,
+                        [this, health](float value) {
+                            const int now = clamp(static_cast<int>(value), 1, kHealthMax);
+                            group().health = now == health ? 0 : now;
+                            changed_ = true;
+                        },
+                        std::to_string(here.health ? here.health : health)});
     // Company does not fight.
     if (const Ally* known = ally_ ? find_ally(here.oclass) : nullptr; !known || known->fights) {
         char damage[16];
@@ -744,7 +752,12 @@ std::vector<Editor::Row> Editor::group_rows() {
                             group().damage = step_damage(group().damage, by);
                             changed_ = true;
                         },
-                        {}, {}});
+                        {}, {}, false,
+                        [this](float value) {
+                            group().damage = std::max(0.0f, std::min(kDamageMax, value));
+                            changed_ = true;
+                        },
+                        damage + 1});
     }
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
     if (!on_thing_)
@@ -764,7 +777,13 @@ std::vector<Editor::Row> Editor::group_rows() {
                         group().scale = static_cast<float>(quarters) / 20.0f;
                         changed_ = true;
                     },
-                    {}, {}});
+                    {}, {}, false,
+                    [this, native](float value) {
+                        if (native) return;
+                        group().scale = std::max(0.25f, std::min(4.0f, value));
+                        changed_ = true;
+                    },
+                    scale + 1});
     if (ally_) return list;
     const auto flip = [this, native] {
         if (native) return;

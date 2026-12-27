@@ -21,7 +21,7 @@ constexpr gaddr kParticleFree = 0x004609C0;      // particle_free(particle)
 constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, moby)
 
 // A moby's fields.
-constexpr gaddr kPosition = 0x10, kState = 0x20, kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kMode = 0x34, kUpdate = 0x64,
+constexpr gaddr kBall = 0x00, kPosition = 0x10, kState = 0x20, kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kMode = 0x34, kUpdate = 0x64,
                 kVars = 0x68, kClass = 0xAA, kRotation = 0xF0, kOpacity = 0x23;
 constexpr std::uint16_t kHasRecords = 0x20;      // its variables begin with pointers: its damage, ..., how it moves
 constexpr std::uint16_t kUnseen = 0x41;
@@ -90,12 +90,30 @@ void Track::show(const std::vector<Piece>& pieces) {
     const int pointed = pointed_;
     point_at(-1);
     std::vector<bool> stays(made_.size());
-    std::vector<const Piece*> wanted;
+    std::vector<const Piece*> wanted, elsewhere;
     for (const Piece& piece : pieces) {
         std::size_t i = 0;
         while (i < made_.size() && (stays[i] || !(made_[i].piece == piece) || gone(made_[i]))) ++i;
         if (i < made_.size()) stays[i] = true;
-        else wanted.push_back(&piece);
+        else elsewhere.push_back(&piece);
+    }
+    // One that is only in another place now goes there, but for those whose own code knows where it was.
+    for (const Piece* piece : elsewhere) {
+        const auto same = [piece](Piece there) {
+            std::copy(piece->spot.at, piece->spot.at + 3, there.spot.at);
+            return there == *piece && piece->kind != PieceKind::Falling && piece->kind != PieceKind::Fire;
+        };
+        std::size_t i = 0;
+        while (i < made_.size() && (stays[i] || !same(made_[i].piece) || gone(made_[i]))) ++i;
+        if (i == made_.size()) {
+            wanted.push_back(piece);
+            continue;
+        }
+        stays[i] = true;
+        made_[i].piece = *piece;
+        place(piece->spot, made_[i].home);
+        made_[i].home[2] += piece_info(piece->kind).lift;
+        put_at(made_[i], made_[i].home);
     }
     for (std::size_t i = made_.size(); i-- > 0;)
         if (!stays[i]) {
@@ -130,23 +148,38 @@ void Track::show_hand(const Piece* piece) {
     mod_.memory().write<std::uint8_t>(moby(made.slot) + kOpacity, breath(++pointed_ticks_, 0.25f, 0.65f));
 }
 
+const Track::Made* Track::made_of(int index) const {
+    if (index < 0 || index >= static_cast<int>(shown_.size())) return nullptr;
+    for (const Made& made : made_)
+        if (made.piece == shown_[static_cast<std::size_t>(index)]) return &made;
+    return nullptr;
+}
+
+bool Track::ball(int index, float (&middle)[3], float& radius) const {
+    const Made* made = made_of(index);
+    if (!made || gone(*made)) return false;
+    const auto& memory = mod_.memory();
+    for (gaddr i = 0; i < 3; ++i) middle[i] = memory.read<float>(moby(made->slot) + kBall + i * 4);
+    radius = memory.read<float>(moby(made->slot) + kBall + 12);
+    if (radius > 100.0f) {
+        // One that has not been drawn yet, as a boss asleep, has it in the units of its model.
+        for (float& each : middle) each /= 1024.0f;
+        radius /= 1024.0f;
+    }
+    return radius > 0.05f && radius < 100.0f;
+}
+
 void Track::point_at(int index) {
     const auto& memory = mod_.memory();
-    const auto find = [this](int which) -> const Made* {
-        if (which < 0 || which >= static_cast<int>(shown_.size())) return nullptr;
-        for (const Made& made : made_)
-            if (made.piece == shown_[static_cast<std::size_t>(which)]) return &made;
-        return nullptr;
-    };
     if (index != pointed_) {
-        if (const Made* before = find(pointed_); before && !gone(*before)) {
+        if (const Made* before = made_of(pointed_); before && !gone(*before)) {
             memory.write<std::uint8_t>(moby(before->slot) + kOpacity, before->opacity);
             if (before->piece.moving()) put_at(*before, before->home);
         }
         pointed_ = index;
         pointed_ticks_ = 0;
     }
-    const Made* here = find(index);
+    const Made* here = made_of(index);
     if (!here || gone(*here)) return;
     memory.write<std::uint8_t>(moby(here->slot) + kOpacity, breath(++pointed_ticks_, 0.55f, 1.0f));
     if (here->piece.moving()) carry(*here, pointed_ticks_);

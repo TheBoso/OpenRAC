@@ -390,7 +390,7 @@ void Arena::clear_course() {
 
 std::string Arena::course_status() const {
     if (run_.note_ticks > 0) return run_.note;
-    if (run_.trying && run_.ticks < kHelpTicks) return "Trying it. The editor's button: back to building";
+    if (run_.trying && run_.ticks < kHelpTicks) return "Trying it. " + (open_name_.empty() ? "The editor's button" : open_name_) + ": back to building";
     if (!challenge_.rules.time_limit) return "";
     const int left = std::max(0, challenge_.rules.time_limit - run_.ticks / 60);
     char text[32];

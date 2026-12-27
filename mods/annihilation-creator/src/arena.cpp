@@ -272,7 +272,7 @@ std::string Arena::status() const {
         case Phase::Prepare:
             if (prepared_ >= classes_.size()) return "";
             return "Getting everyone ready: " + std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size());
-        case Phase::Play: return building() ? workshop_.hint(*builder_) : challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
+        case Phase::Play: return building() ? workshop_.desk() ? "" : workshop_.hint(*builder_) : challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
         // The menu says it too, but not the dark before it.
         case Phase::Leave: return watching() ? verdict_ : "";
         default: return "";

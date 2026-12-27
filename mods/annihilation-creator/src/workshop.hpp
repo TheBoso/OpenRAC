@@ -8,6 +8,8 @@
 #include <utility>
 
 #include "builder.hpp"
+#include "geometry.hpp"
+#include "studio.hpp"
 
 namespace annihilation {
 
@@ -15,7 +17,8 @@ class Workshop {
 public:
     explicit Workshop(openrac::Mod& mod) : mod_(mod) {}
 
-    void begin(const Builder& builder);
+    // `again`: from where the player looked before.
+    void begin(const Builder& builder, bool again = false);
     void end();
     bool on() const { return on_; }
     // The pad's report, before the game sees it. Everything on it but Start is taken off.
@@ -26,6 +29,14 @@ public:
         mine_ = false;
     }
     void pad(std::uint8_t* report, int size);
+    // Whether the mouse and the keyboard have the course (studio.hpp): they move the camera then, and the pad
+    // and its cursor wait.
+    void at_desk(bool yes);
+    bool desk() const { return desk_; }
+    void steer(const Steer& steer, bool shows_hand);
+    bool shows_hand(const Builder& builder) const { return desk_ ? shows_hand_ : !builder.lifts(); }
+    // Where the camera is, on the course.
+    Eye eye() const;
     // Each tick. False when this OpenRAC cannot put the camera anywhere.
     bool tick(Builder& builder);
     // Whether the menu was asked for, once.
@@ -45,6 +56,9 @@ private:
     bool on_ = false;
     float yaw_ = 0, pitch_ = 0, away_ = 0;
     float target_[3] = {};
+    float eye_[3] = {};                   // the camera, in the level
+    bool desk_ = false, shows_hand_ = false;
+    std::optional<Vec> going_;            // where it is on its way to
     float left_[2] = {}, right_[2] = {};  // the sticks, -1 to 1
     std::uint32_t held_ = 0, pressed_ = 0;
     int down_for_[Keys] = {};

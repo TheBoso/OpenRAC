@@ -3825,13 +3825,12 @@ typedef struct openrac_api {
 
     /* moby_spawn_from: makes a moby of class spawn->oclass of story level spawn->level in the level
      * loaded, whether or not that level has the class, and lets the game run it by its own update:
-     * an enemy of any level fights here. Its data, code and settings come from the player's disc,
-     * its model from the extracted levels. Returns its slot, or OPENRAC_HOOK_UNKNOWN (a game that
-     * cannot, outside a level, a class the level has not, no room for the class or the moby). With
-     * OPENRAC_SPAWN_FROM_PREPARE it only reads the class in (up to half a second the first time a
-     * level is asked for) and returns OPENRAC_HOOK_OK. A class's own sounds are not heard outside
-     * its level, and it leaves no bolts and no experience. From the mod's tick callbacks.
-     * Since 1.43. */
+     * an enemy of any level fights here. Its data, code, settings and sounds come from the player's
+     * disc, its model from the extracted levels. Returns its slot, or OPENRAC_HOOK_UNKNOWN (a game
+     * that cannot, outside a level, a class the level has not, no room for the class or the moby).
+     * With OPENRAC_SPAWN_FROM_PREPARE it only reads the class in (up to half a second the first
+     * time a level is asked for) and returns OPENRAC_HOOK_OK. It leaves no bolts and no experience.
+     * From the mod's tick callbacks. Since 1.43. */
     int (*moby_spawn_from)(openrac_mod* mod, const openrac_spawn_from* spawn);
 } openrac_api;
 

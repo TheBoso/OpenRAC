@@ -11,6 +11,11 @@
  * itself (the profile's camera_rows). A mod's eye and rows are written right before each build, so
  * all of them see that camera. The game's own camera is another record (0x001E2A40), which is copied
  * there every frame: it goes on underneath, and is back the frame after the mod lets go.
+ *
+ * The level hears from that record or from the view block's eye, where the game's is again by the
+ * time the sounds are updated: how loud and from which side a sound is, and which of the ambient ones
+ * play. Those functions run with the mod's camera in both, and both are put back after each, as the
+ * game's camera goes on from where it was.
  */
 #include "camera_override.h"
 
@@ -26,6 +31,10 @@
  * in the program loaded). */
 #define VIEW_ROWS OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E29E0u))
 #define VIEW_EYE (VIEW_ROWS - 0x20u)
+
+/* The game's own camera, its eye first and its rotation rows after that. */
+#define CAMERA_EYE OPENRAC_LDATA(1, (gaddr)RAC3_LADDR(1, 0x001E2A40u))
+#define CAMERA_ROWS (CAMERA_EYE + 0x380u)
 
 uint32_t rac3_program_loads(void); /* program.c */
 
@@ -109,4 +118,72 @@ void func_L01_00400868(void) {
     }
 
     func_L01_00400868__game();
+}
+
+/* What the game's camera held, and the view block's eye, while the level hears from a mod's. */
+typedef struct {
+    int on;
+    float eye[3], rows[9], view_eye[3];
+} Ear;
+
+static Ear ear_to_mods_camera(void) {
+    Ear was = {0};
+
+    if (!s_mods.on || s_mods.loads != rac3_program_loads() || !playing()) {
+        return was;
+    }
+
+    was.on = 1;
+    memcpy(was.eye, G(CAMERA_EYE), sizeof was.eye);
+    memcpy(was.view_eye, G(VIEW_EYE), sizeof was.view_eye);
+    memcpy(G(CAMERA_EYE), s_mods.eye, sizeof s_mods.eye);
+    memcpy(G(VIEW_EYE), s_mods.eye, sizeof s_mods.eye);
+
+    for (unsigned i = 0; i < 3; ++i) {
+        memcpy(was.rows + 3 * i, G(CAMERA_ROWS + 16u * i), 3 * sizeof(float));
+        memcpy(G(CAMERA_ROWS + 16u * i), s_mods.rows + 3 * i, 3 * sizeof(float));
+    }
+
+    return was;
+}
+
+static void ear_back(const Ear* was) {
+    if (!was->on) {
+        return;
+    }
+
+    memcpy(G(CAMERA_EYE), was->eye, sizeof was->eye);
+    memcpy(G(VIEW_EYE), was->view_eye, sizeof was->view_eye);
+
+    for (unsigned i = 0; i < 3; ++i) {
+        memcpy(G(CAMERA_ROWS + 16u * i), was->rows + 3 * i, 3 * sizeof(float));
+    }
+}
+
+/* sound_volume_at, the levels' copies: how loud a sound is where the listener is. */
+int func_L01_004A8D08(gaddr slot, gaddr position, gaddr listener, gaddr squared) {
+    const Ear was = ear_to_mods_camera();
+    const int volume = func_L01_004A8D08__game(slot, position, listener, squared);
+
+    ear_back(&was);
+
+    return volume;
+}
+
+/* sound_pan, the levels' copies: from which side it is heard. */
+int func_L01_004A8D68(gaddr slot, gaddr position) {
+    const Ear was = ear_to_mods_camera();
+    const int pan = func_L01_004A8D68__game(slot, position);
+
+    ear_back(&was);
+
+    return pan;
+}
+
+/* sound_emitters_update, the levels' copies: the ambient sounds, by how near the listener is. */
+void func_L01_004AB0E0(void) {
+    const Ear was = ear_to_mods_camera();
+
+    func_L01_004AB0E0__game();
+    ear_back(&was);
 }

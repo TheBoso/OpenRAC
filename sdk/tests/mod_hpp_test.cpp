@@ -3214,6 +3214,17 @@ int main() {
         CHECK(mod.levels_folder().empty());
     }
 
+    // Interface 1.43: the level's block, 0 where the port lacks the call.
+    {
+        api.level_block = [](openrac_mod*, std::uint32_t size) {
+            return size <= 0x01000000u ? openrac_gaddr{0x58000000u} : openrac_gaddr{0};
+        };
+        CHECK(mod.level_block(64) == 0x58000000u && mod.level_block(0x01000001u) == 0);
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, level_block));
+        CHECK(mod.level_block(64) == 0);
+        api.size = sizeof api;
+    }
+
     // Interface 1.43: what of the level is hidden and its sky, false where the port lacks the calls.
     {
         static std::uint32_t hidden = 0;

@@ -1046,6 +1046,8 @@ into the port: nothing of it crosses the boundary.
 - `mod.level_hide(parts)` (1.43) hides the level's own sky, terrain, ties or shrubs
   (`OPENRAC_LEVEL_*`), for another place made of props in their stead; the collision stays.
   `mod.level_sky("levels:level_04/sky.glb")` draws another level's sky, or any mesh, as this one's.
+- `mod.level_block(size)` (1.43) gives one mod up to 16 MB the game can address until the level
+  ends, for what `guest_block` has no room for, such as a collision of its own.
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

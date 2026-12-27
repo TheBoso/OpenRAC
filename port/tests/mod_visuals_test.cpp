@@ -157,6 +157,29 @@ void test_guest_blocks_are_kept(openrac_game_play& play) {
     CHECK(api_guest_block(&first, "large", OPENRAC_GUEST_BLOCKS_SIZE + 1, 16) == 0);
 }
 
+// The level's block (level_block, 1.43) is the first mod's to ask until the next level load, as large
+// as the game has it; a game without it gives 0.
+void test_level_block_is_one_mods(openrac_game_play& play) {
+    using mods::detail::api_level_block;
+    openrac_mod first;
+    openrac_mod second;
+
+    CHECK(api_level_block(&first, 64) == 0);
+    play.level_block = [](std::uint32_t size) {
+        return size <= GUEST_PORT_WORLDS_SIZE ? GUEST_PORT_WORLDS : 0;
+    };
+    CHECK(api_level_block(&first, GUEST_PORT_WORLDS_SIZE + 1) == 0);
+    CHECK(api_level_block(&first, 0) == 0 && api_level_block(nullptr, 64) == 0);
+    CHECK(api_level_block(&second, 64) == GUEST_PORT_WORLDS);
+    CHECK(api_level_block(&second, 4096) == GUEST_PORT_WORLDS);
+    CHECK(api_level_block(&first, 64) == 0);
+    ++load_count();
+    CHECK(api_level_block(&first, 64) == GUEST_PORT_WORLDS);
+    CHECK(api_level_block(&second, 64) == 0);
+    mods::reset_play();
+    CHECK(api_level_block(&second, 64) == GUEST_PORT_WORLDS);
+}
+
 // A moby of another level's (moby_spawn_from, 1.43): the game gets the mod's record as it is and its
 // slot comes back; a class read in ahead makes none; a bad record never reaches the game.
 void test_spawn_from_another_level(openrac_game_play& play) {
@@ -452,6 +475,7 @@ int main() {
 
     test_guest_text_survives_a_restore(api, first, address);
     test_guest_blocks_are_kept(play);
+    test_level_block_is_one_mods(play);
     test_spawn_from_another_level(play);
     test_hero_body(play);
     test_moby_damage(play);

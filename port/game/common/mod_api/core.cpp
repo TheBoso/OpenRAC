@@ -195,6 +195,30 @@ openrac_gaddr api_guest_block(
     return openrac_guest_block(mod->id.c_str(), name, size, align);
 }
 
+// openrac_api.level_block. Since 1.43.
+openrac_gaddr api_level_block(openrac_mod* mod, std::uint32_t size) {
+    // No mod or no bytes, or a game without it.
+    if (mod == nullptr || size == 0 || g_play == nullptr || g_play->level_block == nullptr) {
+        return 0;
+    }
+
+    const std::uint32_t loads = loads_now();
+
+    // Another mod has it until the next level load.
+    if (g_level_block.mod != nullptr && g_level_block.mod != mod && g_level_block.loads == loads) {
+        return 0;
+    }
+
+    const openrac_gaddr at = g_play->level_block(size);
+
+    // Only a block that was given is the mod's.
+    if (at != 0) {
+        g_level_block = {mod, loads};
+    }
+
+    return at;
+}
+
 int api_plugins_folder(char* out, std::uint32_t size) {
     // Nothing to answer into, or no host to ask.
     if (out == nullptr || size == 0 || g_host == nullptr) {

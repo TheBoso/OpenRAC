@@ -1671,6 +1671,7 @@ void fill_api(const Host& host) {
     g_api.moby_damage_set = api_moby_damage_set;
     g_api.camera_ear = api_camera_ear;
     g_api.levels_folder = api_levels_folder;
+    g_api.level_block = api_level_block;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

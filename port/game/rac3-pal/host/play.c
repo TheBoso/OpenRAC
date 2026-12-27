@@ -213,6 +213,12 @@ static int in_level(void) {
     return loaded >= 1 && loaded <= 36 && rac3_level_names[loaded] != NULL;
 }
 
+/* The port's memory for a level, which only the multiplayer maps put anything in
+ * (mp_custom_map.c), and those are no story level. */
+static gaddr level_block(uint32_t size) {
+    return in_level() && size <= GUEST_PORT_WORLDS_SIZE ? GUEST_PORT_WORLDS : 0;
+}
+
 /* Returns the hero's moby, 0 outside a story level or before the level makes it. */
 static gaddr hero_moby(void) {
     return in_level() ? GREF(gaddr, HERO_MOBY) : 0;
@@ -556,6 +562,7 @@ static openrac_game_play play = {
     .bolts = bolts,
     .hero_moby = hero_moby,
     .mod_blocks = 1,
+    .level_block = level_block,
     .camera_set = rac3_camera_set,
     .camera_view = rac3_camera_view,
     .camera_ear = rac3_camera_ear,

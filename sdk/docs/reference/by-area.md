@@ -37,6 +37,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `service_find` | 1.42 | experimental | yes | yes | yes |
 | `guest_block` | 1.43 | experimental | yes | yes | yes |
 | `levels_folder` | 1.43 | experimental | yes | yes | yes |
+| `level_block` | 1.43 | experimental | part | part | yes |
 
 ## settings
 

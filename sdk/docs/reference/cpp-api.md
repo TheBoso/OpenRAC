@@ -486,6 +486,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool has_level_hide() const` | Since 1.43: whether the port has level_hide() and level_sky(). |
 | `bool level_hide(std::uint32_t parts) const` | Since 1.43: hides parts of the level's own picture (OPENRAC_LEVEL_* bits), 0 for none; its collision stays. False outside a level or on a port without it. |
 | `bool level_sky(const std::string& mesh_path) const` | Since 1.43: draws a mesh as the level's sky, "levels:level_04/sky.glb" being another level's; "" for the level's own again. False when the file is not there, and as level_hide(). |
+| `gaddr level_block(std::uint32_t size) const` | Since 1.43: `size` bytes, 16 MB at most, that the game can address, the mod's until the level ends (openrac_mod.h, level_block); 0 when there are none or on a port without it. |
 | `std::string identity_key() const` | Since 1.14: a key that stays the same for this installation; "" when the port has none. |
 | `bool camera_fov(float degrees) const` | Since 1.35: what a cutscene needs. The picture's vertical field of view in degrees while the mod holds the camera (0: the game's); false without the camera or the call. |
 | `bool hud_hide(bool hidden) const` | Since 1.35: hides the game's own HUD (the mods' lines stay) or shows it again. |

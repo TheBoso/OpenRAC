@@ -3374,6 +3374,13 @@ public:
                && m_api->level_sky(m_handle, mesh_path.empty() ? nullptr : mesh_path.c_str()) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: `size` bytes, 16 MB at most, that the game can address, the mod's until the level
+    // ends (openrac_mod.h, level_block); 0 when there are none or on a port without it.
+    gaddr level_block(std::uint32_t size) const {
+        const bool has = m_api->api_minor >= 43 && m_api->size >= offsetof(openrac_api, level_block) + sizeof(void*);
+        return has ? m_api->level_block(m_handle, size) : 0;
+    }
+
     // Since 1.14: a key that stays the same for this installation; "" when the port has none.
     std::string identity_key() const {
         char text[128] = {};

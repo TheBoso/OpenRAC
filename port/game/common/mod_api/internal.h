@@ -401,6 +401,12 @@ struct SkySet {
     std::filesystem::path mesh;        // One of g_prop_meshes.
 };
 
+// Whose the level's block is (level_block), of a level load.
+struct LevelBlock {
+    const openrac_mod* mod = nullptr;  // The first to ask in that load; null before any.
+    std::uint32_t loads = 0;           // The level load it was asked in.
+};
+
 // ---- State kept in mods.cpp and mod_play.cpp ----
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): defined in mods.cpp and mod_play.cpp; openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
@@ -587,6 +593,7 @@ extern std::vector<Stretch> g_stretches;
 extern std::vector<TieHidden> g_ties_hidden;
 extern std::vector<PartsHidden> g_parts_hidden;
 extern std::optional<SkySet> g_sky;
+extern LevelBlock g_level_block;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -1034,5 +1041,6 @@ int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size);
 
 int api_level_hide(openrac_mod* mod, std::uint32_t parts);
 int api_level_sky(openrac_mod* mod, const char* mesh_path);
+openrac_gaddr api_level_block(openrac_mod* mod, std::uint32_t size);
 
 }  // namespace openrac::mods::detail

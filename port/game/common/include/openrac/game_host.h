@@ -1269,6 +1269,11 @@ typedef struct openrac_game_play {
     /* 1 when the game never uses the memory the mods' blocks go in (guest.h, GUEST_MOD_BLOCKS), so
      * openrac_api.guest_block gives them out; 0 for a game not checked for it, which has none. */
     int mod_blocks;
+    /* `size` bytes (not 0) of addresses past the console's RAM for the level loaded
+     * (openrac_api.level_block), aligned to 4096: the same ones each time, and nothing the game
+     * itself has there now. 0 when there are not so many or the game uses them. NULL for a game
+     * without it. */
+    gaddr (*level_block)(uint32_t size);
     /* A moby of a class of another level's, made in the level loaded and run by the game
      * (openrac_api.moby_spawn_from): its slot, 0 when only the class was asked for, -1 for none. NULL
      * for a game without it. */

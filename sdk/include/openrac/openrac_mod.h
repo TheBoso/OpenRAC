@@ -3895,6 +3895,15 @@ typedef struct openrac_api {
      * ends. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level, for a file that is
      * not there or no room for another mesh. Since 1.43. */
     int (*level_sky)(openrac_mod* mod, const char* mesh_path);
+
+    /* `size` bytes, 16 MB at most, that the game can address past the console's RAM, for what a
+     * level needs while it is loaded and guest_block has no room for: a collision of the mod's own,
+     * say. The same bytes each time, not cleared, aligned to 4096. One mod has them, the first to
+     * ask, until the level or the mod ends: leave nothing of the game's pointing at them after
+     * that. A savestate leaves them out. Returns 0 when they are another mod's, for 0 bytes or
+     * more than there are, outside a level, and in a game without it: only Up Your Arsenal's story
+     * levels have it. Call it on the game's thread. Since 1.43. */
+    openrac_gaddr (*level_block)(openrac_mod* mod, uint32_t size);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

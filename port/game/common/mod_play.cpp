@@ -536,10 +536,11 @@ std::vector<Stretch> g_stretches;
 std::vector<TieHidden> g_ties_hidden;
 std::vector<PartsHidden> g_parts_hidden;
 std::optional<SkySet> g_sky;
+LevelBlock g_level_block;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-// The air, slow motion, sky and hidden ties and parts of one mod (all: null) taken off.
+// The air, slow motion, sky and hidden ties and parts of one mod (all: null) taken off, and its block.
 void drop_air(const openrac_mod* mod) {
     const std::lock_guard<std::mutex> lock(g_air_lock);
 
@@ -555,6 +556,11 @@ void drop_air(const openrac_mod* mod) {
     std::erase_if(g_parts_hidden, [&](const PartsHidden& h) {
         return mod == nullptr || h.mod == mod;
     });
+
+    // The level's block is for another mod to ask for.
+    if (mod == nullptr || g_level_block.mod == mod) {
+        g_level_block = {};
+    }
 
     // The sky likewise.
     if (g_sky && (mod == nullptr || g_sky->mod == mod)) {

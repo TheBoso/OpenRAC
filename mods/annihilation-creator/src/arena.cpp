@@ -578,7 +578,8 @@ void Arena::call_allies() {
         const float beside = group.oclass == kShy ? kShyBeside : kBeside;
         float x = pose.position[0] + std::cos(angle) * beside - kCentre[0], y = pose.position[1] + std::sin(angle) * beside - kCentre[1];
         if (watched()) {
-            const float n = static_cast<float>(alive), ring = kAmong + kApart * std::sqrt(n);
+            const float n = static_cast<float>(alive), among = kAmong + kApart * std::sqrt(n);
+            const float ring = group.oclass == kShy ? std::max(among, kShyBeside) : among;  // the hero is over the middle
             x = std::cos(n * kTurnApart) * ring;
             y = std::sin(n * kTurnApart) * ring;
         }
@@ -984,7 +985,7 @@ void Arena::count_fighters() {
                            fighter.outside = out ? fighter.outside + 1 : 0;
                            // One that hides from everything would hold the round for ever.
                            const bool in = fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0;
-                           fighter.untouchable = in && (!fighter.ally || (watched() && fights_beside(fighter.oclass))) && memory.read<gaddr>(at + kHits) == 0 ? fighter.untouchable + 1 : 0;
+                           fighter.untouchable = in && (!fighter.ally || (watched() && foes && fights_beside(fighter.oclass))) && memory.read<gaddr>(at + kHits) == 0 ? fighter.untouchable + 1 : 0;
                            if (fighter.outside < kLostTicks && fighter.untouchable < kUntouchableTicks) return false;
                            // As the arena does with its own strays: nobody could reach it.
                            mod_.info(class_name(fighter.oclass) + (out ? " left the arena" : " could not be reached"));
@@ -1002,6 +1003,8 @@ void Arena::remove_fighters() {
         mod_.moby_kill(fighter.slot);
     }
     fighters_.clear();
+    // Whom an ally could be hit by. Some hide until there is one.
+    const bool foes = std::any_of(fighters_.begin(), fighters_.end(), [](const Fighter& f) { return !f.ally && f.machine < 0; });
     allies_.clear();
     bosses_.remove();
     blows_.clear();

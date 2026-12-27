@@ -2746,15 +2746,18 @@ static void enemy_light(uint8_t out[8]) {
 
 /* Tells the runtime which tables a foreign call takes whole. */
 static void carry_tables(void) {
-    /* What foreign code reads and writes past the first words of: the class tables (a moby it
-     * makes), the hits waiting for a moby, the layers of a moby's animation and the poses kept for
-     * its blends, the mobys that can be aimed at, those that are dying, the grid an attack finds
-     * the hero by and a shot of the hero's the moby, what its effects are drawn from, and
-     * which particles are in use. */
+    /* What foreign code reads and writes past the first words of: the class tables and their counts
+     * (a moby it makes, of a class imported there and then), the hits waiting for a moby, the
+     * layers of a moby's animation and the poses kept for its blends, the mobys that can be aimed
+     * at, those that are dying, the grid an attack finds the hero by and a shot of the hero's the
+     * moby, what its effects are drawn from, and which particles are in use. */
     static const struct {
         gaddr address;
         uint32_t size;
     } k_whole[] = {
+        {L1_CLASS_COUNT, 4u},
+        {L1_MODELLESS_COUNT, 4u},
+        {L1_TEMPORARY_CLASSES, 4u},
         {L1_CLASS_DATA, CLASS_SLOTS * 4u},
         {L1_CLASS_UPDATES, CLASS_SLOTS * 4u},
         {L1_CLASS_INTERFACES, CLASS_SLOTS},

@@ -1,0 +1,97 @@
+// A course: a challenge that is a way to go instead of rounds to win, as eight of the arena's own are. What
+// it is made of and where all of it stands. No game in here (track.cpp builds one).
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "group.hpp"
+
+namespace annihilation {
+
+inline constexpr int kPiecesMax = 200;       // with the enemies, within what the level has room for
+inline constexpr int kPlacedMax = 30;        // enemies and allies
+inline constexpr int kCheckpointsMax = 10;
+inline constexpr int kLivesMax = 99;
+inline constexpr int kNoticesMax = 60;       // units
+inline constexpr int kRoamsMax = 30;
+inline constexpr float kMotionMax = 60.0f;   // units, and seconds
+// How far a course goes from where it starts: the canyon's walls, its lava and its roof.
+inline constexpr float kCourseLeast[3] = {-105.0f, -70.0f, -4.0f}, kCourseMost[3] = {80.0f, 260.0f, 80.0f};
+
+// A place on the course, in the game's units: to the right, ahead and up from where the arena's own courses
+// start, which is the pad in the canyon; and the way it faces, in degrees to the left of straight ahead. A
+// floor's place is the middle of its top, everything else's where it stands.
+struct Spot {
+    float at[3] = {0, 0, 0};
+    float turn = 0;
+};
+
+enum class PieceKind {
+    Floor, Round, Falling, Fire, Block, Wall, Gate, Object, WoodenCrate, AmmoCrate, NanotechCrate, MetalCrate, ExplosiveCrate, Count,
+};
+
+// What there is to know of a kind.
+struct PieceInfo {
+    const char* key;      // in the file
+    const char* name;
+    const char* note;
+    int oclass, level;    // the moby it is
+    float size[3];        // before it is turned
+    float lift;           // from its spot up to the moby's own place
+    float turn;           // the moby's own, when its spot faces ahead
+    bool moves;           // whether it can go to and fro
+};
+const PieceInfo& piece_info(PieceKind kind);
+
+struct Piece {
+    PieceKind kind = PieceKind::Floor;
+    Spot spot;
+    // Of an object, any moby of any level: which, and how big. It stands still unless it `runs`.
+    int oclass = 0, level = 0;
+    float scale = 1.0f;
+    bool runs = false;
+    // Of a falling floor: how long it holds, in seconds.
+    float holds = 1.0f;
+    // Of a fire floor: how long it burns and rests, and how far into a rest it begins.
+    float burns = 1.0f, rests = 1.5f, late = 0.0f;
+    // To and fro: how far it goes, how long that takes and how long it waits at either end.
+    float move[3] = {0, 0, 0};
+    float takes = 3.0f, waits = 1.0f;
+    bool moving() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
+};
+// The moby it is, and its level.
+int piece_class(const Piece& piece);
+int piece_level(const Piece& piece);
+std::string piece_name(const Piece& piece);
+// What shows a checkpoint, and the finish.
+Piece mark_of(const Spot& spot, bool finish);
+
+// Somebody waiting on the course, of any level. Its group counts one.
+struct Placed {
+    Group group;
+    bool ally = false;
+    Spot spot;
+    int notices = 25;     // units from the hero at which it wakes
+    int roams = 6;        // units from its place that it goes, 0 for one that stays there
+};
+
+struct Course {
+    Spot start;
+    Spot finish;
+    std::vector<Spot> checkpoints;
+    int lives = 0;        // how often the hero may fall before it is over, 0 for as often as it takes
+    std::vector<Piece> pieces;
+    std::vector<Placed> placed;
+};
+
+// A few floors to begin with.
+Course new_course();
+
+// The nearest of 0 to 359 degrees.
+float turned(float degrees);
+
+// Why the course cannot be run as it is, or "".
+std::string course_problem(const Course& course);
+
+}  // namespace annihilation

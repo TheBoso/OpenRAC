@@ -1,0 +1,77 @@
+#include "course.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "catalogue.hpp"
+
+namespace annihilation {
+namespace {
+
+const PieceInfo kPieces[] = {
+    {"floor", "Floor", "A plain tile, four across.", 0x197F, kArenaLevel, {4, 4, 1}, -0.5446f, 0, true},
+    {"round floor", "Round floor", "The arena's lift, eight across.", 0x1D73, kArenaLevel, {8.3f, 8.3f, 0.6f}, -0.35f, 0, true},
+    {"falling floor", "Falling floor", "Shakes under whoever stands on it, and drops.", 0x1A66, kArenaLevel, {4, 4, 1}, -0.5446f, 0, false},
+    {"fire floor", "Fire floor", "Burns and rests in turn. It smokes before it burns.", 0x197E, kArenaLevel, {4, 4, 1}, -0.5446f, 0, false},
+    {"block", "Block", "Ten long and two wide, as those that slide on the arena's courses.", 0x1982, kArenaLevel, {2, 10, 2}, -1.0f, 90, true},
+    {"wall", "Wall", "Half a shutter: four wide and six high.", 0x1D7A, kArenaLevel, {4, 1, 6}, 2.6f, 90, true},
+    {"gate", "Gate", "A large shutter, shut: six wide and four high.", 0x1D79, kArenaLevel, {5.8f, 1, 4}, 2.0f, 90, true},
+    {"object", "Object", "Any moby of any level, standing still.", 0, 0, {2, 2, 2}, 0.0f, 0, true},
+    {"wooden crate", "Wooden crate", "Bolts.", 0x1F4, kArenaLevel, {1, 1, 1}, 0.0f, 0, false},
+    {"ammo crate", "Ammo crate", "Ammo for the weapons the player has.", 0x1FF, kArenaLevel, {1, 1, 1}, 0.0f, 0, false},
+    {"nanotech crate", "Nanotech crate", "Health.", 0x1F5, kArenaLevel, {1, 1, 1}, 0.0f, 0, false},
+    {"metal crate", "Metal crate", "Does not break by hand.", 0x1F6, 19, {1, 1, 1}, 0.0f, 0, false},
+    {"explosive crate", "Explosive crate", "Counts down, and goes off.", 0x1F9, 4, {1, 1, 1}, 0.0f, 0, false},
+};
+static_assert(std::size(kPieces) == static_cast<std::size_t>(PieceKind::Count));
+
+constexpr float kFinishApart = 6.0f;         // from the start, across
+
+}  // namespace
+
+const PieceInfo& piece_info(PieceKind kind) { return kPieces[static_cast<std::size_t>(kind)]; }
+
+int piece_class(const Piece& piece) { return piece.kind == PieceKind::Object ? piece.oclass : piece_info(piece.kind).oclass; }
+
+int piece_level(const Piece& piece) { return piece.kind == PieceKind::Object ? piece.level : piece_info(piece.kind).level; }
+
+std::string piece_name(const Piece& piece) { return piece.kind == PieceKind::Object ? class_name(piece.oclass) : piece_info(piece.kind).name; }
+
+Piece mark_of(const Spot& spot, bool finish) {
+    Piece mark;
+    mark.kind = PieceKind::Object;
+    mark.spot = spot;
+    mark.oclass = finish ? 0x19CD : 0x10E9;  // the Phoenix's teleporter, and a ring of light from Crash Site
+    mark.level = finish ? 3 : 5;
+    mark.scale = finish ? 1.0f : 1.6f;
+    return mark;
+}
+
+float turned(float degrees) {
+    const float whole = std::fmod(std::round(degrees), 360.0f);
+    return whole < 0 ? whole + 360.0f : whole;
+}
+
+Course new_course() {
+    Course course;
+    for (int i = 0; i < 6; ++i) {
+        Piece piece;
+        piece.kind = i == 2 ? PieceKind::Falling : i == 4 ? PieceKind::Fire : PieceKind::Floor;
+        piece.spot.at[1] = 8.0f + 5.0f * static_cast<float>(i);
+        course.pieces.push_back(piece);
+    }
+    course.finish = course.pieces.back().spot;
+    return course;
+}
+
+std::string course_problem(const Course& course) {
+    if (course.pieces.empty()) return "The course has no floor yet.";
+    for (const Piece& piece : course.pieces)
+        if (piece.kind == PieceKind::Object && piece.oclass == 0) return "One of its objects is no moby yet.";
+    if (std::hypot(course.finish.at[0] - course.start.at[0], course.finish.at[1] - course.start.at[1]) < kFinishApart &&
+        std::fabs(course.finish.at[2] - course.start.at[2]) < kFinishApart)
+        return "The finish is where the course starts.";
+    return "";
+}
+
+}  // namespace annihilation

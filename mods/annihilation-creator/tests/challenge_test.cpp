@@ -174,7 +174,7 @@ void refused() {
     CHECK(mentions(complaint(""), "line 1"));
     CHECK(mentions(complaint("{}"), "not an Annihilation Nation challenge"));
     CHECK(mentions(complaint("[]"), "must be an object"));
-    CHECK(mentions(complaint(R"({"format": "openrac-annihilation-challenge", "version": 2, "name": "a", "rounds": []})"), "newer"));
+    CHECK(mentions(complaint(R"({"format": "openrac-annihilation-challenge", "version": 3, "name": "a", "rounds": []})"), "newer"));
     CHECK(mentions(complaint(file("{}")), "rounds: must be a list"));
     CHECK(mentions(complaint(file("[{}]")), "rounds[0].enemies: is missing"));
     CHECK(mentions(complaint(file("[]", R"("colour": 1, )")), "colour: is not known"));
@@ -272,6 +272,69 @@ void the_obstacles() {
     CHECK((obstacles_for(challenge, 0, last) == Obstacles{kCentreTurret, false, false}));
 }
 
+std::string course_file(const std::string& course) {
+    return R"({"format": "openrac-annihilation-challenge", "version": 2, "name": "Test", "course": {"start": {"at": [0, 0, 0]}, "finish": {"at": [0, 40, 0]}, )" +
+           course + "}}";
+}
+
+void the_courses() {
+    Challenge challenge = new_course_challenge();
+    CHECK(challenge.course && problem(challenge).empty() && challenge.rounds.empty());
+    Course& course = *challenge.course;
+    course.lives = 3;
+    course.start.turn = 90;
+    course.checkpoints.push_back({{1.5f, 12, 2}, 180});
+    Piece piece;
+    piece.kind = PieceKind::Object;
+    CHECK((course.pieces.push_back(piece), !course_problem(course).empty()));
+    course.pieces.back().oclass = 0x19CD;
+    course.pieces.back().level = 3;
+    course.pieces.back().scale = 1.5f;
+    course.pieces.back().move[2] = -4;
+    CHECK(course_problem(course).empty() && piece_name(course.pieces.back()) == class_name(0x19CD));
+    Placed enemy, ally;
+    enemy.group.oclass = 0x16BD;
+    enemy.group.level = 4;
+    enemy.group.count = 1;
+    enemy.group.required = true;
+    enemy.group.health = 50;
+    enemy.notices = 12;
+    enemy.roams = 0;
+    enemy.spot = {{0, 20.5f, 0}, 270};
+    ally.group.oclass = 0x1A92;
+    ally.group.count = 1;
+    ally.group.level = find_ally(0x1A92)->level;
+    ally.group.required = false;
+    ally.ally = true;
+    course.placed = {enemy, ally};
+
+    const std::string text = format_challenge(challenge);
+    CHECK(mentions(text, "\"version\": 2") && !mentions(text, "\"rounds\": ["));
+    const Challenge read = parse_challenge(text);
+    CHECK(read.course && format_challenge(read) == text);
+    const Course& got = *read.course;
+    CHECK(got.lives == 3 && got.start.turn == 90 && got.checkpoints.size() == 1 && got.checkpoints[0].at[0] == 1.5f);
+    CHECK(got.pieces.size() == course.pieces.size() && got.pieces.back().oclass == 0x19CD && got.pieces.back().scale == 1.5f);
+    CHECK(got.pieces.back().moving() && got.pieces.back().move[2] == -4);
+    CHECK(got.placed.size() == 2 && got.placed[0].group.required && got.placed[0].group.health == 50 && got.placed[0].roams == 0);
+    CHECK(got.placed[0].notices == 12 && got.placed[0].spot.at[1] == 20.5f && got.placed[1].ally && !got.placed[1].group.required);
+
+    // A challenge of rounds is as it was, for those with the version before.
+    CHECK(mentions(format_challenge(new_challenge()), "\"version\": 1"));
+
+    CHECK(complaint(course_file(R"("pieces": [{"piece": "floor", "at": [0, 8, 0]}])")).empty());
+    CHECK(mentions(complaint(course_file(R"("pieces": [{"piece": "carpet", "at": [0, 8, 0]}])")), "piece"));
+    CHECK(mentions(complaint(course_file(R"("pieces": [{"piece": "floor", "at": [0, 900, 0]}])")), "at"));
+    CHECK(mentions(complaint(course_file(R"("pieces": [{"piece": "floor"}])")), "at"));
+    CHECK(mentions(complaint(course_file(R"("pieces": [{"piece": "floor", "at": [0, 8, 0], "holds": 1}])")), "holds"));
+    CHECK(mentions(complaint(course_file(R"("pieces": [{"piece": "object", "at": [0, 8, 0], "class": "3FFF"}])")), "3FFF"));
+    CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "notices": 500}])")), "notices"));
+    CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "count": 4}])")), "count"));
+    std::string many = R"({"piece": "floor", "at": [0, 8, 0]})";
+    for (int i = 0; i < kPiecesMax; ++i) many += R"(, {"piece": "floor", "at": [0, 8, 0]})";
+    CHECK(!complaint(course_file("\"pieces\": [" + many + "]")).empty());
+}
+
 }  // namespace
 
 int main() {
@@ -284,5 +347,6 @@ int main() {
     refused();
     what_can_be_played();
     the_obstacles();
+    the_courses();
     return result("challenge_test");
 }

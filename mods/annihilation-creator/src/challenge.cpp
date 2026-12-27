@@ -122,9 +122,8 @@ int read_class(const json::Value& value, const std::string& where) {
     fail(where, "must be a moby class, such as \"16BD\"");
 }
 
-// `ally`: on the hero's side, where nobody has to be defeated.
-Group read_group(const json::Value& value, const std::string& where, bool ally) {
-    Reader reader(value, where);
+// Which moby, of what level, and how big.
+Group read_moby(Reader& reader, bool ally = false) {
     Group group;
     group.oclass = read_class(*reader.get("class", true), reader.at("class"));
     reader.get("name");  // written for people; the class decides
@@ -139,15 +138,24 @@ Group read_group(const json::Value& value, const std::string& where, bool ally) 
     reader.number("level", group.level, 1, 36);
     if (!has_class(group.oclass, group.level))
         fail(reader.at("level"), "level " + std::to_string(group.level) + " has no " + class_name(group.oclass));
-    reader.number("count", group.count, 1, ally ? kAllyCountMax : kCountMax, true);
-    reader.number("delay", group.delay, 0, kDelayMax);
-    group.required = enemy != nullptr && !ally;
-    if (!ally) reader.flag("required", group.required);
     if (const json::Value* scale = reader.get("scale")) {
         if (!scale->is_number() || !(scale->as_double() >= 0.25 && scale->as_double() <= 4.0))
             fail(reader.at("scale"), "must be a number from 0.25 to 4");
         group.scale = static_cast<float>(scale->as_double());
     }
+    return group;
+}
+
+// `ally`: on the hero's side, where nobody has to be defeated.
+Group read_group(Reader& reader, bool ally, bool placed = false) {
+    Group group = read_moby(reader, ally);
+    // One that is placed is one, and wakes when the hero is near.
+    if (!placed) {
+        reader.number("count", group.count, 1, ally ? kAllyCountMax : kCountMax, true);
+        reader.number("delay", group.delay, 0, kDelayMax);
+    }
+    group.required = find_enemy(group.oclass) != nullptr && !ally && !placed;
+    if (!ally) reader.flag("required", group.required);
     if (const json::Value* damage = reader.get("damage")) {
         if (!damage->is_number() || !(damage->as_double() >= 0.0 && damage->as_double() <= static_cast<double>(kDamageMax)))
             fail(reader.at("damage"), "must be a number from 0 to " + std::to_string(static_cast<int>(kDamageMax)));
@@ -167,7 +175,6 @@ Group read_group(const json::Value& value, const std::string& where, bool ally) 
         }
         if (group.look == 0) fail(reader.at("look"), "must be one of " + list + " for a " + class_name(group.oclass));
     }
-    reader.done();
     return group;
 }
 
@@ -189,8 +196,11 @@ Round read_round(const json::Value& value, const std::string& where) {
         if (!list) return;
         if (!list->is_array()) fail(reader.at(key), "must be a list");
         if (list->size() > static_cast<std::size_t>(most)) fail(reader.at(key), "has more than " + std::to_string(most) + " kinds");
-        for (std::size_t i = 0; i < list->size(); ++i)
-            groups.push_back(read_group((*list)[i], reader.at(key) + "[" + std::to_string(i) + "]", ally));
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            Reader each((*list)[i], reader.at(key) + "[" + std::to_string(i) + "]");
+            groups.push_back(read_group(each, ally));
+            each.done();
+        }
     };
     side("enemies", round.groups, kGroupsMax, false);
     side("allies", round.allies, kAllyKindsMax, true);
@@ -237,30 +247,205 @@ json::Value object(std::initializer_list<std::pair<const char*, json::Value>> me
 // Two decimals, which is all the editor steps by.
 double rounded(float value) { return std::round(static_cast<double>(value) * 100.0) / 100.0; }
 
+json::Value write_group(const Group& group, bool ally, bool placed = false) {
+    const Look* look = find_look(group.oclass, group.look);
+    json::Value made = object({
+        {"class", class_number(group.oclass)},
+        {"name", class_name(group.oclass)},
+        {"level", group.level},
+    });
+    if (!placed) {
+        made.set("count", group.count);
+        made.set("delay", group.delay);
+    }
+    made.set("scale", rounded(group.scale));
+    made.set("damage", rounded(group.damage));
+    made.set("look", look ? look->name : kOwnLook);
+    if (default_health(group.oclass, group.level, ally) != 0) {
+        if (group.health)
+            made.set("health", group.health);
+        else
+            made.set("health", kOwnLook);
+    }
+    if (!ally) made.set("required", group.required);
+    return made;
+}
+
 json::Value write_groups(const std::vector<Group>& groups, bool ally) {
     json::Value list = json::Value::array();
-    for (const Group& group : groups) {
-        const Look* look = find_look(group.oclass, group.look);
-        json::Value each = object({
-            {"class", class_number(group.oclass)},
-            {"name", class_name(group.oclass)},
-            {"level", group.level},
-            {"count", group.count},
-            {"delay", group.delay},
-            {"scale", rounded(group.scale)},
-            {"damage", rounded(group.damage)},
-            {"look", look ? look->name : kOwnLook},
-        });
-        if (default_health(group.oclass, group.level, ally) != 0) {
-            if (group.health)
-                each.set("health", group.health);
-            else
-                each.set("health", kOwnLook);
-        }
-        if (!ally) each.set("required", group.required);
-        list.push_back(each);
-    }
+    for (const Group& group : groups) list.push_back(write_group(group, ally));
     return list;
+}
+
+// ---- a course ----------------------------------------------------------------------------------------
+
+void read_numbers(Reader& reader, const char* key, float (&out)[3], const float (&least)[3], const float (&most)[3], bool required) {
+    const json::Value* found = reader.get(key, required);
+    if (!found) return;
+    if (!found->is_array() || found->size() != 3) fail(reader.at(key), "must be three numbers: right, ahead and up");
+    for (std::size_t i = 0; i < 3; ++i) {
+        const json::Value& each = (*found)[i];
+        const auto value = each.is_number() ? static_cast<float>(each.as_double()) : 1.0e9f;
+        if (!(value >= least[i] && value <= most[i]))
+            fail(reader.at(key), std::string(i == 0 ? "the first" : i == 1 ? "the second" : "the third") + " must be a number from " +
+                                     std::to_string(static_cast<int>(least[i])) + " to " + std::to_string(static_cast<int>(most[i])));
+        out[i] = static_cast<float>(rounded(value));
+    }
+}
+
+void read_seconds(Reader& reader, const char* key, float& out, double least) {
+    const json::Value* found = reader.get(key);
+    if (!found) return;
+    if (!found->is_number() || !(found->as_double() >= least && found->as_double() <= static_cast<double>(kMotionMax)))
+        fail(reader.at(key), "must be a number of seconds from " + json::dump(json::Value(least)) + " to " + std::to_string(static_cast<int>(kMotionMax)));
+    out = static_cast<float>(rounded(static_cast<float>(found->as_double())));
+}
+
+void read_spot(Reader& reader, Spot& spot) {
+    read_numbers(reader, "at", spot.at, kCourseLeast, kCourseMost, true);
+    int turn = 0;
+    reader.number("turn", turn, 0, 359);
+    spot.turn = static_cast<float>(turn);
+}
+
+void read_spot(Reader& course, const char* key, Spot& spot) {
+    const json::Value* found = course.get(key, true);
+    Reader reader(*found, course.at(key));
+    read_spot(reader, spot);
+    reader.done();
+}
+
+Piece read_piece(Reader& reader) {
+    Piece piece;
+    const char* keys[static_cast<std::size_t>(PieceKind::Count)];
+    for (std::size_t i = 0; i < std::size(keys); ++i) keys[i] = piece_info(static_cast<PieceKind>(i)).key;
+    int kind = 0;
+    if (!reader.get("piece", true)) return piece;
+    reader.choice("piece", kind, keys);
+    piece.kind = static_cast<PieceKind>(kind);
+    read_spot(reader, piece.spot);
+    if (piece.kind == PieceKind::Object) {
+        const Group group = read_moby(reader);
+        piece.oclass = group.oclass;
+        piece.level = group.level;
+        piece.scale = group.scale;
+        reader.flag("runs", piece.runs);
+    }
+    if (piece.kind == PieceKind::Falling) read_seconds(reader, "holds", piece.holds, 0.1);
+    if (piece.kind == PieceKind::Fire) {
+        read_seconds(reader, "burns", piece.burns, 0.1);
+        read_seconds(reader, "rests", piece.rests, 0.5);
+        read_seconds(reader, "late", piece.late, 0.0);
+        if (piece.late > piece.rests) fail(reader.at("late"), "is longer than it rests");
+    }
+    if (piece_info(piece.kind).moves) {
+        constexpr float least[3] = {-kMotionMax, -kMotionMax, -kMotionMax}, most[3] = {kMotionMax, kMotionMax, kMotionMax};
+        read_numbers(reader, "move", piece.move, least, most, false);
+        read_seconds(reader, "takes", piece.takes, 0.5);
+        read_seconds(reader, "waits", piece.waits, 0.0);
+    }
+    reader.done();
+    return piece;
+}
+
+// Each of the list `key`, which may be missing.
+void each_of(Reader& reader, const char* key, int most, const std::function<void(Reader&)>& read) {
+    const json::Value* list = reader.get(key);
+    if (!list) return;
+    if (!list->is_array()) fail(reader.at(key), "must be a list");
+    if (list->size() > static_cast<std::size_t>(most)) fail(reader.at(key), "has more than " + std::to_string(most));
+    for (std::size_t i = 0; i < list->size(); ++i) {
+        Reader each((*list)[i], reader.at(key) + "[" + std::to_string(i) + "]");
+        read(each);
+    }
+}
+
+Course read_course(const json::Value& value) {
+    Reader reader(value, "course");
+    Course course;
+    read_spot(reader, "start", course.start);
+    read_spot(reader, "finish", course.finish);
+    reader.number("lives", course.lives, 0, kLivesMax);
+    each_of(reader, "checkpoints", kCheckpointsMax, [&](Reader& each) {
+        course.checkpoints.emplace_back();
+        read_spot(each, course.checkpoints.back());
+        each.done();
+    });
+    each_of(reader, "pieces", kPiecesMax, [&](Reader& each) { course.pieces.push_back(read_piece(each)); });
+    for (const bool ally : {false, true})
+        each_of(reader, ally ? "allies" : "enemies", kPlacedMax, [&](Reader& each) {
+            Placed one;
+            one.ally = ally;
+            one.group = read_group(each, ally, true);
+            read_spot(each, one.spot);
+            each.number("notices", one.notices, 0, kNoticesMax);
+            each.number("roams", one.roams, 0, kRoamsMax);
+            each.done();
+            course.placed.push_back(one);
+        });
+    if (static_cast<int>(course.placed.size()) > kPlacedMax)
+        fail("course", "has more than " + std::to_string(kPlacedMax) + " enemies and allies");
+    reader.done();
+    return course;
+}
+
+void write_spot(json::Value& to, const Spot& spot) {
+    json::Value at = json::Value::array();
+    for (const float each : spot.at) at.push_back(rounded(each));
+    to.set("at", at);
+    if (spot.turn != 0) to.set("turn", static_cast<int>(turned(spot.turn)));
+}
+
+json::Value write_spot(const Spot& spot) {
+    json::Value made = json::Value::object();
+    write_spot(made, spot);
+    return made;
+}
+
+json::Value write_course(const Course& course) {
+    json::Value checkpoints = json::Value::array(), pieces = json::Value::array(), enemies = json::Value::array(), allies = json::Value::array();
+    for (const Spot& each : course.checkpoints) checkpoints.push_back(write_spot(each));
+    for (const Piece& piece : course.pieces) {
+        json::Value made = object({{"piece", piece_info(piece.kind).key}});
+        if (piece.kind == PieceKind::Object) {
+            made.set("class", class_number(piece.oclass));
+            made.set("name", class_name(piece.oclass));
+            made.set("level", piece.level);
+            made.set("scale", rounded(piece.scale));
+            made.set("runs", piece.runs);
+        }
+        write_spot(made, piece.spot);
+        if (piece.kind == PieceKind::Falling) made.set("holds", rounded(piece.holds));
+        if (piece.kind == PieceKind::Fire) {
+            made.set("burns", rounded(piece.burns));
+            made.set("rests", rounded(piece.rests));
+            made.set("late", rounded(piece.late));
+        }
+        if (piece.moving() && piece_info(piece.kind).moves) {
+            json::Value move = json::Value::array();
+            for (const float each : piece.move) move.push_back(rounded(each));
+            made.set("move", move);
+            made.set("takes", rounded(piece.takes));
+            made.set("waits", rounded(piece.waits));
+        }
+        pieces.push_back(made);
+    }
+    for (const Placed& one : course.placed) {
+        json::Value made = write_group(one.group, one.ally, true);
+        write_spot(made, one.spot);
+        made.set("notices", one.notices);
+        made.set("roams", one.roams);
+        (one.ally ? allies : enemies).push_back(made);
+    }
+    return object({
+        {"lives", course.lives},
+        {"start", write_spot(course.start)},
+        {"finish", write_spot(course.finish)},
+        {"checkpoints", checkpoints},
+        {"pieces", pieces},
+        {"enemies", enemies},
+        {"allies", allies},
+    });
 }
 
 Group group(int oclass, int count, int delay = 0) {
@@ -297,6 +482,12 @@ Challenge parse_challenge(std::string_view text) {
     reader.text("author", challenge.author, kNameMax);
     reader.text("description", challenge.description, kTextMax);
     if (const json::Value* rules = reader.get("rules")) challenge.rules = read_rules(*rules);
+    if (const json::Value* course = reader.get("course")) {
+        challenge.course = read_course(*course);
+        if (reader.get("rounds")) fail("rounds", "a course has none");
+        reader.done();
+        return challenge;
+    }
     const json::Value* rounds = reader.get("rounds", true);
     if (!rounds->is_array()) fail("rounds", "must be a list");
     if (rounds->size() > static_cast<std::size_t>(kRoundsMax))
@@ -322,9 +513,9 @@ std::string format_challenge(const Challenge& challenge) {
             {"allies", write_groups(round.allies, true)},
         }));
     }
-    return json::dump(object({
+    json::Value made = object({
                           {"format", kFormatName},
-                          {"version", kFormatVersion},
+                          {"version", challenge.course ? kFormatVersion : 1},
                           {"name", challenge.name},
                           {"author", challenge.author},
                           {"description", challenge.description},
@@ -339,9 +530,10 @@ std::string format_challenge(const Challenge& challenge) {
                                         {"obstacles", kModes[static_cast<int>(rules.obstacles)]},
                                         {"max_alive", rules.max_alive},
                                     })},
-                          {"rounds", rounds},
-                      }),
-                      2) + "\n";
+                      });
+    if (challenge.course) made.set("course", write_course(*challenge.course));
+    else made.set("rounds", rounds);
+    return json::dump(made, 2) + "\n";
 }
 
 int native_room(const Round& round, const Group& group) {
@@ -400,6 +592,10 @@ Rules rules_in_force(const Rules& rules) {
 }
 
 std::string problem(const Challenge& challenge) {
+    if (challenge.course) {
+        if (challenge.rules.hero == Hero::None) return "A course needs a hero to run it.";
+        return course_problem(*challenge.course);
+    }
     if (challenge.rounds.empty()) return "It has no rounds.";
     const bool watched = challenge.rules.hero == Hero::None;
     if (watched) {
@@ -432,6 +628,13 @@ Challenge new_challenge() {
     Round round;
     round.groups.push_back(group(0x16BD, 4));
     challenge.rounds.push_back(round);
+    return challenge;
+}
+
+Challenge new_course_challenge() {
+    Challenge challenge;
+    challenge.name = "New course";
+    challenge.course = new_course();
     return challenge;
 }
 

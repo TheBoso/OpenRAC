@@ -19,7 +19,7 @@ endif()
 find_package(OpenRACMod 1.43 REQUIRED)
 
 # What needs neither the game nor the SDK.
-set(model src/catalogue.cpp src/challenge.cpp src/editor.cpp src/json.cpp src/library.cpp)
+set(model src/catalogue.cpp src/challenge.cpp src/course.cpp src/editor.cpp src/json.cpp src/library.cpp)
 
 openrac_add_mod(annihilation_creator MANIFEST openrac-mod.json
   SOURCES src/mod.cpp src/arena.cpp src/blows.cpp src/bosses.cpp src/clipboard.cpp src/menu.cpp src/screen.cpp src/spectator.cpp src/turncoats.cpp src/wake.cpp ${model})

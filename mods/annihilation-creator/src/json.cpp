@@ -428,8 +428,19 @@ void dump_to(std::string& out, const Value& v, int indent, int level) {
         case Type::Bool: out += v.as_bool() ? "true" : "false"; break;
         case Type::Number: out += v.text(); break;
         case Type::String: dump_string(out, v.text()); break;
-        case Type::Array:
+        case Type::Array: {
+            // Of numbers alone, a place for one, on a line of its own.
+            bool numbers = v.size() > 0;
+            for (std::size_t i = 0; i < v.size(); ++i) numbers = numbers && v[i].type() == Type::Number;
             out += '[';
+            for (std::size_t i = 0; numbers && i < v.size(); ++i) {
+                if (i) out += indent < 0 ? "," : ", ";
+                out += v[i].text();
+            }
+            if (numbers) {
+                out += ']';
+                break;
+            }
             for (std::size_t i = 0; i < v.size(); ++i) {
                 if (i) out += ',';
                 newline(level + 1);
@@ -438,6 +449,7 @@ void dump_to(std::string& out, const Value& v, int indent, int level) {
             if (v.size()) newline(level);
             out += ']';
             break;
+        }
         case Type::Object:
             out += '{';
             for (std::size_t i = 0; i < v.size(); ++i) {

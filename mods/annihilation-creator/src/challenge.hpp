@@ -3,14 +3,19 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "course.hpp"
+#include "group.hpp"
+
 namespace annihilation {
 
-inline constexpr int kFormatVersion = 1;
+// A challenge without a course is written as version 1, which is all that the mod up to 0.5 reads.
+inline constexpr int kFormatVersion = 2;
 inline constexpr const char* kFormatName = "openrac-annihilation-challenge";
 
 inline constexpr int kRoundsMax = 100;      // as many as the game's own longest challenge
@@ -39,19 +44,6 @@ struct Obstacles {
     bool operator==(const Obstacles& o) const {
         return centre == o.centre && inner == o.inner && outer == o.outer;
     }
-};
-
-// Some of one class, taken from a level.
-struct Group {
-    int oclass = 0x16BD;
-    int level = 4;
-    int count = 1;
-    int delay = 0;          // seconds after the round starts
-    float scale = 1.0f;     // times its own size
-    int health = 0;         // 0: its own (catalogue.hpp, default_health)
-    float damage = 1.0f;    // times what its attacks do
-    int look = 0;           // the class whose look it has (catalogue.hpp, Look), 0 as the game has it
-    bool required = true;   // the round waits for them to die
 };
 
 enum class Items { None, Crates, Special };  // as the game's own rounds: none, ammo and health, and a treat
@@ -104,6 +96,7 @@ struct Challenge {
     std::string description;
     Rules rules;
     std::vector<Round> rounds;
+    std::optional<Course> course;   // in the rounds' place
 };
 
 // What is wrong with a file, for the player: "rounds[2].enemies[0].class: ..."
@@ -132,13 +125,11 @@ int native_room(const Round& round, const Group& group);
 // The obstacles of round `index` as the rules have them; `random` gives a number below its argument.
 Obstacles obstacles_for(const Challenge& challenge, int index, const std::function<int(int)>& random);
 
-// "Tiger One-Eyed Tyhrranoid"
-std::string group_name(const Group& group);
-
 // How many enemies the round has.
 int enemy_count(const Round& round);
 
 Challenge new_challenge();
+Challenge new_course_challenge();
 // The challenges the mod comes with.
 const std::vector<Challenge>& examples();
 

@@ -1499,6 +1499,9 @@ typedef struct {
     uint8_t hits[HITS * HIT_SIZE];
 } StoodIn;
 
+/* Whether an enemy stands where the hero does now. */
+static int s_stands_in;
+
 /* Returns whether `moby`, about to run, is on the hero's side and its own code has no way to be:
  * the first updates of one that has show it (func_L01_00452860). */
 static int needs_stand_in(gaddr moby) {
@@ -1597,11 +1600,13 @@ static void run_call(const Call* call) {
 
     if (stands_in) {
         stand_in_for_hero(call->argument, &was);
+        s_stands_in = 1;
     }
 
     openrac_guest_call_a0(call->function, call->argument);
 
     if (stands_in) {
+        s_stands_in = 0;
         stand_back(&was);
     }
 
@@ -2457,9 +2462,10 @@ int func_L01_00456C98(
         team = ENEMIES_LOOK_FOR;
     }
 
-    /* And the other way round. */
+    /* And the other way round. The nearest of them may stand where the hero does (run_call), and is
+     * then found as the hero is. */
     if (place < SETTINGS_SLOTS && s_settings_side[place] == SIDE_HEROS) {
-        no_hero = 1;
+        no_hero = !s_stands_in;
         team = HEROS_LOOK_FOR;
     }
 

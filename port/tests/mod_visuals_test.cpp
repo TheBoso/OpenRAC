@@ -211,6 +211,31 @@ void test_spawn_from_another_level(openrac_game_play& play) {
     CHECK(calls == 3);
 }
 
+// The hero in another body (hero_body_set, 1.43): the game gets the body asked for, and only one the
+// interface knows.
+void test_hero_body(openrac_game_play& play) {
+    using mods::detail::api_hero_body_set;
+    static int asked = -1;
+    openrac_mod mod;
+
+    // A game without it.
+    CHECK(api_hero_body_set(&mod, OPENRAC_HERO_BODY_CLANK) == OPENRAC_HOOK_UNKNOWN);
+    play.hero_body = [](std::int32_t body) {
+        asked = body;
+        return static_cast<std::int32_t>(body == OPENRAC_HERO_BODY_GIANT_CLANK ? -1 : 0);
+    };
+    CHECK(api_hero_body_set(&mod, OPENRAC_HERO_BODY_CLANK) == OPENRAC_HOOK_OK && asked == 1);
+    CHECK(api_hero_body_set(&mod, OPENRAC_HERO_BODY_OWN) == OPENRAC_HOOK_OK && asked == 0);
+
+    // The game had no room for it.
+    CHECK(api_hero_body_set(&mod, OPENRAC_HERO_BODY_GIANT_CLANK) == OPENRAC_HOOK_UNKNOWN && asked == 2);
+
+    // Refused before the game.
+    CHECK(api_hero_body_set(nullptr, OPENRAC_HERO_BODY_CLANK) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_hero_body_set(&mod, 3) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_hero_body_set(&mod, -1) == OPENRAC_HOOK_UNKNOWN && asked == 2);
+}
+
 // The text the mods give for `kind` and `key`, "" for none.
 std::string shown(std::uint32_t kind, std::uint32_t key) {
     const openrac_gaddr address = mods::text(kind, key);
@@ -364,6 +389,7 @@ int main() {
     test_guest_text_survives_a_restore(api, first, address);
     test_guest_blocks_are_kept(play);
     test_spawn_from_another_level(play);
+    test_hero_body(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     test_visual_definitions_are_owned_and_checked();

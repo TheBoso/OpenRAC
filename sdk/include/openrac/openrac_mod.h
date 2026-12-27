@@ -1023,6 +1023,11 @@ typedef struct openrac_spawn_from {
     int32_t look_level;
 } openrac_spawn_from;
 
+/* hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. */
+#define OPENRAC_HERO_BODY_OWN 0
+#define OPENRAC_HERO_BODY_CLANK 1
+#define OPENRAC_HERO_BODY_GIANT_CLANK 2
+
 /* moby_status: none (ends one), frozen (no update and no animation; the update
  * still runs once for each hit posted to it, so it is hurt and dies), slowed to
  * half and to a third (its update and animation every second or third tick).
@@ -3832,6 +3837,14 @@ typedef struct openrac_api {
      * time a level is asked for) and returns OPENRAC_HOOK_OK. It leaves no bolts and no experience.
      * From the mod's tick callbacks. Since 1.43. */
     int (*moby_spawn_from)(openrac_mod* mod, const openrac_spawn_from* spawn);
+
+    /* hero_body_set: puts the hero in another body (OPENRAC_HERO_BODY_*) where he stands, in any
+     * story level: he moves, fights and is hit as in the level the game has that body in, by that
+     * level's own code. OPENRAC_HERO_BODY_OWN gives him his own back. The body is gone with the level;
+     * a mod sets it again. His health is the body's until he has his own back: four for Clank, who
+     * loses one a hit. The first time takes up to half a second. Returns OPENRAC_HOOK_OK, or
+     * OPENRAC_HOOK_UNKNOWN (a game that cannot, outside a level, no room for the body). From the mod's tick callbacks. Since 1.43. */
+    int (*hero_body_set)(openrac_mod* mod, int body);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

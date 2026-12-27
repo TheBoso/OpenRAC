@@ -1462,6 +1462,18 @@ public:
                && m_api->moby_spawn_from(m_handle, &spawn) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port has hero_body_set() (Up Your Arsenal PAL answers it).
+    bool has_hero_body() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, hero_body_set) + sizeof(void*);
+    }
+
+    // Since 1.43: the hero in another body (OPENRAC_HERO_BODY_*), or in his own again. False when
+    // the game cannot.
+    bool hero_body_set(int body) const {
+        return has_hero_body() && m_api->hero_body_set(m_handle, body) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

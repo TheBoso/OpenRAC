@@ -87,8 +87,13 @@ private:
         int untouchable = 0;  // and that nothing could hit it
         int wake_in = 0;    // ticks until it is told to fight
         bool appears = false;  // an ally that is still to fade in
-        bool half_faded = false;       // its other half did too,
-        openrac::gaddr half_hits = 0;  // and this is the shape that is hit by, which the fade forgets
+        // It fades in, and its other half: what each was before.
+        struct Before {
+            openrac::gaddr at = 0;  // 0 for none
+            std::uint8_t opacity = 0;
+            std::uint16_t mode = 0;
+            openrac::gaddr hits = 0;
+        } before[2];
         int part = -1;      // what it holds, a moby of its own
         int health = 0;     // the round's for it, 0 its own
         int ride = -1;      // the slot of what it rides in,
@@ -111,6 +116,7 @@ private:
     openrac::gaddr moby(int slot) const;
     openrac::gaddr other_half(const Fighter& fighter) const;
     void fade_in(Fighter& fighter);
+    void go_on_fading(Fighter& fighter);
     void choose_sides();
     openrac::gaddr terminal() const;
     openrac::gaddr controller() const;

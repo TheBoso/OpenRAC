@@ -137,11 +137,13 @@ constexpr int kSettleTicks = kTicks;            // of play before the start
 constexpr int kStartTicks = 20 * kTicks;
 constexpr int kMenuTicks = 2 * kTicks;           // for the terminal's menu to start it
 // teleport_fade_start(moby, place, turn, goes, then six numbers), as the arena's own fighters come: their
-// colours, which are blue.
+// colours, which are blue. It makes a moby of its own, which says whom it fades.
 constexpr gaddr kFadeStart = 0x0040AA58;
-constexpr int kFadeTicks = 0x25;
+constexpr int kFadeClass = 0x1B10, kFadeTicks = 0x25;
 constexpr std::uint32_t kFadeBright = 0xFF8040, kFadeDark = 0x8F1010;
+constexpr gaddr kOpacity = 0x23;
 constexpr std::uint16_t kUnseen = 1;              // of a moby's flags
+constexpr std::uint16_t kFadeModes = 0x1042;      // of those, what the fade changes and does not put back
 constexpr int kWakeTicks = 3;                     // of its own update, which sets it up first
 constexpr int kLostTicks = 2 * kTicks;          // outside before it is taken for lost
 constexpr int kUntouchableTicks = 10 * kTicks;  // before one that nothing can hit is given up
@@ -947,8 +949,16 @@ void Arena::send_out(Fighter& fighter) {
     fighter.pooled = true;
 }
 
-// What else is drawn of it: what it holds, or a Ranger's upper half. 0 for nothing.
-gaddr Arena::other_half(const Fighter& fighter) const { return fighter.part >= 0 ? moby(fighter.part) : turncoats_.upper_half(fighter.slot); }
+// What else is drawn of it: what it holds, a Ranger's upper half, or one that says it is its. 0 for nothing.
+gaddr Arena::other_half(const Fighter& fighter) const {
+    if (fighter.part >= 0) return moby(fighter.part);
+    if (const gaddr upper = turncoats_.upper_half(fighter.slot)) return upper;
+    const auto& memory = mod_.memory();
+    const gaddr whole = moby(fighter.slot);
+    for (gaddr at = memory.read<gaddr>(kMobys); state_of(at) != 0xFF; at += 0x100)
+        if (state_of(at) < 0x80 && memory.read<gaddr>(at + kParent) == whole && memory.read<std::uint16_t>(at + kClass) != kFadeClass) return at;
+    return 0;
+}
 
 // An ally comes as the arena's own fighters do: out of a blue light, from the first time it is drawn.
 void Arena::fade_in(Fighter& fighter) {
@@ -959,13 +969,31 @@ void Arena::fade_in(Fighter& fighter) {
     // One that has hidden comes by itself, as the Nefarious Megabot does once there is somebody to fight.
     const bool hidden = memory.read<std::uint16_t>(both[0] + kMode) & kUnseen;
     if (!fade || (hidden && !find_native(fighter.oclass, fighter.level))) return;
-    fighter.half_faded = both[1] != 0;
-    if (both[1]) fighter.half_hits = memory.read<gaddr>(both[1] + kHits);
-    for (const gaddr at : both) {
+    for (int i = 0; i < 2; ++i) {
+        const gaddr at = both[i];
         if (!at) continue;
+        fighter.before[i] = {at, memory.read<std::uint8_t>(at + kOpacity), memory.read<std::uint16_t>(at + kMode), memory.read<gaddr>(at + kHits)};
         // One that is seen would first go.
         memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>(memory.read<std::uint16_t>(at + kMode) | kUnseen));
         fade(at, at + kPosition, at + kRotation, 0, 2, 3, kFadeTicks, kFadeTicks, kFadeBright, kFadeDark);
+    }
+}
+
+// The effect ends at once, and leaves it clear as glass, with one it finds no place for its sparks on (a node
+// turret). So how clear it is comes from here, and in the end what the effect has changed is put back.
+void Arena::go_on_fading(Fighter& fighter) {
+    const auto& memory = mod_.memory();
+    const int ticks = kFadeTicks + kWakeTicks - fighter.wake_in;
+    for (int i = 0; i < 2; ++i) {
+        Fighter::Before& before = fighter.before[i];
+        const gaddr at = before.at;
+        if (!at || state_of(at) >= 0x80) continue;
+        memory.write<std::uint8_t>(at + kOpacity, static_cast<std::uint8_t>(before.opacity * std::min(ticks, kFadeTicks) / kFadeTicks));
+        if (fighter.wake_in > 0) continue;
+        memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>((memory.read<std::uint16_t>(at + kMode) & ~kFadeModes) | (before.mode & kFadeModes)));
+        // Its own update may have changed that of one that fights.
+        if (i == 1 || !fights_beside(fighter.oclass)) memory.write<gaddr>(at + kHits, before.hits);
+        before.at = 0;
     }
 }
 
@@ -977,8 +1005,10 @@ void Arena::before_drawing() {
 
 void Arena::wake_fighters() {
     for (Fighter& fighter : fighters_) {
-        if (fighter.wake_in > 0 && --fighter.wake_in == 0) {
-            if (const gaddr half = other_half(fighter); half && fighter.half_faded) mod_.memory().write<gaddr>(half + kHits, fighter.half_hits);
+        if (fighter.wake_in <= 0) continue;
+        --fighter.wake_in;
+        go_on_fading(fighter);
+        if (fighter.wake_in == 0) {
             if (!fighter.ally || fights_beside(fighter.oclass)) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
             if (!find_native(fighter.oclass, fighter.level) && !Bosses::flies(fighter.oclass)) let_over_rims(mod_.memory(), moby(fighter.slot));
             turncoats_.start(fighter.slot);

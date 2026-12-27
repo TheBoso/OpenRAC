@@ -18,7 +18,7 @@ const char* const kItems[] = {"none", "crates", "special"};
 const char* const kModes[] = {"rounds", "fixed", "shuffle", "off"};
 const char* const kCentre[] = {"off", "pedestal", "turret"};
 const char* const kTurret[] = {"rounds", "always", "never"};
-const char* const kHeroes[] = {"ratchet", "clank", "giant clank"};
+const char* const kHeroes[] = {"ratchet", "clank", "giant clank", "none"};
 constexpr const char* kOwnLook = "Default";
 
 [[noreturn]] void fail(const std::string& where, const std::string& what) {
@@ -148,6 +148,11 @@ Group read_group(const json::Value& value, const std::string& where, bool ally) 
             fail(reader.at("scale"), "must be a number from 0.25 to 4");
         group.scale = static_cast<float>(scale->as_double());
     }
+    if (const json::Value* damage = reader.get("damage")) {
+        if (!damage->is_number() || !(damage->as_double() >= 0.0 && damage->as_double() <= static_cast<double>(kDamageMax)))
+            fail(reader.at("damage"), "must be a number from 0 to " + std::to_string(static_cast<int>(kDamageMax)));
+        group.damage = static_cast<float>(damage->as_double());
+    }
     const int own_health = default_health(group.oclass, group.level, ally);
     if (const json::Value* health = reader.get("health"); health && !(health->is_string() && health->text() == kOwnLook)) {
         if (own_health == 0) fail(reader.at("health"), "cannot be set for a " + class_name(group.oclass));
@@ -243,6 +248,7 @@ json::Value write_groups(const std::vector<Group>& groups, bool ally) {
             {"count", group.count},
             {"delay", group.delay},
             {"scale", rounded(group.scale)},
+            {"damage", rounded(group.damage)},
             {"look", look ? look->name : kOwnLook},
         });
         if (default_health(group.oclass, group.level, ally) != 0) {
@@ -389,11 +395,18 @@ Rules rules_in_force(const Rules& rules) {
         held.weapon = -1;
         held.turret = TurretMode::Never;
     }
+    if (rules.hero == Hero::None) held.no_damage = held.health_drain = false;
     return held;
 }
 
 std::string problem(const Challenge& challenge) {
     if (challenge.rounds.empty()) return "It has no rounds.";
+    const bool watched = challenge.rules.hero == Hero::None;
+    if (watched) {
+        const auto& allies = challenge.rounds[0].allies;
+        if (std::none_of(allies.begin(), allies.end(), [](const Group& ally) { return can_fall(ally.oclass); }))
+            return "With no hero, round 1 needs an ally who fights, and not only turrets.";
+    }
     for (std::size_t i = 0; i < challenge.rounds.size(); ++i) {
         const Round& round = challenge.rounds[i];
         const std::string where = "Round " + std::to_string(i + 1) + " ";
@@ -404,6 +417,7 @@ std::string problem(const Challenge& challenge) {
             // The arena counts its own fighters whatever the file says.
             required = required || group.required || native;
             if (native && native->boss >= 0) ++bosses;
+            if (watched && native && native->boss >= 0) return where + "has " + class_name(group.oclass) + ", who only fights a hero.";
             if (native && group.count > native_room(round, group))
                 return where + "has more of " + class_name(group.oclass) + " than the arena keeps.";
         }
@@ -523,6 +537,23 @@ const std::vector<Challenge>& examples() {
         giant.rounds[2].groups = {group(0x18A2, 1), group(0x1A92, 4, 8)};
         giant.rounds[2].items = Items::Crates;
         list.push_back(giant);
+
+        Challenge stand;
+        stand.name = "The Rangers' Stand";
+        stand.author = "Annihilation Creator";
+        stand.description = "Nothing to do but watch: the Galactic Rangers against all comers.";
+        stand.rules.hero = Hero::None;
+        stand.rounds.resize(3);
+        stand.rounds[0].groups = {group(0x16BD, 8)};
+        stand.rounds[0].allies = {group(0x1A92, 6)};
+        stand.rounds[1].groups = {group(0x16E5, 3), group(0x18A2, 2, 4)};
+        stand.rounds[1].allies = {group(0x1A92, 2), group(0x1B29, 1)};
+        stand.rounds[2].groups = {group(0x1BC5, 1)};
+        stand.rounds[2].allies = {group(0x1A92, 6)};
+        stand.rounds[2].allies[0].damage = 2.0f;
+        for (Round& each : stand.rounds)
+            for (Group& ally : each.allies) ally.required = false;
+        list.push_back(stand);
 
         Challenge bosses;
         bosses.name = "Boss Rush";

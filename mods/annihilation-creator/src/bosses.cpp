@@ -162,7 +162,7 @@ void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], cons
         openrac_spawn_from from{};
         from.oclass = kPilot;
         from.level = kPilotLevel;
-        from.flags = ally ? OPENRAC_SPAWN_FROM_FRIENDLY : 0u;
+        from.flags = ally ? OPENRAC_SPAWN_FROM_FRIENDLY : no_hero_ ? OPENRAC_SPAWN_FROM_NO_HERO : 0u;
         for (gaddr i = 0; i < 3; ++i) boss.at[i] = from.position[i] = memory.read<float>(at + kPosition + i * 4);
         boss.yaw = from.yaw = std::atan2(centre[1] - boss.at[1], centre[0] - boss.at[0]);
         std::copy(centre, centre + 3, from.centre);
@@ -435,7 +435,7 @@ void Bosses::klunk(Boss& boss) {
     const gaddr at = moby(boss.slot), vars = memory.read<gaddr>(at + kVars);
     openrac_pose hero{};
     hero.size = sizeof hero;
-    if (boss.marks.size() < 3 || !mod_.hero_pose(hero)) return;
+    if (boss.marks.size() < 3 || !prey_(boss.slot, hero)) return;
     // The cars nearest to each: it knows them by what it and the hero stand on.
     const auto nearest = [&](float x, float y) {
         int best = 0;

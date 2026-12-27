@@ -66,6 +66,7 @@ constexpr gaddr kHitAttacker = 0x20, kHitFlags = 0x24, kHitDamage = 0x2C, kHitVi
 constexpr std::uint32_t kFriendly = 0x10000, kHostile = 1;
 constexpr gaddr kHero = 0x001A71A0;     // the hero's moby
 constexpr gaddr kPending = 0xA8;        // a moby's hit in the ring, 0xFF for none
+constexpr gaddr kQueueGet = 0x00447D80;   // damage_queue_get(moby, kinds, keep): OpenRAC gives the hit the damage of who made it here
 
 // Colours, red in the low byte: the game's own are these with red and blue the other way round.
 constexpr std::uint32_t kRed = 0x7F3838FF, kWhite = 0x7FFFFFFF;
@@ -162,6 +163,9 @@ void Turncoats::hits() {
         // What their shots hit of the hero's allies is hit by an enemy too.
         if (!hit && victim != hero && !ours) continue;
         if (hit && !ours) {
+            // The turret never asks for its hits, and the Ranger may not have yet.
+            if (memory.read<std::uint8_t>(victim + kPending) == (at - kHits) / kHitSize)
+                if (const auto get = mod_.function_at<gaddr (*)(gaddr, int, int)>(kQueueGet)) get(victim, 0, 1);
             hit->health -= memory.read<float>(at + kHitDamage);
             hit->flash = kFlashTicks;
         }
@@ -271,7 +275,7 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
 
     openrac_pose hero{};
     hero.size = sizeof hero;
-    const bool seen = mod_.hero_pose(hero);
+    const bool seen = prey_(each.slot, hero);
     // At home he turns to whom he shoots at before each shot only: he follows the hero here while he kneels
     // and shoots.
     if (seen && each.torso && ((state >= kKneeling && state <= kRising) || state == kShooting)) {
@@ -371,7 +375,7 @@ void Turncoats::shoot(const Turncoat& each, float yaw, const float (&centre)[3],
     openrac_pose hero{};
     hero.size = sizeof hero;
     const gaddr at = moby(each.slot);
-    if (!each.torso || !mod_.hero_pose(hero)) return;
+    if (!each.torso || !prey_(each.slot, hero)) return;
     openrac_spawn_from from{};
     from.oclass = kShot;
     from.level = kShotLevel;

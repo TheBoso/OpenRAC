@@ -122,6 +122,21 @@ void a_challenge_from_nothing() {
     editor.press(Key::Less);
     editor.press(Key::Less);
     CHECK(desk.line().value == "1");
+    CHECK(desk.find("Damage") && desk.line().value == "x1.00");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "x1.25");
+    editor.press(Key::Less);
+    CHECK(desk.line().value == "None");
+    editor.press(Key::Right);
+    CHECK(desk.line().value == "x0.25");
+    editor.press(Key::More);
+    CHECK(desk.line().value == "x3.50");
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "x3.00");
+    for (int i = 0; i < 4; ++i) editor.press(Key::More);
+    CHECK(desk.line().value == "x20.00");
+    editor.press(Key::Choose);
+    CHECK(desk.line().value == "x1.00");
     CHECK(desk.find("Size"));
     editor.press(Key::Right);
     CHECK(desk.line().value == "x1.05");
@@ -150,6 +165,11 @@ void a_challenge_from_nothing() {
     CHECK(desk.find("Machine gun turret") && !desk.line().enabled && desk.line().value == "Ratchet only");
     CHECK(desk.find("Hero"));
     editor.press(Key::Left);
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "None (watch)");
+    CHECK(desk.find("No damage") && !desk.line().enabled && desk.line().value == "No hero");
+    CHECK(desk.find("Hero"));
+    editor.press(Key::Right);
     CHECK(desk.line().value == "Ratchet");
     editor.press(Key::Back);
 
@@ -221,6 +241,7 @@ void allies_beside_the_hero() {
     CHECK(desk.choose("Ranger Node Turret"));
     CHECK(editor.view().title == "Round 1: ally" && !desk.find("Must be defeated"));
     CHECK(desk.find("How many"));
+    editor.press(Key::More);
     editor.press(Key::More);
     CHECK(desk.line().value == std::to_string(kAllyCountMax));
     editor.press(Key::Back);

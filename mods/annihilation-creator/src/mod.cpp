@@ -61,6 +61,7 @@ struct State {
     bool from_editor = false;    // the challenge was started there, and it opens again after it
     std::string notice;          // how a challenge from the menu ended, for a while
     int notice_ticks = 0;
+    bool notice_seen = false;    // it was over the fight already: the menu's alone
     bool key_down = false;       // some key of the keyboard is, which may be a letter being typed
     bool any_key = false;        // any key at all is: what the pad reports may be the keyboard's
     bool typed = false;          // it was taken as typing: not the button it is to the game too, until it is up
@@ -83,6 +84,7 @@ std::string play(const annihilation::Challenge& challenge, bool from_editor) {
 void notify(std::string text) {
     state.notice = std::move(text);
     state.notice_ticks = kNoticeTicks;
+    state.notice_seen = false;
 }
 
 void toggle() {
@@ -109,6 +111,13 @@ void clear(std::uint8_t* report, int size) {
 
 void on_pad(int port, std::uint8_t* report, int size) {
     if (port != 0 || size < 2) return;
+    // A fight without a hero: all but the pause menu's button is the camera's.
+    if (state.arena->watching() && state.mod->play_status().phase == OPENRAC_PLAY_PLAYING) {
+        state.arena->spectator().pad(report, size);
+        state.held = ~0u;
+        state.swallow = true;
+        return;
+    }
     const std::uint32_t buttons = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
     const bool open = state.editor->is_open();
     const std::uint32_t down = open ? buttons | stick(report, size) : buttons;
@@ -211,6 +220,7 @@ void frame() {
             state.editor->announce(result->text);
         } else if (!result->shown) {
             notify(result->text);
+            state.notice_seen = result->seen;
         }
         state.from_editor = false;
         state.menu->reload();
@@ -231,10 +241,11 @@ void frame() {
     const bool menu = !open && state.menu->open();
     state.menu->say(menu ? message : "");
     state.menu->tick();
-    if (menu) message.clear();
+    if (menu || (state.notice_seen && message == state.notice)) message.clear();
     if (message.empty() && !open && !state.arena->busy() && !state.open_name.empty() && at_the_terminal())
         message = state.open_name + ": Challenge Editor";
     const annihilation::View view = open ? state.editor->view() : annihilation::View{};
+    state.screen->hide_hud(state.arena->watching());
     state.screen->show(open ? &view : nullptr, message);
 }
 

@@ -10,6 +10,7 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 - **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
 - **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses.
 - **Play as Clank or giant Clank** in place of Ratchet, with the moves they have in Holostar Studios.
+- **Or as nobody**: watch your allies fight the enemies, with a camera you move.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -41,11 +42,30 @@ functions the level's other menus are made with. What the buttons do is at its f
 
 Names can be typed on the keyboard. A challenge is saved as you leave its page. A round's page lists
 its enemies, then its allies in blue, the items and the obstacles; an enemy's page has its level, its look, how
-many, their health, when they come, their size, and whether they must be defeated.
+many, their health, how hard they hit, when they come, their size, and whether they must be defeated.
 
 **Health** starts at what the game gives the enemy on that level, and choosing the line puts that back.
 An enemy on your side is no tougher than it was against you: some fall at the first hit, and more health
-keeps them there.
+keeps them there. A Ranger on your side is hurt as you are: his health does not come back in the round.
+
+**Damage** is times what the game has, for all of an enemy's attacks, near and far: x2 hits twice as
+hard, and None never hurts. Ratchet loses whole points, so at x0.5 every other hit takes one.
+
+**Hero: None** makes it a fight to watch. The allies and the enemies fight each other, and the last side
+standing wins the round; the allies who are left fight the next one too. Nobody can hurt a node turret on
+your side, so it helps, but cannot win alone. The camera goes round the
+fight by itself until you take it:
+
+| Button | |
+|---|---|
+| Right stick or mouse | turn |
+| Left stick | nearer and farther, round; when flying, move |
+| L1, R1 | follow one fighter after another; when flying, down and up |
+| Triangle | fly freely, and back |
+| Circle, held | stop the fight |
+
+Up to 20 of each ally can come, and "Enemies at once" is for either side. Rules about the hero's health
+and weapons do not hold, and the arena's own bosses, who fight a hero only, stay away.
 
 Enemies and allies are chosen from a list:
 
@@ -87,8 +107,8 @@ there, and it is in the list.
 
 | Member | Values | Left out |
 |---|---|---|
-| `rules.hero` | `"ratchet"`, `"clank"`, `"giant clank"` | `"ratchet"` |
-| `rules.time_limit` | seconds, 0 none, up to 1800 | 0 |
+| `rules.hero` | `"ratchet"`, `"clank"`, `"giant clank"`, `"none"` to watch | `"ratchet"` |
+| `rules.time_limit` | seconds, 0 none, up to 540 | 0 |
 | `rules.no_damage`, `health_drain`, `weapon_roulette` | true, false | false |
 | `rules.weapon` | a weapon's name as in the editor, `"Any"` | `"Any"` |
 | `rules.turret` | `"rounds"`, `"always"`, `"never"` | `"rounds"` |
@@ -98,10 +118,11 @@ there, and it is in the list.
 | `obstacles.centre` | `"off"`, `"pedestal"`, `"turret"` | `"off"` |
 | `class` | the moby's class in hexadecimal | needed |
 | `level` | 1 to 36 | its usual level |
-| `count` | 1 to 40; an ally 1 to 6 | needed |
+| `count` | 1 to 40; an ally 1 to 20 | needed |
 | `delay` | 0 to 60 seconds after the round starts | 0 |
 | `scale` | 0.25 to 4 | 1 |
 | `health` | 1 to 30000, `"Default"` as the game has it on that level | `"Default"` |
+| `damage` | 0 to 20, times what its attacks do | 1 |
 | `look` | a look's name as in the editor, `"Default"` as the game has it | `"Default"` |
 | `required` | whether the round waits for them (enemies only) | true for the tried enemies |
 

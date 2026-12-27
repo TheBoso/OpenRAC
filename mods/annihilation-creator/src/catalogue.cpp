@@ -208,6 +208,8 @@ bool fights_beside(int oclass) {
     return (find_enemy(oclass) || (moby && moby->kind == 'E')) && !sides_with_nobody(oclass);
 }
 
+bool can_fall(int oclass) { return fights_beside(oclass) && oclass != 0x1B29; }
+
 const Native* find_native(int oclass, int level) {
     if (level != kArenaLevel) return nullptr;
     for (const Native& native : kNative)

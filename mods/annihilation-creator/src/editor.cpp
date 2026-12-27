@@ -38,6 +38,17 @@ int step_health(int health, int by, int own) {
     return health;
 }
 
+// The next damage up or down, by quarters when it is low.
+float step_damage(float damage, int by) {
+    for (int i = 0; i < std::abs(by); ++i) {
+        const float from = by < 0 ? damage - 0.01f : damage;
+        const float step = from < 2.0f ? 0.25f : from < 5.0f ? 0.5f : 1.0f;
+        const float next = (std::floor(from / step + 0.001f) + (by < 0 ? 0.0f : 1.0f)) * step;
+        damage = std::max(0.0f, std::min(kDamageMax, next));
+    }
+    return damage;
+}
+
 // The next of `count` values, round the ends.
 int turn(int value, int by, int count) { return ((value + by) % count + count) % count; }
 
@@ -61,7 +72,12 @@ const char* turret_name(TurretMode mode) {
 }
 
 const char* hero_name(Hero hero) {
-    return hero == Hero::Ratchet ? "Ratchet" : hero == Hero::Clank ? "Clank" : "Giant Clank";
+    switch (hero) {
+        case Hero::Ratchet: return "Ratchet";
+        case Hero::Clank: return "Clank";
+        case Hero::GiantClank: return "Giant Clank";
+        default: return "None (watch)";
+    }
 }
 
 std::string plural(int count, const char* one) {
@@ -461,6 +477,7 @@ std::vector<Editor::Row> Editor::challenge_rows() {
 std::vector<Editor::Row> Editor::rules_rows() {
     Rules& rules = challenge_.rules;
     std::vector<Row> list;
+    const bool ratchet = rules.hero == Hero::Ratchet, watched = rules.hero == Hero::None;
     // A line that switches between yes and no, whichever button it is.
     const auto flag = [&](const char* label, bool& value, const char* note, bool open = true) {
         bool* at = &value;
@@ -468,16 +485,16 @@ std::vector<Editor::Row> Editor::rules_rows() {
             *at = !*at;
             changed_ = true;
         };
-        list.push_back({label, open ? yes_no(value) : "Ratchet only", open, note, flip, [flip](int) { flip(); }, {}, {}});
+        list.push_back({label, open ? yes_no(value) : watched ? "No hero" : "Ratchet only", open, note, flip, [flip](int) { flip(); }, {}, {}});
     };
-    const bool ratchet = rules.hero == Hero::Ratchet;
     list.push_back({"Hero", hero_name(rules.hero), true,
                     ratchet ? "Who you play as."
+                    : watched ? "Nobody: you watch the allies fight the enemies, and move the camera."
                     : rules.hero == Hero::Clank ? "Clank fights with his hands, and has four health. No weapons, no turret."
                                                 : "Giant Clank has his fists and his missiles. No weapons, no turret.",
                     {},
                     [this](int by) {
-                        challenge_.rules.hero = static_cast<Hero>(turn(static_cast<int>(challenge_.rules.hero), by, 3));
+                        challenge_.rules.hero = static_cast<Hero>(turn(static_cast<int>(challenge_.rules.hero), by, 4));
                         changed_ = true;
                     },
                     {}, {}});
@@ -489,10 +506,10 @@ std::vector<Editor::Row> Editor::rules_rows() {
                         changed_ = true;
                     },
                     {}, {}});
-    flag("No damage", rules.no_damage, "One hit and the challenge is over.");
-    flag("Health drains", rules.health_drain, "Your health runs down through the rounds.");
+    flag("No damage", rules.no_damage, "One hit and the challenge is over.", !watched);
+    flag("Health drains", rules.health_drain, "Your health runs down through the rounds.", !watched);
     flag("Weapon roulette", rules.weapon_roulette, "The arena picks your weapon, and changes it.", ratchet);
-    list.push_back({"Weapon", !ratchet ? "Ratchet only" : rules.weapon_roulette ? "Roulette" : weapon_name(rules.weapon),
+    list.push_back({"Weapon", watched ? "No hero" : !ratchet ? "Ratchet only" : rules.weapon_roulette ? "Roulette" : weapon_name(rules.weapon),
                     ratchet && !rules.weapon_roulette,
                     "The only weapon allowed. When its ammo runs out the challenge is lost.", {},
                     [this](int by) {
@@ -504,7 +521,7 @@ std::vector<Editor::Row> Editor::rules_rows() {
                         changed_ = true;
                     },
                     {}, {}});
-    list.push_back({"Machine gun turret", ratchet ? turret_name(rules.turret) : "Ratchet only", ratchet, "The turret the arena's middle raises.", {},
+    list.push_back({"Machine gun turret", ratchet ? turret_name(rules.turret) : watched ? "No hero" : "Ratchet only", ratchet, "The turret the arena's middle raises.", {},
                     [this](int by) {
                         challenge_.rules.turret = static_cast<TurretMode>(turn(static_cast<int>(challenge_.rules.turret), by, 3));
                         changed_ = true;
@@ -518,7 +535,8 @@ std::vector<Editor::Row> Editor::rules_rows() {
                     },
                     {}, {}});
     list.push_back({"Enemies at once", std::to_string(rules.max_alive), true,
-                    "Of other levels' enemies: the rest of a round wait their turn. The arena's own are not counted.", {},
+                    watched ? "And as many allies: the rest of a round wait their turn."
+                            : "Of other levels' enemies: the rest of a round wait their turn. The arena's own are not counted.", {},
                     [this](int by) {
                         challenge_.rules.max_alive = clamp(challenge_.rules.max_alive + by, 1, kAliveMax);
                         changed_ = true;
@@ -676,6 +694,23 @@ std::vector<Editor::Row> Editor::group_rows() {
                             changed_ = true;
                         },
                         {}, {}});
+    // Company does not fight.
+    if (const Ally* known = ally_ ? find_ally(here.oclass) : nullptr; !known || known->fights) {
+        char damage[16];
+        std::snprintf(damage, sizeof damage, "x%.2f", static_cast<double>(here.damage));
+        list.push_back({"Damage", here.damage == 0.0f ? "None" : damage, true,
+                        here.damage == 1.0f ? "Of all its attacks, near and far, against what the game has."
+                                            : "Of all its attacks, against what the game has: choose this to put that back.",
+                        [this] {
+                            group().damage = 1.0f;
+                            changed_ = true;
+                        },
+                        [this](int by) {
+                            group().damage = step_damage(group().damage, by);
+                            changed_ = true;
+                        },
+                        {}, {}});
+    }
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
     list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
                     [this, native](int by) {

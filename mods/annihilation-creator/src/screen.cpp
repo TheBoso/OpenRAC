@@ -54,6 +54,7 @@ constexpr std::uint32_t kMessage = kOurs + 0x300, kMessagePanel = kOurs + 0x301,
                         kMessageLine = kOurs + 0x303;
 constexpr int kMessageLines = 2;
 // The roots of the arena's Challenges menu.
+constexpr std::uint32_t kHud[] = {0x10000, 0x20000, 0x90000};    // hud_bolts_dismiss and the two like it
 constexpr std::uint32_t kTerminalFrame = 0x470001, kTerminalPage = 0x470000;
 
 // Its flags of an element and of a text box.
@@ -348,10 +349,13 @@ void Screen::write_message(const Functions& gui, const std::string& message) {
         lines[i] = fit(gui, kNarrow, 1.0f, lines[i], 400);
         widest = std::max(widest, width(gui, kNarrow, 1.0f, lines[i]));
     }
-    constexpr float step = 0.045f, y = 0.86f;
+    // The rounds are at the foot of a fight that is watched.
+    constexpr float step = 0.045f;
+    const float y = hidden_ ? 0.12f : 0.86f;
     const float w = static_cast<float>(widest + 28) * kPixelX, h = step * static_cast<float>(count + 1) + 0.022f;
     gui.set_size(kMessagePanel, w, h);
     gui.set_size(kMessageEdge, w, h);
+    for (const std::uint32_t each : {kMessagePanel, kMessageEdge}) gui.set_position(each, kMiddle, y);
     for (int i = 0; i < kMessageLines; ++i) {
         const std::uint32_t element = kMessageLine + static_cast<std::uint32_t>(i);
         set_text(gui, element, kMessageAt + i, lines[i]);
@@ -391,6 +395,13 @@ void Screen::show(const View* view, const std::string& message) {
         gui->slot_release(kMessageSlot);
         message_ = false;
     }
+}
+
+void Screen::hide_hud(bool hidden) {
+    hidden_ = hidden;
+    const Functions* gui = hidden && available() ? functions() : nullptr;
+    if (!gui) return;
+    for (const std::uint32_t each : kHud) show_element(*gui, each, false);
 }
 
 void Screen::play(Sound sound) {

@@ -21,6 +21,8 @@ public:
     // After each frame: the page on the screen, or null for none, and a message under it or alone.
     void show(const View* view, const std::string& message);
     void play(Sound sound);
+    // The hero's health, weapon and bolts, each frame: away while `hidden`.
+    void hide_hud(bool hidden);
 
 private:
     struct Functions;
@@ -40,6 +42,7 @@ private:
     openrac::Mod& mod_;
     std::uint32_t loads_ = 0;               // of the level the elements are in
     bool page_ = false, message_ = false;   // whether they are made
+    bool hidden_ = false;                   // whether the HUD is
     int first_ = 0;                         // the line at the top of the list
     std::vector<std::string> written_;      // by place
     float pulse_ = 0.0f;

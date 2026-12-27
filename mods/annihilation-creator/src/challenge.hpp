@@ -17,11 +17,12 @@ inline constexpr int kRoundsMax = 100;      // as many as the game's own longest
 inline constexpr int kGroupsMax = 10;       // kinds of enemy in a round
 inline constexpr int kCountMax = 40;        // of one kind in a round
 inline constexpr int kAllyKindsMax = 4;     // on the hero's side in a round
-inline constexpr int kAllyCountMax = 6;     // of one kind
+inline constexpr int kAllyCountMax = 20;    // of one kind
 inline constexpr int kAlliesAlive = 10;     // with those left of earlier rounds
 inline constexpr int kAliveMax = 24;        // other levels' enemies in the arena at once
-inline constexpr int kTimeMax = 1800;       // seconds
+inline constexpr int kTimeMax = 540;        // seconds: the arena counts them in 60ths, in 16 bits
 inline constexpr int kDelayMax = 60;        // seconds
+inline constexpr float kDamageMax = 20.0f;
 inline constexpr int kHealthMax = 30000;    // the game's own most powerful has 8500
 inline constexpr int kNameMax = 32;
 inline constexpr int kTextMax = 200;
@@ -48,6 +49,7 @@ struct Group {
     int delay = 0;          // seconds after the round starts
     float scale = 1.0f;     // times its own size
     int health = 0;         // 0: its own (catalogue.hpp, default_health)
+    float damage = 1.0f;    // times what its attacks do
     int look = 0;           // the class whose look it has (catalogue.hpp, Look), 0 as the game has it
     bool required = true;   // the round waits for them to die
 };
@@ -76,10 +78,12 @@ enum class TurretMode {
 
 // Who the player is. The bodies are Holostar Studios' own: Clank has his hands and four health, giant
 // Clank his fists and missiles. Neither carries Ratchet's weapons nor takes the turret's seat.
+// With none the player only watches: the round is its allies' to win or lose.
 enum class Hero {
     Ratchet,
     Clank,
     GiantClank,
+    None,
 };
 
 struct Rules {
@@ -114,7 +118,8 @@ Challenge parse_challenge(std::string_view text);
 // The JSON text of a challenge, two spaces a level. parse_challenge reads it back the same.
 std::string format_challenge(const Challenge& challenge);
 
-// The rules that hold for the hero they name: those about weapons and the turret are Ratchet's.
+// The rules that hold for the hero they name: those about weapons and the turret are Ratchet's, and those
+// about health need a hero.
 Rules rules_in_force(const Rules& rules);
 
 // Why a challenge cannot be played as it is, or "" when it can.

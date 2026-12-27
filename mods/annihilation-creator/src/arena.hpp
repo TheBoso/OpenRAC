@@ -17,15 +17,17 @@
 #include <string>
 #include <vector>
 
+#include "blows.hpp"
 #include "bosses.hpp"
 #include "challenge.hpp"
+#include "spectator.hpp"
 #include "turncoats.hpp"
 
 namespace annihilation {
 
 class Arena {
 public:
-    explicit Arena(openrac::Mod& mod) : mod_(mod), bosses_(mod), turncoats_(mod), random_(std::random_device{}()) {}
+    explicit Arena(openrac::Mod& mod);
 
     // Starts the challenge, after the flight to Annihilation Nation when it is not loaded. Returns why
     // it cannot, or "".
@@ -40,16 +42,20 @@ public:
     bool beside_terminal() const;
     // Whether the terminal's menu is to be told to start: the pad's Cross is held for it.
     bool wants_start() const { return phase_ == Phase::Start && from_menu_; }
+    // Whether the challenge has no hero and is on the screen: the pad moves the camera.
+    bool watching() const { return spectator_.on(); }
+    Spectator& spectator() { return spectator_; }
     // How the last challenge ended, once.
     struct Result {
         std::string text;
         bool won = false;
         bool shown = false;  // the arena's own panel has said it
+        bool seen = false;   // over the fight, for one that is watched: only the menu says it again
     };
     std::optional<Result> take_result();
     const Challenge& challenge() const { return challenge_; }
 
-    // For the overlay: "Preparing 2 of 5", or "" in play; and what the round has left.
+    // For the overlay: "Preparing 2 of 5", or "" in play but for a fight that is watched.
     std::string status() const;
 
 private:
@@ -109,6 +115,15 @@ private:
     void restore_tables();
     void restore_seen();
     void lend_weapon(bool on);
+    bool watched() const { return challenge_.rules.hero == Hero::None; }
+    // The arena's own that it runs itself, from its pools: of a fight that is watched, none.
+    bool pooled(const Group& group) const;
+    void watch();
+    void put_hero_away();
+    bool judge();
+    void close();
+    bool prey(int slot, openrac_pose& pose) const;
+    int allies_most() const;
     bool enter_body();
     void leave_body();
     void start_round(int round);
@@ -147,8 +162,10 @@ private:
     void forget();
 
     openrac::Mod& mod_;
+    Blows blows_;
     Bosses bosses_;
     Turncoats turncoats_;
+    Spectator spectator_;
     std::mt19937 random_;
     Phase phase_ = Phase::Idle;
     Challenge challenge_;
@@ -167,10 +184,11 @@ private:
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;
     std::array<Machine, 6> machines_;
-    // The looks and health of the arena's own fighters: those the round still owes, by class; who is in the
+    // The looks, health and damage of the arena's own fighters: those the round still owes, by class; who is in the
     // fight; and the class and the health of each one changed, which it gets back.
     struct Dress {
         int look, health;
+        float damage;
     };
     std::map<int, std::vector<Dress>> looks_;
     std::map<int, int> healths_;
@@ -185,6 +203,9 @@ private:
     bool seen_ours_ = false;              // the borrowed challenge is marked as seen for us
     int weapon_lent_ = -1;                // the weapon the player does not have, and whether they have it now
     bool weapon_out_ = false;
+    // Of a fight that is watched: how it went, and for how long that has been up.
+    std::string verdict_;
+    int verdict_ticks_ = 0;
     bool body_on_ = false;                // the hero is in the challenge's body
     std::uint32_t used_loads_ = 0;        // the visit to the arena that has read classes in
     std::uint32_t leaving_ = 0;           // the one being left, on a flight

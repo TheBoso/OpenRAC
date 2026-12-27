@@ -54,6 +54,8 @@ const Ally* find_ally(int oclass);
 // Whether one of these fights the enemies on the hero's side: every enemy does but the bosses, whose fights
 // are made for the hero alone.
 bool fights_beside(int oclass);
+// Whether one of these on the hero's side can be beaten: nobody goes for a node turret there.
+bool can_fall(int oclass);
 // Whether it can only be an enemy.
 bool sides_with_nobody(int oclass);
 

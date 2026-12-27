@@ -3,6 +3,7 @@
 // off in the story. This stands in for that level, and takes them away before their end touches the save.
 #pragma once
 
+#include <functional>
 #include <openrac/mod.hpp>
 #include <random>
 #include <vector>
@@ -12,6 +13,11 @@ namespace annihilation {
 class Bosses {
 public:
     explicit Bosses(openrac::Mod& mod) : mod_(mod), random_(std::random_device{}()) {}
+
+    // Whom one in a slot is after, as Turncoats has it; and whether there is no hero for them at all.
+    using Prey = std::function<bool(int slot, openrac_pose& pose)>;
+    void look_for(Prey prey) { prey_ = std::move(prey); }
+    void leave_hero(bool left) { no_hero_ = left; }
 
     static bool is(int oclass);
     // How far from the arena's middle it comes down, and how high over the floor it stays: 0 for one that
@@ -79,6 +85,8 @@ private:
     float health(const Boss& boss) const;
 
     openrac::Mod& mod_;
+    Prey prey_;
+    bool no_hero_ = false;
     std::mt19937 random_;
     std::vector<Boss> all_;
     int story_ = -1;               // the save's byte Courtney counts her fights in, as it was

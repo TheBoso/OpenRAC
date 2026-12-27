@@ -2,13 +2,14 @@
   "format": 2,
   "id": "annihilation-creator",
   "name": "Annihilation Creator",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "author": "TheBoso",
   "description": "Make your own Annihilation Nation challenges in the game: pick the hero, the enemies from any level, the rounds, the turret, the obstacles and the rules, and share them as JSON.",
   "license": "MIT",
   "homepage": "https://github.com/TheBoso/OpenRAC",
   "api": "1.43",
   "games": { "rac3": ["pal"] },
+  "hooks": ["rac3.player.take_damage"],
   "settings": [
     { "key": "open_pad", "name": "Open the editor", "type": "choice", "default": "r3",
       "choices": [

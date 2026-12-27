@@ -94,11 +94,13 @@ void written_and_read_back() {
         challenge.rounds[0].groups[0].scale = 1.35f;
         challenge.rounds[0].groups[0].required = false;
         challenge.rounds[0].groups[0].health = 77;
+        challenge.rounds[0].groups[0].damage = 2.5f;
         Group ally;
         ally.oclass = 0x1A92;
         ally.count = 2;
         ally.required = false;
         ally.health = 90;
+        ally.damage = 0.0f;
         challenge.rounds[1].allies = {ally};
         challenge.rounds[0].groups[0].look = looks_of(challenge.rounds[0].groups[0].oclass).empty()
                                                  ? 0 : looks_of(challenge.rounds[0].groups[0].oclass).back().oclass;
@@ -112,6 +114,7 @@ void written_and_read_back() {
         CHECK(again.rounds[1].allies.size() == 1 && again.rounds[1].allies[0].count == 2 && again.rounds[0].allies.size() == challenge.rounds[0].allies.size());
         CHECK(!again.rounds[1].allies[0].required);
         CHECK(again.rounds[0].groups[0].health == 77 && again.rounds[1].allies[0].health == 90 && again.rounds[1].groups[0].health == 0);
+        CHECK(again.rounds[0].groups[0].damage == 2.5f && again.rounds[1].allies[0].damage == 0.0f && again.rounds[1].groups[0].damage == 1.0f);
         CHECK(again.rounds[0].groups[0].look == challenge.rounds[0].groups[0].look);
         CHECK(again.rounds[0].groups[0].scale == 1.35f && !again.rounds[0].groups[0].required);
     }
@@ -120,7 +123,7 @@ void written_and_read_back() {
 void the_hero() {
     CHECK(parse_challenge(file("[]")).rules.hero == Hero::Ratchet);
     CHECK(parse_challenge(file("[]", R"("rules": {"hero": "clank"}, )")).rules.hero == Hero::Clank);
-    CHECK(mentions(complaint(file("[]", R"("rules": {"hero": "qwark"}, )")), "\"ratchet\", \"clank\", \"giant clank\""));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"hero": "qwark"}, )")), "\"ratchet\", \"clank\", \"giant clank\", \"none\""));
     // What only Ratchet can do is kept in the file, and does not hold.
     Rules rules;
     rules.weapon = 71;
@@ -131,6 +134,22 @@ void the_hero() {
     rules.hero = Hero::Clank;
     const Rules held = rules_in_force(rules);
     CHECK(held.weapon == -1 && !held.weapon_roulette && held.turret == TurretMode::Never && held.time_limit == 90);
+}
+
+void nobody_to_play_as() {
+    const auto watched = [](const char* round) { return parse_challenge(file(round, R"("rules": {"hero": "none", "no_damage": true, "health_drain": true, "time_limit": 90}, )")); };
+    const Challenge fight = watched(R"([{"enemies": [{"class": "16BD", "count": 3}], "allies": [{"class": "1A92", "count": 2}]}])");
+    CHECK(fight.rules.hero == Hero::None && problem(fight).empty());
+    CHECK(parse_challenge(format_challenge(fight)).rules.hero == Hero::None);
+    const Rules held = rules_in_force(fight.rules);
+    CHECK(!held.no_damage && !held.health_drain && held.turret == TurretMode::Never && held.time_limit == 90);
+    // Somebody has to fight, which a bystander does not.
+    CHECK(mentions(problem(watched(R"([{"enemies": [{"class": "16BD", "count": 3}]}])")), "needs an ally who fights"));
+    CHECK(mentions(problem(watched(R"([{"enemies": [{"class": "16BD", "count": 3}], "allies": [{"class": "1D75", "level": 26, "count": 1}]}])")), "needs an ally who fights"));
+    CHECK(mentions(problem(watched(R"([{"enemies": [{"class": "16BD", "count": 3}], "allies": [{"class": "1B29", "count": 1}]}])")), "needs an ally who fights"));
+    // The arena's fighters come, its bosses do not.
+    CHECK(problem(watched(R"([{"enemies": [{"class": "19D2", "count": 3}], "allies": [{"class": "19BE", "count": 2}]}])")).empty());
+    CHECK(mentions(problem(watched(R"([{"enemies": [{"class": "1A18", "count": 1}], "allies": [{"class": "1A92", "count": 2}]}])")), "only fights a hero"));
 }
 
 void the_short_form() {
@@ -173,11 +192,13 @@ void refused() {
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1e99)")), "from 1 to 40"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "scale": 9)")), "0.25 to 4"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "health": 0)")), "1 to 30000"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "damage": 21)")), "0 to 20"));
+    CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "damage": -1)")), "0 to 20"));
     CHECK(mentions(complaint(enemy(R"("class": "1F4", "count": 1, "health": 5)")), "cannot be set for a"));
     CHECK(mentions(complaint(enemy(R"("class": "16BD", "count": 1, "look": "Dark robot")")), "\"Default\", \"Organic\", \"Tiger\", \"Robot\""));
     CHECK(mentions(complaint(enemy(R"("class": "1619", "count": 1, "look": 3)")), "one of \"Default\" for a Ninjabot"));
     const auto ally = [](const std::string& members) { return file(R"([{"enemies": [], "allies": [{"class": "1A92", )" + members + "}]}]"); };
-    CHECK(mentions(complaint(ally(R"("count": 7)")), "rounds[0].allies[0].count: must be a whole number from 1 to 6"));
+    CHECK(mentions(complaint(ally(R"("count": 21)")), "rounds[0].allies[0].count: must be a whole number from 1 to 20"));
     CHECK(mentions(complaint(ally(R"("count": 1, "required": true)")), "required: is not known"));
     // An enemy can be an ally, a boss cannot.
     const auto friendly = [](const char* oclass) {
@@ -258,6 +279,7 @@ int main() {
     hostile_files();
     written_and_read_back();
     the_hero();
+    nobody_to_play_as();
     the_short_form();
     refused();
     what_can_be_played();

@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <openrac/mod.hpp>
 #include <random>
 #include <vector>
@@ -18,6 +19,10 @@ namespace annihilation {
 class Turncoats {
 public:
     explicit Turncoats(openrac::Mod& mod) : mod_(mod), random_(std::random_device{}()) {}
+
+    // Whom a hostile one in a slot is after, for its own part of the fight: the hero unless this says.
+    using Prey = std::function<bool(int slot, openrac_pose& pose)>;
+    void look_for(Prey prey) { prey_ = std::move(prey); }
 
     static bool is(int oclass);
     // Whether it stands still by itself before start(), so that its update may run: a Ranger's makes
@@ -75,6 +80,7 @@ private:
     float random(float from, float to);
 
     openrac::Mod& mod_;
+    Prey prey_;
     std::mt19937 random_;
     std::vector<Turncoat> all_;
     using Hit = std::array<std::uint32_t, 16>;

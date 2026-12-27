@@ -8,6 +8,8 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 Where a level is heard from while a mod holds the camera, for a camera that stands back from what it shows, on Up Your Arsenal (camera_ear).
 
+A mesh or a sound that a mod wrote in its own data folder, by a "data:" path (data_dir, prop_create, model_create, sound_load).
+
 Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
 
 The hero as Clank or as giant Clank in any story level, with the moves, the attacks and the camera of Holostar Studios, on Up Your Arsenal PAL (hero_body_set, OPENRAC_HERO_BODY_*).

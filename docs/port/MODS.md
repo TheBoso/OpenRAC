@@ -1041,7 +1041,8 @@ into the port: nothing of it crosses the boundary.
   from there while the mod holds the camera, and not from the camera's eye; null for the eye again.
 - `mod.levels_folder()` (1.43): the folder of the extracted levels the game draws from. A mod reads
   what a level is made of there, and gives a file of it to `prop_create` or `model_create` as
-  `levels:level_04/ties/tie_6477.glb`: a building of another level, off the player's own disc.
+  `levels:level_04/ties/tie_6477.glb`: a building of another level, off the player's own disc. A
+  mesh the mod writes in its own folder (`mod.data_dir()`) is `data:<path>` (1.43).
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

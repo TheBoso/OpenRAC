@@ -2669,7 +2669,8 @@ typedef struct openrac_api {
      * player's data folder beside the memory cards, made by the port, kept across runs and the
      * mod's updates, and never shared with another mod. Its path in UTF-8, valid until the mod is
      * unloaded; null when there is none (a session without a data folder, or it cannot be made).
-     * Since 1.11. */
+     * prop_create, model_create and sound_load read its files as "data:<path>" once the mod has
+     * asked for it, so a mod draws a mesh it wrote itself (1.43). Since 1.11. */
     const char* (*data_dir)(openrac_mod* mod);
 
     /* The memory card slot of the game in progress (openrac_api.save_slot's numbers): the save it

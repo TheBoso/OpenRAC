@@ -2945,6 +2945,30 @@ void a_mod_reads_the_extracted_levels(const fs::path& plugins, const fs::path& d
     mods::reset();
 }
 
+// Interface 1.43: a file the mod wrote in its data folder, by its "data:" path: none before the mod
+// asks for the folder, none that is missing and none outside it.
+void a_mod_reads_what_it_wrote(const fs::path& plugins, const fs::path& dir) {
+    const fs::path data = dir / "written";
+    mods::Host h = host(plugins);
+
+    h.mod_data = data;
+    mods::load(h);
+
+    openrac_mod mod;
+    const openrac_api& api = mods::api_for_tests();
+
+    mod.id = "test-writes";
+    write(data / "test-writes" / "areas" / "one.glb", "glTF");
+    write(data / "other.glb", "glTF");
+    CHECK(mods::mod_file(&mod, "data:areas/one.glb").empty());
+    CHECK(api.data_dir(&mod) != nullptr);
+    CHECK(mods::mod_file(&mod, "data:areas/one.glb") == data / "test-writes" / "areas" / "one.glb");
+    CHECK(mods::mod_file(&mod, "data:areas/two.glb").empty());
+    CHECK(mods::mod_file(&mod, "data:../other.glb").empty());
+    CHECK(mods::mod_file(&mod, "data:").empty());
+    mods::reset();
+}
+
 // Interface 1.12 on the test's game: the hero's pose set only by the mod holding the hook point the
 // game names for his update, the collision triangles as the game gives them, a prop of a .glb in the
 // mod's folder (none outside it, none missing) drawn at its pose and gone with its level, and a
@@ -4472,6 +4496,7 @@ void run_the_game_and_list_tests(const fs::path& plugins, const fs::path& dir) {
     a_scene_reaches_the_game(plugins);
     a_mod_reads_the_pack(plugins, dir);
     a_mod_reads_the_extracted_levels(plugins, dir);
+    a_mod_reads_what_it_wrote(plugins, dir);
     a_mod_for_1_5_still_loads(plugins);
     a_library_others_can_change_is_refused(plugins);
     a_mod_gives_sharper_cells(plugins);

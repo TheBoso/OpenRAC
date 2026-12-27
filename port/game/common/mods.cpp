@@ -3338,6 +3338,15 @@ fs::path mod_file(const openrac_mod* mod, const char* path) {
         root = levels != nullptr ? fs::path(levels) : fs::path();
     }
 
+    // "data:<path>": a file of the mod's own data folder (data_dir), such as a mesh it wrote there.
+    // No folder until the mod has asked for it.
+    if (std::strncmp(path, "data:", 5) == 0) {
+        path += 5;
+        const std::u8string data(mod->data_dir.begin(), mod->data_dir.end());
+
+        root = fs::path(data);
+    }
+
     // A path with "." or ".." parts could leave the folder.
     if (root.empty() || !folder_path(path)) {
         return {};

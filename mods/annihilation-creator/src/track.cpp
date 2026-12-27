@@ -34,6 +34,8 @@ constexpr std::size_t kMadeMax = kPiecesMax + kPlacedMax + kCheckpointsMax + 3; 
 constexpr int kAnyKey = 1;
 constexpr std::uint32_t kCarries = 0x10;          // as the arena's sliding blocks have it
 
+constexpr float kRoundLower = 0.06f;              // how much lower one stands on a round floor than on a tile
+
 constexpr int kSeenFrom = 200, kRunsFrom = 100;  // units
 
 // Where the arena's own courses start: the edge of the pad in the canyon lies six units ahead of it, and
@@ -194,6 +196,15 @@ bool Track::make(const Piece& piece, bool still) {
     made.opacity = memory.read<std::uint8_t>(at + kOpacity);
     made_.push_back(made);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    return still || piece.kind != PieceKind::Round || fill(piece);
+}
+
+bool Track::fill(const Piece& round) {
+    Piece tile = round;
+    tile.kind = PieceKind::Floor;
+    tile.spot.at[2] -= kRoundLower;
+    if (!make(tile)) return false;
+    mod_.memory().write<std::uint16_t>(moby(made_.back().slot) + kDrawFrom, 0);
     return true;
 }
 

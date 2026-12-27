@@ -332,6 +332,11 @@ void the_courses() {
     CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "notices": 500}])")), "notices"));
     CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "count": 4}])")), "count"));
     std::string many = R"({"piece": "floor", "at": [0, 8, 0]})";
+    Challenge wide = new_course_challenge();
+    wide.course->pieces.assign(static_cast<std::size_t>(kPiecesMax) / 2, Piece{PieceKind::Round, {{0, 8, 0}}});
+    CHECK(problem(wide).empty());
+    wide.course->pieces.push_back({PieceKind::Floor, {{0, 16, 0}}});
+    CHECK(mentions(problem(wide), "counts as two"));
     for (int i = 0; i < kPiecesMax; ++i) many += R"(, {"piece": "floor", "at": [0, 8, 0]})";
     CHECK(!complaint(course_file("\"pieces\": [" + many + "]")).empty());
 }

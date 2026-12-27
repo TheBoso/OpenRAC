@@ -58,6 +58,8 @@ private:
     bool gone(const Made& made) const;
     // Makes one, at the end of those made. `still`: while the course is built.
     bool make(const Piece& piece, bool still = false);
+    // A round floor has nothing to stand on in its middle: a tile nobody sees fills it.
+    bool fill(const Piece& round);
     std::size_t free_room() const;
     void kill(const Made& made) const;
     void put_at(const Made& made, const float (&position)[3]) const;

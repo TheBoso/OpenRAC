@@ -70,6 +70,9 @@ std::string course_problem(const Course& course) {
     if (course.pieces.empty()) return "The course has no floor yet.";
     for (const Piece& piece : course.pieces)
         if (piece.kind == PieceKind::Object && piece.oclass == 0) return "One of its objects is no moby yet.";
+    // Each round floor has a tile in its middle (track.cpp).
+    const auto round = std::count_if(course.pieces.begin(), course.pieces.end(), [](const Piece& piece) { return piece.kind == PieceKind::Round; });
+    if (static_cast<std::ptrdiff_t>(course.pieces.size()) + round > kPiecesMax) return "There are too many pieces, and a round floor counts as two: take some out.";
     // OpenRAC has room for so many of other levels' mobys that run; the pieces that only lie there do not count.
     const auto runs = [](const Piece& piece) {
         return piece.kind == PieceKind::MetalCrate || piece.kind == PieceKind::ExplosiveCrate || (piece.kind == PieceKind::Object && piece.runs);

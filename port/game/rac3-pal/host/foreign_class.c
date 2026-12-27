@@ -594,6 +594,13 @@ static struct {
 static int s_keys_count;
 /* How far across the arena is: as far as an imported class sees. */
 static float s_sight;
+/* The place each imported moby fights in, its centre and how far it goes, and the one built now. */
+typedef struct {
+    float centre[3], extent[3];
+} FightPlace;
+
+static FightPlace s_settings_fights[SETTINGS_SLOTS];
+static FightPlace s_built;
 /* An interface row of the loaded level with no lookup (plain_interface). */
 static uint8_t s_plain_interface;
 
@@ -1040,6 +1047,9 @@ static void build_arena(const float centre[3], const float extent[3]) {
             a->rings[r].points[p][3] = -1.0f;
         }
     }
+
+    memcpy(s_built.centre, centre, sizeof s_built.centre);
+    memcpy(s_built.extent, extent, sizeof s_built.extent);
 
     /* A sphere that holds the box: the sum of its sides is over its diagonal. */
     for (unsigned i = 0; i < 3; ++i) {
@@ -1701,6 +1711,16 @@ static void native_update(gaddr moby) {
     }
 }
 
+/* Builds the place `moby` fights in, when it has one of its own and another's stands. */
+static void enter_fight(gaddr moby) {
+    const uint32_t place = settings_place(moby);
+
+    if (place < SETTINGS_SLOTS
+        && memcmp(&s_settings_fights[place], &s_built, sizeof s_built) != 0) {
+        build_arena(s_settings_fights[place].centre, s_settings_fights[place].extent);
+    }
+}
+
 /* Runs one of the calls of a swap, in the foreign program. */
 static void run_call(const Call* call) {
     s_made_count = 0;
@@ -1714,6 +1734,7 @@ static void run_call(const Call* call) {
     }
 
     if (call->moby) {
+        enter_fight(call->argument);
         run_update(call->function, call->argument);
     } else {
         openrac_guest_call_a0(call->function, call->argument);
@@ -3079,6 +3100,9 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     GREF(uint32_t, moby + MOBY_SETTINGS) = settings;
 
     const uint32_t place = settings_place(moby);
+
+    s_settings_fights[place] = s_built;
+
     const int friendly = (spawn->flags & OPENRAC_GAME_SPAWN_FROM_FRIENDLY) != 0;
     const int no_hero = !friendly && (spawn->flags & OPENRAC_GAME_SPAWN_FROM_NO_HERO) != 0;
     const int hostile = no_hero || (spawn->flags & OPENRAC_GAME_SPAWN_FROM_HOSTILE) != 0;

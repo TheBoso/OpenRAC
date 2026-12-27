@@ -108,6 +108,7 @@ void Turncoats::add(int slot, bool friendly, int health) {
     if (vars == 0 || !is(oclass)) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(), [slot](const Turncoat& each) { return each.slot == slot; }), all_.end());
     all_.push_back({slot, oclass == kRanger, friendly, static_cast<float>(health), health});
+    forget_hits(at);
     if (!friendly) memory.write<std::uint32_t>(at + kColour, kRed);
     if (oclass == kRanger) {
         memory.write<float>(vars + kHealth, static_cast<float>(health));
@@ -172,6 +173,13 @@ void Turncoats::hits() {
         if (memory.read<std::uint8_t>(victim + kPending) == 0xFF)
             memory.write<std::uint8_t>(victim + kPending, static_cast<std::uint8_t>((at - kHits) / kHitSize));
     }
+}
+
+// A new moby has the place of one that died, whose last hits still name it in the ring.
+void Turncoats::forget_hits(gaddr moby) const {
+    const auto& memory = mod_.memory();
+    for (gaddr at = kHits; at < kHits + kHitCount * kHitSize; at += kHitSize)
+        if (memory.read<gaddr>(at + kHitVictim) == moby) memory.write<gaddr>(at + kHitVictim, 0);
 }
 
 void Turncoats::turret(Turncoat& each) {

@@ -57,6 +57,7 @@ private:
     bool gone(const Turncoat& each) const;
     void set_state(openrac::gaddr moby, int state, int substate) const;
     void hits();
+    void forget_hits(openrac::gaddr moby) const;
     void turret(Turncoat& each);
     void ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach);
     bool plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach);

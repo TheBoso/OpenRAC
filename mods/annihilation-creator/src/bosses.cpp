@@ -11,7 +11,7 @@ namespace {
 
 using openrac::gaddr;
 
-constexpr int kDropship = 0x19B1, kDaxxShip = 0x1A13, kKlunk = 0x1A0A, kCourtney = 0x1BC5, kNefarious = 0x1AFD;
+constexpr int kGunship = 0x19B1, kDropship = 0x1A90, kDaxxShip = 0x1A13, kKlunk = 0x1A0A, kCourtney = 0x1BC5, kNefarious = 0x1AFD;
 
 constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100;
 constexpr gaddr kExplosion = 0x0032D2A8;    // explosion_spawn
@@ -24,6 +24,32 @@ constexpr std::uint16_t kHidden = 0x41;     // not drawn, not hit
 constexpr gaddr kShipPaths[] = {0x340, 0x344, 0x348}, kShipTrigger = 0x2F0, kShipTalk = 0x354, kShipPilot = 0x2E0, kShipCrew = 0x2E4;
 constexpr float kShipOut = 14.0f, kShipUp = 4.5f, kShipBob = 0.4f, kShipRate = 0.0032f;
 constexpr int kShipTurns = 9 * 60;          // before it may fly the other way
+
+// The dropship is two mobys: a hull, and the pilot (rider_carrier_update) that flies it, aims its cannons
+// and works its hatch. The pilot's variables: what brings it in at home, the paths it flies (four, with
+// their crews and stops) and the fight it belongs to, none of which it has here.
+constexpr gaddr kNoFight = 0x50, kNoPilotPaths[] = {0xC50, 0xC20, 0xC24, 0xC28, 0xC2C, 0xD28}, kStops = 0xC70, kStopsEnd = 0xCA0;
+// The hull it flies, that hull's numbers and functions (rider_carrier_attach); where it is, which way it
+// faces; and the middle of its cannons, from its own.
+constexpr gaddr kHull = 0x64, kHullConfig = 0x68, kHullClass = 0xC48, kPilotAt = 0x80, kPilotYaw = 0x98, kCannons = 0xD90;
+constexpr gaddr kVeldinConfig = 0x002BB070, kVeldinClass = 0x001DE970;
+constexpr int kCannonJoints[] = {0, 2};
+// Its target: who, whether it can fire at it and where; how far it looks, its shots in a burst, the ticks between two
+// and how far they stray.
+constexpr gaddr kAfter = 0x40, kHasTarget = 0x44, kTarget = 0x70, kSight = 0xC34, kBurst = 0xCE0, kRestLeast = 0xCE4, kRestMost = 0xCE8, kStray = 0xCF0;
+constexpr float kSees = 50.0f;
+constexpr int kBurstShots = 12, kRest[] = {90, 150};
+// How long it waits where it is, which here is for good; and the hatch.
+constexpr gaddr kStay = 0xCF4, kHatch = 0xC40;
+constexpr int kForGood = 1000;              // if it is said again every tick
+enum { kHatchShut = 0, kHatchOpens = 1, kHatchOpen = 2, kHatchShuts = 3 };
+enum { kUnmanned = 1, kManned = 2, kHovers = 4 };       // states of the hull, and of the pilot
+constexpr float kHullHealth = 100.0f;
+constexpr float kComesFrom = 34.0f, kComesUp = 16.0f;   // out of the middle and over the floor, to begin with
+constexpr float kUnloadOut = 9.0f, kUnloadUp = 3.6f, kFightOut = 13.0f, kFightUp = 4.6f;
+constexpr float kHullSize = 0.5f;           // at home it is as big as a third of the arena
+constexpr float kApart = 8.0f, kGivesWay = 0.05f;   // two of them, and how fast one makes room for another
+constexpr float kFastest = 0.30f, kGathers = 0.006f, kTurns = 0.03f;
 
 // orbit_boss_update's: three mobys of its fight, and the state after its last explosion, which marks the
 // level as done and saves.
@@ -59,15 +85,25 @@ constexpr int kMarkClass = 0x0165;          // small, and in every level
 }  // namespace
 
 bool Bosses::is(int oclass) {
-    return oclass == kDropship || oclass == kDaxxShip || oclass == kKlunk || oclass == kCourtney || oclass == kNefarious;
+    return oclass == kGunship || oclass == kDropship || oclass == kDaxxShip || oclass == kKlunk || oclass == kCourtney || oclass == kNefarious;
 }
 
 // Courtney keeps within nine of the middle, and does not move when she begins outside.
 float Bosses::ring(int oclass, float usual) { return oclass == kCourtney ? 6.0f : usual; }
 
-bool Bosses::flies(int oclass) { return oclass == kDropship || oclass == kDaxxShip; }
+bool Bosses::flies(int oclass) { return oclass == kGunship || oclass == kDropship || oclass == kDaxxShip; }
 
-float Bosses::height(int oclass) { return oclass == kDropship ? kShipUp : 0.0f; }
+float Bosses::size(int oclass) { return oclass == kDropship ? kHullSize : 1.0f; }
+
+bool Bosses::lands_crew(int oclass) { return oclass == kDropship; }
+
+void Bosses::comes_from(float angle, const float (&centre)[3], float (&place)[3]) {
+    place[0] = centre[0] + std::cos(angle) * kComesFrom;
+    place[1] = centre[1] + std::sin(angle) * kComesFrom;
+    place[2] = centre[2] + kComesUp;
+}
+
+float Bosses::height(int oclass) { return oclass == kGunship ? kShipUp : 0.0f; }
 
 gaddr Bosses::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + static_cast<gaddr>(slot) * kMobySize; }
 
@@ -113,15 +149,41 @@ int Bosses::mark(const float (&at)[3], const float (&centre)[3], const float (&r
 void Bosses::drop_marks(const Boss& boss) const {
     for (int slot : boss.marks)
         if (mod_.memory().read<std::uint16_t>(moby(slot) + kOclass) == kMarkClass) mod_.moby_kill(slot);
+    if (boss.pilot >= 0 && mod_.memory().read<std::uint16_t>(moby(boss.pilot) + kOclass) == kPilot) mod_.moby_kill(boss.pilot);
 }
 
-void Bosses::add(int slot, int oclass, const float (&centre)[3], const float (&reach)[3]) {
+void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3]) {
     if (!is(oclass)) return;
     const auto& memory = mod_.memory();
     const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
     if (vars == 0) return;
     Boss boss{slot, oclass};
     if (oclass == kDropship) {
+        openrac_spawn_from from{};
+        from.oclass = kPilot;
+        from.level = kPilotLevel;
+        from.flags = ally ? OPENRAC_SPAWN_FROM_FRIENDLY : 0u;
+        for (gaddr i = 0; i < 3; ++i) boss.at[i] = from.position[i] = memory.read<float>(at + kPosition + i * 4);
+        boss.yaw = from.yaw = std::atan2(centre[1] - boss.at[1], centre[0] - boss.at[0]);
+        std::copy(centre, centre + 3, from.centre);
+        std::copy(reach, reach + 3, from.extent);
+        boss.pilot = mod_.moby_spawn_from(from);
+        // The hull goes with its pilot, and an unmanned one goes at once.
+        const gaddr flight = boss.pilot < 0 ? 0 : memory.read<gaddr>(moby(boss.pilot) + kVars);
+        if (flight == 0) {
+            mod_.warn("the dropship has no pilot");
+        } else {
+            for (gaddr stop = kStops; stop < kStopsEnd; stop += 4) memory.write<std::int32_t>(flight + stop, -1);
+            for (const gaddr none : kNoPilotPaths) memory.write<std::int32_t>(flight + none, -1);
+            // Below 0 it measures no path as it is set up. With 0 it goes with its hull, and tells nobody.
+            memory.write<std::int32_t>(flight + kNoFight, -1);
+            memory.write<float>(flight + kSight, kSees);
+            memory.write<std::int32_t>(flight + kBurst, kBurstShots);
+            memory.write<std::int32_t>(flight + kRestLeast, kRest[0]);
+            memory.write<std::int32_t>(flight + kRestMost, kRest[1]);
+            memory.write<float>(flight + kStray, 1.0f);
+        }
+    } else if (oclass == kGunship) {
         for (const gaddr path : kShipPaths) memory.write<std::int32_t>(vars + path, -1);
         for (const gaddr none : {kShipTrigger, kShipTalk, kShipPilot, kShipCrew}) memory.write<std::int32_t>(vars + none, -1);
     } else if (oclass == kDaxxShip) {
@@ -178,7 +240,7 @@ void Bosses::finish(const Boss& boss, bool blast) {
 
 // It has no path here: it goes round the arena, now one way and now the other, and its own update turns it
 // to the hero, sweeps the gun and fires.
-void Bosses::dropship(Boss& boss, const float (&centre)[3]) {
+void Bosses::gunship(Boss& boss, const float (&centre)[3]) {
     const auto& memory = mod_.memory();
     const gaddr at = moby(boss.slot);
     if (health(boss) <= 0.0f) return;
@@ -192,6 +254,155 @@ void Bosses::dropship(Boss& boss, const float (&centre)[3]) {
     memory.write<float>(at + kPosition, centre[0] + std::cos(bearing) * out);
     memory.write<float>(at + kPosition + 4, centre[1] + std::sin(bearing) * out);
     memory.write<float>(at + kPosition + 8, centre[2] + kShipUp + std::sin(static_cast<float>(boss.ticks) * 0.03f) * kShipBob);
+}
+
+// What rider_carrier_attach does for the hull it finds in its group of the level: the pilot has none here.
+void Bosses::take_off(Boss& boss, const float (&centre)[3]) {
+    const auto& memory = mod_.memory();
+    const gaddr hull = moby(boss.slot), pilot = moby(boss.pilot);
+    const gaddr vars = memory.read<gaddr>(hull + kVars), flight = memory.read<gaddr>(pilot + kVars);
+    const gaddr shape = memory.read<gaddr>(hull + 0x24), record = memory.read<gaddr>(vars);
+    memory.write<gaddr>(flight + kHull, hull);
+    memory.write<gaddr>(flight + kHullConfig, kVeldinConfig);
+    memory.write<gaddr>(flight + kHullClass, kVeldinClass);
+    memory.write<std::int32_t>(flight + kNoFight, 0);
+    memory.write<std::uint16_t>(hull + kMode, static_cast<std::uint16_t>((memory.read<std::uint16_t>(hull + kMode) & 0xFF3C) |
+                                                                          (memory.read<std::uint16_t>(shape + 0x44) & 0x1000)));
+    memory.write<gaddr>(hull + kHits, memory.read<gaddr>(shape + 0x10));
+    memory.write<std::uint8_t>(shape + 0x46, 5);
+    memory.write<std::uint8_t>(hull + 0x30, 255);
+    memory.write<std::uint8_t>(hull + 0x31, 1);
+    memory.write<std::uint16_t>(hull + 0x32, memory.read<std::uint16_t>(pilot + 0x32));
+    set_state(hull, kManned, 255);
+    if (record) {
+        memory.write<float>(record, kHullHealth);
+        memory.write<std::int16_t>(record + 4, static_cast<std::int16_t>(kHullHealth));
+        // The rest of its record: whole, not frozen, not burning, nobody's.
+        constexpr struct {
+            gaddr at;
+            std::uint8_t is;
+        } kWhole[] = {{0x3E, 1}, {0xE6, 1}, {0xE7, 1}, {0x39, 0}, {0x64, 0}, {0x3F, 0}, {0x8A, 0}, {0xA8, 0}, {0xA9, 0},
+                      {0x80, 255}, {0xB8, 255}, {0x81, 255}, {0x38, 2}, {0x58, 30}, {0x5A, 120}};
+        for (const auto& each : kWhole) memory.write<std::uint8_t>(vars + each.at, each.is);
+        memory.write<float>(vars + 0x40, -0.1f);
+    }
+    // The middle of the cannons, turned back to where it faces along x.
+    float middle[3] = {}, joint[3];
+    for (const int each : kCannonJoints)
+        if (mod_.moby_joint_position(boss.slot, each, joint))
+            for (gaddr i = 0; i < 3; ++i) middle[i] += (joint[i] - memory.read<float>(hull + kPosition + i * 4)) / 2.0f;
+    const float turn = memory.read<float>(hull + 0xF8), c = std::cos(turn), s = std::sin(turn);
+    memory.write<float>(flight + kCannons, middle[0] * c + middle[1] * s);
+    memory.write<float>(flight + kCannons + 4, middle[1] * c - middle[0] * s);
+    memory.write<float>(flight + kCannons + 8, middle[2]);
+    memory.write<std::int32_t>(flight + kStay, kForGood);
+    set_state(pilot, kHovers, 1);
+    boss.flight = Boss::Coming;
+    choose_landing(boss, centre);
+}
+
+// It lets its crew down on its own side of the middle.
+void Bosses::choose_landing(Boss& boss, const float (&centre)[3]) const {
+    float bearing = std::atan2(boss.at[1] - centre[1], boss.at[0] - centre[0]);
+    // And beside those that are at it already.
+    const auto taken = [&](const Boss& other) {
+        return &other != &boss && other.oclass == kDropship && (other.flight == Boss::Coming || other.flight == Boss::Unloading) &&
+               std::hypot(other.to[0] - boss.to[0], other.to[1] - boss.to[1]) < kApart;
+    };
+    for (int turn = 0; turn < 7; ++turn, bearing += 0.9f) {
+        boss.to[0] = centre[0] + std::cos(bearing) * kUnloadOut;
+        boss.to[1] = centre[1] + std::sin(bearing) * kUnloadOut;
+        if (std::none_of(all_.begin(), all_.end(), taken)) return;
+    }
+}
+
+// The pilot is told where to be, and does the rest: its own update carries the hull there, leans it, turns
+// the cannons and fires. False once it is shot down, which the game shows by itself.
+bool Bosses::dropship(Boss& boss, const float (&centre)[3]) {
+    const auto& memory = mod_.memory();
+    if (boss.pilot < 0) return false;
+    const gaddr pilot = moby(boss.pilot), flight = memory.read<gaddr>(pilot + kVars);
+    if (memory.read<std::uint8_t>(pilot + kState) >= 0x80 || memory.read<std::uint16_t>(pilot + kOclass) != kPilot || flight == 0) {
+        boss.pilot = -1;
+        return false;
+    }
+    if (boss.flight == Boss::Boarding) {
+        // Both set themselves up in their first tick.
+        if (memory.read<std::uint8_t>(moby(boss.slot) + kState) == kUnmanned && memory.read<std::uint8_t>(pilot + kState) == kUnmanned)
+            take_off(boss, centre);
+        return true;
+    }
+    memory.write<std::int32_t>(flight + kStay, kForGood);
+
+    // Where to.
+    float to[3] = {boss.to[0], boss.to[1], centre[2] + kUnloadUp};
+    if (boss.flight == Boss::Fighting) {
+        const float x = boss.at[0] - centre[0], y = boss.at[1] - centre[1];
+        if (++boss.wait % kShipTurns == 0 && random_() % 2) boss.last = -boss.last;
+        const float ahead = std::atan2(y, x) + static_cast<float>(boss.last) * 0.35f;
+        to[0] = centre[0] + std::cos(ahead) * kFightOut;
+        to[1] = centre[1] + std::sin(ahead) * kFightOut;
+        to[2] = centre[2] + kFightUp;
+    }
+    const float way[3] = {to[0] - boss.at[0], to[1] - boss.at[1], to[2] - boss.at[2]};
+    const float far = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
+    // It gathers speed, and loses it before it is there. In the fight it only drifts.
+    const float most = boss.flight == Boss::Fighting ? kFightOut * kShipRate * 1.6f : std::min(kFastest, far * 0.025f);
+    boss.speed = std::min(boss.speed + kGathers, most);
+    if (far > 0.01f)
+        for (int i = 0; i < 3; ++i) boss.at[i] += way[i] / far * std::min(boss.speed, far);
+    for (const Boss& other : all_) {
+        const float x = boss.at[0] - other.at[0], y = boss.at[1] - other.at[1], between = std::hypot(x, y);
+        if (boss.flight != Boss::Fighting || &other == &boss || other.oclass != kDropship || between > kApart || between < 0.01f) continue;
+        boss.at[0] += x / between * kGivesWay;
+        boss.at[1] += y / between * kGivesWay;
+    }
+    if (boss.flight == Boss::Coming && far < 0.4f) {
+        boss.flight = Boss::Unloading;
+        memory.write<std::int32_t>(flight + kHatch, kHatchOpens);
+    }
+
+    // It faces who it fires at, turns to who it is after when it cannot fire, and to the middle when that
+    // is nobody.
+    float look[2] = {centre[0], centre[1]};
+    const gaddr after = memory.read<gaddr>(flight + kAfter);
+    if (memory.read<std::int16_t>(flight + kHasTarget) == 1) {
+        for (gaddr i = 0; i < 2; ++i) look[i] = memory.read<float>(flight + kTarget + i * 4);
+    } else if (after >= moby(0) && memory.read<std::uint8_t>(after + kState) < 0x80) {
+        for (gaddr i = 0; i < 2; ++i) look[i] = memory.read<float>(after + kPosition + i * 4);
+    }
+    const float x = look[0] - boss.at[0], y = look[1] - boss.at[1];
+    if (std::hypot(x, y) > 1.5f) {
+        const float off = std::remainder(std::atan2(y, x) - boss.yaw, 6.2831853f);
+        boss.yaw = std::remainder(boss.yaw + std::clamp(off * 0.05f, -kTurns, kTurns), 6.2831853f);
+    }
+    for (gaddr i = 0; i < 3; ++i) memory.write<float>(flight + kPilotAt + i * 4, boss.at[i]);
+    memory.write<float>(flight + kPilotYaw, boss.yaw);
+    return true;
+}
+
+bool Bosses::unloading(int slot) const {
+    return std::any_of(all_.begin(), all_.end(), [&](const Boss& boss) {
+        return boss.slot == slot && boss.flight == Boss::Unloading && boss.pilot >= 0 &&
+               mod_.memory().read<std::int32_t>(mod_.memory().read<gaddr>(moby(boss.pilot) + kVars) + kHatch) == kHatchOpen;
+    });
+}
+
+void Bosses::unloaded(int slot) {
+    for (Boss& boss : all_) {
+        if (boss.slot != slot || boss.flight != Boss::Unloading) continue;
+        boss.flight = Boss::Fighting;
+        boss.speed = 0;
+        mod_.memory().write<std::int32_t>(mod_.memory().read<gaddr>(moby(boss.pilot) + kVars) + kHatch, kHatchShuts);
+    }
+}
+
+void Bosses::unload_again(int slot, const float (&centre)[3]) {
+    for (Boss& boss : all_) {
+        if (boss.slot != slot || boss.flight != Boss::Fighting) continue;
+        boss.flight = Boss::Coming;
+        choose_landing(boss, centre);
+    }
 }
 
 // Its missiles come down on the arena's floor.
@@ -291,8 +502,11 @@ void Bosses::tick(const float (&centre)[3]) {
             bool done = false, blast = true;
             // The first tick of its own sets it up.
             if (state == 0) {
+            } else if (boss.oclass == kGunship) {
+                gunship(boss, centre);
             } else if (boss.oclass == kDropship) {
-                dropship(boss, centre);
+                done = !dropship(boss, centre);
+                blast = false;
             } else if (boss.oclass == kDaxxShip) {
                 daxx_ship(boss, centre);
                 done = state >= kDaxxOver;

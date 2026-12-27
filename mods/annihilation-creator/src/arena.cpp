@@ -81,13 +81,18 @@ const Part* part_of(int oclass) {
 constexpr int kInPool = 1;
 constexpr gaddr kGroupBlock = 0x240, kGroupBlock195E = 0x270, kSendOut = 4;
 
-// The Tyhrranoids' dropship, and who sits where in it.
+// The Tyhrranoids' gunship, and who sits where in it.
 struct Seat {
     int oclass, joint;
 };
 constexpr int kCrewed = 0x19B1, kCrewLevel = 1;
 constexpr Seat kSeats[] = {{0x16E4, 1}, {0x16BD, 2}, {0x16BD, 3}, {0x16BD, 4}, {0x16BD, 5}};
 constexpr float kClear = 5.0f;                  // how far from it they land
+// Who comes out of the dropship, by its hatch, and how often it brings that many.
+constexpr int kDropCrew[] = {0x16E4, 0x16BD, 0x16BD, 0x16BD, 0x16BD};
+constexpr int kDropLoads = 3, kHatchJoint = 8;
+constexpr int kNextOut = 40, kNoRoom = 8 * 60, kNextLoad = 12 * 60;     // ticks
+constexpr float kBehind = 5.0f, kAside = 2.2f;  // where they land, from its middle
 
 // The game's challenge the custom one stands in for while it runs, and its line of the menu. Any that
 // has one set of rules for all its rounds and no other after it does; its record comes back at the end.
@@ -180,7 +185,7 @@ std::string Arena::start(const Challenge& challenge) {
     ticks_ = 0;
     classes_.clear();
     const auto want = [this](const Group& group) {
-        const Wanted wanted{group.oclass, group.level, group.look};
+        const Wanted wanted{group.oclass, Bosses::home(group.oclass, group.level), group.look};
         if (std::find(classes_.begin(), classes_.end(), wanted) == classes_.end()) classes_.push_back(wanted);
     };
     for (const Round& round : challenge.rounds) {
@@ -201,6 +206,17 @@ std::string Arena::start(const Challenge& challenge) {
             own.oclass = Turncoats::kShot;
             own.level = Turncoats::kShotLevel;
             want(own);
+        }
+        if (Bosses::lands_crew(classes_[i].oclass)) {
+            own.level = Bosses::kPilotLevel;
+            own.oclass = Bosses::kPilot;
+            want(own);
+            for (const int each : kDropCrew) {
+                own.oclass = each;
+                want(own);
+                own.oclass = part_of(each) ? part_of(each)->part : each;
+                want(own);
+            }
         }
     }
     if (challenge.rules.hero != Hero::Ratchet) {
@@ -436,10 +452,11 @@ void Arena::undress_natives() {
 int Arena::make(const Group& group, const float (&position)[3], bool ally) {
     openrac_spawn_from from{};
     from.oclass = group.oclass;
-    from.level = group.level;
+    from.level = Bosses::home(group.oclass, group.level);
     std::copy(position, position + 3, from.position);
     from.yaw = std::atan2(kCentre[1] - position[1], kCentre[0] - position[0]);
-    from.scale = group.scale == 1.0f ? 0.0f : group.scale;
+    const float scale = group.scale * Bosses::size(group.oclass);
+    from.scale = scale == 1.0f ? 0.0f : scale;
     if (Turncoats::is(group.oclass))
         from.flags = ally ? 0u : OPENRAC_SPAWN_FROM_HOSTILE;
     else if (ally && fights_beside(group.oclass))
@@ -464,7 +481,7 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally) {
         fighters_.back().health = group.health;
         if (group.health) set_health(moby(slot), group.health);
     }
-    bosses_.add(slot, group.oclass, kCentre, kReach);
+    bosses_.add(slot, group.oclass, ally, kCentre, kReach);
     arm(fighters_.back(), from.scale);
     return slot;
 }
@@ -648,6 +665,17 @@ void Arena::drop(const Group& group, bool ally) {
     if (mod_.hero_pose(pose))
         angle = std::atan2(kCentre[1] - pose.position[1], kCentre[0] - pose.position[0]) +
                 (static_cast<float>(random_() % 2000) / 1000.0f - 1.0f);
+    if (Bosses::lands_crew(group.oclass)) {
+        // It flies in by itself.
+        float outside[3];
+        Bosses::comes_from(angle, kCentre, outside);
+        const int ship = make(group, outside, ally);
+        if (ship < 0) return;
+        if (ally) fighters_.back().required = false;
+        fighters_.back().wake_in = kWakeTicks * 3;
+        bosses_.start(ship);
+        return;
+    }
     const float ring = Bosses::ring(group.oclass, kRing);
     const float to[3] = {kCentre[0] + std::cos(angle) * ring, kCentre[1] + std::sin(angle) * ring,
                          kCentre[2] + Bosses::height(group.oclass) + hovers(group.oclass)};
@@ -660,7 +688,7 @@ void Arena::drop(const Group& group, bool ally) {
     if (group.oclass == kCrewed) board(slot, group.required && !ally, ally);
 }
 
-// Puts a crew in the dropship: one who flies it and those it brings. They ride along until it is shot down.
+// Puts a crew in the gunship: one who flies it and those it brings. They ride along until it is shot down.
 void Arena::board(int ship, bool required, bool ally) {
     const auto& memory = mod_.memory();
     for (const Seat& seat : kSeats) {
@@ -704,6 +732,61 @@ void Arena::carry_crews() {
         float x = memory.read<float>(at + kPosition) + std::cos(side) * kClear - kCentre[0];
         float y = memory.read<float>(at + kPosition + 4) + std::sin(side) * kClear - kCentre[1];
         const float far = std::max(1.0f, std::hypot(x, y) / kLanding);
+        leap(fighter, {kCentre[0] + x / far, kCentre[1] + y / far, kCentre[2]}, 1.0f, kLeapTicks, 0);
+    }
+}
+
+// A dropship that hangs still with its hatch open lets its crew out one by one, as many as there is room
+// for. Once they are beaten it brings the next.
+void Arena::unload_dropships() {
+    const auto& memory = mod_.memory();
+    // The list grows as they come out.
+    for (std::size_t i = 0; i < fighters_.size(); ++i) {
+        if (!Bosses::lands_crew(fighters_[i].oclass)) continue;
+        const int ship = fighters_[i].slot;
+        const bool ally = fighters_[i].ally, required = fighters_[i].required;
+        ++fighters_[i].pause;
+        if (!bosses_.unloading(ship)) {
+            const bool any = std::any_of(fighters_.begin(), fighters_.end(), [ship](const Fighter& f) { return f.brought == ship; });
+            if (any || fighters_[i].loads == 0) fighters_[i].pause = 0;
+            if (fighters_[i].loads >= kDropLoads || fighters_[i].pause < kNextLoad) continue;
+            fighters_[i].pause = 0;
+            fighters_[i].unloaded = 0;
+            bosses_.unload_again(ship, kCentre);
+            continue;
+        }
+        const int side = static_cast<int>(std::count_if(fighters_.begin(), fighters_.end(), [ally](const Fighter& f) { return f.ally == ally; }));
+        const bool room = side < (ally ? kAlliesAlive : challenge_.rules.max_alive);
+        const int out = fighters_[i].unloaded;
+        if (out == static_cast<int>(std::size(kDropCrew)) || (!room && fighters_[i].pause > kNoRoom)) {
+            if (fighters_[i].pause < kNextOut) continue;
+            fighters_[i].pause = 0;
+            ++fighters_[i].loads;
+            bosses_.unloaded(ship);
+            continue;
+        }
+        if (!room || fighters_[i].pause < kNextOut) continue;
+        fighters_[i].pause = 0;
+        ++fighters_[i].unloaded;
+        const gaddr at = moby(ship);
+        float hatch[3] = {};
+        if (!mod_.moby_joint_position(ship, kHatchJoint, hatch))
+            for (gaddr k = 0; k < 3; ++k) hatch[k] = memory.read<float>(at + kPosition + k * 4);
+        Group one;
+        one.oclass = kDropCrew[out];
+        one.level = Bosses::kPilotLevel;
+        one.required = required;
+        if (make(one, hatch, ally) < 0) continue;
+        Fighter& fighter = fighters_.back();
+        fighter.brought = ship;
+        hold(fighter);
+        // Behind it, now to one side and now to the other.
+        const float yaw = memory.read<float>(at + kYaw), c = std::cos(yaw), s = std::sin(yaw);
+        const float aside = static_cast<float>(out % 3 - 1) * kAside;
+        const float x = memory.read<float>(at + kPosition) - c * kBehind - s * aside - kCentre[0];
+        const float y = memory.read<float>(at + kPosition + 4) - s * kBehind + c * aside - kCentre[1];
+        const float far = std::max(1.0f, std::hypot(x, y) / kLanding);
+        memory.write<float>(moby(fighter.slot) + kYaw, std::remainder(yaw + 3.1415927f, 6.2831853f));
         leap(fighter, {kCentre[0] + x / far, kCentre[1] + y / far, kCentre[2]}, 1.0f, kLeapTicks, 0);
     }
 }
@@ -828,7 +911,7 @@ void Arena::wake_fighters() {
     for (Fighter& fighter : fighters_)
         if (fighter.wake_in > 0 && --fighter.wake_in == 0) {
             if (!fighter.ally || fights_beside(fighter.oclass)) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
-            if (!find_native(fighter.oclass, fighter.level)) let_over_rims(mod_.memory(), moby(fighter.slot));
+            if (!find_native(fighter.oclass, fighter.level) && !Bosses::flies(fighter.oclass)) let_over_rims(mod_.memory(), moby(fighter.slot));
             turncoats_.start(fighter.slot);
             if (fighter.ally && find_native(fighter.oclass, fighter.level)) send_out(fighter);
             // Some set themselves up in their first tick.
@@ -1011,6 +1094,7 @@ void Arena::run_round() {
     }
     run_machines();
     carry_crews();
+    unload_dropships();
     carry_parts();
     wake_fighters();
     keep_inside();

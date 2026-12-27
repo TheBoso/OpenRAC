@@ -85,6 +85,7 @@ const std::vector<Enemy> kEnemies = {
     {0x1C4B, 12},
     {0x1A92, 4},
     {0x1B29, 4},
+    {0x1A90, 4},
     {0x19B1, 1},
     {0x1A13, 5, true},
     {0x1A0A, 16, true},

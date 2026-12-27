@@ -394,7 +394,7 @@
 199C B Biobliterator (Arms)
 199F E Aquatos Mutant
 19A0 H Flame Burst Zone
-19B1 E Tyhrranoid Dropship
+19B1 E Tyhrranoid Gunship
 19B6 P Pirate Skull Bomb (Vid-Comic)
 19B7 M Hangar Platform (Vid-Comic)
 19B9 M Hover Platform (Vid-Comic)
@@ -480,7 +480,7 @@
 1A8D M Red Alarm Light
 1A8E M Laser Gate Emitter
 1A8F S Speeder Statue
-1A90 V Ratchet's Fighter
+1A90 E Tyhrranoid Dropship
 1A92 E Galactic Ranger
 1A94 I Dissolving Canister
 1A98 P Slime Grenade
@@ -494,7 +494,7 @@
 1AA0 C Monkey (Skrunch)
 1AA2 W Tyhrranoid Cannon
 1AB2 I Qwark Token (Vid-Comic)
-1AB4 V Small Tyhrranoid Dropship
+1AB4 V Small Tyhrranoid Gunship
 1AB5 W Banana Launcher
 1AB6 I Loose Shell
 1AB7 I Banana
@@ -710,7 +710,7 @@
 1C81 P Arena Mortar Shell
 1C83 M Enemy Spawner Tower (Vid-Comic)
 1C86 S Studio Monitor
-1C87 V Phoenix Fighter
+1C87 V Tyhrranoid Dropship (Scenery)
 1C88 H Escape Alarm
 1C8A C Florana Bird (Flying)
 1C8C H Emitter A

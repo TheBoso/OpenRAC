@@ -4,8 +4,9 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 
 - Rounds of enemies from **any level**, mixed as you like, with the arena's own fighters and bosses.
 - Enemies chosen and tried from every planet: Galactic Rangers and their node turrets, turned on you;
-  Tyhrranoid dropships that shoot, with a crew that jumps out; and bosses (Dr. Nefarious, Courtney
-  Gears, Giant Klunk, the Daxx dropship, and the arena's own).
+  Tyhrranoid dropships that let crews down and fire at you, up to three times each, and gunships whose
+  crew jumps out once they are shot down; and bosses (Dr. Nefarious, Courtney Gears, Giant Klunk, the
+  Daxx dropship, and the arena's own).
 - **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
 - **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses.
 - **Play as Clank or giant Clank** in place of Ratchet, with the moves they have in Holostar Studios.

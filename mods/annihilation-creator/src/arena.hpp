@@ -83,6 +83,10 @@ private:
         int ride = -1;      // the slot of what it rides in,
         int seat = 0;       // the joint of that it sits on,
         openrac::gaddr hits = 0;  // and the shape it is hit by, which it has not there
+        int brought = -1;   // the slot of the dropship that let it down
+        int unloaded = 0;   // of a dropship: how many of its crew are out,
+        int loads = 0;      // how many crews it has brought,
+        int pause = 0;      // and ticks until the next one's turn
         bool pooled = false;  // one of the arena's own on its own: it does not die but waits to be used again
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
@@ -130,6 +134,7 @@ private:
     void drop(const Group& group, bool ally = false);
     void board(int ship, bool required, bool ally);
     void carry_crews();
+    void unload_dropships();
     void send_out(Fighter& fighter);
     void wake_fighters();
     void keep_inside();

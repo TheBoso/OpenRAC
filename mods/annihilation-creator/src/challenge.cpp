@@ -502,12 +502,12 @@ const std::vector<Challenge>& examples() {
         Challenge raid;
         raid.name = "Air Raid";
         raid.author = "Annihilation Creator";
-        raid.description = "Dropships, and whoever they bring.";
+        raid.description = "Dropships, gunships, and whoever they bring.";
         raid.rounds.resize(3);
-        raid.rounds[0].groups = {group(0x19B1, 1)};
-        raid.rounds[1].groups = {group(0x19B1, 1), group(0x16BD, 4, 4)};
+        raid.rounds[0].groups = {group(0x1A90, 1)};
+        raid.rounds[1].groups = {group(0x1A90, 1), group(0x19B1, 1, 10)};
         raid.rounds[1].items = Items::Crates;
-        raid.rounds[2].groups = {group(0x19B1, 2), group(0x16E5, 2, 6)};
+        raid.rounds[2].groups = {group(0x1A90, 2), group(0x16E5, 2, 6)};
         raid.rounds[2].items = Items::Special;
         list.push_back(raid);
 

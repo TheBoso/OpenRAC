@@ -19,12 +19,26 @@ public:
     static float ring(int oclass, float usual);
     static float height(int oclass);
     static bool flies(int oclass);
+    // How big it is here, of its size at home.
+    static float size(int oclass);
+    // The Tyhrranoids' dropship: it flies in, lets a crew down and fights. Its pilot is a moby of its own.
+    static bool lands_crew(int oclass);
+    static constexpr int kPilot = 0x194C, kPilotLevel = 1;
+    // Where it is first, `angle` round the arena.
+    static void comes_from(float angle, const float (&centre)[3], float (&place)[3]);
+    // The level one is taken from whatever the round says: the dropship's numbers are Veldin's.
+    static int home(int oclass, int level) { return lands_crew(oclass) ? kPilotLevel : level; }
 
     // One was just made in `slot`, and does not run yet.
-    void add(int slot, int oclass, const float (&centre)[3], const float (&reach)[3]);
+    void add(int slot, int oclass, bool ally, const float (&centre)[3], const float (&reach)[3]);
     // It has arrived, and runs from the next tick.
     void start(int slot);
     void tick(const float (&centre)[3]);
+    // Whether the dropship in `slot` hangs still with its hatch open. It does until it is told that all are
+    // out, and comes back for more when it is told to.
+    bool unloading(int slot) const;
+    void unloaded(int slot);
+    void unload_again(int slot, const float (&centre)[3]);
     // The arena has removed them: what was made for them goes too.
     void remove();
     // The level they were in is gone.
@@ -41,6 +55,10 @@ private:
         int dying = 0;             // ticks since its last hit
         float angle = 0;           // round the arena, of one that flies about
         std::vector<int> marks;    // the unseen mobys it flies between
+        int pilot = -1;            // the moby that flies the dropship,
+        enum { Boarding, Coming, Unloading, Fighting } flight = Boarding;
+        float at[3] = {}, yaw = 0, to[2] = {};  // where that has it, and where it lets its crew down
+        float speed = 0;
     };
 
     openrac::gaddr moby(int slot) const;
@@ -50,7 +68,10 @@ private:
     void set_state(openrac::gaddr moby, int state, int substate) const;
     bool sees_end(Boss& boss, int ticks);
     void finish(const Boss& boss, bool blast);
-    void dropship(Boss& boss, const float (&centre)[3]);
+    void gunship(Boss& boss, const float (&centre)[3]);
+    bool dropship(Boss& boss, const float (&centre)[3]);
+    void take_off(Boss& boss, const float (&centre)[3]);
+    void choose_landing(Boss& boss, const float (&centre)[3]) const;
     void daxx_ship(const Boss& boss, const float (&centre)[3]);
     void klunk(Boss& boss);
     bool courtney(Boss& boss);

@@ -853,6 +853,7 @@ typedef struct openrac_game_spawn_live {
 #define OPENRAC_GAME_SPAWN_FROM_PREPARE 0x1u
 #define OPENRAC_GAME_SPAWN_FROM_HOSTILE 0x2u
 #define OPENRAC_GAME_SPAWN_FROM_FRIENDLY 0x4u
+#define OPENRAC_GAME_SPAWN_FROM_NO_HERO 0x8u
 typedef struct openrac_game_spawn_from {
     int32_t oclass;
     int32_t level;

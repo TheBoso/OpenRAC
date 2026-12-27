@@ -3,7 +3,8 @@
 // OPENRAC_SPAWN_FROM_HOSTILE, which has them look for the hero. The rest is here: they are red, their
 // shots hurt the hero, the hero's hurt them, and the Ranger, who at home shoots everything but the hero
 // and stands where he was put, shoots at the hero and walks round them, shooting as he goes. As the
-// hero's allies they are themselves: only the ground they watch is given them.
+// hero's allies they are themselves: only the ground they watch is given them. The turret, on either
+// side, fires as often as the multiplayer's nodes' do.
 #pragma once
 
 #include <cstdint>
@@ -44,6 +45,7 @@ private:
         bool started = false;
         int flash = 0;            // ticks it still shows a hit
         int dying = 0;            // ticks since its last
+        int since_shot = 1000;    // ticks since a turret's
         openrac::gaddr torso = 0; // a Ranger's upper half
         int was = -1;             // his state the tick before
         int running = 0;          // ticks he walks on
@@ -58,6 +60,7 @@ private:
     void set_state(openrac::gaddr moby, int state, int substate) const;
     void hits();
     void forget_hits(openrac::gaddr moby) const;
+    void pace(Turncoat& each) const;
     void turret(Turncoat& each);
     void ranger(Turncoat& each, const float (&centre)[3], const float (&extent)[3], float reach);
     bool plan_walk(Turncoat& each, const openrac_pose& hero, const float (&centre)[3], float reach);

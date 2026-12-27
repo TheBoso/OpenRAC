@@ -20,7 +20,12 @@ constexpr std::uint16_t kTakesHits = 0x4000;
 // The turret's variables, as auto_turret_spawn sets them, and its states.
 constexpr gaddr kTargetAt = 0x0C, kTarget = 0x30, kLookZone = 0x50, kLookRange = 0x54, kFireZone = 0x58,
                 kFireRange = 0x5C, kAimYaw = 0x64, kDamage = 0x6C;
-enum { kTurretOff = 1, kTurretOn = 2 };
+enum { kTurretOff = 1, kTurretOn = 2, kTurretFiring = 6 };
+constexpr int kFiringMoves = 3;         // its sequence as it fires: a shot each time round, right after its start
+constexpr gaddr kKeyframe = 0x40, kFrom = 0x42, kSequence = 0x43, kPart = 0x44, kSpeed = 0x48;
+// From a shot of the multiplayer's node turret (node_turret_update, 1A63) to its next: the same
+// sequence, blended to in 5 ticks and played to its last key, then the 30 its maps have it wait.
+constexpr int kTurretPeriod = 46;
 constexpr float kRange = 60.0f, kTurretDamage = 4.0f;
 
 // The Ranger's variables (galactic_ranger_solo_update), and his states.
@@ -46,7 +51,6 @@ constexpr float kWalkSpeed = 0.05f, kWalkGain = 0.0028f;    // galactic_ranger_u
 constexpr float kFollowRate = 0.06f;
 constexpr float kTwistMost = 1.7f, kTwistRate = 0.1f, kOnTarget = 0.3f;
 constexpr gaddr kBlend = 0x00445280;    // moby_anim_blend(moby, sequence, keyframe, ticks)
-constexpr gaddr kSequence = 0x43;
 enum { kWalkMoves = 6, kGunMoves = 2 };
 
 // Their shot (galactic_ranger_shot_spawn).
@@ -180,6 +184,23 @@ void Turncoats::forget_hits(gaddr moby) const {
     const auto& memory = mod_.memory();
     for (gaddr at = kHits; at < kHits + kHitCount * kHitSize; at += kHitSize)
         if (memory.read<gaddr>(at + kHitVictim) == moby) memory.write<gaddr>(at + kHitVictim, 0);
+}
+
+// The turret of the story fires each time its sequence comes round, five times a second: it is held at
+// the start of it until the next shot is due, and aims on meanwhile.
+void Turncoats::pace(Turncoat& each) const {
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(each.slot);
+    ++each.since_shot;
+    if (memory.read<std::uint8_t>(at + kState) != kTurretFiring || memory.read<std::uint8_t>(at + kFrom) != kFiringMoves ||
+        memory.read<std::uint8_t>(at + kSequence) != kFiringMoves || memory.read<std::uint8_t>(at + kKeyframe) != 0)
+        return;
+    if (memory.read<float>(at + kPart) > 0.0f) {
+        each.since_shot = 0;
+        return;
+    }
+    // From the start of the sequence to its shot is a tick.
+    memory.write<float>(at + kSpeed, each.since_shot + 1 < kTurretPeriod ? 0.0f : 1.0f);
 }
 
 void Turncoats::turret(Turncoat& each) {
@@ -379,8 +400,10 @@ void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float r
     for (Turncoat& each : all_) {
         if (each.ranger)
             ranger(each, centre, extent, reach);
-        else if (!each.friendly)
-            turret(each);
+        else {
+            pace(each);
+            if (!each.friendly) turret(each);
+        }
     }
     see_to_shots();
 }

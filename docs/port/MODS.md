@@ -1030,7 +1030,8 @@ into the port: nothing of it crosses the boundary.
   `spawn.look` gives it another class's model for good, for the enemies the game has in several (a
   Tyhrranoid as a tiger or a robot). `spawn.flags` puts it on the other side: with
   `OPENRAC_SPAWN_FROM_FRIENDLY` an enemy fights the other enemies and the hero cannot be hurt by it,
-  with `OPENRAC_SPAWN_FROM_HOSTILE` a Ranger goes for the hero.
+  with `OPENRAC_SPAWN_FROM_HOSTILE` a Ranger goes for the hero, and with
+  `OPENRAC_SPAWN_FROM_NO_HERO` an enemy fights the friendly ones and leaves the hero alone.
 - `mod.has_hero_body()` (1.43, Up Your Arsenal PAL) and `mod.hero_body_set(body)`: the hero as Clank
   or giant Clank (`OPENRAC_HERO_BODY_*`) in any story level, with the moves and attacks of Holostar
   Studios, or as himself again. A level that starts, or starts over, gives him his own body.

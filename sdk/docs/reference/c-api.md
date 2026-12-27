@@ -181,9 +181,10 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_SHOT_END_EXPIRED` | `2` |  |
 | `OPENRAC_SHOT_END_LEVEL` | `3` |  |
 | `OPENRAC_SPAWN_LIVE_DETONATE` | `0x1u` | openrac_spawn_live.flags: the shot goes off where it is made, on its first update (a blast of the class's own, where the class has one). Since 1.29. |
-| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do; and an enemy fights the other enemies here, as one the Infector has turned does, for good. Since 1.43. |
+| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do; an enemy fights the other enemies here, as one the Infector has turned does, for good; and an enemy that is not on the hero's side fights those who are and never the hero, for a fight the hero only watches. Since 1.43. |
 | `OPENRAC_SPAWN_FROM_HOSTILE` | `0x2u` |  |
 | `OPENRAC_SPAWN_FROM_FRIENDLY` | `0x4u` |  |
+| `OPENRAC_SPAWN_FROM_NO_HERO` | `0x8u` |  |
 | `OPENRAC_HERO_BODY_OWN` | `0` | hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. |
 | `OPENRAC_HERO_BODY_CLANK` | `1` |  |
 | `OPENRAC_HERO_BODY_GIANT_CLANK` | `2` |  |

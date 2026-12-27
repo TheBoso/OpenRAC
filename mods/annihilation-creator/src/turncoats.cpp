@@ -37,6 +37,7 @@ constexpr gaddr kWalkerFaster = 0x90, kWalkerSlower = 0x94, kWalkerMost = 0x98;
 enum { kNew = 0, kChoosing = 2, kKneeling = 4, kRising = 6, kShooting = 10, kKnocked = 12, kWaiting = 13, kRunning = 14 };
 enum { kFights = 1, kNoPlan = 3 };      // his substates: what he does next, and nothing by himself
 constexpr float kRangerDamage = 4.0f;
+constexpr float kShowAbove = 1.0f;      // how far over his target he aims for show
 constexpr float kChest = 1.2f;          // over his feet: at home who aims at him aims over his head
 constexpr int kShotTick = 3;            // of the shooting: when the gun kicks
 
@@ -179,6 +180,32 @@ void Turncoats::hits() {
     }
 }
 
+// The hardest hit on each ally of the last two ticks.
+void Turncoats::hits_on_allies() {
+    const auto& memory = mod_.memory();
+    for (Turncoat& each : all_) {
+        each.hit = each.next_hit;
+        each.next_hit = 0;
+    }
+    for (std::size_t k = 0; k < seen_.size(); ++k) {
+        Hit hit;
+        for (gaddr i = 0; i < hit.size(); ++i) hit[i] = memory.read<std::uint32_t>(kHits + static_cast<gaddr>(k) * kHitSize + i * 4);
+        // One of his own side's, unless whoever it hit has yet to say whose it is.
+        if ((hit[kHitFlags / 4] & kHostile) == 0) continue;
+        // The ring keeps them all, and where it was says one from another.
+        hit[kHitFlags / 4] = 0;
+        const bool fresh = hit != seen_[k];
+        seen_[k] = hit;
+        if (!fresh) continue;
+        for (Turncoat& each : all_) {
+            if (!each.friendly || moby(each.slot) != hit[kHitVictim / 4]) continue;
+            const float damage = memory.read<float>(kHits + static_cast<gaddr>(k) * kHitSize + kHitDamage);
+            each.next_hit = std::max(each.next_hit, damage);
+            each.hit = std::max(each.hit, damage);
+        }
+    }
+}
+
 // A new moby has the place of one that died, whose last hits still name it in the ring.
 void Turncoats::forget_hits(gaddr moby) const {
     const auto& memory = mod_.memory();
@@ -216,7 +243,15 @@ void Turncoats::ranger(Turncoat& each, const float (&centre)[3], const float (&e
     const gaddr at = moby(each.slot), vars = memory.read<gaddr>(at + kVars);
     each.torso = memory.read<gaddr>(vars + kTorsoAt);
     memory.write<float>(vars + kAimedAt, kChest);
-    if (each.friendly && each.started) return;
+    if (each.friendly && each.started) {
+        // At home a hit that knocks him over leaves him all his health, unless the hero is somewhere: here
+        // as much as he has left. The hit is gone by now, but for what came to the ring.
+        if (memory.read<std::uint8_t>(at + kState) != kKnocked) each.health = std::min(each.health, memory.read<float>(vars + kHealth));
+        else if (each.was != kKnocked) each.health -= each.hit;
+        each.was = memory.read<std::uint8_t>(at + kState);
+        memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(std::ceil(std::max(each.health, 0.0f))));
+        return;
+    }
     if (!each.friendly) memory.write<std::uint32_t>(at + kColour, kRed);
     if (each.torso && !each.friendly) memory.write<std::uint32_t>(each.torso + kColour, kRed);
     int state = memory.read<std::uint8_t>(at + kState);
@@ -375,8 +410,12 @@ void Turncoats::see_to_shots() {
         if (vars == 0) continue;
         if (find(owner))
             for (gaddr i = 0; i < 4; ++i) memory.write<std::uint32_t>(vars + kShotColours + i * 4, kShotRed[i]);
-        else if (std::any_of(all_.begin(), all_.end(), [&](const Turncoat& each) { return each.friendly && moby(each.slot) == owner; }))
+        else if (std::any_of(all_.begin(), all_.end(), [&](const Turncoat& each) { return each.friendly && moby(each.slot) == owner; })) {
+            // One for show has no damage yet, and goes over its target's head.
+            if (memory.read<float>(vars + kShotDamage) == 0.0f)
+                memory.write<float>(vars + kShotAlong + 8, memory.read<float>(vars + kShotAlong + 8) - kShowAbove);
             memory.write<float>(vars + kShotDamage, kRangerDamage);
+        }
     }
 }
 
@@ -397,6 +436,7 @@ void Turncoats::tick(const float (&centre)[3], const float (&extent)[3], float r
                               }),
                all_.end());
     hits();
+    hits_on_allies();
     for (Turncoat& each : all_) {
         if (each.ranger)
             ranger(each, centre, extent, reach);

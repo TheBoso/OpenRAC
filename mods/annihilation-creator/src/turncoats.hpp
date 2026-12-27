@@ -7,6 +7,7 @@
 // side, fires as often as the multiplayer's nodes' do.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <openrac/mod.hpp>
 #include <random>
@@ -48,6 +49,7 @@ private:
         int since_shot = 1000;    // ticks since a turret's
         openrac::gaddr torso = 0; // a Ranger's upper half
         int was = -1;             // his state the tick before
+        float hit = 0, next_hit = 0;    // an ally's: the hardest of the last two ticks, and of the last
         int running = 0;          // ticks he walks on
         int next_shot = 0;        // and until he fires on the way
         float twist = 0;          // how far his upper half is turned from his legs
@@ -59,6 +61,7 @@ private:
     bool gone(const Turncoat& each) const;
     void set_state(openrac::gaddr moby, int state, int substate) const;
     void hits();
+    void hits_on_allies();
     void forget_hits(openrac::gaddr moby) const;
     void pace(Turncoat& each) const;
     void turret(Turncoat& each);
@@ -74,6 +77,8 @@ private:
     openrac::Mod& mod_;
     std::mt19937 random_;
     std::vector<Turncoat> all_;
+    using Hit = std::array<std::uint32_t, 16>;
+    std::array<Hit, 64> seen_{};          // the ring of hits as it was
 };
 
 }  // namespace annihilation

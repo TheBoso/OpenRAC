@@ -283,6 +283,7 @@ void load(openrac::Mod& mod) {
     if (!mod.has_guest_block()) throw openrac::Error("this OpenRAC cannot show the editor");
     mod.on_pad(&on_pad);
     mod.on_tick_boundary([](auto) { frame(); });
+    mod.on_frame([] { state.arena->before_drawing(); });
     mod.info("challenges are in " + annihilation::shown(state.library->folder()));
 }
 

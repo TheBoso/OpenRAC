@@ -25,6 +25,8 @@ public:
     void look_for(Prey prey) { prey_ = std::move(prey); }
 
     static bool is(int oclass);
+    // A Ranger's upper half, 0 before it is there.
+    openrac::gaddr upper_half(int slot) const;
     // Whether it stands still by itself before start(), so that its update may run: a Ranger's makes
     // its upper half.
     static bool waits(int oclass);

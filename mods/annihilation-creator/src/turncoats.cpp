@@ -137,6 +137,11 @@ void Turncoats::add(int slot, bool friendly, int health) {
     memory.write<std::uint8_t>(at + kState, kTurretOff);
 }
 
+gaddr Turncoats::upper_half(int slot) const {
+    const auto each = std::find_if(all_.begin(), all_.end(), [slot](const Turncoat& one) { return one.slot == slot; });
+    return each == all_.end() || !each->ranger ? 0 : mod_.memory().read<gaddr>(mod_.memory().read<gaddr>(moby(slot) + kVars) + kTorsoAt);
+}
+
 void Turncoats::start(int slot) {
     const gaddr at = moby(slot);
     const auto each = std::find_if(all_.begin(), all_.end(), [slot](const Turncoat& one) { return one.slot == slot; });

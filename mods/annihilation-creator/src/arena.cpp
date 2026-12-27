@@ -136,6 +136,12 @@ constexpr int kTravelTicks = 60 * kTicks;       // for the arena to be free afte
 constexpr int kSettleTicks = kTicks;            // of play before the start
 constexpr int kStartTicks = 20 * kTicks;
 constexpr int kMenuTicks = 2 * kTicks;           // for the terminal's menu to start it
+// teleport_fade_start(moby, place, turn, goes, then six numbers), as the arena's own fighters come: their
+// colours, which are blue.
+constexpr gaddr kFadeStart = 0x0040AA58;
+constexpr int kFadeTicks = 0x25;
+constexpr std::uint32_t kFadeBright = 0xFF8040, kFadeDark = 0x8F1010;
+constexpr std::uint16_t kUnseen = 1;              // of a moby's flags
 constexpr int kWakeTicks = 3;                     // of its own update, which sets it up first
 constexpr int kLostTicks = 2 * kTicks;          // outside before it is taken for lost
 constexpr int kUntouchableTicks = 10 * kTicks;  // before one that nothing can hit is given up
@@ -592,7 +598,8 @@ void Arena::call_allies() {
         }
         if (make(group, place, true) < 0) continue;
         fighters_.back().required = false;
-        fighters_.back().wake_in = kWakeTicks;
+        fighters_.back().appears = true;
+        fighters_.back().wake_in = kFadeTicks + kWakeTicks;
         ++alive;
     }
 }
@@ -940,9 +947,38 @@ void Arena::send_out(Fighter& fighter) {
     fighter.pooled = true;
 }
 
-void Arena::wake_fighters() {
+// What else is drawn of it: what it holds, or a Ranger's upper half. 0 for nothing.
+gaddr Arena::other_half(const Fighter& fighter) const { return fighter.part >= 0 ? moby(fighter.part) : turncoats_.upper_half(fighter.slot); }
+
+// An ally comes as the arena's own fighters do: out of a blue light, from the first time it is drawn.
+void Arena::fade_in(Fighter& fighter) {
+    fighter.appears = false;
+    const auto& memory = mod_.memory();
+    const auto fade = mod_.function_at<int (*)(gaddr, gaddr, gaddr, int, int, int, int, int, std::uint32_t, std::uint32_t)>(kFadeStart);
+    const gaddr both[] = {moby(fighter.slot), other_half(fighter)};
+    // One that has hidden comes by itself, as the Nefarious Megabot does once there is somebody to fight.
+    const bool hidden = memory.read<std::uint16_t>(both[0] + kMode) & kUnseen;
+    if (!fade || (hidden && !find_native(fighter.oclass, fighter.level))) return;
+    fighter.half_faded = both[1] != 0;
+    if (both[1]) fighter.half_hits = memory.read<gaddr>(both[1] + kHits);
+    for (const gaddr at : both) {
+        if (!at) continue;
+        // One that is seen would first go.
+        memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>(memory.read<std::uint16_t>(at + kMode) | kUnseen));
+        fade(at, at + kPosition, at + kRotation, 0, 2, 3, kFadeTicks, kFadeTicks, kFadeBright, kFadeDark);
+    }
+}
+
+void Arena::before_drawing() {
+    if (phase_ != Phase::Play) return;
     for (Fighter& fighter : fighters_)
+        if (fighter.appears) fade_in(fighter);
+}
+
+void Arena::wake_fighters() {
+    for (Fighter& fighter : fighters_) {
         if (fighter.wake_in > 0 && --fighter.wake_in == 0) {
+            if (const gaddr half = other_half(fighter); half && fighter.half_faded) mod_.memory().write<gaddr>(half + kHits, fighter.half_hits);
             if (!fighter.ally || fights_beside(fighter.oclass)) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
             if (!find_native(fighter.oclass, fighter.level) && !Bosses::flies(fighter.oclass)) let_over_rims(mod_.memory(), moby(fighter.slot));
             turncoats_.start(fighter.slot);
@@ -951,6 +987,7 @@ void Arena::wake_fighters() {
             // Some set themselves up in their first tick.
             if (fighter.health) set_health(moby(fighter.slot), fighter.health);
         }
+    }
 }
 
 // Those that do not say they are there, at home nobody's prey but the hero's, are told of for the allies;
@@ -966,6 +1003,8 @@ void Arena::choose_sides() {
 
 void Arena::count_fighters() {
     const auto& memory = mod_.memory();
+    // Whom an ally could be hit by. Some hide until there is one.
+    const bool foes = std::any_of(fighters_.begin(), fighters_.end(), [](const Fighter& f) { return !f.ally && f.machine < 0; });
     fighters_.erase(
         std::remove_if(fighters_.begin(), fighters_.end(),
                        [&](Fighter& fighter) {
@@ -1003,8 +1042,6 @@ void Arena::remove_fighters() {
         mod_.moby_kill(fighter.slot);
     }
     fighters_.clear();
-    // Whom an ally could be hit by. Some hide until there is one.
-    const bool foes = std::any_of(fighters_.begin(), fighters_.end(), [](const Fighter& f) { return !f.ally && f.machine < 0; });
     allies_.clear();
     bosses_.remove();
     blows_.clear();

@@ -34,6 +34,8 @@ public:
     std::string start(const Challenge& challenge);
     // After each of the game's frames.
     void tick();
+    // After what is in the level has moved, and before it is drawn.
+    void before_drawing();
     // Puts the game's own tables back and takes the mod's enemies away: the mod is being unloaded.
     void stop();
 
@@ -84,6 +86,9 @@ private:
         int outside = 0;    // ticks it has been out of the arena
         int untouchable = 0;  // and that nothing could hit it
         int wake_in = 0;    // ticks until it is told to fight
+        bool appears = false;  // an ally that is still to fade in
+        bool half_faded = false;       // its other half did too,
+        openrac::gaddr half_hits = 0;  // and this is the shape that is hit by, which the fade forgets
         int part = -1;      // what it holds, a moby of its own
         int health = 0;     // the round's for it, 0 its own
         int ride = -1;      // the slot of what it rides in,
@@ -104,6 +109,8 @@ private:
     };
 
     openrac::gaddr moby(int slot) const;
+    openrac::gaddr other_half(const Fighter& fighter) const;
+    void fade_in(Fighter& fighter);
     void choose_sides();
     openrac::gaddr terminal() const;
     openrac::gaddr controller() const;

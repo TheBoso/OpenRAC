@@ -8,7 +8,8 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
   crew jumps out once they are shot down; and bosses (Dr. Nefarious, Courtney Gears, Giant Klunk, the
   Daxx dropship, and the arena's own).
 - **Looks**: Tyhrranoids organic, as tigers or as robots; the arena's fighters in both their colours.
-- **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses.
+- **Allies** who fight beside you: Rangers, node turrets, and any enemy but the bosses. They fade
+  in with a blue light.
 - **Play as Clank or giant Clank** in place of Ratchet, with the moves they have in Holostar Studios.
 - **Or as nobody**: watch your allies fight the enemies, with a camera you move.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,

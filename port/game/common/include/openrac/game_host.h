@@ -1276,6 +1276,10 @@ typedef struct openrac_game_play {
     /* Puts the hero in another body, 0 his own (openrac_api.hero_body_set's OPENRAC_HERO_BODY_*):
      * 0 when it did, -1 when it cannot. NULL for a game without it. */
     int32_t (*hero_body)(int32_t body);
+    /* The hits of the moby in `slot`, and of what it fires, do `times` their own damage
+     * (openrac_api.moby_damage_set): 0 when they will, -1 for no such moby. NULL for a game without
+     * it. */
+    int32_t (*moby_damage)(int32_t slot, float times);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

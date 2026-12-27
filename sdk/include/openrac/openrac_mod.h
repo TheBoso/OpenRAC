@@ -3847,6 +3847,14 @@ typedef struct openrac_api {
      * loses one a hit. The first time takes up to half a second. Returns OPENRAC_HOOK_OK, or
      * OPENRAC_HOOK_UNKNOWN (a game that cannot, outside a level, no room for the body). From the mod's tick callbacks. Since 1.43. */
     int (*hero_body_set)(openrac_mod* mod, int body);
+
+    /* moby_damage_set: from now on what the moby in `slot` hits, and what its shots hit, loses `times`
+     * the damage the game gives them: 0 for none, 1 for the game's own again. Its strikes, its shots
+     * and its blasts, on the hero and on other mobys. The hero loses whole points of health; what is
+     * over is kept for the next hit. It is the moby's until it is gone; a mod sets it for the next one
+     * in the slot. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, no such moby,
+     * a negative number). From the mod's tick callbacks. Since 1.43. */
+    int (*moby_damage_set)(openrac_mod* mod, int slot, float times);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

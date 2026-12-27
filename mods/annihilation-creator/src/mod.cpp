@@ -14,6 +14,7 @@
 #include "editor.hpp"
 #include "library.hpp"
 #include "menu.hpp"
+#include "originals.hpp"
 #include "records.hpp"
 #include "screen.hpp"
 
@@ -314,6 +315,8 @@ void load(openrac::Mod& mod) {
             },
             &try_course,
             [] { state.arena->stop_building(); },
+            [] { return annihilation::original_names(*state.mod); },
+            [](int index) { return annihilation::original(*state.mod, index); },
         });
     state.menu = std::make_unique<annihilation::Menu>(
         mod, *state.library, [](const annihilation::Challenge& challenge) { return state.records.wins(challenge); });

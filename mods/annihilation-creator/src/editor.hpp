@@ -25,6 +25,9 @@ struct EditorHost {
     std::function<std::string(const Challenge&)> build;
     std::function<void(bool)> test;                 // and lets the player try it: from the cursor, or from the start
     std::function<void()> leave;                    // the canyon
+    // The names of the arena's own courses, none where they cannot be read; and one of them, to build on.
+    std::function<std::vector<std::string>()> originals;
+    std::function<Challenge(int)> original;
 };
 
 struct Line {
@@ -188,6 +191,7 @@ private:
     Which which_;
     Thing thing_;
     Group object_;              // an object, as it is chosen from the list
+    int original_ = 0;      // of the arena's own courses, the one to copy
     std::string* text_ = nullptr;
     int text_most_ = 0;
     std::string text_name_;

@@ -417,6 +417,21 @@ std::vector<Editor::Row> Editor::library_rows() {
                         changed_ = true;
                     },
                     {}, {}, {}});
+    if (host_.originals && host_.original) {
+        const std::vector<std::string> names = host_.originals();
+        const int count = static_cast<int>(names.size());
+        original_ = count ? original_ % count : 0;
+        list.push_back({"Copy an arena course", count ? names[static_cast<std::size_t>(original_)] : "", count > 0,
+                        count ? "One of Annihilation Nation's own, to build on: its floors, and the robots on the way." : "Only at Annihilation Nation, where they are.",
+                        [this] {
+                            edit(host_.original(original_), {});
+                            changed_ = true;
+                        },
+                        [this, count](int by) {
+                            if (count) original_ = ((original_ + (by > 0 ? 1 : -1)) % count + count) % count;
+                        },
+                        {}, {}});
+    }
     list.push_back({"Import from the clipboard", "", true,
                     "Paste a challenge someone sent you as text. A file goes in the challenges folder.",
                     [this] {

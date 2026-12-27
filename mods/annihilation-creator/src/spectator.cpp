@@ -15,6 +15,7 @@ constexpr float kNear = 10.0f, kFar = 22.0f;               // from the fight
 constexpr float kEase = 0.04f, kFollowEase = 0.12f;
 constexpr float kFloorOver = 0.6f, kCeiling = 45.0f, kAcross = 48.0f;  // of where it may be, from the arena's middle
 constexpr int kDriftAfter = 5 * 60, kHintTicks = 14 * 60;
+constexpr float kEar = 8.0f;                               // from what it looks at to where it is heard, at most
 constexpr float kDead = 0.25f;
 constexpr float kMouse = 0.0025f;                          // radians a pixel
 
@@ -165,7 +166,13 @@ bool Spectator::put() {
     std::copy(forward, forward + 3, camera.forward);
     std::copy(left, left + 3, camera.left);
     std::copy(up, up + 3, camera.up);
-    return mod_.camera_set(camera);
+    if (!mod_.camera_set(camera)) return false;
+    // As near as the game's camera is to its hero: from back here the fight would hardly be heard.
+    float ear[3];
+    const float part = std::min(1.0f, kEar / std::max(away_, 1.0f));
+    for (int i = 0; i < 3; ++i) ear[i] = target_[i] + (eye_[i] - target_[i]) * part;
+    mod_.camera_ear(view_ == View::Free ? nullptr : ear);
+    return true;
 }
 
 std::string Spectator::hint() const {

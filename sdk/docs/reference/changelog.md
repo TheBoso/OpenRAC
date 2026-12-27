@@ -6,6 +6,8 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 ## 1.43
 
+Where a level is heard from while a mod holds the camera, for a camera that stands back from what it shows, on Up Your Arsenal (camera_ear).
+
 Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
 
 The hero as Clank or as giant Clank in any story level, with the moves, the attacks and the camera of Holostar Studios, on Up Your Arsenal PAL (hero_body_set, OPENRAC_HERO_BODY_*).
@@ -26,7 +28,7 @@ The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPE
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`.
 
 ## 1.42
 

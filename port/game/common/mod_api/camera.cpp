@@ -251,4 +251,19 @@ int api_camera_fov(openrac_mod* mod, float degrees) {
     return OPENRAC_HOOK_OK;
 }
 
+// openrac_api.camera_ear. Since 1.43.
+int api_camera_ear(openrac_mod* mod, const float position[3]) {
+    // Only the camera's holder this level, a finite place, and a game that can.
+    if (mod == nullptr || g_play == nullptr || g_play->camera_ear == nullptr || g_camera_mod != mod
+        || g_camera_loads != loads_now()
+        || (position != nullptr
+            && !std::all_of(position, position + 3, [](float v) { return std::isfinite(v); }))) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    g_play->camera_ear(position);
+
+    return OPENRAC_HOOK_OK;
+}
+
 }  // namespace openrac::mods::detail

@@ -265,6 +265,41 @@ void test_moby_damage(openrac_game_play& play) {
     CHECK(slot == 9);
 }
 
+// Where the level is heard from (camera_ear, 1.43): for the mod that holds the camera only.
+void test_camera_ear(openrac_game_play& play) {
+    using mods::detail::api_camera_ear;
+    using mods::detail::api_camera_set;
+    static int asked = 0;
+    static float heard = 0.0f;
+    openrac_mod mod, other;
+    const float place[3] = {4.0f, 5.0f, 6.0f};
+    const float nowhere[3] = {4.0f, std::numeric_limits<float>::infinity(), 6.0f};
+    openrac_camera camera{sizeof(openrac_camera), {0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    const auto had = play.camera_set;
+
+    play.camera_set = [](const float*, const float*) { return 1; };
+    CHECK(api_camera_set(&mod, &camera) == OPENRAC_HOOK_OK);
+
+    // A game without it.
+    CHECK(api_camera_ear(&mod, place) == OPENRAC_HOOK_UNKNOWN);
+    play.camera_ear = [](const float* position) {
+        ++asked;
+        heard = position != nullptr ? position[1] : -1.0f;
+    };
+    CHECK(api_camera_ear(&mod, place) == OPENRAC_HOOK_OK && asked == 1 && heard == 5.0f);
+    CHECK(api_camera_ear(&mod, nullptr) == OPENRAC_HOOK_OK && asked == 2 && heard == -1.0f);
+
+    // Refused before the game.
+    CHECK(api_camera_ear(nullptr, place) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_camera_ear(&other, place) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_camera_ear(&mod, nowhere) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_camera_set(&mod, nullptr) == OPENRAC_HOOK_OK);
+    CHECK(api_camera_ear(&mod, place) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(asked == 2);
+    play.camera_set = had;
+    play.camera_ear = nullptr;
+}
+
 // The text the mods give for `kind` and `key`, "" for none.
 std::string shown(std::uint32_t kind, std::uint32_t key) {
     const openrac_gaddr address = mods::text(kind, key);
@@ -420,6 +455,7 @@ int main() {
     test_spawn_from_another_level(play);
     test_hero_body(play);
     test_moby_damage(play);
+    test_camera_ear(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     test_visual_definitions_are_owned_and_checked();

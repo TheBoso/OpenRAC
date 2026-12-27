@@ -3855,6 +3855,14 @@ typedef struct openrac_api {
      * in the slot. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, no such moby,
      * a negative number). From the mod's tick callbacks. Since 1.43. */
     int (*moby_damage_set)(openrac_mod* mod, int slot, float times);
+
+    /* camera_ear: while the mod holds the camera (camera_set), the level is heard from `position`
+     * instead of from the camera's eye: how loud its sounds are, and which of the ambient ones play.
+     * Left and right stay the picture's. For a camera that stands back: many sounds end at 35 units.
+     * It stays until the mod gives another or null (the eye again), or lets the camera go. Returns
+     * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a mod that does not hold the
+     * camera, a position that is no number). Since 1.43. */
+    int (*camera_ear)(openrac_mod* mod, const float position[3]);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

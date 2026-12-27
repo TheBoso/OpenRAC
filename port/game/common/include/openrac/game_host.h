@@ -1280,6 +1280,9 @@ typedef struct openrac_game_play {
      * (openrac_api.moby_damage_set): 0 when they will, -1 for no such moby. NULL for a game without
      * it. */
     int32_t (*moby_damage)(int32_t slot, float times);
+    /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
+     * camera's eye; it goes with the camera. NULL for a game without it. */
+    void (*camera_ear)(const float position[3]);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

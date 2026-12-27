@@ -2357,6 +2357,17 @@ public:
         c.size = sizeof(openrac_camera);
         return has_camera() && m_api->camera_set(m_handle, &c) == OPENRAC_HOOK_OK;
     }
+    // Since 1.43: whether the port has camera_ear() (Up Your Arsenal answers it).
+    bool has_camera_ear() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, camera_ear) + sizeof(void*);
+    }
+
+    // Since 1.43: the level heard from `position` while the mod holds the camera, null for the
+    // camera's eye again. False without the camera or when the game cannot.
+    bool camera_ear(const float* position) const {
+        return has_camera_ear() && m_api->camera_ear(m_handle, position) == OPENRAC_HOOK_OK;
+    }
     void camera_release() const {
         if (has_camera()) {
             m_api->camera_set(m_handle, nullptr);

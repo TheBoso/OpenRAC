@@ -1037,6 +1037,8 @@ into the port: nothing of it crosses the boundary.
   Studios, or as himself again. A level that starts, or starts over, gives him his own body.
 - `mod.has_moby_damage()` (1.43, Up Your Arsenal PAL) and `mod.moby_damage_set(slot, times)`: what
   one moby and its shots hit, the hero or another moby, loses `times` the game's own damage.
+- `mod.has_camera_ear()` (1.43, Up Your Arsenal) and `mod.camera_ear(position)`: the level is heard
+  from there while the mod holds the camera, and not from the camera's eye; null for the eye again.
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

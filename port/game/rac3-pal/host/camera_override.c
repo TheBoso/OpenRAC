@@ -48,6 +48,9 @@ typedef struct {
 static View s_mods;  /* a mod's camera, on while it holds it */
 static View s_games; /* the camera the game made itself at the last build */
 
+static int s_ear_on; /* whether a mod's camera is heard from s_ear, not from its eye */
+static float s_ear[3];
+
 /* Whether a story level is in play: not a scene, a menu or a load. */
 static int playing(void) {
     int32_t level = -1;
@@ -60,6 +63,7 @@ int rac3_camera_set(const float eye[3], const float rows[9]) {
     /* No eye or rows lets the mod's camera go. */
     if (eye == NULL || rows == NULL) {
         s_mods.on = 0;
+        s_ear_on = 0;
         return 1;
     }
 
@@ -74,6 +78,14 @@ int rac3_camera_set(const float eye[3], const float rows[9]) {
     s_mods.on = 1;
 
     return 1;
+}
+
+void rac3_camera_ear(const float position[3]) {
+    s_ear_on = position != NULL;
+
+    if (position != NULL) {
+        memcpy(s_ear, position, sizeof s_ear);
+    }
 }
 
 int rac3_camera_view(float eye[3], float rows[9]) {
@@ -106,6 +118,7 @@ void func_L01_00400868(void) {
     /* One set before the program changed was the level's before. */
     if (s_mods.on && s_mods.loads != loads) {
         s_mods.on = 0;
+        s_ear_on = 0;
     }
 
     if (s_mods.on && playing()) {
@@ -133,11 +146,13 @@ static Ear ear_to_mods_camera(void) {
         return was;
     }
 
+    const float* ear = s_ear_on ? s_ear : s_mods.eye;
+
     was.on = 1;
     memcpy(was.eye, G(CAMERA_EYE), sizeof was.eye);
     memcpy(was.view_eye, G(VIEW_EYE), sizeof was.view_eye);
-    memcpy(G(CAMERA_EYE), s_mods.eye, sizeof s_mods.eye);
-    memcpy(G(VIEW_EYE), s_mods.eye, sizeof s_mods.eye);
+    memcpy(G(CAMERA_EYE), ear, sizeof was.eye);
+    memcpy(G(VIEW_EYE), ear, sizeof was.view_eye);
 
     for (unsigned i = 0; i < 3; ++i) {
         memcpy(was.rows + 3 * i, G(CAMERA_ROWS + 16u * i), 3 * sizeof(float));

@@ -10,4 +10,7 @@
 int rac3_camera_set(const float eye[3], const float rows[9]);
 int rac3_camera_view(float eye[3], float rows[9]);
 
+/* openrac_game_play.camera_ear: where the level is heard from with a mod's camera, NULL its eye. */
+void rac3_camera_ear(const float position[3]);
+
 #endif

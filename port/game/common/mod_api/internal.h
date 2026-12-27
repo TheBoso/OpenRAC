@@ -1011,4 +1011,6 @@ int api_hero_body_set(openrac_mod* mod, int body);
 
 int api_moby_damage_set(openrac_mod* mod, int slot, float times);
 
+int api_camera_ear(openrac_mod* mod, const float position[3]);
+
 }  // namespace openrac::mods::detail

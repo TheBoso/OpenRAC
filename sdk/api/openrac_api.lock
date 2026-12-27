@@ -250,3 +250,4 @@
 248	moby_spawn_from	1968	int (*)(openrac_mod *, const openrac_spawn_from *)
 249	hero_body_set	1976	int (*)(openrac_mod *, int)
 250	moby_damage_set	1984	int (*)(openrac_mod *, int, float)
+251	camera_ear	1992	int (*)(openrac_mod *, const float *)

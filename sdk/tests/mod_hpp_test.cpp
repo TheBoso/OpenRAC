@@ -3197,6 +3197,28 @@ int main() {
         }
     }
 
+    // Interface 1.43: where the level is heard from, likewise.
+    {
+        static const float* asked = nullptr;
+        static const float place[3] = {1, 2, 3};
+        api.camera_ear = [](openrac_mod*, const float* position) {
+            asked = position;
+            return static_cast<int>(position != nullptr ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.has_camera_ear() && mod.camera_ear(place) && asked == place);
+        CHECK(!mod.camera_ear(nullptr) && asked == nullptr);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, camera_ear));
+            }
+            CHECK(!mod.has_camera_ear() && !mod.camera_ear(place) && asked == nullptr);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.43: the damage of one moby, handed to the port as it is and not asked for where the
     // port lacks it.
     {

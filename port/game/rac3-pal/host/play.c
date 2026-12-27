@@ -558,6 +558,7 @@ static openrac_game_play play = {
     .mod_blocks = 1,
     .camera_set = rac3_camera_set,
     .camera_view = rac3_camera_view,
+    .camera_ear = rac3_camera_ear,
     .moby_spawn_from = rac3_moby_spawn_from,
     .hero_body = rac3_hero_body,
     .moby_damage = rac3_moby_damage,

@@ -483,6 +483,9 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `std::uint32_t sim_digest(int level) const` | Since 1.14: what must agree for two games to share `level`; 0 when it is not loaded or the port does not say. |
 | `std::string plugins_folder() const` | Since 1.14: the folder the mods are in, <data>/plugins; "" when the port does not say. |
 | `std::string levels_folder() const` | Since 1.43: the folder of the extracted levels the game draws from (level_NN/ in it), whose files prop_create(), model_create() and sound_load() read as "levels:level_NN/..."; "" when the port has none or does not say. |
+| `bool has_level_hide() const` | Since 1.43: whether the port has level_hide() and level_sky(). |
+| `bool level_hide(std::uint32_t parts) const` | Since 1.43: hides parts of the level's own picture (OPENRAC_LEVEL_* bits), 0 for none; its collision stays. False outside a level or on a port without it. |
+| `bool level_sky(const std::string& mesh_path) const` | Since 1.43: draws a mesh as the level's sky, "levels:level_04/sky.glb" being another level's; "" for the level's own again. False when the file is not there, and as level_hide(). |
 | `std::string identity_key() const` | Since 1.14: a key that stays the same for this installation; "" when the port has none. |
 | `bool camera_fov(float degrees) const` | Since 1.35: what a cutscene needs. The picture's vertical field of view in degrees while the mod holds the camera (0: the game's); false without the camera or the call. |
 | `bool hud_hide(bool hidden) const` | Since 1.35: hides the game's own HUD (the mods' lines stay) or shows it again. |

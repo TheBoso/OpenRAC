@@ -275,6 +275,8 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `play_card` | 1.43 | experimental | yes | yes | yes |
 | `text_table` | 1.43 | experimental | yes | no | no |
 | `moby_visual_register` | 1.43 | experimental | yes | yes | yes |
+| `level_hide` | 1.43 | experimental | yes | yes | yes |
+| `level_sky` | 1.43 | experimental | part | part | part |
 
 ## camera
 

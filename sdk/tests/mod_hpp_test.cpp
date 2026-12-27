@@ -3214,6 +3214,26 @@ int main() {
         CHECK(mod.levels_folder().empty());
     }
 
+    // Interface 1.43: what of the level is hidden and its sky, false where the port lacks the calls.
+    {
+        static std::uint32_t hidden = 0;
+        static std::string sky = "own";
+        api.level_hide = [](openrac_mod*, std::uint32_t parts) {
+            hidden = parts;
+            return OPENRAC_HOOK_OK;
+        };
+        api.level_sky = [](openrac_mod*, const char* path) {
+            sky = path != nullptr ? path : "own";
+            return OPENRAC_HOOK_OK;
+        };
+        CHECK(mod.level_hide(OPENRAC_LEVEL_TERRAIN) && hidden == OPENRAC_LEVEL_TERRAIN);
+        CHECK(mod.level_sky("levels:level_04/sky.glb") && sky == "levels:level_04/sky.glb");
+        CHECK(mod.level_sky("") && sky == "own");
+        api.size = static_cast<std::uint32_t>(offsetof(openrac_api, level_sky));
+        CHECK(!mod.has_level_hide() && !mod.level_hide(0) && !mod.level_sky(""));
+        api.size = sizeof api;
+    }
+
     // Interface 1.43: where the level is heard from, likewise.
     {
         static const float* asked = nullptr;

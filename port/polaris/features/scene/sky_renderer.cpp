@@ -265,8 +265,11 @@ void LevelScene::add_sky_primitive_draws(
 ) {
     // One draw per primitive, with its texture, its tint and its shell's matrix.
     for (const Primitive& primitive : m_models[group.model].primitives) {
+        // The game turns its own sky's shells: a mod's sky (GameScenery::mod_sky) has none of them.
+        const int shell = m_mod_sky < 0 ? primitive.shell : -1;
+
         // A shell of the other half of the sky is drawn by that half's pass.
-        if (!sky_shell_drawn(shells, primitive.shell, input.sky_shells_under_sprites)) {
+        if (!sky_shell_drawn(shells, shell, input.sky_shells_under_sprites)) {
             continue;
         }
 
@@ -293,7 +296,7 @@ void LevelScene::add_sky_primitive_draws(
              primitive.first_index,
              colours,
              tint,
-             sky_shell_matrix(input, primitive.shell)}
+             sky_shell_matrix(input, shell)}
         );
     }
 }

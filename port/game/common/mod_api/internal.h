@@ -387,6 +387,20 @@ struct TieHidden {
     int tie = 0;                       // The tie's index in the level.
 };
 
+// The parts of the level's picture one mod hides (level_hide), of a level load.
+struct PartsHidden {
+    const openrac_mod* mod = nullptr;  // Whose it is.
+    std::uint32_t loads = 0;           // The level load they were hidden in.
+    unsigned parts = 0;                // OPENRAC_LEVEL_* bits.
+};
+
+// The mesh a mod draws as the sky (level_sky): the last to set it, of a level load.
+struct SkySet {
+    const openrac_mod* mod = nullptr;  // Who set it.
+    std::uint32_t loads = 0;           // The level load it was set in.
+    std::filesystem::path mesh;        // One of g_prop_meshes.
+};
+
 // ---- State kept in mods.cpp and mod_play.cpp ----
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): defined in mods.cpp and mod_play.cpp; openrac_api's C functions carry only the mod's pointer, no state pointer (11.4)
@@ -571,6 +585,8 @@ extern std::mutex g_air_lock;
 extern std::optional<AirSet> g_air;
 extern std::vector<Stretch> g_stretches;
 extern std::vector<TieHidden> g_ties_hidden;
+extern std::vector<PartsHidden> g_parts_hidden;
+extern std::optional<SkySet> g_sky;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -1015,5 +1031,8 @@ int api_moby_damage_set(openrac_mod* mod, int slot, float times);
 int api_camera_ear(openrac_mod* mod, const float position[3]);
 
 int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size);
+
+int api_level_hide(openrac_mod* mod, std::uint32_t parts);
+int api_level_sky(openrac_mod* mod, const char* mesh_path);
 
 }  // namespace openrac::mods::detail

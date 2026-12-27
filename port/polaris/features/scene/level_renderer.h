@@ -913,6 +913,17 @@ private:
     );
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;  // One per scenery layer.
     std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
+    unsigned m_mod_hidden_layers = 0;    // GameScenery::mod_hidden_layers
+    int m_mod_sky = -1;                  // GameScenery::mod_sky
+    // The sky's and the terrain's instances as loaded, for when a mod shows them again.
+    std::vector<Instance> m_sky_source;
+    std::vector<Instance> m_terrain_source;
+    // Whether a mod hides layer `layer` whole.
+    [[nodiscard]] bool layer_hidden(Layer layer) const {
+        return (m_mod_hidden_layers >> static_cast<unsigned>(layer) & 1u) != 0;
+    }
+    // Sets the layers again whose hiding, or the sky's model, `game` changes.
+    void hide_layers(const GameScenery& game);
     std::size_t m_moved_count = 0;       // instances moved now, over both layers
     // GameScenery::sway as move_scenery last took it, and how many instances sway now.
     std::array<std::vector<std::array<float, 2>>, kSceneryLayers.size()> m_sway;

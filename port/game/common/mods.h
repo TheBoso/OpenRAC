@@ -517,6 +517,14 @@ float time_stretch();
 // From any thread.
 std::vector<int> hidden_ties();
 
+// The parts of the level's own picture the mods hide this level load (openrac_api.level_hide),
+// OPENRAC_LEVEL_* bits. From any thread.
+unsigned hidden_level_parts();
+
+// The mesh a mod draws as this level load's sky (openrac_api.level_sky), one of prop_meshes; empty
+// for the level's own. From any thread.
+std::filesystem::path level_sky();
+
 // Play (interface 1.8, mod_play.h): the start or travel a mod asked for, done now, on the game's
 // thread after the frame's menus (frontend/frame.cpp, beside the developer menu's start); nothing
 // when none is pending.

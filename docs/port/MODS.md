@@ -1043,6 +1043,9 @@ into the port: nothing of it crosses the boundary.
   what a level is made of there, and gives a file of it to `prop_create` or `model_create` as
   `levels:level_04/ties/tie_6477.glb`: a building of another level, off the player's own disc. A
   mesh the mod writes in its own folder (`mod.data_dir()`) is `data:<path>` (1.43).
+- `mod.level_hide(parts)` (1.43) hides the level's own sky, terrain, ties or shrubs
+  (`OPENRAC_LEVEL_*`), for another place made of props in their stead; the collision stays.
+  `mod.level_sky("levels:level_04/sky.glb")` draws another level's sky, or any mesh, as this one's.
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

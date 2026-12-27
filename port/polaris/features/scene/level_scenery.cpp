@@ -303,13 +303,58 @@ std::vector<Instance> LevelScene::resident_scenery(std::size_t k) const {
 }
 
 bool LevelScene::mod_hidden(std::size_t k, std::size_t i) const {
-    return kSceneryLayers[k] == Layer::Ties
-           && std::binary_search(
-               m_mod_hidden_ties.begin(), m_mod_hidden_ties.end(), static_cast<int>(i)
-           );
+    return layer_hidden(kSceneryLayers[k])
+           || (kSceneryLayers[k] == Layer::Ties
+               && std::binary_search(
+                   m_mod_hidden_ties.begin(), m_mod_hidden_ties.end(), static_cast<int>(i)
+               ));
+}
+
+void LevelScene::hide_layers(const GameScenery& game) {
+    const unsigned changed = m_mod_hidden_layers ^ game.mod_hidden_layers;
+    const bool sky_changed = m_mod_sky != game.mod_sky;
+
+    m_mod_hidden_layers = game.mod_hidden_layers;
+    m_mod_sky = game.mod_sky;
+
+    const auto changes = [changed](Layer layer) {
+        return (changed >> static_cast<unsigned>(layer) & 1u) != 0;
+    };
+
+    // The ties and the shrubs are set again without the hidden ones.
+    for (std::size_t k = 0; k < m_scenery.size(); ++k) {
+        // Only a layer hidden or shown again.
+        if (changes(kSceneryLayers[k])) {
+            set_instances(kSceneryLayers[k], resident_scenery(k));
+        }
+    }
+
+    if (changes(Layer::Terrain)) {
+        set_instances(
+            Layer::Terrain,
+            layer_hidden(Layer::Terrain) ? std::vector<Instance>{} : m_terrain_source
+        );
+    }
+
+    // A mod's sky is drawn whether or not the level's own is hidden.
+    if (changes(Layer::Sky) || sky_changed) {
+        std::vector<Instance> sky =
+            layer_hidden(Layer::Sky) ? std::vector<Instance>{} : m_sky_source;
+
+        if (m_mod_sky >= 0 && static_cast<std::size_t>(m_mod_sky) < m_models.size()) {
+            sky = {{static_cast<std::uint32_t>(m_mod_sky), renderer::identity(), {1, 1, 1, 1}}};
+        }
+
+        set_instances(Layer::Sky, sky);
+    }
 }
 
 void LevelScene::move_scenery(const GameScenery& game) {
+    // The layers a mod hides, and its sky.
+    if (game.mod_hidden_layers != m_mod_hidden_layers || game.mod_sky != m_mod_sky) {
+        hide_layers(game);
+    }
+
     // The ties a mod hides: the layer is grouped again when they change.
     if (game.mod_hidden_ties != m_mod_hidden_ties) {
         m_mod_hidden_ties = game.mod_hidden_ties;

@@ -3356,6 +3356,24 @@ public:
         return says ? text : "";
     }
 
+    // Since 1.43: whether the port has level_hide() and level_sky().
+    bool has_level_hide() const {
+        return m_api->api_minor >= 43 && m_api->size >= offsetof(openrac_api, level_sky) + sizeof(void*);
+    }
+
+    // Since 1.43: hides parts of the level's own picture (OPENRAC_LEVEL_* bits), 0 for none; its
+    // collision stays. False outside a level or on a port without it.
+    bool level_hide(std::uint32_t parts) const {
+        return has_level_hide() && m_api->level_hide(m_handle, parts) == OPENRAC_HOOK_OK;
+    }
+
+    // Since 1.43: draws a mesh as the level's sky, "levels:level_04/sky.glb" being another level's;
+    // "" for the level's own again. False when the file is not there, and as level_hide().
+    bool level_sky(const std::string& mesh_path) const {
+        return has_level_hide()
+               && m_api->level_sky(m_handle, mesh_path.empty() ? nullptr : mesh_path.c_str()) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.14: a key that stays the same for this installation; "" when the port has none.
     std::string identity_key() const {
         char text[128] = {};

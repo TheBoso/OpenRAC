@@ -842,6 +842,8 @@ void LevelScene::keep_scenery(const LevelData& level) {
     m_moby_lod_history.clear();
     m_animated_base = level.instances[static_cast<std::size_t>(Layer::Animated)];
     m_spins = level.spins;
+    m_sky_source = level.instances[static_cast<std::size_t>(Layer::Sky)];
+    m_terrain_source = level.instances[static_cast<std::size_t>(Layer::Terrain)];
 
     // Each scenery layer keeps its loaded instances and the draw distances that choose among them.
     for (std::size_t k = 0; k < m_scenery.size(); ++k) {
@@ -879,6 +881,8 @@ void LevelScene::keep_scenery(const LevelData& level) {
 // Keeps the shrubs' billboards and their colours.
 void LevelScene::prepare_shrub_colours(const LevelData& level) {
     m_mod_hidden_ties.clear();
+    m_mod_hidden_layers = 0;
+    m_mod_sky = -1;
     // The shrubs' billboards and, for those that have one, their colour: their 24 lit colours'
     // average, channel by channel, truncated (LightShrubs' word at the instance's +0x1C).
     const auto& shrubs = level.instances[static_cast<std::size_t>(Layer::Shrubs)];

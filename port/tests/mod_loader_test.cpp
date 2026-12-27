@@ -3352,6 +3352,44 @@ void set_scene_host_calls(mods::Host& h) {
     };
 }
 
+// Checks which parts of the level the mods hide and whose sky is drawn: what two mods hide is all
+// hidden, each takes back only its own, and nothing unknown is hidden.
+void check_hiding_the_level() {
+    openrac_mod one;
+    openrac_mod two;
+    const openrac_api& api = mods::api_for_tests();
+    const fs::path dir = fs::temp_directory_path() / "openrac_mod_sky_test";
+
+    one.id = "one";
+    one.dir = dir;
+    write(dir / "sky.glb", "glTF");
+    CHECK(mods::hidden_level_parts() == 0 && mods::level_sky().empty());
+    CHECK(api.level_hide(&one, OPENRAC_LEVEL_SKY | OPENRAC_LEVEL_TIES) == OPENRAC_HOOK_OK);
+    CHECK(api.level_hide(&two, OPENRAC_LEVEL_SHRUBS) == OPENRAC_HOOK_OK);
+    CHECK(api.level_hide(&one, 0x10u) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api.level_hide(nullptr, 0) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(
+        mods::hidden_level_parts()
+        == (OPENRAC_LEVEL_SKY | OPENRAC_LEVEL_TIES | OPENRAC_LEVEL_SHRUBS)
+    );
+    CHECK(api.level_hide(&one, OPENRAC_LEVEL_TERRAIN) == OPENRAC_HOOK_OK);
+    CHECK(mods::hidden_level_parts() == (OPENRAC_LEVEL_TERRAIN | OPENRAC_LEVEL_SHRUBS));
+    CHECK(api.level_hide(&two, 0) == OPENRAC_HOOK_OK);
+    CHECK(mods::hidden_level_parts() == OPENRAC_LEVEL_TERRAIN);
+
+    CHECK(api.level_sky(&one, "none.glb") == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api.level_sky(&one, "sky.glb") == OPENRAC_HOOK_OK);
+    CHECK(mods::level_sky() == dir / "sky.glb");
+    const auto meshes = mods::prop_meshes();
+
+    CHECK(std::find(meshes.begin(), meshes.end(), dir / "sky.glb") != meshes.end());
+    CHECK(api.level_sky(&two, nullptr) == OPENRAC_HOOK_OK && !mods::level_sky().empty());
+    // Left for the level load that follows to take (check_the_scene_after_a_load).
+    std::error_code e;
+
+    fs::remove_all(dir, e);
+}
+
 // Checks the scene mod's first frame: its records, the game's and host's calls, the field of view,
 // the hidden HUD, a menu option, the air, the slow motion and the hidden ties.
 void check_the_scene_frame() {
@@ -3382,6 +3420,7 @@ void check_the_scene_frame() {
     CHECK(air && air->fog_far == 50.0f && air->background[0] == 1.0f && air->weight == 1.0f);
     CHECK(mods::time_stretch() == 2.0f);
     CHECK((mods::hidden_ties() == std::vector<int>{3, 7}));
+    check_hiding_the_level();
 }
 
 // Checks that a new level load takes the scene's state, and the next frame gives the music back
@@ -3395,6 +3434,7 @@ void check_the_scene_after_a_load(openrac_game_play& play) {
     CHECK(!mods::scene_air());
     CHECK(mods::time_stretch() == 1.0f);
     CHECK(mods::hidden_ties().empty());
+    CHECK(mods::hidden_level_parts() == 0 && mods::level_sky().empty());
     // At the next frame the music is back at full, and the moby's joints are gone too (its
     // address may hold another moby now), though not while the hero is still loading.
     g_cutscene_calls.clear();

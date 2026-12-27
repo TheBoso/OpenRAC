@@ -1146,6 +1146,12 @@ typedef struct openrac_collision_triangle {
     int32_t moby;
 } openrac_collision_triangle;
 
+/* The parts of a level's own picture (openrac_api.level_hide). Since 1.43. */
+#define OPENRAC_LEVEL_SKY 0x1u
+#define OPENRAC_LEVEL_TERRAIN 0x2u
+#define OPENRAC_LEVEL_TIES 0x4u
+#define OPENRAC_LEVEL_SHRUBS 0x8u
+
 /* The most props the mods together have at once (openrac_api.prop_create): enough for a few meshes
  * and the sprites of a mod's particles. Since 1.12. */
 #define OPENRAC_PROPS_MAX 256
@@ -3872,6 +3878,23 @@ typedef struct openrac_api {
      * sound_load read its files as "levels:level_NN/...", so a mod shows what the player's own disc
      * has and ships none of it. Since 1.43. */
     int (*levels_folder)(openrac_mod* mod, char* out, uint32_t size);
+
+    /* Hides `parts` of the level's own picture (OPENRAC_LEVEL_* bits; 0 shows all of it again):
+     * its sky, its ground, its buildings and rocks (ties), its plants and small things (shrubs).
+     * What several mods hide is all hidden. Mobys, props and effects are drawn as before, and the
+     * collision stays: picture only. For another place in a level's stead, made of props. Reset
+     * when the level or the mod ends. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a
+     * level or for another bit. Since 1.43. */
+    int (*level_hide)(openrac_mod* mod, uint32_t parts);
+
+    /* Draws `mesh_path` (a .glb, found as prop_create's is) as the level's sky, in its place and
+     * hidden or not: every mesh in the file, blended in their order and with their vertex colours,
+     * round the camera, however far it goes. "levels:level_04/sky.glb" is another level's. Null:
+     * the level's own again. The last mod to set it is drawn. It counts as one of the level load's
+     * OPENRAC_PROP_MESHES_MAX meshes, and shows once it is read. Reset when the level or the mod
+     * ends. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level, for a file that is
+     * not there or no room for another mesh. Since 1.43. */
+    int (*level_sky)(openrac_mod* mod, const char* mesh_path);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

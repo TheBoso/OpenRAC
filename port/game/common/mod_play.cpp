@@ -534,10 +534,12 @@ std::mutex g_air_lock;
 std::optional<AirSet> g_air;
 std::vector<Stretch> g_stretches;
 std::vector<TieHidden> g_ties_hidden;
+std::vector<PartsHidden> g_parts_hidden;
+std::optional<SkySet> g_sky;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-// The air, slow motion and hidden ties of one mod (all: null) taken off.
+// The air, slow motion, sky and hidden ties and parts of one mod (all: null) taken off.
 void drop_air(const openrac_mod* mod) {
     const std::lock_guard<std::mutex> lock(g_air_lock);
 
@@ -550,6 +552,14 @@ void drop_air(const openrac_mod* mod) {
         return mod == nullptr || h.mod == mod;
     });
     std::erase_if(g_stretches, [&](const Stretch& s) { return mod == nullptr || s.mod == mod; });
+    std::erase_if(g_parts_hidden, [&](const PartsHidden& h) {
+        return mod == nullptr || h.mod == mod;
+    });
+
+    // The sky likewise.
+    if (g_sky && (mod == nullptr || g_sky->mod == mod)) {
+        g_sky.reset();
+    }
 }
 
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the mods' play state's free functions carry no state pointer (11.4)
@@ -756,6 +766,8 @@ void fill_motion_api(openrac_api& api, const Host& host) {
     api.scene_air = api_scene_air;
     api.time_stretch = api_time_stretch;
     api.tie_hide = api_tie_hide;
+    api.level_hide = api_level_hide;
+    api.level_sky = api_level_sky;
     api.prop_animate = api_prop_animate;
     api.moby_joint_frame = api_moby_joint_frame;
     api.moby_set_joint_poses = api_moby_set_joint_poses;
@@ -814,6 +826,28 @@ std::vector<int> hidden_ties() {
     std::sort(out.begin(), out.end());
 
     return out;
+}
+
+unsigned hidden_level_parts() {
+    const std::lock_guard<std::mutex> lock(g_air_lock);
+    const std::uint32_t loads = loads_now();
+    unsigned parts = 0;
+
+    // What any mod hides is hidden.
+    for (const PartsHidden& h : g_parts_hidden) {
+        // Parts hidden in an earlier level load are visible again in this one.
+        if (h.loads == loads) {
+            parts |= h.parts;
+        }
+    }
+
+    return parts;
+}
+
+std::filesystem::path level_sky() {
+    const std::lock_guard<std::mutex> lock(g_air_lock);
+
+    return g_sky && g_sky->loads == loads_now() ? g_sky->mesh : std::filesystem::path{};
 }
 
 bool any_mod_motors() {

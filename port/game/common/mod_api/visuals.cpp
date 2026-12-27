@@ -1161,6 +1161,86 @@ int api_prop_animate(openrac_mod* mod, int id, int animation, float seconds, int
     return OPENRAC_HOOK_OK;
 }
 
+// openrac_api.level_hide. Since 1.43.
+int api_level_hide(openrac_mod* mod, std::uint32_t parts) {
+    std::int32_t level = -1;
+    constexpr std::uint32_t kAll =
+        OPENRAC_LEVEL_SKY | OPENRAC_LEVEL_TERRAIN | OPENRAC_LEVEL_TIES | OPENRAC_LEVEL_SHRUBS;
+
+    // Only in a level, and only parts this interface names.
+    if (mod == nullptr || (parts & ~kAll) != 0 || !in_level(phase_now(&level))) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    const std::lock_guard<std::mutex> lock(g_air_lock);
+    const std::uint32_t loads = loads_now();
+
+    // An earlier level load's parts go, and so do the ones this mod hid before.
+    std::erase_if(g_parts_hidden, [&](const PartsHidden& h) {
+        return h.loads != loads || h.mod == mod;
+    });
+
+    // Hiding nothing is the erase above alone.
+    if (parts != 0) {
+        g_parts_hidden.push_back({mod, loads, parts});
+    }
+
+    return OPENRAC_HOOK_OK;
+}
+
+// openrac_api.level_sky. Since 1.43.
+int api_level_sky(openrac_mod* mod, const char* mesh_path) {
+    std::int32_t level = -1;
+
+    // The sky belongs to a level, so it is not set outside one.
+    if (mod == nullptr || !in_level(phase_now(&level))) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    const std::uint32_t loads = loads_now();
+
+    // No mesh clears the mod's own; another mod's stays.
+    if (mesh_path == nullptr) {
+        const std::lock_guard<std::mutex> lock(g_air_lock);
+
+        // Only the sky this mod set is taken away.
+        if (g_sky && g_sky->mod == mod) {
+            g_sky.reset();
+        }
+
+        return OPENRAC_HOOK_OK;
+    }
+
+    std::filesystem::path mesh = mod_file(mod, mesh_path);
+
+    // A sky is a glTF binary file, found as a prop's is.
+    if (mesh.empty() || mesh.extension() != ".glb") {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    // It is held in the scene with the props' meshes, and counts as one of them.
+    {
+        const std::lock_guard<std::mutex> lock(g_props_lock);
+        const bool same_load = g_prop_meshes_loads == loads;
+        const bool listed = same_load
+                            && std::find(g_prop_meshes.begin(), g_prop_meshes.end(), mesh)
+                                   != g_prop_meshes.end();
+
+        // Only a mesh this level load has not listed yet counts against the cap.
+        if (!listed && same_load && g_prop_meshes.size() >= OPENRAC_PROP_MESHES_MAX) {
+            return OPENRAC_HOOK_UNKNOWN;
+        }
+
+        note_prop_mesh(loads, mesh);
+    }
+
+    const std::lock_guard<std::mutex> lock(g_air_lock);
+
+    g_sky = SkySet{mod, loads, std::move(mesh)};
+
+    return OPENRAC_HOOK_OK;
+}
+
 int api_scene_air(openrac_mod* mod, const openrac_air* air) {
     std::int32_t level = -1;
 

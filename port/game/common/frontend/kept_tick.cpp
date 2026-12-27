@@ -3,9 +3,11 @@
 //
 // What a tick keeps for the frames shown after it: its lights, its scene and its modes.
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <filesystem>
 #include <optional>
 #include <span>
 #include <utility>
@@ -282,6 +284,28 @@ void keep_scenery(Kept& k, TickMobys& mobys, bool adjacent) {
     }
 
     k.scenery.mod_hidden_ties = mods::hidden_ties();
+    k.scenery.mod_hidden_layers = 0;
+
+    // The parts a mod hides are named in the interface; the scene has a number for each.
+    for (const auto& [part, layer] :
+         {std::pair{OPENRAC_LEVEL_SKY, scene::Layer::Sky},
+          std::pair{OPENRAC_LEVEL_TERRAIN, scene::Layer::Terrain},
+          std::pair{OPENRAC_LEVEL_TIES, scene::Layer::Ties},
+          std::pair{OPENRAC_LEVEL_SHRUBS, scene::Layer::Shrubs}}) {
+        // This part is hidden.
+        if ((mods::hidden_level_parts() & part) != 0) {
+            k.scenery.mod_hidden_layers |= 1u << static_cast<unsigned>(layer);
+        }
+    }
+
+    // A mod's sky is one of the level's prop meshes (load_prop_meshes): the level's own until it is
+    // read.
+    const std::filesystem::path sky = mods::level_sky();
+    const auto model =
+        std::ranges::find(g->prop_models, sky, [](const auto& held) { return held.first; });
+
+    k.scenery.mod_sky =
+        !sky.empty() && model != g->prop_models.end() ? static_cast<int>(model->second) : -1;
 }
 
 // Keeps in `k` the mods' haze patches drawn this tick.

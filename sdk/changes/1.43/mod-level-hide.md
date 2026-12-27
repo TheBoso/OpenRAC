@@ -1,0 +1,1 @@
+Parts of a level's own picture left out, its sky, ground, buildings and plants, and another mesh as its sky, such as another level's: for a mod that puts another place there (level_hide, level_sky, OPENRAC_LEVEL_*).

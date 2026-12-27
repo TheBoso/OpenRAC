@@ -42,6 +42,12 @@ struct GameScenery {
     // The ties a mod hides (openrac_api.tie_hide), sorted: for every game, with or without the
     // records above.
     std::vector<int> mod_hidden_ties;
+    // The layers a mod hides whole (openrac_api.level_hide), a bit each by its number (Layer): the
+    // sky, the terrain, the ties and the shrubs.
+    unsigned mod_hidden_layers = 0;
+    // The model a mod draws as the sky in place of the level's (openrac_api.level_sky), an index in
+    // the level's models; -1 for the level's own.
+    int mod_sky = -1;
     // Per tie (0) and per shrub (1), TieProc's and ShrubProc's wind lean this tick
     // (GameProfile::scenery_sway): x and y move by these times the height above the instance's
     // origin. Empty: none of the layer sways.

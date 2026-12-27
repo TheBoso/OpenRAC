@@ -1474,6 +1474,19 @@ public:
         return has_hero_body() && m_api->hero_body_set(m_handle, body) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL answers it).
+    bool has_moby_damage() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, moby_damage_set) + sizeof(void*);
+    }
+
+    // Since 1.43: what the moby in `slot` and its shots hit loses `times` the game's own damage.
+    // False when the game cannot.
+    bool moby_damage_set(int slot, float times) const {
+        return has_moby_damage()
+               && m_api->moby_damage_set(m_handle, slot, times) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

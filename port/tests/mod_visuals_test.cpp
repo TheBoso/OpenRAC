@@ -236,6 +236,35 @@ void test_hero_body(openrac_game_play& play) {
     CHECK(api_hero_body_set(&mod, -1) == OPENRAC_HOOK_UNKNOWN && asked == 2);
 }
 
+// The damage of one moby (moby_damage_set, 1.43): the game gets the slot and the number of times, and
+// only what can be one.
+void test_moby_damage(openrac_game_play& play) {
+    using mods::detail::api_moby_damage_set;
+    static int slot = -1;
+    static float times = -1.0f;
+    openrac_mod mod;
+
+    // A game without it.
+    CHECK(api_moby_damage_set(&mod, 3, 2.0f) == OPENRAC_HOOK_UNKNOWN);
+    play.moby_damage = [](std::int32_t at, float by) {
+        slot = at;
+        times = by;
+        return static_cast<std::int32_t>(at == 9 ? -1 : 0);
+    };
+    CHECK(api_moby_damage_set(&mod, 3, 2.0f) == OPENRAC_HOOK_OK && slot == 3 && times == 2.0f);
+    CHECK(api_moby_damage_set(&mod, 4, 0.0f) == OPENRAC_HOOK_OK && slot == 4 && times == 0.0f);
+
+    // The game has no moby there.
+    CHECK(api_moby_damage_set(&mod, 9, 2.0f) == OPENRAC_HOOK_UNKNOWN && slot == 9);
+
+    // Refused before the game.
+    CHECK(api_moby_damage_set(nullptr, 3, 2.0f) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_damage_set(&mod, -1, 2.0f) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_damage_set(&mod, 3, -1.0f) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_damage_set(&mod, 3, std::numeric_limits<float>::quiet_NaN()) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(slot == 9);
+}
+
 // The text the mods give for `kind` and `key`, "" for none.
 std::string shown(std::uint32_t kind, std::uint32_t key) {
     const openrac_gaddr address = mods::text(kind, key);
@@ -390,6 +419,7 @@ int main() {
     test_guest_blocks_are_kept(play);
     test_spawn_from_another_level(play);
     test_hero_body(play);
+    test_moby_damage(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);
     test_visual_definitions_are_owned_and_checked();

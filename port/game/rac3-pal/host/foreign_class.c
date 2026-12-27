@@ -104,6 +104,7 @@ int func_L23_004E3428(int state, int animate);
 int func_L23_004E3428__game(int state, int animate);
 
 int32_t rac3_hero_body(int32_t body);
+int32_t rac3_moby_damage(int32_t slot, float times);
 
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
@@ -115,6 +116,12 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
 
 int32_t rac3_hero_body(int32_t body) {
     (void)body;
+    return -1;
+}
+
+int32_t rac3_moby_damage(int32_t slot, float times) {
+    (void)slot;
+    (void)times;
     return -1;
 }
 
@@ -367,6 +374,8 @@ enum {
 #define HERO_POSITION 0x001A4C60u
 #define HERO_AIMED_AT 0x001A4CB0u
 #define HERO_MOBY 0x001A71A0u
+/* The updates the hero cannot be hit again for (s16). */
+#define HERO_SAFE 0x001A4DBCu
 /* A hit in the queue: who made it, of what kind, and whose it is. */
 #define HITS 64u
 #define HIT_SIZE 0x40u
@@ -535,6 +544,20 @@ static uint32_t s_settings_update[SETTINGS_SLOTS];
 static uint8_t s_settings_turns[SETTINGS_SLOTS];
 static uint8_t s_settings_finds[SETTINGS_SLOTS];
 static uint8_t s_settings_runs[SETTINGS_SLOTS];
+/* By place in the moby table: how many times its own damage the hits of a moby do, and its class (a
+ * moby of another class that comes in its place has its own). */
+static struct {
+    float times;
+    int16_t oclass;
+    uint8_t given;
+} s_damage[MOBYS_NOTED];
+static int s_damage_given; /* whether any was, in the program loaded */
+/* The hits in the queue that were changed so, as they are now: one is looked at more than once. */
+static struct {
+    gaddr by, victim;
+    float damage;
+} s_damage_done[HITS];
+static float s_hero_owed; /* the part of a point that the hero's hits came to */
 /* The effect textures copied of each level, 0 for one not drawn yet. */
 static gaddr s_effects[LEVELS][EFFECTS_OWN];
 /* The sprites copied, whose numbers start at SPRITES_FIRST, and the levels whose types were. */
@@ -1947,6 +1970,10 @@ static void forget_old_program(void) {
     s_later_count = 0;
     s_done_count = 0;
     s_sides_taken = 0;
+    s_damage_given = 0;
+    s_hero_owed = 0.0f;
+    memset(s_damage, 0, sizeof s_damage);
+    memset(s_damage_done, 0, sizeof s_damage_done);
     s_blobs_end = BLOBS;
     s_entered_before = 0;
     s_running = -1;
@@ -2623,11 +2650,99 @@ static int side_behind(gaddr moby) {
     return side;
 }
 
+/* How many times its own damage a hit by `moby` does: what a mod gave it, or whoever fired it. */
+static float damage_times(gaddr moby) {
+    for (int k = 0; k < FIRED_BY && table_place(moby) != MOBYS_NOTED; ++k) {
+        const uint32_t slot = table_place(moby);
+
+        if (s_damage[slot].given && s_damage[slot].oclass == GREF(int16_t, moby + MOBY_OCLASS)) {
+            return s_damage[slot].times;
+        }
+
+        moby = fired_by(moby);
+    }
+
+    return 1.0f;
+}
+
+/* Gives the hit `moby` waits with the damage of the one that made it (openrac_api.moby_damage_set),
+ * once. The hero loses whole points, and many hits are of one: what is over is kept for the next. */
+static void scale_hit(gaddr moby) {
+    const uint32_t at = s_damage_given && moby != 0 ? GREF(uint8_t, moby + MOBY_HIT) : HITS;
+    const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE) + at * HIT_SIZE;
+
+    if (at >= HITS || GREF(gaddr, hit + HIT_VICTIM) != moby) {
+        return;
+    }
+
+    const gaddr by = GREF(gaddr, hit + HIT_ATTACKER);
+    const float own = GREF(float, hit + HIT_DAMAGE);
+
+    if (s_damage_done[at].by == by && s_damage_done[at].victim == moby
+        && s_damage_done[at].damage == own) {
+        return;
+    }
+
+    const float times = damage_times(by);
+    float damage = own * times;
+
+    /* Some end themselves with a hit of their own. */
+    if (times == 1.0f || by == moby) {
+        return;
+    }
+
+    if (moby == GREF(gaddr, HERO_MOBY)) {
+        const float whole = floorf(damage + s_hero_owed + 0.001f);
+
+        /* A hit that comes while the hero cannot be hit is lost. */
+        if (GREF(int16_t, HERO_SAFE) == 0) {
+            s_hero_owed += damage - whole;
+        }
+
+        damage = whole;
+    }
+
+    GREF(float, hit + HIT_DAMAGE) = damage;
+    s_damage_done[at].by = by;
+    s_damage_done[at].victim = moby;
+    s_damage_done[at].damage = damage;
+}
+
+/* openrac_game_play's moby_damage. */
+int32_t rac3_moby_damage(int32_t slot, float times) {
+    const gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
+
+    forget_old_program();
+
+    if (slot < 0 || slot >= MOBYS_NOTED) {
+        return -1;
+    }
+
+    /* Its own again, also after its end: the next one in its place may be of its class. */
+    s_damage[slot].given = 0;
+
+    if (times == 1.0f) {
+        return 0;
+    }
+
+    if (GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
+        return -1;
+    }
+
+    s_damage[slot].times = times;
+    s_damage[slot].oclass = GREF(int16_t, moby + MOBY_OCLASS);
+    s_damage[slot].given = 1;
+    s_damage_given = 1;
+    return 0;
+}
+
 /* damage_queue_get, the levels' copy. The kind of a hit says who it can hurt: the hero, or enemies. Many
  * enemies' attacks are of the first kind whoever they fight for, so between those a mod put on a side and
  * the rest it goes by who hit whom: an enemy on the hero's side hurts the others and they it, and neither
  * it nor the hero is hurt by its own side. */
 gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
+    scale_hit(moby);
+
     const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE)
                       + (s_sides_taken && moby != 0 ? GREF(uint8_t, moby + MOBY_HIT) : 0u) * HIT_SIZE;
 
@@ -3498,6 +3613,7 @@ int func_L23_004E3428(int state, int animate) {
 /* hero_tick */
 void func_L01_004E20E8(void) {
     body_check();
+    scale_hit(GREF(gaddr, HERO_MOBY));
 
     if (s_body == 0 || s_running >= 0) {
         func_L01_004E20E8__game();

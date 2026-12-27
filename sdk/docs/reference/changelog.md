@@ -12,6 +12,8 @@ The hero as Clank or as giant Clank in any story level, with the moves, the atta
 
 The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
 
+How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL (moby_damage_set).
+
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL (moby_spawn_from).
@@ -22,7 +24,7 @@ Mod-owned visual definitions (moby_visual_register): native model copies with ca
 
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`.
 
 ## 1.42
 

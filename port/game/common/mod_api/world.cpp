@@ -683,6 +683,17 @@ int api_hero_body_set(openrac_mod* mod, int body) {
     return g_play->hero_body(body) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
+// openrac_api.moby_damage_set. Since 1.43.
+int api_moby_damage_set(openrac_mod* mod, int slot, float times) {
+    // No number of times, or a game whose hits have one damage only.
+    if (mod == nullptr || slot < 0 || !std::isfinite(times) || times < 0.0f || g_play == nullptr
+        || g_play->moby_damage == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    return g_play->moby_damage(slot, times) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

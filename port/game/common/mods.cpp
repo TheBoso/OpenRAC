@@ -1668,6 +1668,7 @@ void fill_api(const Host& host) {
     g_api.menu_rows_take = api_menu_rows_take;
     g_api.moby_spawn_from = api_moby_spawn_from;
     g_api.hero_body_set = api_hero_body_set;
+    g_api.moby_damage_set = api_moby_damage_set;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

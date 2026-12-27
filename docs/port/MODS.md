@@ -1035,6 +1035,8 @@ into the port: nothing of it crosses the boundary.
 - `mod.has_hero_body()` (1.43, Up Your Arsenal PAL) and `mod.hero_body_set(body)`: the hero as Clank
   or giant Clank (`OPENRAC_HERO_BODY_*`) in any story level, with the moves and attacks of Holostar
   Studios, or as himself again. A level that starts, or starts over, gives him his own body.
+- `mod.has_moby_damage()` (1.43, Up Your Arsenal PAL) and `mod.moby_damage_set(slot, times)`: what
+  one moby and its shots hit, the hero or another moby, loses `times` the game's own damage.
 - `mod.has_held()` (1.9), `mod.hero_held(held)`, `mod.figure_held(id, held)`,
   `mod.hero_shots()` (a vector) and `mod.figure_shot(id, shot)`: the held pieces
   and the shots, answering nothing on a port whose table ends before them.

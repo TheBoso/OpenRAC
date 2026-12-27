@@ -3197,6 +3197,29 @@ int main() {
         }
     }
 
+    // Interface 1.43: the damage of one moby, handed to the port as it is and not asked for where the
+    // port lacks it.
+    {
+        static float asked = -1.0f;
+        api.moby_damage_set = [](openrac_mod*, int slot, float times) {
+            asked = times;
+            return static_cast<int>(slot == 7 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.has_moby_damage() && mod.moby_damage_set(7, 0.5f) && asked == 0.5f);
+        CHECK(!mod.moby_damage_set(8, 2.0f) && asked == 2.0f);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_damage_set));
+            }
+            asked = -1.0f;
+            CHECK(!mod.has_moby_damage() && !mod.moby_damage_set(7, 2.0f) && asked == -1.0f);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

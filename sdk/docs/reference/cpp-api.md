@@ -257,6 +257,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool moby_prepare_from(int oclass, int level, int look = 0, int look_level = 0) const` | Since 1.43: reads class `oclass` of level `level` in ahead of moby_spawn_from(), which takes up to half a second a level, and with it the class whose look it will wear, if any. False when the game cannot have it. |
 | `bool has_hero_body() const` | Since 1.43: whether the port has hero_body_set() (Up Your Arsenal PAL answers it). |
 | `bool hero_body_set(int body) const` | Since 1.43: the hero in another body (OPENRAC_HERO_BODY_*), or in his own again. False when the game cannot. |
+| `bool has_moby_damage() const` | Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL answers it). |
+| `bool moby_damage_set(int slot, float times) const` | Since 1.43: what the moby in `slot` and its shots hit loses `times` the game's own damage. False when the game cannot. |
 | `bool weapon_look(int item, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.29: every shot of weapon `item` (and what it makes) drawn with `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE clears it. False when refused. |
 | `bool moby_status(int slot, std::uint32_t status, int ticks) const` | Since 1.29: the moby in `slot` frozen or slowed (OPENRAC_MOBY_STATUS_*) for `ticks` game ticks; OPENRAC_MOBY_STATUS_NONE ends it. False when refused. |
 | `openrac_gaddr weapon_record(int item) const` | Since 1.29: the game address of weapon `item`'s record in the level's weapon table, 0 for none. The level's load writes it again. |

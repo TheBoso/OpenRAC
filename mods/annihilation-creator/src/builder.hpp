@@ -1,0 +1,110 @@
+// Building a course: the place under the cursor, what is in hand there, and putting things down, picking
+// them up, turning, copying and taking them away again. It knows nothing of the game or of the pages:
+// workshop.cpp moves it with the pad and shows it, and the editor has its menu.
+#pragma once
+
+#include <string>
+#include <vector>
+
+#include "course.hpp"
+
+namespace annihilation {
+
+// Any of what a course has. Its place and turn are its own.
+struct Thing {
+    enum class What { Piece, Placed, Checkpoint, Start, Finish };
+    What what = What::Piece;
+    Piece piece;
+    Placed placed;
+    Spot mark;              // of the last three
+    Spot& spot() { return what == What::Piece ? piece.spot : what == What::Placed ? placed.spot : mark; }
+    const Spot& spot() const { return const_cast<Thing*>(this)->spot(); }
+    // Whether it is something to stand on.
+    bool floor() const;
+    bool operator==(const Thing& o) const {
+        return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : mark == o.mark);
+    }
+};
+std::string thing_name(const Thing& thing);
+
+// Which of the course's things: the index is of its list, and 0 for the start and the finish.
+struct Which {
+    Thing::What what = Thing::What::Piece;
+    int index = -1;         // -1 for nothing
+    explicit operator bool() const { return index >= 0; }
+    bool operator==(const Which& o) const { return index == o.index && (index < 0 || what == o.what); }
+};
+
+class Builder {
+public:
+    // Builds on this course, which has to stay where it is until end().
+    void begin(Course& course);
+    void end() { course_ = nullptr; }
+    bool on() const { return course_ != nullptr; }
+    const Course& course() const { return *course_; }
+
+    // The cursor: where what is in hand goes.
+    const Spot& cursor() const { return cursor_; }
+    // By so many steps to the right, ahead and up. Across, the steps meet the grid's lines.
+    void move(int right, int ahead, int up);
+    void go(const Spot& spot);
+    float step() const;
+    void next_step(int by);
+
+    // What is in hand, at the cursor.
+    Thing hand() const;
+    bool carrying() const { return carrying_; }
+    void take(Thing thing);
+    // The next or the one before of what can be put down: the pieces, whom was last chosen, and the marks.
+    void next(int by);
+    void turn(int by);
+
+    // What is at the cursor, that act(), copy() and remove() are about.
+    Which under() const;
+    Thing at(const Which& which) const;
+    // All there is, as the list of it shows: floors last.
+    std::vector<Which> all() const;
+
+    // Whether act() picks up what is there.
+    bool lifts() const { return would_lift(under()); }
+    // Puts down what is in hand; or picks up what is there, when it would go in the same place.
+    bool act();
+    bool copy();
+    bool remove();
+    bool remove(const Which& which);
+    bool undo();
+    // What was picked up is back where it was.
+    void let_go();
+    // The course, for a page that changes something on it: undo() takes that back at once with whatever
+    // else is changed until the next move.
+    Course& change();
+    // The cursor goes along with what it is at.
+    void set(const Which& which, const Thing& thing);
+    void put_mark(Thing::What what);
+
+    // How often the course has been changed.
+    unsigned changes() const { return changes_; }
+    // What to say of the last press, once.
+    std::string take_note();
+    void say(std::string note) { note_ = std::move(note); }
+
+private:
+    bool put(const Thing& thing);
+    void keep();
+    bool near(const Spot& spot) const;
+    bool would_lift(const Which& there) const;
+
+    Course* course_ = nullptr;
+    Spot cursor_;
+    int step_ = 2;
+    Thing hand_;
+    Thing before_;          // in hand before something was picked up
+    bool carrying_ = false;
+    std::vector<Placed> known_;     // whom was chosen, an enemy and an ally
+    std::vector<Course> undo_;
+    bool open_change_ = false;
+    unsigned changes_ = 0;
+    std::string note_;
+};
+
+}  // namespace annihilation

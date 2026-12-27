@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "camera.hpp"
+
 namespace annihilation {
 namespace {
 
@@ -16,13 +18,7 @@ constexpr float kEase = 0.04f, kFollowEase = 0.12f;
 constexpr float kFloorOver = 0.6f, kCeiling = 45.0f, kAcross = 48.0f;  // of where it may be, from the arena's middle
 constexpr int kDriftAfter = 5 * 60, kHintTicks = 14 * 60;
 constexpr float kEar = 8.0f;                               // from what it looks at to where it is heard, at most
-constexpr float kDead = 0.25f;
 constexpr float kMouse = 0.0025f;                          // radians a pixel
-
-float stick(std::uint8_t byte) {
-    const float v = (static_cast<float>(byte) - 127.5f) / 127.5f, size = std::fabs(v);
-    return size < kDead ? 0.0f : std::copysign((size - kDead) / (1.0f - kDead), v);
-}
 
 }  // namespace
 
@@ -58,8 +54,8 @@ void Spectator::pad(std::uint8_t* report, int size) {
     pressed_ |= down & ~held_;
     held_ = down;
     for (int i = 0; i < 2; ++i) {
-        right_[i] = stick(report[2 + i]);
-        left_[i] = stick(report[4 + i]);
+        right_[i] = stick_value(report[2 + i]);
+        left_[i] = stick_value(report[4 + i]);
     }
     const auto kept = static_cast<std::uint8_t>(~OPENRAC_PAD_START & 0xFF);
     report[0] |= kept;
@@ -159,14 +155,7 @@ bool Spectator::put() {
     eye_[0] = centre_[0] + x / out;
     eye_[1] = centre_[1] + y / out;
     eye_[2] = std::clamp(eye_[2], centre_[2] + kFloorOver, centre_[2] + kCeiling);
-    openrac_camera camera{};
-    const float c = std::cos(yaw_), s = std::sin(yaw_), cp = std::cos(pitch_), sp = std::sin(pitch_);
-    std::copy(eye_, eye_ + 3, camera.eye);
-    const float forward[3] = {c * cp, s * cp, sp}, left[3] = {-s, c, 0}, up[3] = {-c * sp, -s * sp, cp};
-    std::copy(forward, forward + 3, camera.forward);
-    std::copy(left, left + 3, camera.left);
-    std::copy(up, up + 3, camera.up);
-    if (!mod_.camera_set(camera)) return false;
+    if (!set_camera(mod_, eye_, yaw_, pitch_)) return false;
     // As near as the game's camera is to its hero: from back here the fight would hardly be heard.
     float ear[3];
     const float part = std::min(1.0f, kEar / std::max(away_, 1.0f));

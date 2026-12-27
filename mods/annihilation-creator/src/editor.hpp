@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "builder.hpp"
 #include "challenge.hpp"
 #include "library.hpp"
 
@@ -20,6 +21,10 @@ struct EditorHost {
     std::function<std::string(const Challenge&)> play;
     std::function<bool(const std::string&)> copy;   // to the system's clipboard
     std::function<std::string()> paste;             // from it, "" for none
+    // Starts building the challenge's course in the canyon; why not, or "" when it does.
+    std::function<std::string(const Challenge&)> build;
+    std::function<void(bool)> test;                 // and lets the player try it: from the cursor, or from the start
+    std::function<void()> leave;                    // the canyon
 };
 
 struct Line {
@@ -71,11 +76,18 @@ public:
     // Of the presses since the last call.
     Sound take_sound();
 
+    // While a course is built the editor is its menu, and closed most of the time.
+    bool building() const { return building_; }
+    Builder& builder() { return builder_; }
+    const Challenge& challenge() const { return challenge_; }
+    // The canyon is left, however that came: the course is saved, and the page is the challenge's again.
+    void stop_building();
+
     // Shown under the list until the next press: how the last challenge ended.
     void announce(std::string message) { message_ = std::move(message); }
 
 private:
-    enum class Page { Library, Challenge, Rules, Rounds, Round, Group, Pick, Text, Confirm };
+    enum class Page { Library, Challenge, Rules, Rounds, Round, Group, Pick, Text, Confirm, Build, Things, Thing };
 
     struct Place {
         Page page;
@@ -115,6 +127,10 @@ private:
     std::vector<Row> pick_rows();
     std::vector<Row> text_rows();
     std::vector<Row> confirm_rows();
+    std::vector<Row> build_rows();
+    std::vector<Row> things_rows();
+    std::vector<Row> thing_rows();
+    std::vector<Row> course_rules_rows();
     std::string title();
 
     void go(Page page, int cursor = 0) { stack_.push_back({page, cursor}); }
@@ -130,9 +146,17 @@ private:
     void add_group(bool ally);
     void add_groups(std::vector<Row>& list, bool ally);
     Round& round() { return challenge_.rounds[static_cast<std::size_t>(round_)]; }
+    // ---- a course (editor_course.cpp)
+    void show_thing(const Which& which);
+    void put_in(Thing thing);
+    void commit_thing();
+    void picked();
+    bool unsaved() const { return changed_ || (challenge_.course && builder_.changes() != saved_); }
     // Of the side the page is about.
     std::vector<Group>& side() { return ally_ ? round().allies : round().groups; }
-    Group& group() { return side()[static_cast<std::size_t>(group_)]; }
+    Group& group() {
+        return !on_thing_ ? side()[static_cast<std::size_t>(group_)] : thing_.what == Thing::What::Placed ? thing_.placed.group : object_;
+    }
     int most(const Group& group);
 
     Library& library_;
@@ -154,6 +178,16 @@ private:
     int planet_ = 0;            // and the level, 0 for any
     std::string found_for_;     // what found_ answers
     std::vector<Found> found_;
+    // A course: what builds on it, how often it was changed when it was saved last, and the thing the page
+    // is about, which is in hand when it is none of the course's.
+    Builder builder_;
+    unsigned saved_ = 0;
+    bool building_ = false;
+    bool on_thing_ = false;
+    bool new_thing_ = false;    // it goes to the cursor once it is chosen
+    Which which_;
+    Thing thing_;
+    Group object_;              // an object, as it is chosen from the list
     std::string* text_ = nullptr;
     int text_most_ = 0;
     std::string text_name_;

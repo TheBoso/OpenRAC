@@ -8,6 +8,8 @@
 namespace annihilation {
 namespace {
 
+constexpr std::ptrdiff_t kRunningMost = 62;
+
 const PieceInfo kPieces[] = {
     {"floor", "Floor", "A plain tile, four across.", 0x197F, kArenaLevel, {4, 4, 1}, -0.5446f, 0, true},
     {"round floor", "Round floor", "The arena's lift, eight across.", 0x1D73, kArenaLevel, {8.3f, 8.3f, 0.6f}, -0.35f, 0, true},
@@ -57,7 +59,7 @@ Course new_course() {
     for (int i = 0; i < 6; ++i) {
         Piece piece;
         piece.kind = i == 2 ? PieceKind::Falling : i == 4 ? PieceKind::Fire : PieceKind::Floor;
-        piece.spot.at[1] = 8.0f + 5.0f * static_cast<float>(i);
+        piece.spot.at[1] = 8.0f + 6.0f * static_cast<float>(i);
         course.pieces.push_back(piece);
     }
     course.finish = course.pieces.back().spot;
@@ -68,6 +70,12 @@ std::string course_problem(const Course& course) {
     if (course.pieces.empty()) return "The course has no floor yet.";
     for (const Piece& piece : course.pieces)
         if (piece.kind == PieceKind::Object && piece.oclass == 0) return "One of its objects is no moby yet.";
+    // OpenRAC has room for so many of other levels' mobys that run; the pieces that only lie there do not count.
+    const auto runs = [](const Piece& piece) {
+        return piece.kind == PieceKind::MetalCrate || piece.kind == PieceKind::ExplosiveCrate || (piece.kind == PieceKind::Object && piece.runs);
+    };
+    const auto running = std::count_if(course.pieces.begin(), course.pieces.end(), runs) + 2 * static_cast<std::ptrdiff_t>(course.placed.size());
+    if (running > kRunningMost) return "There are too many metal and explosive crates, objects that run and enemies: take some out.";
     if (std::hypot(course.finish.at[0] - course.start.at[0], course.finish.at[1] - course.start.at[1]) < kFinishApart &&
         std::fabs(course.finish.at[2] - course.start.at[2]) < kFinishApart)
         return "The finish is where the course starts.";

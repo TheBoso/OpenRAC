@@ -17,6 +17,11 @@ struct Group {
     float damage = 1.0f;    // times what its attacks do
     int look = 0;           // the class whose look it has (catalogue.hpp, Look), 0 as the game has it
     bool required = true;   // the round waits for them to die
+
+    bool operator==(const Group& o) const {
+        return oclass == o.oclass && level == o.level && count == o.count && delay == o.delay && scale == o.scale && health == o.health &&
+               damage == o.damage && look == o.look && required == o.required;
+    }
 };
 
 // "Tiger One-Eyed Tyhrranoid"

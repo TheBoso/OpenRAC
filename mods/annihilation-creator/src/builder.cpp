@@ -1,0 +1,354 @@
+#include "builder.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace annihilation {
+namespace {
+
+constexpr float kSteps[] = {0.5f, 1.0f, 2.0f, 4.0f};
+constexpr float kUpStep = 0.5f;
+constexpr float kNearAcross = 0.9f, kNearUp = 0.9f;  // of a thing's place, for the cursor to be at it
+constexpr std::size_t kUndoMost = 60;
+constexpr int kTurnStep = 15;
+
+bool stands(PieceKind kind) {
+    switch (kind) {
+        case PieceKind::Floor: case PieceKind::Round: case PieceKind::Falling: case PieceKind::Fire: case PieceKind::Block: return false;
+        default: return true;
+    }
+}
+
+template <class T>
+void take_out(std::vector<T>& list, int index) {
+    list.erase(list.begin() + index);
+}
+
+}  // namespace
+
+bool Thing::floor() const { return what == What::Piece && !stands(piece.kind); }
+
+std::string thing_name(const Thing& thing) {
+    switch (thing.what) {
+        case Thing::What::Piece: return thing.piece.kind == PieceKind::Object && thing.piece.oclass == 0 ? "Object" : piece_name(thing.piece);
+        case Thing::What::Placed: return group_name(thing.placed.group);
+        case Thing::What::Checkpoint: return "Checkpoint";
+        case Thing::What::Start: return "Start";
+        case Thing::What::Finish: return "Finish";
+    }
+    return "";
+}
+
+void Builder::begin(Course& course) {
+    course_ = &course;
+    cursor_ = {};
+    // Where the course has got to.
+    for (const Piece& piece : course.pieces)
+        if (piece.spot.at[1] > cursor_.at[1]) std::copy(piece.spot.at, piece.spot.at + 3, cursor_.at);
+    if (course.pieces.empty()) cursor_.at[1] = 8.0f;
+    hand_ = {};
+    carrying_ = false;
+    undo_.clear();
+    open_change_ = false;
+    note_.clear();
+    ++changes_;
+}
+
+float Builder::step() const { return kSteps[step_]; }
+
+void Builder::next_step(int by) {
+    const int count = static_cast<int>(std::size(kSteps));
+    step_ = ((step_ + by) % count + count) % count;
+}
+
+void Builder::move(int right, int ahead, int up) {
+    const int by[3] = {right, ahead, up};
+    open_change_ = false;
+    for (int i = 0; i < 3; ++i) {
+        if (by[i] == 0) continue;
+        const float each = i == 2 ? kUpStep : step(), from = cursor_.at[i] / each;
+        // Off the lines, the first step is to the next of them.
+        const float line = by[i] > 0 ? std::floor(from + 0.001f) : std::ceil(from - 0.001f);
+        cursor_.at[i] = std::clamp((line + static_cast<float>(by[i])) * each, kCourseLeast[i], kCourseMost[i]);
+    }
+}
+
+void Builder::go(const Spot& spot) {
+    std::copy(spot.at, spot.at + 3, cursor_.at);
+    open_change_ = false;
+}
+
+Thing Builder::hand() const {
+    Thing thing = hand_;
+    std::copy(cursor_.at, cursor_.at + 3, thing.spot().at);
+    return thing;
+}
+
+void Builder::take(Thing thing) {
+    if (carrying_) return;
+    if (thing.what == Thing::What::Placed) {
+        const auto same = std::find_if(known_.begin(), known_.end(), [&](const Placed& each) { return each.ally == thing.placed.ally; });
+        if (same == known_.end()) known_.push_back(thing.placed);
+        else *same = thing.placed;
+    }
+    hand_ = std::move(thing);
+}
+
+void Builder::next(int by) {
+    if (carrying_) {
+        note_ = "Put it down first.";
+        return;
+    }
+    // In a row: the pieces, those who were chosen, the marks. An object only once it is one.
+    std::vector<Thing> row;
+    for (int i = 0; i < static_cast<int>(PieceKind::Count); ++i) {
+        Thing each;
+        each.piece.kind = static_cast<PieceKind>(i);
+        if (each.piece.kind == PieceKind::Object) continue;
+        row.push_back(each);
+    }
+    if (hand_.what == Thing::What::Piece && hand_.piece.kind == PieceKind::Object) row.push_back(hand_);
+    for (const Placed& each : known_) {
+        Thing one;
+        one.what = Thing::What::Placed;
+        one.placed = each;
+        row.push_back(one);
+    }
+    for (const Thing::What what : {Thing::What::Checkpoint, Thing::What::Start, Thing::What::Finish}) {
+        Thing each;
+        each.what = what;
+        row.push_back(each);
+    }
+    const auto here = std::find_if(row.begin(), row.end(), [this](const Thing& each) {
+        return each.what == hand_.what && (each.what != Thing::What::Piece || each.piece.kind == hand_.piece.kind) &&
+               (each.what != Thing::What::Placed || each.placed.ally == hand_.placed.ally);
+    });
+    const int count = static_cast<int>(row.size()), at = here == row.end() ? 0 : static_cast<int>(here - row.begin());
+    const float turn = hand_.spot().turn;
+    hand_ = row[static_cast<std::size_t>(((at + by) % count + count) % count)];
+    hand_.spot().turn = turn;
+}
+
+void Builder::turn(int by) {
+    float& turn = hand_.spot().turn;
+    turn = turned(turn + static_cast<float>(by * kTurnStep));
+}
+
+Thing Builder::at(const Which& which) const {
+    Thing thing;
+    thing.what = which.what;
+    const auto index = static_cast<std::size_t>(std::max(0, which.index));
+    switch (which.what) {
+        case Thing::What::Piece: thing.piece = course_->pieces[index]; break;
+        case Thing::What::Placed: thing.placed = course_->placed[index]; break;
+        case Thing::What::Checkpoint: thing.mark = course_->checkpoints[index]; break;
+        case Thing::What::Start: thing.mark = course_->start; break;
+        case Thing::What::Finish: thing.mark = course_->finish; break;
+    }
+    return thing;
+}
+
+std::vector<Which> Builder::all() const {
+    std::vector<Which> list{{Thing::What::Start, 0}, {Thing::What::Finish, 0}};
+    const auto add = [&list](Thing::What what, std::size_t count) {
+        for (std::size_t i = 0; i < count; ++i) list.push_back({what, static_cast<int>(i)});
+    };
+    add(Thing::What::Checkpoint, course_->checkpoints.size());
+    add(Thing::What::Placed, course_->placed.size());
+    for (const bool floors : {false, true})
+        for (std::size_t i = 0; i < course_->pieces.size(); ++i)
+            if (stands(course_->pieces[i].kind) != floors) list.push_back({Thing::What::Piece, static_cast<int>(i)});
+    return list;
+}
+
+bool Builder::near(const Spot& spot) const {
+    return std::hypot(spot.at[0] - cursor_.at[0], spot.at[1] - cursor_.at[1]) <= kNearAcross && std::fabs(spot.at[2] - cursor_.at[2]) <= kNearUp;
+}
+
+Which Builder::under() const {
+    Which best;
+    float least = 1.0e9f;
+    // The nearest; of those in one place, what stands there before the floor under it.
+    for (const Which& each : all()) {
+        const Spot spot = at(each).spot();
+        const float away = std::hypot(spot.at[0] - cursor_.at[0], spot.at[1] - cursor_.at[1]) + std::fabs(spot.at[2] - cursor_.at[2]);
+        if (!near(spot) || away > least - 0.01f) continue;
+        least = away;
+        best = each;
+    }
+    return best;
+}
+
+// What stands goes on a floor, and a floor goes under what stands: there it is put down.
+bool Builder::would_lift(const Which& there) const {
+    if (!there || carrying_) return false;
+    if (!hand_.floor() || at(there).floor()) return hand_.floor() || !at(there).floor();
+    const auto here = [this](const Piece& piece) {
+        Thing floor;
+        floor.piece = piece;
+        return floor.floor() && near(piece.spot);
+    };
+    return std::any_of(course_->pieces.begin(), course_->pieces.end(), here);
+}
+
+bool Builder::act() {
+    const Which there = under();
+    if (would_lift(there)) {
+        const Thing thing = at(there);
+        keep();
+        // The start and the finish are always somewhere: they stay until they are put down.
+        if (there.what == Thing::What::Piece) take_out(course_->pieces, there.index);
+        else if (there.what == Thing::What::Placed) take_out(course_->placed, there.index);
+        else if (there.what == Thing::What::Checkpoint) take_out(course_->checkpoints, there.index);
+        before_ = hand_;
+        hand_ = thing;
+        carrying_ = true;
+        go(thing.spot());
+        note_ = thing_name(thing) + " picked up";
+        return true;
+    }
+    const Thing thing = hand();
+    if (!carrying_) keep();
+    if (!put(thing)) {
+        if (!carrying_) undo_.pop_back();
+        return false;
+    }
+    note_ = thing_name(thing) + (carrying_ ? " put down" : " placed");
+    if (carrying_) hand_ = before_;
+    carrying_ = false;
+    ++changes_;
+    return true;
+}
+
+bool Builder::put(const Thing& thing) {
+    const auto full = [this](std::size_t count, int most, const char* what) {
+        if (static_cast<int>(count) < most) return false;
+        note_ = "A course has at most " + std::to_string(most) + " " + what + ".";
+        return true;
+    };
+    switch (thing.what) {
+        case Thing::What::Piece:
+            if (full(course_->pieces.size(), kPiecesMax, "pieces")) return false;
+            course_->pieces.push_back(thing.piece);
+            return true;
+        case Thing::What::Placed:
+            if (full(course_->placed.size(), kPlacedMax, "enemies and allies")) return false;
+            course_->placed.push_back(thing.placed);
+            return true;
+        case Thing::What::Checkpoint:
+            if (full(course_->checkpoints.size(), kCheckpointsMax, "checkpoints")) return false;
+            course_->checkpoints.push_back(thing.mark);
+            return true;
+        case Thing::What::Start: course_->start = thing.mark; return true;
+        case Thing::What::Finish: course_->finish = thing.mark; return true;
+    }
+    return false;
+}
+
+void Builder::put_mark(Thing::What what) {
+    Thing mark;
+    mark.what = what;
+    std::copy(cursor_.at, cursor_.at + 3, mark.mark.at);
+    mark.mark.turn = hand_.spot().turn;
+    keep();
+    if (!put(mark)) {
+        undo_.pop_back();
+        return;
+    }
+    note_ = thing_name(mark) + " placed";
+    ++changes_;
+}
+
+bool Builder::copy() {
+    const Which there = under();
+    if (!there || carrying_) {
+        note_ = carrying_ ? "Put it down first." : "Nothing here to copy.";
+        return false;
+    }
+    take(at(there));
+    note_ = thing_name(hand_) + " copied";
+    return true;
+}
+
+bool Builder::remove() {
+    if (carrying_) {
+        // It is off the course already.
+        note_ = thing_name(hand_) + " taken away";
+        const bool stays = hand_.what == Thing::What::Start || hand_.what == Thing::What::Finish;
+        if (stays) note_ = thing_name(hand_) + " left where it was";
+        hand_ = before_;
+        carrying_ = false;
+        ++changes_;
+        return true;
+    }
+    return remove(under());
+}
+
+bool Builder::remove(const Which& which) {
+    if (!which) {
+        note_ = "Nothing here to take away.";
+        return false;
+    }
+    const std::string name = thing_name(at(which));
+    if (which.what == Thing::What::Start || which.what == Thing::What::Finish) {
+        note_ = "A course needs its " + std::string(which.what == Thing::What::Start ? "start" : "finish") + ": pick it up to move it.";
+        return false;
+    }
+    keep();
+    if (which.what == Thing::What::Piece) take_out(course_->pieces, which.index);
+    else if (which.what == Thing::What::Placed) take_out(course_->placed, which.index);
+    else take_out(course_->checkpoints, which.index);
+    note_ = name + " taken away";
+    return true;
+}
+
+void Builder::keep() {
+    if (undo_.size() >= kUndoMost) undo_.erase(undo_.begin());
+    undo_.push_back(*course_);
+    open_change_ = false;
+    ++changes_;
+}
+
+bool Builder::undo() {
+    if (undo_.empty()) {
+        note_ = "Nothing to undo.";
+        return false;
+    }
+    if (carrying_) hand_ = before_;
+    carrying_ = false;
+    *course_ = undo_.back();
+    undo_.pop_back();
+    open_change_ = false;
+    ++changes_;
+    note_ = "Undone";
+    return true;
+}
+
+void Builder::let_go() {
+    if (carrying_) undo();
+}
+
+Course& Builder::change() {
+    if (!open_change_) keep();
+    open_change_ = true;
+    ++changes_;
+    return *course_;
+}
+
+void Builder::set(const Which& which, const Thing& thing) {
+    if (near(at(which).spot())) std::copy(thing.spot().at, thing.spot().at + 3, cursor_.at);
+    Course& course = change();
+    const auto index = static_cast<std::size_t>(std::max(0, which.index));
+    switch (which.what) {
+        case Thing::What::Piece: course.pieces[index] = thing.piece; break;
+        case Thing::What::Placed: course.placed[index] = thing.placed; break;
+        case Thing::What::Checkpoint: course.checkpoints[index] = thing.mark; break;
+        case Thing::What::Start: course.start = thing.mark; break;
+        case Thing::What::Finish: course.finish = thing.mark; break;
+    }
+}
+
+std::string Builder::take_note() { return std::exchange(note_, ""); }
+
+}  // namespace annihilation

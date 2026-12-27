@@ -29,7 +29,6 @@ constexpr gaddr kClassChange = 0x004464A0;      // moby_class_change(moby, class
 
 // More of a moby's fields, and the controller's own.
 constexpr gaddr kRadius = 0x0C;                 // of the sphere round it, in 1024ths
-constexpr gaddr kUpdate = 0x64;                 // the function that runs it, 0 for none
 constexpr gaddr kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kParent = 0xB8;
 constexpr std::uint16_t kTakesHits = 0x20;      // its first variable is its damage record
 constexpr std::uint16_t kAttached = 0x06;      // what kAttach leaves it with: no update, and turned as the joint is
@@ -138,7 +137,7 @@ constexpr int kLeapTicks = 45, kLeapGap = 12, kDropTicks = 50;
 
 }  // namespace
 
-Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), track_(mod), random_(std::random_device{}()) {
+Arena::Arena(openrac::Mod& mod) : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), track_(mod), workshop_(mod), random_(std::random_device{}()) {
     const auto prey = [this](int slot, openrac_pose& pose) { return this->prey(slot, pose); };
     bosses_.look_for(prey);
     turncoats_.look_for(prey);
@@ -184,16 +183,8 @@ bool Arena::in_menu() const {
     return in_arena_level() && play.phase == OPENRAC_PLAY_MENU && state_of(terminal()) == kMenu;
 }
 
-std::string Arena::start(const Challenge& challenge) {
-    if (busy()) return "A challenge is on already.";
-    if (const std::string wrong = problem(challenge); !wrong.empty()) return wrong;
-    const auto play = mod_.play_status();
-    from_menu_ = in_menu();
-    if (play.phase != OPENRAC_PLAY_PLAYING && !from_menu_) return "Load a game first.";
-    challenge_ = challenge;
-    challenge_.rules = rules_in_force(challenge.rules);
-    result_ready_ = false;
-    ticks_ = 0;
+// All the classes the challenge brings in.
+void Arena::gather(const Challenge& challenge) {
     classes_.clear();
     const auto want = [this](const Group& group) {
         const Wanted wanted{group.oclass, Bosses::home(group.oclass, group.level), group.look};
@@ -232,13 +223,27 @@ std::string Arena::start(const Challenge& challenge) {
         }
     }
     if (challenge.rules.hero != Hero::Ratchet && !watched()) {
-        if (!mod_.has_hero_body()) return "This OpenRAC has only Ratchet to play as: it needs an update.";
         Group body;
         body.oclass = kBodies[static_cast<int>(challenge.rules.hero)].oclass;
         body.level = kBodyLevel;
         body.look = 0;
         want(body);
     }
+}
+
+std::string Arena::start(const Challenge& challenge) {
+    if (busy()) return "A challenge is on already.";
+    if (const std::string wrong = builder_ ? "" : problem(challenge); !wrong.empty()) return wrong;
+    const auto play = mod_.play_status();
+    from_menu_ = in_menu();
+    if (play.phase != OPENRAC_PLAY_PLAYING && !from_menu_) return "Load a game first.";
+    challenge_ = challenge;
+    challenge_.rules = rules_in_force(challenge.rules);
+    result_ready_ = false;
+    ticks_ = 0;
+    if (challenge.rules.hero != Hero::Ratchet && !watched() && !mod_.has_hero_body())
+        return "This OpenRAC has only Ratchet to play as: it needs an update.";
+    gather(challenge);
     if (!classes_.empty() && !mod_.has_moby_spawn_from())
         return "This OpenRAC cannot bring in other levels' enemies: it needs an update.";
     prepared_ = 0;
@@ -267,7 +272,7 @@ std::string Arena::status() const {
         case Phase::Prepare:
             if (prepared_ >= classes_.size()) return "";
             return "Getting everyone ready: " + std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size());
-        case Phase::Play: return challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
+        case Phase::Play: return building() ? workshop_.hint(*builder_) : challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
         // The menu says it too, but not the dark before it.
         case Phase::Leave: return watching() ? verdict_ : "";
         default: return "";
@@ -1110,13 +1115,15 @@ bool Arena::prey(int slot, openrac_pose& pose) const {
 
 // The hero stands in the air over the arena, put back each tick. The state the game has for one who is not
 // to be seen to (116) would do, but nobody looks for anybody while the hero is in it (enemy_find_target).
-void Arena::put_hero_away() {
+void Arena::put_hero_away() { put_away(kCentre); }
+
+void Arena::put_away(const float (&over)[3]) {
     const auto& memory = mod_.memory();
     blows_.spare_hero(true);
     const auto teleport = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kHeroTeleport);
     const gaddr place = mod_.guest_block("away", 32);
     if (!teleport || !place) throw openrac::Error("this disc's arena is not the one the mod knows");
-    for (gaddr i = 0; i < 8; ++i) memory.write<float>(place + i * 4, i < 3 ? kCentre[i] + (i == 2 ? kHeroUp : 0.0f) : i == 3 ? 1.0f : 0.0f);
+    for (gaddr i = 0; i < 8; ++i) memory.write<float>(place + i * 4, i < 3 ? over[i] + (i == 2 ? kHeroUp : 0.0f) : i == 3 ? 1.0f : 0.0f);
     teleport(place, place + 16, kHeroIdle, 1);
 }
 
@@ -1226,6 +1233,8 @@ void Arena::leave() {
     leave_body();
     clear_course();
     spectator_.end();
+    workshop_.end();
+    builder_ = nullptr;
     blows_.spare_hero(false);
     remove_fighters();
     restore_tables();
@@ -1242,7 +1251,10 @@ void Arena::forget() {
     weapon_lent_ = -1;
     body_on_ = false;
     track_.clear();
+    run_ = {};
     spectator_.end();
+    workshop_.end();
+    builder_ = nullptr;
     blows_.spare_hero(false);
     tables_ours_ = false;
     fighters_.clear();
@@ -1416,7 +1428,8 @@ void Arena::tick() {
             }
             break;
         case Phase::Play:
-            if (challenge_.course) run_course();
+            if (building()) run_building();
+            else if (challenge_.course) run_course();
             else run_round();
             break;
         case Phase::Leave: {

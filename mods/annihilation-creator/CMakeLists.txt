@@ -19,18 +19,18 @@ endif()
 find_package(OpenRACMod 1.43 REQUIRED)
 
 # What needs neither the game nor the SDK.
-set(model src/catalogue.cpp src/challenge.cpp src/course.cpp src/editor.cpp src/json.cpp src/library.cpp)
+set(model src/catalogue.cpp src/challenge.cpp src/builder.cpp src/course.cpp src/editor.cpp src/editor_course.cpp src/json.cpp src/library.cpp)
 
 openrac_add_mod(annihilation_creator MANIFEST openrac-mod.json
-  SOURCES src/mod.cpp src/arena.cpp src/arena_course.cpp src/blows.cpp src/bosses.cpp src/clipboard.cpp src/menu.cpp src/screen.cpp src/spectator.cpp src/track.cpp src/turncoats.cpp src/wake.cpp ${model})
+  SOURCES src/mod.cpp src/arena.cpp src/arena_build.cpp src/arena_course.cpp src/blows.cpp src/bosses.cpp src/clipboard.cpp src/menu.cpp src/screen.cpp src/spectator.cpp src/track.cpp src/turncoats.cpp src/wake.cpp src/workshop.cpp ${model})
 if(WIN32)
   target_link_libraries(annihilation_creator PRIVATE user32)
 endif()
 
-option(ANNIHILATION_BUILD_TESTS "Build the challenge and editor tests" OFF)
+option(ANNIHILATION_BUILD_TESTS "Build the host tests" OFF)
 if(ANNIHILATION_BUILD_TESTS)
   enable_testing()
-  foreach(name challenge_test editor_test)
+  foreach(name builder_test challenge_test editor_test)
     add_executable(${name} tests/${name}.cpp ${model})
     target_include_directories(${name} PRIVATE src)
     target_compile_features(${name} PRIVATE cxx_std_17)

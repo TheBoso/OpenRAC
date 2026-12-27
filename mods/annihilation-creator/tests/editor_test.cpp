@@ -395,8 +395,72 @@ void any_buttons() {
 
 }  // namespace
 
+// The pages of a course, with the canyon's side of building it played by the test.
+void a_course_from_nothing() {
+    Desk desk("course");
+    Editor& editor = desk.editor;
+    CHECK(desk.choose("New course"));
+    CHECK(editor.challenge().course.has_value());
+    const std::size_t pieces = editor.challenge().course->pieces.size();
+    CHECK(pieces > 0);
+    CHECK(!desk.find("Rounds"));
+    CHECK(desk.choose("Rules"));
+    CHECK(desk.find("Lives"));
+    editor.press(Key::Right);
+    CHECK(editor.challenge().course->lives == 1);
+    editor.press(Key::Back);
+
+    // Building closes the pages; the menu button brings its own menu.
+    CHECK(desk.choose("Build"));
+    CHECK(editor.building());
+    CHECK(!editor.is_open());
+    Builder& builder = editor.builder();
+    builder.go({{8, 8, 0}, 0});
+    editor.open();
+    CHECK(desk.choose("Put in an enemy"));
+    CHECK(desk.find("Two-Eyed Tyhrranoid"));
+    editor.press(Key::Choose);
+    CHECK(!editor.is_open());
+    CHECK(builder.hand().what == Thing::What::Placed);
+    CHECK(builder.act());
+    CHECK(editor.challenge().course->placed.size() == 1);
+
+    // Its own page changes the one that stands there, and undo takes all of a page's changes back.
+    editor.open();
+    CHECK(desk.choose("Change what is here"));
+    CHECK(desk.find("Notices"));
+    const int notices = editor.challenge().course->placed[0].notices;
+    editor.press(Key::Right);
+    editor.press(Key::Right);
+    CHECK(editor.challenge().course->placed[0].notices == notices + 2);
+    CHECK(desk.find("Right"));
+    editor.press(Key::Right);
+    CHECK(editor.challenge().course->placed[0].spot.at[0] == 8.5f);
+    CHECK(builder.cursor().at[0] == 8.5f);
+    CHECK(builder.undo());
+    CHECK(editor.challenge().course->placed[0].notices == notices);
+    CHECK(editor.challenge().course->placed[0].spot.at[0] == 8.0f);
+    while (editor.is_open()) editor.press(Key::Back);
+    CHECK(editor.building());
+
+    // What is in hand as the player leaves goes back to where it was, and the file has it.
+    builder.go({{8, 8, 0}, 0});
+    CHECK(builder.act());
+    CHECK(builder.carrying());
+    editor.open();
+    CHECK(desk.choose("Save and leave"));
+    editor.stop_building();
+    CHECK(!editor.building());
+    desk.library.refresh();
+    bool saved = false;
+    for (const Entry& entry : desk.library.entries())
+        if (entry.challenge.course && entry.challenge.course->placed.size() == 1 && entry.challenge.course->pieces.size() == pieces) saved = true;
+    CHECK(saved);
+}
+
 int main() {
     a_challenge_from_nothing();
+    a_course_from_nothing();
     what_the_arena_has_room_for();
     allies_beside_the_hero();
     looked_for();

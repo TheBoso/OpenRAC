@@ -163,6 +163,10 @@ Editor::Editor(Library& library, EditorHost host) : library_(library), host_(std
 
 void Editor::open() {
     open_ = true;
+    if (building_) {
+        stack_.back().cursor = 0;
+        return;
+    }
     library_.refresh();
     if (stack_.empty()) go(Page::Library);
 }
@@ -180,18 +184,24 @@ void Editor::open_new() {
 }
 
 void Editor::close() {
-    if (changed_) save();
+    if (unsaved()) save();
     open_ = false;
 }
 
 void Editor::back() {
     const Page left = stack_.back().page;
-    if (left == Page::Challenge && changed_ && !save()) return;
-    if (left == Page::Library) {
+    if (left == Page::Challenge && unsaved() && !save()) return;
+    if (left == Page::Library || left == Page::Build) {
         open_ = false;
         return;
     }
     stack_.pop_back();
+    if (left == Page::Thing) on_thing_ = false;
+    if (left == Page::Pick && new_thing_) {
+        // Nobody was chosen after all.
+        new_thing_ = on_thing_ = false;
+        stack_.pop_back();
+    }
     if (left == Page::Text && challenge_.name.empty()) challenge_.name = new_challenge().name;
     if (stack_.back().page == Page::Library) library_.refresh();
 }
@@ -201,6 +211,7 @@ bool Editor::save() {
     try {
         path_ = library_.save(challenge_, path_);
         changed_ = false;
+        saved_ = builder_.changes();
         return true;
     } catch (const std::exception& error) {
         message_ = error.what();
@@ -212,6 +223,9 @@ void Editor::edit(const Challenge& challenge, const std::filesystem::path& path)
     challenge_ = challenge;
     path_ = path;
     changed_ = false;
+    if (challenge_.course) builder_.begin(*challenge_.course);
+    else builder_.end();
+    saved_ = builder_.changes();
     go(Page::Challenge);
 }
 
@@ -257,19 +271,20 @@ void Editor::pick(int oclass, int level, int look) {
     if (changed.oclass != oclass) changed.health = 0;
     changed.oclass = oclass;
     changed.level = level;
-    changed.required = !ally_ && find_enemy(oclass) != nullptr;
-    changed_ = true;
-    if (!ally_ && find_native(oclass, level)) changed.scale = 1.0f;
+    changed.required = !ally_ && find_enemy(oclass) != nullptr && (!on_thing_ || changed.required);
+    if (!on_thing_) changed_ = true;
+    if (!on_thing_ && !ally_ && find_native(oclass, level)) changed.scale = 1.0f;
     changed.count = clamp(changed.count, 1, most(changed));
     // It may be the same as the new level's own, or not to be set there.
     const int health = default_health(oclass, level, ally_);
     if (health == 0 || changed.health == health) changed.health = 0;
     if (stack_.back().page == Page::Pick) stack_.pop_back();
+    if (on_thing_) picked();
 }
 
 // How many of it there may be.
 int Editor::most(const Group& group) {
-    return ally_ ? kAllyCountMax : std::max(1, std::min(kCountMax, native_room(round(), group)));
+    return on_thing_ ? 1 : ally_ ? kAllyCountMax : std::max(1, std::min(kCountMax, native_room(round(), group)));
 }
 
 void Editor::add_group(bool ally) {
@@ -364,6 +379,7 @@ void Editor::press(Key key) {
             sound = Sound::Choose;
             break;
     }
+    if (on_thing_) commit_thing();
     if (sound != Sound::None) sound_ = sound;
 }
 
@@ -384,6 +400,9 @@ std::vector<Editor::Row> Editor::rows() {
         case Page::Pick: return pick_rows();
         case Page::Text: return text_rows();
         case Page::Confirm: return confirm_rows();
+        case Page::Build: return build_rows();
+        case Page::Things: return things_rows();
+        case Page::Thing: return thing_rows();
     }
     return {};
 }
@@ -391,6 +410,12 @@ std::vector<Editor::Row> Editor::rows() {
 std::vector<Editor::Row> Editor::library_rows() {
     std::vector<Row> list;
     list.push_back({"New challenge", "", true, "Start one of your own.", [this] { add(); }, {}, {}, {}});
+    list.push_back({"New course", "", true, "A way to go over the lava instead of rounds to win, built where it is played.",
+                    [this] {
+                        edit(new_course_challenge(), {});
+                        changed_ = true;
+                    },
+                    {}, {}, {}});
     list.push_back({"Import from the clipboard", "", true,
                     "Paste a challenge someone sent you as text. A file goes in the challenges folder.",
                     [this] {
@@ -413,7 +438,7 @@ std::vector<Editor::Row> Editor::library_rows() {
             row.note = entry.error;
         } else {
             row.label = entry.challenge.name;
-            row.value = entry.path.empty() ? "Example" : plural(static_cast<int>(entry.challenge.rounds.size()), "round");
+            row.value = entry.path.empty() ? "Example" : entry.challenge.course ? "Course" : plural(static_cast<int>(entry.challenge.rounds.size()), "round");
             row.note = entry.challenge.author.empty() ? entry.challenge.description
                                                       : "By " + entry.challenge.author + ". " + entry.challenge.description;
             const Entry chosen = entry;
@@ -439,15 +464,31 @@ std::vector<Editor::Row> Editor::challenge_rows() {
     std::vector<Row> list;
     list.push_back({"Play", "", wrong.empty(), !wrong.empty() ? wrong : challenge_.description.empty() ? "Starts the challenge." : challenge_.description,
                     [this] {
-                        if (changed_ && !save()) return;
+                        if (unsaved() && !save()) return;
                         const std::string refused = host_.play ? host_.play(challenge_) : "";
                         if (refused.empty()) open_ = false;
                         else message_ = refused;
                     },
                     {}, {}, {}});
-    list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "What comes in, round by round.",
-                    [this] { go(Page::Rounds); }, {}, {}, {}});
-    list.push_back({"Rules", "", true, "Who you are, time, damage, weapons and the obstacles.",
+    if (challenge_.course) {
+        list.push_back({"Build", "", true, "In the arena's canyon, where it is played: pieces of floor, crates, and enemies and allies from any planet.",
+                        [this] {
+                            if (unsaved() && !save()) return;
+                            message_ = host_.build ? host_.build(challenge_) : "";
+                            if (!message_.empty()) return;
+                            building_ = true;
+                            go(Page::Build);
+                            open_ = false;
+                        },
+                        {}, {}, {}});
+        const Course& course = *challenge_.course;
+        list.push_back({"What is on it", plural(static_cast<int>(course.pieces.size() + course.placed.size() + course.checkpoints.size() + 2), "thing"), true,
+                        "All of it, as a list.", [this] { go(Page::Things); }, {}, {}, {}});
+    } else {
+        list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "What comes in, round by round.",
+                        [this] { go(Page::Rounds); }, {}, {}, {}});
+    }
+    list.push_back({"Rules", "", true, challenge_.course ? "Who you are, time, lives, damage and the weapon." : "Who you are, time, damage, weapons and the obstacles.",
                     [this] { go(Page::Rules); }, {}, {}, {}});
     list.push_back({"Name", challenge_.name, true, "", [this] { write_text(&challenge_.name, kNameMax, "Name"); }, {}, {}, {}});
     list.push_back({"Author", challenge_.author, true, "", [this] { write_text(&challenge_.author, kNameMax, "Author"); }, {}, {}, {}});
@@ -457,14 +498,14 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                     path_.empty() ? "Writes the challenge's file and copies it as text."
                                   : "Copies the challenge as text. Its file: " + shown(path_.filename()),
                     [this] {
-                        if ((changed_ || path_.empty()) && !save()) return;
+                        if ((unsaved() || path_.empty()) && !save()) return;
                         const bool copied = host_.copy && host_.copy(format_challenge(challenge_));
                         message_ = (copied ? "Copied to the clipboard. File: " : "File: ") + shown(path_);
                     },
                     {}, {}, {}});
     list.push_back({"Make a copy", "", true, "A new challenge that starts as this one.",
                     [this] {
-                        if (changed_ && !save()) return;
+                        if (unsaved() && !save()) return;
                         path_.clear();
                         while (static_cast<int>(challenge_.name.size()) > kNameMax - 5) take_last(challenge_.name);
                         challenge_.name += " copy";
@@ -475,6 +516,7 @@ std::vector<Editor::Row> Editor::challenge_rows() {
 }
 
 std::vector<Editor::Row> Editor::rules_rows() {
+    if (challenge_.course) return course_rules_rows();
     Rules& rules = challenge_.rules;
     std::vector<Row> list;
     const bool ratchet = rules.hero == Hero::Ratchet, watched = rules.hero == Hero::None;
@@ -641,7 +683,7 @@ std::vector<Editor::Row> Editor::round_rows() {
 
 std::vector<Editor::Row> Editor::group_rows() {
     Group& here = group();
-    const bool native = !ally_ && find_native(here.oclass, here.level) != nullptr;
+    const bool native = !on_thing_ && !ally_ && find_native(here.oclass, here.level) != nullptr;
     std::vector<Row> list;
     list.push_back({ally_ ? "Ally" : "Enemy", class_name(here.oclass), true, std::string(class_kind(here.oclass)) + ", class " + class_number(here.oclass) + ".",
                     [this] { open_list(); }, {}, {}, {}});
@@ -671,9 +713,9 @@ std::vector<Editor::Row> Editor::group_rows() {
                         },
                         {}, {}});
     }
-    const int room = native_room(round(), here);
-    list.push_back({"How many", std::to_string(here.count), true,
-                    native ? "The arena has room for " + std::to_string(room) + " of them this round." : "", {},
+    if (!on_thing_)
+        list.push_back({"How many", std::to_string(here.count), true,
+                    native ? "The arena has room for " + std::to_string(native_room(round(), here)) + " of them this round." : "", {},
                     [this](int by) {
                         Group& changed = group();
                         changed.count = clamp(changed.count + by, 1, most(changed));
@@ -712,7 +754,8 @@ std::vector<Editor::Row> Editor::group_rows() {
                         {}, {}});
     }
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
-    list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
+    if (!on_thing_)
+        list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
                     [this, native](int by) {
                         if (native) return;
                         group().delay = clamp(group().delay + by, 0, kDelayMax);
@@ -736,7 +779,7 @@ std::vector<Editor::Row> Editor::group_rows() {
         changed_ = true;
     };
     list.push_back({"Must be defeated", yes_no(here.required || native), !native,
-                    native ? own : "No for scenery, or anything that cannot be destroyed: the round would never end.", flip,
+                    native ? own : on_thing_ ? "Whether the finish waits until it is." : "No for scenery, or anything that cannot be destroyed: the round would never end.", flip,
                     [flip](int) { flip(); }, {}, {}});
     return list;
 }
@@ -753,7 +796,8 @@ void Editor::open_list() {
 
 // What the search and the filters leave: the tried ones first, then by how well they answer.
 const std::vector<Editor::Found>& Editor::found() {
-    const std::string wanted = std::to_string(ally_) + ' ' + std::to_string(show_) + ' ' + std::to_string(planet_) + ' ' + search_;
+    const bool object = on_thing_ && thing_.what == Thing::What::Piece;
+    const std::string wanted = std::to_string(object) + std::to_string(ally_) + ' ' + std::to_string(show_) + ' ' + std::to_string(planet_) + ' ' + search_;
     if (wanted == found_for_) return found_;
     found_for_ = wanted;
     found_.clear();
@@ -780,14 +824,16 @@ const std::vector<Editor::Found>& Editor::found() {
         if (!words.empty())
             for (const Look& look : looks_of(oclass)) look_at(look.oclass);
     };
-    if (ally_) {
+    if (object) {
+        for (int oclass : classes()) offer(oclass, levels_with(oclass).front(), true, class_kind(oclass));
+    } else if (ally_) {
         for (const Ally& ally : allies()) offer(ally.oclass, ally.level, true, ally.fights ? "Fights" : "Company");
         for (const Enemy& enemy : enemies())
             if (fights_beside(enemy.oclass)) offer(enemy.oclass, enemy.level, true, "");
     } else
         for (const Enemy& enemy : enemies()) offer(enemy.oclass, enemy.level, true, enemy.boss ? "Boss" : "");
     // A search goes through everything, whatever is shown without one.
-    if (show_ > 0 || !words.empty())
+    if (!object && (show_ > 0 || !words.empty()))
         for (int oclass : classes())
             if (find_enemy(oclass) == nullptr && !(ally_ && (find_ally(oclass) != nullptr || sides_with_nobody(oclass))))
                 offer(oclass, levels_with(oclass).front(), false, class_kind(oclass));
@@ -886,8 +932,11 @@ std::string Editor::title() {
         case Page::Rules: return "Rules";
         case Page::Rounds: return "Rounds";
         case Page::Round: return "Round " + std::to_string(round_ + 1);
+        case Page::Build: return "Building";
+        case Page::Things: return "What is on it";
+        case Page::Thing: return thing_name(thing_);
         case Page::Group: return "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");
-        case Page::Pick: return ally_ ? "Choose an ally" : "Choose an enemy";
+        case Page::Pick: return on_thing_ && thing_.what == Thing::What::Piece ? "Choose an object" : ally_ ? "Choose an ally" : "Choose an enemy";
         case Page::Text: return text_name_;
         case Page::Confirm: return "Are you sure?";
     }

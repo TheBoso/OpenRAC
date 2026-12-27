@@ -19,11 +19,13 @@
 #include <vector>
 
 #include "blows.hpp"
+#include "builder.hpp"
 #include "bosses.hpp"
 #include "challenge.hpp"
 #include "spectator.hpp"
 #include "track.hpp"
 #include "turncoats.hpp"
+#include "workshop.hpp"
 
 namespace annihilation {
 
@@ -34,6 +36,16 @@ public:
     // Starts the challenge, after the flight to Annihilation Nation when it is not loaded. Returns why
     // it cannot, or "".
     std::string start(const Challenge& challenge);
+    // Starts building the challenge's course, which is the builder's: see arena_build.cpp.
+    std::string start_building(const Challenge& challenge, Builder& builder);
+    // Whether the canyon is there to build in, and the pad moves the cursor; or the player tries the course.
+    bool building() const { return builder_ != nullptr && phase_ == Phase::Play && !run_.trying; }
+    bool builds() const { return builder_ != nullptr; }
+    bool trying() const { return builder_ != nullptr && phase_ == Phase::Play && run_.trying; }
+    Workshop& workshop() { return workshop_; }
+    void try_course(const Challenge& challenge, bool from_cursor);
+    void stop_trying(std::string note);
+    void stop_building();
     // After each of the game's frames.
     void tick();
     // After what is in the level has moved, and before it is drawn.
@@ -109,6 +121,9 @@ private:
         Turncoats::Ground ground{};  // where it fights
         int notices = -1;   // on a course: how near the hero wakes it, -1 once it is awake,
         int roams = -1;     // and how far from its place it goes, -1 for anywhere
+        float stood[3] = {};  // where a floor was under it last
+        bool stands = false;  // there was one
+        int aloft = 0;        // ticks it has been well over it: one that flies
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
@@ -128,6 +143,7 @@ private:
     int state_of(openrac::gaddr moby) const;
     bool in_arena_level() const;
     void begin();
+    void gather(const Challenge& challenge);
     bool in_menu() const;
     void write_tables();
     void restore_tables();
@@ -186,15 +202,26 @@ private:
     void run_course();
     bool rules_hold(const openrac_pose& hero);
     void hold_weapon() const;
+    void release_weapon() const;
     void wake_placed(const openrac_pose& hero);
     void keep_to_places();
+    void keep_on_floor(Fighter& fighter);
     void stand_at(const Spot& spot) const;
     const Spot& last_spot() const;
     void fall(bool dead);
+    void place_fighters();
+    void leave_canyon(int state, int outcome) const;
     void end_course(std::string text, bool won);
     void hide_placers(bool hidden) const;
+    void open_doors(bool open) const;
+    void heal() const;
     void clear_course();
     std::string course_status() const;
+    // ---- building one (arena_build.cpp)
+    bool bring(const Piece& piece);
+    void run_building();
+    void go_and_try();
+    void put_away(const float (&over)[3]);
     void leave();
     void forget();
 
@@ -204,9 +231,17 @@ private:
     Turncoats turncoats_;
     Spectator spectator_;
     Track track_;
+    Workshop workshop_;
+    Builder* builder_ = nullptr;          // while a course is built
+    unsigned built_ = 0;                  // its changes that are shown
+    std::vector<Which> shown_;            // what each of the pieces shown is
     struct Run {
         bool on = false;
-        int checkpoint = -1;     // the last one reached
+        bool trying = false;     // while the course is built,
+        bool starting = false;   // and about to be
+        std::optional<Spot> from;    // where that began
+        int checkpoint = -1;     // the last one reached,
+        std::uint32_t reached = 0;  // and all that were, by bits
         int falls = 0;
         int rising = 0;          // ticks for the hero to be up again after one
         int ticks = 0;           // of play
@@ -230,6 +265,8 @@ private:
     };
     std::vector<Wanted> classes_;
     std::size_t prepared_ = 0;
+    std::vector<Wanted> brought_;         // while a course is built: those that are here already,
+    std::vector<Wanted> refused_;         // and those there is no room for
     std::vector<Waiting> waiting_;
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;

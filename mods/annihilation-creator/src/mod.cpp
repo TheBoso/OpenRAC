@@ -58,6 +58,8 @@ struct State {
     std::uint32_t held = 0;      // the pad's buttons at its last report
     int held_for = 0;            // reports the held direction has been down
     bool swallow = false;        // until every button is up: the press that closed the editor is not the game's
+    bool reopen = false;         // the editor, once the arena's menu is back
+    std::string reopen_says;
     bool from_editor = false;    // the challenge was started there, and it opens again after it
     std::string notice;          // how a challenge from the menu ended, for a while
     int notice_ticks = 0;
@@ -87,8 +89,16 @@ void notify(std::string text) {
     state.notice_seen = false;
 }
 
+void try_course(bool here) {
+    if (state.editor->builder().carrying()) state.editor->builder().say("Put it down first.");
+    else state.arena->try_course(state.editor->challenge(), here);
+}
+
 void toggle() {
-    if (state.editor->is_open()) state.editor->close();
+    // While a course is built it is for going to it and back.
+    if (state.arena->trying()) state.arena->stop_trying("");
+    else if (state.arena->building() && !state.editor->is_open()) try_course(true);
+    else if (state.editor->is_open()) state.editor->close();
     else if (const auto* entry = can_open() ? state.menu->challenge() : nullptr) state.editor->open_on(*entry);
     else if (can_open()) state.editor->open();
 }
@@ -118,8 +128,18 @@ void on_pad(int port, std::uint8_t* report, int size) {
         state.swallow = true;
         return;
     }
+    // A course is built: the cursor's, but for the button that lets the player try it.
+    if (state.arena->building() && !state.editor->is_open() && state.mod->play_status().phase == OPENRAC_PLAY_PLAYING) {
+        const std::uint32_t down = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
+        if (down & ~state.held & state.open_button) try_course(true);
+        state.held = down;
+        state.swallow = true;
+        state.arena->workshop().pad(report, size);
+        return;
+    }
     const std::uint32_t buttons = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
     const bool open = state.editor->is_open();
+    state.arena->workshop().hold(buttons);
     const std::uint32_t down = open ? buttons | stick(report, size) : buttons;
     const std::uint32_t pressed = down & ~state.held;
     state.held_for = down == state.held ? state.held_for + 1 : 0;
@@ -129,7 +149,7 @@ void on_pad(int port, std::uint8_t* report, int size) {
     if (state.open_button && (pressed & state.open_button)) {
         toggle();
         // The button may do something in the game too: not this time.
-        if (open || state.editor->is_open()) state.swallow = true;
+        if (open || state.editor->is_open() || state.arena->building()) state.swallow = true;
     } else if (open && !state.typed && !(state.editor->typing() && state.key_down)) {
         for (const PadKey& each : kPadKeys) {
             const bool again = each.repeats && (down & each.button) && state.held_for >= kRepeatAfter &&
@@ -213,9 +233,13 @@ void frame() {
         state.editor->close();
     read_keyboard();
     state.arena->tick();
+    if (state.editor->building() && !state.arena->builds()) state.editor->stop_building();
     if (const auto result = state.arena->take_result()) {
         if (result->won) state.records.add_win(*state.mod, state.arena->challenge());
-        if (state.from_editor && can_open()) {
+        if (state.from_editor && state.arena->challenge().course) {
+            state.reopen = true;
+            state.reopen_says = result->text;
+        } else if (state.from_editor && can_open()) {
             state.editor->open();
             state.editor->announce(result->text);
         } else if (!result->shown) {
@@ -225,6 +249,14 @@ void frame() {
         state.from_editor = false;
         state.menu->reload();
     }
+    // The arena shows how a course ended, and goes back to its menu, first.
+    if (state.reopen && (state.arena->busy() || state.mod->play_status().level != annihilation::kArenaLevel)) state.reopen = false;
+    if (state.reopen && state.menu->open() && can_open()) {
+        state.reopen = false;
+        state.editor->open();
+        state.editor->announce(state.reopen_says);
+    }
+    if (state.arena->building() && state.arena->workshop().take_menu()) state.editor->open();
     if (const auto ask = state.menu->take_ask()) {
         if (ask->kind == annihilation::Menu::Ask::Create) state.editor->open_new();
         else if (const std::string wrong = play(ask->entry.challenge, false); !wrong.empty()) notify(wrong);
@@ -237,6 +269,7 @@ void frame() {
     state.screen->play(state.editor->take_sound());
     std::string message = state.arena->status();
     if (message.empty()) message = state.notice;
+    if (open && state.arena->building()) message.clear();
     // The arena's menu says it in its own description.
     const bool menu = !open && state.menu->open();
     state.menu->say(menu ? message : "");
@@ -245,7 +278,7 @@ void frame() {
     if (message.empty() && !open && !state.arena->busy() && !state.open_name.empty() && at_the_terminal())
         message = state.open_name + ": Challenge Editor";
     const annihilation::View view = open ? state.editor->view() : annihilation::View{};
-    state.screen->hide_hud(state.arena->watching());
+    state.screen->hide_hud(state.arena->watching() || state.arena->building());
     state.screen->show(open ? &view : nullptr, message);
 }
 
@@ -274,6 +307,13 @@ void load(openrac::Mod& mod) {
             [](const annihilation::Challenge& challenge) { return play(challenge, true); },
             [](const std::string& text) { return state.mod->clipboard_set(text); },
             [] { return annihilation::clipboard_text(); },
+            [](const annihilation::Challenge& challenge) {
+                std::string wrong = state.arena->start_building(challenge, state.editor->builder());
+                if (wrong.empty()) state.from_editor = true;
+                return wrong;
+            },
+            &try_course,
+            [] { state.arena->stop_building(); },
         });
     state.menu = std::make_unique<annihilation::Menu>(
         mod, *state.library, [](const annihilation::Challenge& challenge) { return state.records.wins(challenge); });

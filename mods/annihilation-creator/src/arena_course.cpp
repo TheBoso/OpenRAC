@@ -19,9 +19,8 @@ constexpr gaddr kSay = 0x003A2380;               // sound_stream_queue_add(line,
 constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, moby)
 constexpr gaddr kItemRequest = 0x0044D628;       // hero_item_request(item)
 
-// The courses' controller (arena_l07_controller_update): its states, and of its own fields how many of a
+// The courses' controller (arena_l07_controller_update): of its own fields, how many of a
 // course's announcements have been made, and whether the hero is unhurt, for a skill point.
-enum { kFading = 2, kRunning = 3 };
 constexpr gaddr kAnnounced = 0xA2, kUnhurt = 0xB0;
 constexpr gaddr kCounts = 0x94, kCountsEnd = 0xAE;
 
@@ -36,12 +35,21 @@ constexpr int kDying = 20;                       // the kind of state those are
 constexpr int kPlacer = 0x1A4A;                  // the arena's marks for its own courses' tiles, tiles themselves
 constexpr int kPlacerReady = 0, kPlacerAway = 2;
 
+constexpr gaddr kDoorUpdate = 0x003B24C8;        // extending_platform_update
+constexpr gaddr kDoorOpen = 0x14;                // of its fields: how far it is, 0 to 1
+constexpr std::uint8_t kDoorAsked = 4;           // that it opens, among the bits at kEntered
+
 constexpr float kNear = 2.6f, kUnder = 1.5f, kOver = 4.0f;  // of a checkpoint and the finish, across and up
+constexpr float kTooNear = 1.0f, kShort = 1.5f;
+constexpr float kUnderfoot = 4.0f;               // how far down is still over a floor
+constexpr float kAloft = 1.5f;                   // over it, and for longer than a jump:
+constexpr int kFlies = 90;
 constexpr float kLava = 420.5f;                  // too low for the hero
 constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
+constexpr int kHelpTicks = 6 * 60;
 constexpr int kGoodLines[] = {0x4F, 0x50, 0x67, 0x68, 0x69};  // the announcer's, at a course's end
 
 }  // namespace
@@ -74,7 +82,7 @@ gaddr Arena::course_controller() const {
     return moby(mod_.memory().read<std::int32_t>(mod_.memory().read<gaddr>(terminal() + kVars) + kCourseSlot));
 }
 
-bool Arena::course_is_starting() const { return state_of(course_controller()) == kFading; }
+bool Arena::course_is_starting() const { return state_of(course_controller()) == kCourseFading; }
 
 // The arena's marks stand where its own courses have their floors.
 void Arena::hide_placers(bool hidden) const {
@@ -84,6 +92,18 @@ void Arena::hide_placers(bool hidden) const {
             memory.write<std::uint8_t>(at + kState, hidden ? kPlacerAway : kPlacerReady);
 }
 
+// The canyon's ten doors, which its own courses open as the hero comes near: a course of ours may go
+// through any of them, so all of them are open from the start.
+void Arena::open_doors(bool open) const {
+    const auto& memory = mod_.memory();
+    for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100) {
+        if (state_of(at) >= 0x80 || memory.read<gaddr>(at + kUpdate) != kDoorUpdate) continue;
+        const std::uint8_t asked = memory.read<std::uint8_t>(at + kEntered);
+        memory.write<std::uint8_t>(at + kEntered, static_cast<std::uint8_t>(open ? asked | kDoorAsked : asked & ~kDoorAsked));
+        if (open) memory.write<float>(memory.read<gaddr>(at + kVars) + kDoorOpen, 1.0f);
+    }
+}
+
 void Arena::stand_at(const Spot& spot) const {
     const auto& memory = mod_.memory();
     const auto teleport = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kHeroTeleport);
@@ -91,6 +111,16 @@ void Arena::stand_at(const Spot& spot) const {
     if (!teleport || !place) throw openrac::Error("this disc's arena is not the one the mod knows");
     float at[3];
     Track::place(spot, at);
+    // Two in the very same place are no distance apart, which neither the game's camera nor its hero can
+    // work with. The hero comes a step short of whoever is there: still on the floor under both.
+    for (const Fighter& fighter : fighters_) {
+        const gaddr other = moby(fighter.slot) + kPosition;
+        if (std::hypot(memory.read<float>(other) - at[0], memory.read<float>(other + 4) - at[1]) < kTooNear &&
+            std::fabs(memory.read<float>(other + 8) - at[2]) < kUnder + kOver) {
+            at[1] -= kShort;
+            break;
+        }
+    }
     // Nobody dead does anything else (hero_can_change_state): only the level starting again undoes it.
     if (memory.read<std::int32_t>(kHeroDoing) == kDying) memory.write<std::int32_t>(kHeroDoing, 0);
     for (gaddr i = 0; i < 8; ++i) memory.write<float>(place + i * 4, i < 3 ? at[i] : i == 3 ? 1.0f : i == 6 ? Track::yaw(spot) : 0.0f);
@@ -99,7 +129,7 @@ void Arena::stand_at(const Spot& spot) const {
 
 const Spot& Arena::last_spot() const {
     const Course& course = *challenge_.course;
-    return run_.checkpoint < 0 ? course.start : course.checkpoints[static_cast<std::size_t>(run_.checkpoint)];
+    return run_.checkpoint < 0 ? (run_.from ? *run_.from : course.start) : course.checkpoints[static_cast<std::size_t>(run_.checkpoint)];
 }
 
 // The arena has just started the course that ours stands in for, and the screen is still dark.
@@ -112,18 +142,29 @@ void Arena::begin_course() {
     memory.write<std::uint8_t>(vars + kUnhurt, 0);
     reset(arena);
     hide_placers(true);
+    open_doors(true);
     for (gaddr i = kCounts; i < kCountsEnd; i += 2) memory.write<std::uint16_t>(vars + i, 0);
     // All said already: its announcements, and with them its finish, are at places of its own.
     memory.write<std::uint16_t>(vars + kAnnounced, 0xFFFF);
     memory.write<std::uint8_t>(arena + kPrevious, 0);
-    memory.write<std::uint8_t>(arena + kState, kFading);
+    memory.write<std::uint8_t>(arena + kState, kCourseFading);
     memory.write<std::uint8_t>(arena + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(arena + kEntered) & ~3u));
 
     run_ = {};
     run_.on = true;
     phase_ = Phase::Play;
     ticks_ = 0;
+    if (builder_) {
+        workshop_.begin(*builder_);
+        return run_building();
+    }
     if (!track_.build(*challenge_.course)) return end_course("The level has no room for all of this course: take some of it out.", false);
+    place_fighters();
+    if (!enter_body()) return end_course("This game has only Ratchet to play as.", false);
+    stand_at(challenge_.course->start);
+}
+
+void Arena::place_fighters() {
     for (const Placed& each : challenge_.course->placed) {
         float at[3];
         Track::place(each.spot, at);
@@ -134,19 +175,17 @@ void Arena::begin_course() {
         fighter.roams = each.roams;
         hold(fighter);
     }
-    if (!enter_body()) return end_course("This game has only Ratchet to play as.", false);
-    stand_at(challenge_.course->start);
 }
 
 void Arena::run_course() {
     const auto& memory = mod_.memory();
     const int state = state_of(course_controller());
-    if (state != kFading && state != kRunning) return finish("The course was stopped.", false, true);
+    if (state != kCourseFading && state != kCourseRunning) return finish("The course was stopped.", false, true);
     track_.tick();
     count_fighters();
     openrac_pose hero{};
     hero.size = sizeof hero;
-    if (state == kFading || !mod_.hero_pose(hero)) return;
+    if (state == kCourseFading || !mod_.hero_pose(hero)) return;
     ++run_.ticks;
     if (run_.note_ticks > 0) --run_.note_ticks;
     if (run_.dark > 0) {
@@ -169,6 +208,7 @@ void Arena::run_course() {
         // The game lets go of a hero who was down only on its next frames.
         if (!down) run_.rising = 0;
         else if (--run_.rising == 0) {
+            heal();
             stand_at(last_spot());
             run_.rising = kRiseTicks;
         }
@@ -183,10 +223,11 @@ void Arena::run_course() {
         return std::hypot(hero.position[0] - middle[0], hero.position[1] - middle[1]) < kNear && up > -kUnder && up < kOver;
     };
     const Course& course = *challenge_.course;
-    for (int i = run_.checkpoint + 1; i < static_cast<int>(course.checkpoints.size()); ++i)
-        if (at(course.checkpoints[static_cast<std::size_t>(i)])) {
+    for (int i = 0; i < static_cast<int>(course.checkpoints.size()); ++i)
+        if (!(run_.reached & 1u << i) && at(course.checkpoints[static_cast<std::size_t>(i)])) {
             run_.checkpoint = i;
-            for (int each = 0; each <= i; ++each) track_.reached(each);
+            run_.reached |= 1u << i;
+            track_.reached(i);
             run_.note = "Checkpoint";
             run_.note_ticks = kNoteTicks;
         }
@@ -228,6 +269,8 @@ void Arena::hold_weapon() const {
     if (const auto request = mod_.function_at<void (*)(int)>(kItemRequest)) request(challenge_.rules.weapon);
 }
 
+void Arena::release_weapon() const { mod_.memory().write<std::uint8_t>(kItemLocked, 0); }
+
 void Arena::wake_placed(const openrac_pose& hero) {
     const auto& memory = mod_.memory();
     for (Fighter& fighter : fighters_) {
@@ -239,34 +282,65 @@ void Arena::wake_placed(const openrac_pose& hero) {
         }
         if (away > static_cast<float>(fighter.notices * fighter.notices)) continue;
         fighter.notices = -1;
+        keep_on_floor(fighter);  // where that is, before it can jump
         land(fighter);
     }
 }
 
-// There is lava round most floors, and nobody but the hero knows.
+// There is lava round most floors, and nobody but the hero knows: they keep to their part of the course,
+// and one that walks or jumps keeps to where there is a floor.
 void Arena::keep_to_places() {
     const auto& memory = mod_.memory();
-    for (const Fighter& fighter : fighters_) {
+    for (Fighter& fighter : fighters_) {
         if (fighter.roams < 0 || fighter.notices >= 0 || Bosses::roams(fighter.oclass)) continue;
         const gaddr at = moby(fighter.slot);
         const float x = memory.read<float>(at + kPosition) - fighter.ground.centre[0], y = memory.read<float>(at + kPosition + 4) - fighter.ground.centre[1];
         const float away = std::hypot(x, y), most = static_cast<float>(fighter.roams);
-        if (away <= std::max(most, 0.05f)) continue;
-        memory.write<float>(at + kPosition, fighter.ground.centre[0] + x / away * most);
-        memory.write<float>(at + kPosition + 4, fighter.ground.centre[1] + y / away * most);
+        if (away > std::max(most, 0.05f)) {
+            memory.write<float>(at + kPosition, fighter.ground.centre[0] + x / away * most);
+            memory.write<float>(at + kPosition + 4, fighter.ground.centre[1] + y / away * most);
+        }
+        keep_on_floor(fighter);
     }
+}
+
+void Arena::keep_on_floor(Fighter& fighter) {
+    if (fighter.aloft > kFlies) return;
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(fighter.slot) + kPosition;
+    const float here[3] = {memory.read<float>(at), memory.read<float>(at + 4), memory.read<float>(at + 8)};
+    // From a step over it down, as the game's own walkers look for their ground (walker_probe_ground).
+    const float from[3] = {here[0], here[1], here[2] + 1.0f}, to[3] = {here[0], here[1], here[2] - kUnderfoot};
+    float hit[3];
+    const float floor = first_hit(mod_, from, to, kSolid, moby(fighter.slot), hit) ? hit[2] : 0.0f;
+    if (floor > kLava) {
+        fighter.aloft = here[2] - floor > kAloft ? fighter.aloft + 1 : 0;
+        fighter.stands = true;
+        std::copy(here, here + 3, fighter.stood);
+        fighter.stood[2] = floor;
+    } else if (fighter.stands) {
+        memory.write<float>(at, fighter.stood[0]);
+        memory.write<float>(at + 4, fighter.stood[1]);
+        memory.write<float>(at + 8, std::max(here[2], fighter.stood[2]));
+    }
+}
+
+// One who fell with nothing left would die again where he is put.
+void Arena::heal() const {
+    const auto& memory = mod_.memory();
+    if (memory.read<std::int32_t>(kHealth) <= 0) memory.write<std::int32_t>(kHealth, memory.read<std::int32_t>(kMostHealth));
 }
 
 // The hero is back at the last checkpoint, or that was the last time.
 void Arena::fall(bool dead) {
     const auto& memory = mod_.memory();
-    const int lives = challenge_.course->lives;
+    const int lives = run_.trying ? 0 : challenge_.course->lives;
     ++run_.falls;
     if (lives && run_.falls >= lives) return end_course(lives == 1 ? (dead ? "You were beaten." : "You fell.") : "No lives are left.", false);
     run_.rising = kRiseTicks;
     run_.dark = 1.0f;
     memory.write<float>(kFade, run_.dark);
-    if (dead) memory.write<std::int32_t>(kHealth, memory.read<std::int32_t>(kMostHealth));
+    heal();
     stand_at(last_spot());
     track_.put_back();
     if (!lives) return;
@@ -276,8 +350,9 @@ void Arena::fall(bool dead) {
 
 // The arena's panel says how it went, and it fades back to its menu.
 void Arena::end_course(std::string text, bool won) {
+    if (run_.trying) return stop_trying(won ? "That was the finish." : std::move(text));
     const auto& memory = mod_.memory();
-    const gaddr arena = course_controller(), screen = terminal(), says = memory.read<gaddr>(screen + kVars);
+    const gaddr arena = course_controller();
     if (won)
         if (const auto say = mod_.function_at<void (*)(int, gaddr, int, int)>(kSay)) say(kGoodLines[random_() % std::size(kGoodLines)], arena, 0, 100);
     if (const auto stop = mod_.function_at<void (*)(int, gaddr)>(kSoundsStop))
@@ -285,28 +360,37 @@ void Arena::end_course(std::string text, bool won) {
     // Not into the lava while it is up.
     if (!won) stand_at(last_spot());
     memory.write<float>(kFade, 0.0f);
-    memory.write<std::uint8_t>(kItemLocked, 0);
-    memory.write<std::uint8_t>(arena + kState, 0);
-    memory.write<std::int32_t>(says + kOutcome, won ? kWonNoBolts : kLost);
-    memory.write<std::uint8_t>(says + kAllDone, 0);
-    memory.write<std::uint8_t>(screen + kPrevious, memory.read<std::uint8_t>(screen + kState));
-    memory.write<std::uint8_t>(screen + kState, kShowing);
-    memory.write<std::int16_t>(screen + kTimer, 0);
-    memory.write<std::uint8_t>(screen + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(screen + kEntered) & ~3u));
+    leave_canyon(kShowing, won ? kWonNoBolts : kLost);
     run_.note.clear();
     finish(std::move(text), won, true);
+}
+
+// The terminal goes on from `state`: its panel, or the way back to its menu.
+void Arena::leave_canyon(int state, int outcome) const {
+    const auto& memory = mod_.memory();
+    const gaddr arena = course_controller(), screen = terminal(), says = memory.read<gaddr>(screen + kVars);
+    memory.write<std::uint8_t>(kItemLocked, 0);
+    memory.write<std::uint8_t>(arena + kState, 0);
+    memory.write<std::int32_t>(says + kOutcome, outcome);
+    memory.write<std::uint8_t>(says + kAllDone, 0);
+    memory.write<std::uint8_t>(screen + kPrevious, memory.read<std::uint8_t>(screen + kState));
+    memory.write<std::uint8_t>(screen + kState, static_cast<std::uint8_t>(state));
+    memory.write<std::int16_t>(screen + kTimer, 0);
+    memory.write<std::uint8_t>(screen + kEntered, static_cast<std::uint8_t>(memory.read<std::uint8_t>(screen + kEntered) & ~3u));
 }
 
 void Arena::clear_course() {
     if (!run_.on) return;
     track_.remove();
     hide_placers(false);
+    open_doors(false);
     mod_.memory().write<std::uint8_t>(kItemLocked, 0);
     run_ = {};
 }
 
 std::string Arena::course_status() const {
     if (run_.note_ticks > 0) return run_.note;
+    if (run_.trying && run_.ticks < kHelpTicks) return "Trying it. The editor's button: back to building";
     if (!challenge_.rules.time_limit) return "";
     const int left = std::max(0, challenge_.rules.time_limit - run_.ticks / 60);
     char text[32];

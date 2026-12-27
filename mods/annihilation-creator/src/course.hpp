@@ -25,6 +25,8 @@ inline constexpr float kCourseLeast[3] = {-105.0f, -70.0f, -4.0f}, kCourseMost[3
 struct Spot {
     float at[3] = {0, 0, 0};
     float turn = 0;
+
+    bool operator==(const Spot& o) const { return at[0] == o.at[0] && at[1] == o.at[1] && at[2] == o.at[2] && turn == o.turn; }
 };
 
 enum class PieceKind {
@@ -51,6 +53,7 @@ struct Piece {
     int oclass = 0, level = 0;
     float scale = 1.0f;
     bool runs = false;
+    int look = 0;         // of somebody shown as an object while the course is built: Group's
     // Of a falling floor: how long it holds, in seconds.
     float holds = 1.0f;
     // Of a fire floor: how long it burns and rests, and how far into a rest it begins.
@@ -59,6 +62,12 @@ struct Piece {
     float move[3] = {0, 0, 0};
     float takes = 3.0f, waits = 1.0f;
     bool moving() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
+
+    bool operator==(const Piece& o) const {
+        return kind == o.kind && spot == o.spot && oclass == o.oclass && level == o.level && scale == o.scale && runs == o.runs && look == o.look &&
+               holds == o.holds && burns == o.burns && rests == o.rests && late == o.late && move[0] == o.move[0] && move[1] == o.move[1] &&
+               move[2] == o.move[2] && takes == o.takes && waits == o.waits;
+    }
 };
 // The moby it is, and its level.
 int piece_class(const Piece& piece);
@@ -74,6 +83,8 @@ struct Placed {
     Spot spot;
     int notices = 25;     // units from the hero at which it wakes
     int roams = 6;        // units from its place that it goes, 0 for one that stays there
+
+    bool operator==(const Placed& o) const { return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams; }
 };
 
 struct Course {

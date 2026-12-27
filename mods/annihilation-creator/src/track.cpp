@@ -4,6 +4,8 @@
 #include <cmath>
 #include <cstring>
 
+#include "catalogue.hpp"
+
 namespace annihilation {
 namespace {
 
@@ -20,7 +22,7 @@ constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, mob
 
 // A moby's fields.
 constexpr gaddr kPosition = 0x10, kState = 0x20, kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kMode = 0x34, kUpdate = 0x64,
-                kVars = 0x68, kClass = 0xAA, kRotation = 0xF0;
+                kVars = 0x68, kClass = 0xAA, kRotation = 0xF0, kOpacity = 0x23;
 constexpr std::uint16_t kHasRecords = 0x20;      // its variables begin with pointers: its damage, ..., how it moves
 constexpr std::uint16_t kUnseen = 0x41;
 constexpr int kReady = 1;                        // the state of a tile that waits to be used
@@ -28,7 +30,7 @@ constexpr int kReady = 1;                        // the state of a tile that wai
 constexpr gaddr kMoves = 8, kMotion = 0x30, kMotionFlags = 0x6C, kKey = 0x70, kController = 0x74, kFlames = 0x130;
 constexpr int kFlameCount = 9;
 constexpr std::uint32_t kVarsSize = 0x200;
-constexpr std::size_t kMadeMax = kPiecesMax + kCheckpointsMax + 1;  // the marks as well
+constexpr std::size_t kMadeMax = kPiecesMax + kPlacedMax + kCheckpointsMax + 3;  // the marks as well, and what is in hand
 constexpr int kAnyKey = 1;
 constexpr std::uint32_t kCarries = 0x10;          // as the arena's sliding blocks have it
 
@@ -38,6 +40,12 @@ constexpr int kSeenFrom = 200, kRunsFrom = 100;  // units
 // their first tiles eight.
 constexpr float kOrigin[3] = {462.0f, 245.3f, 426.0f};
 constexpr float kAhead = 1.5707964f, kDegree = 0.017453293f;
+
+// Between two parts of all there is to see of a moby, to and fro.
+std::uint8_t breath(int ticks, float least, float most) {
+    const float part = 0.5f + 0.5f * std::sin(static_cast<float>(ticks) * 0.12f);
+    return static_cast<std::uint8_t>(128.0f * (least + (most - least) * part));
+}
 
 int ticks_of(float seconds) { return static_cast<int>(std::lround(seconds * 60.0f)); }
 
@@ -58,24 +66,110 @@ bool Track::gone(const Made& made) const {
 }
 
 bool Track::build(const Course& course) {
-    made_.clear();
+    clear();
     ticks_ = 0;
-    for (std::size_t i = 0; i < course.pieces.size(); ++i)
-        if (!make(course.pieces[i], i)) return false;
+    for (const Piece& piece : course.pieces)
+        if (!make(piece)) return false;
     for (std::size_t i = 0; i < course.checkpoints.size(); ++i) {
-        if (!make(mark_of(course.checkpoints[i], false), kPiecesMax + i)) return false;
+        if (!make(mark_of(course.checkpoints[i], false))) return false;
         made_.back().checkpoint = static_cast<int>(i);
     }
-    return make(mark_of(course.finish, true), kMadeMax - 1);
+    return make(mark_of(course.finish, true));
 }
 
-bool Track::make(const Piece& piece, std::size_t index) {
+std::size_t Track::free_room() const {
+    std::vector<bool> used(kMadeMax);
+    for (const std::vector<Made>* each : {&made_, &hand_})
+        for (const Made& made : *each) used[made.room] = true;
+    return static_cast<std::size_t>(std::find(used.begin(), used.end(), false) - used.begin());
+}
+
+void Track::show(const std::vector<Piece>& pieces) {
+    const int pointed = pointed_;
+    point_at(-1);
+    std::vector<bool> stays(made_.size());
+    std::vector<const Piece*> wanted;
+    for (const Piece& piece : pieces) {
+        std::size_t i = 0;
+        while (i < made_.size() && (stays[i] || !(made_[i].piece == piece) || gone(made_[i]))) ++i;
+        if (i < made_.size()) stays[i] = true;
+        else wanted.push_back(&piece);
+    }
+    for (std::size_t i = made_.size(); i-- > 0;)
+        if (!stays[i]) {
+            kill(made_[i]);
+            made_.erase(made_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
+    for (const Piece* piece : wanted) make(*piece, true);
+    shown_ = pieces;
+    if (pointed < static_cast<int>(pieces.size())) point_at(pointed);
+}
+
+void Track::show_hand(const Piece* piece) {
+    if (!hand_.empty()) {
+        Piece here = hand_[0].piece;
+        if (piece) here.spot = piece->spot;
+        if (!piece || !(here == *piece) || hand_[0].piece.spot.turn != piece->spot.turn || gone(hand_[0])) {
+            kill(hand_[0]);
+            hand_.clear();
+        }
+    }
+    if (!piece) return;
+    if (hand_.empty()) {
+        if (!make(*piece, true)) return;
+        hand_.push_back(made_.back());
+        made_.pop_back();
+    }
+    Made& made = hand_[0];
+    made.piece.spot = piece->spot;
+    place(piece->spot, made.home);
+    made.home[2] += piece_info(piece->kind).lift;
+    put_at(made, made.home);
+    mod_.memory().write<std::uint8_t>(moby(made.slot) + kOpacity, breath(++pointed_ticks_, 0.25f, 0.65f));
+}
+
+void Track::point_at(int index) {
+    const auto& memory = mod_.memory();
+    const auto find = [this](int which) -> const Made* {
+        if (which < 0 || which >= static_cast<int>(shown_.size())) return nullptr;
+        for (const Made& made : made_)
+            if (made.piece == shown_[static_cast<std::size_t>(which)]) return &made;
+        return nullptr;
+    };
+    if (index != pointed_) {
+        if (const Made* before = find(pointed_); before && !gone(*before)) {
+            memory.write<std::uint8_t>(moby(before->slot) + kOpacity, before->opacity);
+            if (before->piece.moving()) put_at(*before, before->home);
+        }
+        pointed_ = index;
+        pointed_ticks_ = 0;
+    }
+    const Made* here = find(index);
+    if (!here || gone(*here)) return;
+    memory.write<std::uint8_t>(moby(here->slot) + kOpacity, breath(++pointed_ticks_, 0.55f, 1.0f));
+    if (here->piece.moving()) carry(*here, pointed_ticks_);
+}
+
+void Track::put_at(const Made& made, const float (&position)[3]) const {
+    for (gaddr i = 0; i < 3; ++i) mod_.memory().write<float>(moby(made.slot) + kPosition + i * 4, position[i]);
+    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(moby(made.slot));
+}
+
+void Track::kill(const Made& made) const {
+    if (gone(made)) return;
+    if (made.piece.kind == PieceKind::Fire) quench(made);
+    mod_.moby_kill(made.slot);
+}
+
+bool Track::make(const Piece& piece, bool still) {
     const auto& memory = mod_.memory();
     const PieceInfo& info = piece_info(piece.kind);
     openrac_spawn_from from{};
     from.oclass = piece_class(piece);
     from.level = piece_level(piece);
     from.scale = piece.scale == 1.0f ? 0.0f : piece.scale;
+    from.look = piece.look;
+    from.look_level = look_level(piece.look, piece.level);
     place(piece.spot, from.position);
     from.position[2] += info.lift;
     from.yaw = std::remainder(yaw(piece.spot) + info.turn * kDegree, 6.2831853f);
@@ -83,18 +177,22 @@ bool Track::make(const Piece& piece, std::size_t index) {
     std::fill(from.extent, from.extent + 3, 8.0f);
     const int slot = mod_.moby_spawn_from(from);
     if (slot < 0) return false;
-    Made made{slot, piece};
+    Made made{slot, piece, free_room()};
     std::copy(from.position, from.position + 3, made.home);
     const gaddr at = moby(slot);
     // A crate is as the game has it, and so is an object that runs.
     const bool object = piece.kind == PieceKind::Object, works = piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire;
-    if ((object && !piece.runs) || (!object && info.moves) || works) {
-        if (!(made.vars = own_vars(at, index, !object))) return false;
+    if (still || (object && !piece.runs) || (!object && info.moves) || works) {
+        if (!(made.vars = own_vars(at, made.room, !object && (info.moves || works)))) {
+            mod_.moby_kill(slot);
+            return false;
+        }
         if (piece.moving()) memory.write<std::uint32_t>(made.vars + kMotionFlags, memory.read<std::uint32_t>(made.vars + kMotionFlags) | kCarries);
         if (!works) memory.write<gaddr>(at + kUpdate, 0);
     }
-    made_.push_back(made);
     set_going(made);
+    made.opacity = memory.read<std::uint8_t>(at + kOpacity);
+    made_.push_back(made);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
     return true;
 }
@@ -158,24 +256,24 @@ void Track::tick() {
             made_.erase(made_.begin() + static_cast<std::ptrdiff_t>(i));
             continue;
         }
-        if (made_[i].piece.moving()) carry(made_[i]);
+        if (made_[i].piece.moving()) carry(made_[i], ticks_);
         ++i;
     }
 }
 
 // To and fro, gently, and whoever stands on it along: the game moves them by what is recorded here.
-void Track::carry(const Made& made) const {
+void Track::carry(const Made& made, int ticks) const {
     const auto& memory = mod_.memory();
     const Piece& piece = made.piece;
     const float takes = std::max(1.0f, piece.takes * 60.0f), waits = piece.waits * 60.0f;
-    const auto away = [&](int ticks) {
-        float t = std::fmod(static_cast<float>(ticks), 2.0f * (takes + waits));
+    const auto away = [&](int when) {
+        float t = std::fmod(static_cast<float>(when), 2.0f * (takes + waits));
         if (t < waits) return 0.0f;
         if ((t -= waits) < takes) return 0.5f - 0.5f * std::cos(t / takes * 3.1415927f);
         if ((t -= takes) < waits) return 1.0f;
         return 0.5f + 0.5f * std::cos((t - waits) / takes * 3.1415927f);
     };
-    const float now = away(ticks_), before = away(ticks_ - 1);
+    const float now = away(ticks), before = away(ticks - 1);
     const gaddr at = moby(made.slot), step = mod_.guest_block("step", 16);
     if (!step) return;
     for (gaddr i = 0; i < 3; ++i) {
@@ -216,12 +314,9 @@ void Track::quench(const Made& made) const {
 }
 
 void Track::remove() {
-    for (const Made& made : made_) {
-        if (gone(made)) continue;
-        if (made.piece.kind == PieceKind::Fire) quench(made);
-        mod_.moby_kill(made.slot);
-    }
-    made_.clear();
+    for (const std::vector<Made>* each : {&made_, &hand_})
+        for (const Made& made : *each) kill(made);
+    clear();
 }
 
 }  // namespace annihilation

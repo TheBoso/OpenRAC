@@ -106,6 +106,8 @@ constexpr float kBeside = 4.0f;                 // from the hero, where an ally 
 constexpr int kShy = 0x1C13;                    // it does not come at all within nine of the hero
 constexpr float kShyBeside = 11.0f;
 constexpr float kLostAcross = 50.0f, kLostUp = 40.0f, kLostDown = 12.0f;
+constexpr float kRim = 2.0f;                    // how far over the rim one is still turned back
+constexpr float kUnder = 1.0f, kOver = 0.3f;    // the floor: too low for one that stands on it, and on its discs
 constexpr float kStep = 0.12f;                  // a frame, of one that is turned back
 // A machine's room: how far its enemies stand from its middle, and the most one may measure to use it.
 constexpr float kMachineSpread = 2.0f, kMachineDrop = 2.5f, kMachineFits = 3.0f;
@@ -791,7 +793,8 @@ void Arena::run_machines() {
 }
 
 // The rim is live, and other levels' enemies do not know it: those that stray near it are turned back.
-// One the hero knocks out there is too fast for this.
+// One the hero knocks out there is too fast for this. And there is a floor under the floor, which some find
+// at the edge of a disc: they come back up.
 void Arena::keep_inside() {
     const auto& memory = mod_.memory();
     for (const Fighter& fighter : fighters_) {
@@ -799,7 +802,9 @@ void Arena::keep_inside() {
         const gaddr at = moby(fighter.slot);
         const float x = memory.read<float>(at + kPosition) - kCentre[0], y = memory.read<float>(at + kPosition + 4) - kCentre[1];
         const float away = std::hypot(x, y);
-        if (away <= kFloor || away > kFloor + 2.0f) continue;
+        if (away <= kFloor + kRim && state_of(at) < 0x80 && memory.read<float>(at + kPosition + 8) < kCentre[2] - kUnder)
+            memory.write<float>(at + kPosition + 8, kCentre[2] + kOver);
+        if (away <= kFloor || away > kFloor + kRim) continue;
         const float to = std::max(kFloor, away - kStep * 2);
         memory.write<float>(at + kPosition, kCentre[0] + x / away * to);
         memory.write<float>(at + kPosition + 4, kCentre[1] + y / away * to);

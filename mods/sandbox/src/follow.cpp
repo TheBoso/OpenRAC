@@ -22,7 +22,7 @@ constexpr float kFoeNear = 16.0f;
 constexpr float kTooFar = 32.0f, kCannotWalk = 16.0f, kGivesUp = 13.0f;
 constexpr int kLookEvery = 60;                 // ticks: whether it gets on
 constexpr float kGetsOn = 1.5f;
-constexpr int kStuckLooks = 3, kAgain = 20, kFoesEvery = 12, kOneFade = 5;
+constexpr int kStuckLooks = 3, kAgain = 20, kOneFade = 5;
 constexpr float kBeside = 3.0f, kStep = 2.6f, kApart = 1.6f, kChest = 1.0f, kUp = 2.5f, kDown = 4.0f, kLands = 2.0f;
 constexpr float kStray = 5.0f;
 
@@ -30,6 +30,7 @@ constexpr float kStray = 5.0f;
 constexpr int kFadeClass = 0x1B10, kFadeTicks = 0x25;
 constexpr std::uint32_t kFadeBright = 0xFF8040, kFadeDark = 0x8F1010;
 constexpr gaddr kOpacity = 0x23, kParent = 0xB8;
+constexpr std::uint8_t kWholly = 0x80;
 constexpr std::uint16_t kUnseen = 0x01, kFadeModes = 0x1042;    // what the effect changes and does not put back
 
 Vec hero_at(const openrac_pose& hero) { return {hero.position[0], hero.position[1], hero.position[2]}; }
@@ -47,6 +48,7 @@ void Toybox::follow(const Pick& pick, bool on) {
 
 // Sends it to the hero, or to its fight again without one. False for one that has no way of its own.
 bool Toybox::come(Thing& thing, const openrac_pose* hero) {
+    if (annihilation::Online::is(thing.stood.toy.oclass)) return (thing.comes = hero && annihilation::Online::travels(thing.stood.toy.oclass)) || annihilation::Online::travels(thing.stood.toy.oclass);
     const bool can = annihilation::Turncoats::is(thing.stood.toy.oclass) ? turncoats_.come(thing.slot, hero) : mod_.moby_follow(thing.slot, hero != nullptr);
     thing.comes = can && hero;
     return can;
@@ -58,11 +60,11 @@ void Toybox::look_for_foes() {
     for (const Thing& thing : things_) {
         if (!thing.stood.lives()) continue;
         ours.push_back(thing.slot);
-        if (thing.stood.how.side == Side::Enemy && !gone(thing)) foes_.push_back(place({thing.id, -1}));
+        if (thing.stood.how.side == Side::Enemy && !gone(thing)) foes_.push_back({thing.slot, place({thing.id, -1}), false});
     }
     const gaddr first = moby(0), end = annihilation::every_mobys_end(mod_);
     for (int slot = 0; first + static_cast<gaddr>(slot) * annihilation::kMobySize < end; ++slot)
-        if (!dead(slot) && annihilation::class_kind(class_in(slot)) == std::string("Enemy") && std::find(ours.begin(), ours.end(), slot) == ours.end() && wild(slot)) foes_.push_back(place({-1, slot}));
+        if (!dead(slot) && annihilation::class_kind(class_in(slot)) == std::string("Enemy") && std::find(ours.begin(), ours.end(), slot) == ours.end() && wild(slot)) foes_.push_back({slot, place({-1, slot}), true});
 }
 
 void Toybox::follow_hero() {
@@ -70,7 +72,6 @@ void Toybox::follow_hero() {
     openrac_pose hero{};
     hero.size = sizeof hero;
     if (!any || !mod_.hero_pose(hero)) return;
-    if (ticks_ % kFoesEvery == 0) look_for_foes();
     for (Thing& thing : things_) {
         if (!thing.stood.lives() || gone(thing)) continue;
         if (thing.fetched > 0) {
@@ -98,7 +99,7 @@ void Toybox::walk(Thing& thing, const openrac_pose& hero) {
     float room = 0;
     if (!ball(self, middle, room)) room = 1;
     room = std::min(room, 6.0f);
-    const bool fights = std::any_of(foes_.begin(), foes_.end(), [&at](const Vec& foe) { return length(foe - at) < kFoeNear; });
+    const bool fights = std::any_of(foes_.begin(), foes_.end(), [&at](const Foe& foe) { return length(foe.at - at) < kFoeNear; });
     if (!thing.comes && far > (fights ? kFightsUpTo : kComesFrom) + room) {
         come(thing, &hero);
         thing.was = at;
@@ -179,21 +180,25 @@ bool Toybox::fetch(Thing& thing, const openrac_pose& hero) {
     if (!ball(self, middle, room)) room = 1;
     auto to = thing.arrives ? std::optional<Vec>(at) : beside(hero, std::min(room, 6.0f), thing.id);
     if (!to) return false;
-    if (!thing.arrives) to->z += annihilation::hovers(thing.stood.toy.oclass);
+    if (!thing.arrives) to->z += annihilation::hovers(thing.stood.toy.oclass) + annihilation::Online::height(thing.stood.toy.oclass);
     const float yaw = std::atan2(hero.position[1] - to->y, hero.position[0] - to->x);
     const bool hidden = !thing.arrives && (memory.read<std::uint16_t>(moby(all[0]) + kMode) & kUnseen);
     const auto fade = shared<int (*)(gaddr, gaddr, gaddr, int, int, int, int, int, std::uint32_t, std::uint32_t)>(mod_, Shared::FadeStart);
     const gaddr goal = mod_.guest_block("goal", 32);
     if (!fade || !goal || hidden) {
         move(self, *to);
+        // Where the level has no such effect, it is there at once.
+        if (thing.arrives)
+            for (const int slot : all) memory.write<std::uint8_t>(moby(slot) + kOpacity, kWholly);
     } else {
         for (const int slot : all) {
             const gaddr half = moby(slot);
             const Vec by = place({-1, slot}) - at;
             Thing::Half one{slot, memory.read<std::uint8_t>(half + kOpacity), memory.read<std::uint16_t>(half + kMode), memory.read<gaddr>(half + kHits), *to + by};
             if (thing.arrives) {
-                one.opacity = 0x80;
-                // One that is seen would go first.
+                one.opacity = kWholly;
+                // The effect gives back what it had at its start. And one that is seen would go first.
+                memory.write<std::uint8_t>(half + kOpacity, one.opacity);
                 memory.write<std::uint16_t>(half + kMode, static_cast<std::uint16_t>(one.mode | kUnseen));
             }
             const float parts[] = {one.to.x, one.to.y, one.to.z};

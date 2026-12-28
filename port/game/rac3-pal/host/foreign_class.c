@@ -306,6 +306,8 @@ enum {
 #define STATE_DEAD 0x80u       /* and over: a dead or free moby */
 #define NOT_RECORDED 0x80u     /* in MOBY_MISSION_PART: its death is no part of the save */
 #define MODE_ENEMY 0x20u       /* what every placed enemy has (measured) */
+#define SETTINGS_REACTIONS 0x10u /* in an enemy's settings: where its reactions are */
+#define REACTIONS_COLOUR 4u      /* in those: its own colour */
 #define MODE_NO_UPDATE 0x2u    /* the game does not run its update (func_L01_0045E5C0) */
 #define MODE_STILL 0x40u       /* nor its animation */
 #define RANGE_IN_ARENA 0x60u   /* the least update and draw distance: an arena is wider than 64 */
@@ -3703,6 +3705,26 @@ static void light_near(const float at[3], uint8_t out[8]) {
     }
 }
 
+/* Gives `moby` this light and colour. An enemy's reactions have its own colour too: it takes that again
+ * after a flash of another, and the pieces that break off it are given it (func_L01_003F79D8). Without
+ * one they are black. */
+static void set_light(gaddr moby, const uint8_t light[8]) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+
+    memcpy(G(moby + MOBY_LIGHT), light, 8);
+
+    if ((GREF(uint16_t, moby + MOBY_MODE) & MODE_ENEMY) == 0
+        || settings - SETTINGS >= ARENA - SETTINGS) {
+        return;
+    }
+
+    const gaddr reactions = GREF(gaddr, settings + SETTINGS_REACTIONS);
+
+    if (reactions - SETTINGS < ARENA - SETTINGS) {
+        memcpy(G(reactions + REACTIONS_COLOUR), light + 4, 3);
+    }
+}
+
 /* Tells the runtime which tables a foreign call takes whole. */
 static void carry_tables(void) {
     /* What foreign code reads and writes past the first words of: the class tables and their counts
@@ -3875,7 +3897,7 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     GREF(uint8_t, moby + MOBY_MISSION_PART) = NOT_RECORDED;
     GREF(int16_t, moby + MOBY_UID) = -1;
     light_near(spawn->position, light);
-    memcpy(G(moby + MOBY_LIGHT), light, sizeof light);
+    set_light(moby, light);
 
     for (unsigned i = 0; i < 3; ++i) {
         GREF(float, moby + MOBY_POS + 4u * i) = spawn->position[i];
@@ -3974,7 +3996,7 @@ int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
         const gaddr hero = GREF(gaddr, HERO_OWN_MOBY);
 
         if (hero != 0 && GREF(uint32_t, moby + MOBY_LIGHT) != GREF(uint32_t, hero + MOBY_LIGHT)) {
-            memcpy(G(moby + MOBY_LIGHT), G(hero + MOBY_LIGHT), 8);
+            set_light(moby, G(hero + MOBY_LIGHT));
         }
     }
 

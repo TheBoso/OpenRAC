@@ -26,6 +26,7 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "foreign_class.h"
 #include "mouse_cameras.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -120,15 +121,28 @@ static int in_memory(gaddr a, uint32_t size) {
     return a >= 0x00100000u && a < openrac_guest_ram_size - size;
 }
 
+/* Returns whether `size` bytes at `a` are in the port's memory for what comes from another level: a
+ * vehicle brought in has its variables there (foreign_class.c). */
+static int in_imports(gaddr a, uint32_t size) {
+    return a >= GUEST_PORT_LOW && a <= GUEST_PORT_LOW + GUEST_PORT_LOW_SIZE - size;
+}
+
 /* Returns moby `moby`'s variables, 0 for none in memory. */
 static gaddr vars_of(gaddr moby) {
     const gaddr vars = in_memory(moby, 0x100u) ? GREF(gaddr, moby + MOBY_VARS) : 0;
 
-    return in_memory(vars, 0x400u) ? vars : 0;
+    return in_memory(vars, 0x400u) || in_imports(vars, 0x400u) ? vars : 0;
 }
 
 /* Returns the arm of the vehicle camera of entry `entry`, 0 when another camera runs. */
 static gaddr vehicle_arm(gaddr entry) {
+    const gaddr ride = rac3_ride_camera_arm();
+
+    /* A vehicle brought in from another level has its camera aside. */
+    if (ride != 0) {
+        return ride;
+    }
+
     /* No entry, or the player's camera is not a vehicle's. */
     if (!in_memory(entry, 0x460u) || GREF(int32_t, entry + ENTRY_ASKED) != ASKED_VEHICLE) {
         return 0;

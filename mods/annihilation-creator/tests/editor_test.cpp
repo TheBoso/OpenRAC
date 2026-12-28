@@ -408,7 +408,16 @@ void a_course_from_nothing() {
     CHECK(desk.find("Lives"));
     editor.press(Key::Right);
     CHECK(editor.challenge().course->lives == 1);
+    // Heard as it is chosen, and only here.
+    CHECK(!editor.hears());
+    CHECK(desk.find("Music"));
+    editor.press(Key::Right);
+    CHECK(editor.challenge().rules.music == music_at(1));
+    CHECK(editor.hears() && *editor.hears() == music_at(1));
+    editor.press(Key::Left);
+    CHECK(editor.challenge().rules.music == Music{});
     editor.press(Key::Back);
+    CHECK(!editor.hears());
 
     // Building closes the pages; the menu button brings its own menu.
     CHECK(desk.choose("Build"));

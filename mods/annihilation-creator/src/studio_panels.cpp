@@ -1,6 +1,7 @@
 // The panels of the studio: the bar along the top, what is on the course at the left, the ways of what is
 // chosen at the right, and at the foot what there is to put down.
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -145,6 +146,11 @@ void Studio::scroll_bar(float x, float y, float h, int count, int visible, int& 
 }
 
 void Studio::open_popup(float x, float y, float w, std::vector<std::string> lines, int now, std::function<void(int)> choose) {
+    // As wide as its longest line, towards the middle of the screen where there is no room.
+    float wide = w;
+    for (const std::string& each : lines) wide = std::max(wide, width_of(each, kSmall) + 24);
+    if (x + wide > hands_.width) x = std::max(0.0f, x + w - wide);
+    w = wide;
     // It is drawn before use_popup() sees it.
     const int first = std::clamp(now - kPopupLines / 2, 0, std::max(0, static_cast<int>(lines.size()) - kPopupLines));
     popup_ = {true, x, y, w, std::move(lines), now, first, std::move(choose)};
@@ -158,6 +164,16 @@ void Studio::use_popup() {
     popup_.y = std::min(popup_.y, kScreenHigh - h - 4);
     if (hands_.wheel != 0) popup_.first -= hands_.wheel > 0 ? 2 : -2;
     hands_.wheel = 0;
+    popup_.first = std::clamp(popup_.first, 0, count - visible);
+    // A letter goes to the next line that begins with it.
+    for (const char typed : hands_.typed)
+        for (int i = 1; i <= count; ++i) {
+            const int line = (popup_.first + i) % count;
+            const std::string& text = popup_.lines[static_cast<std::size_t>(line)];
+            if (text.empty() || std::tolower(static_cast<unsigned char>(text[0])) != std::tolower(static_cast<unsigned char>(typed))) continue;
+            popup_.first = line;
+            break;
+        }
     popup_.first = std::clamp(popup_.first, 0, count - visible);
     if (hands_.right_down) popup_.open = hands_.right_down = false;
     if (!hands_.left_down) return;
@@ -527,6 +543,16 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
             from_x_ = hands_.x;
             from_y_ = hands_.y;
         }
+        return;
+    }
+    if (!row.options.empty() && row.enabled) {
+        if (draw_filter(at, y, wide, row.value, row.note))
+            open_popup(at, y + h + 2, wide, row.options, row.option, [this, label = row.label](int i) {
+                use_row(label, [i](const Row& each) {
+                    if (each.pick) each.pick(i);
+                });
+                builder().done();
+            });
         return;
     }
     if (row.step && row.enabled) {

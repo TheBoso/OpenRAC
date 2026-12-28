@@ -11,6 +11,7 @@
 
 #include "course.hpp"
 #include "group.hpp"
+#include "music.hpp"
 
 namespace annihilation {
 
@@ -88,6 +89,7 @@ struct Rules {
     TurretMode turret = TurretMode::Rounds;  // the machine gun turret in the middle
     ObstacleMode obstacles = ObstacleMode::Rounds;
     int max_alive = 12;             // of other levels' enemies at once; the rest wait
+    Music music;
 };
 
 struct Challenge {

@@ -431,6 +431,15 @@ void its_ways() {
     CHECK(desk.find("No damage", x, y));
     desk.click(desk.hands.width - 150, y);
     CHECK(desk.editor.challenge().rules.no_damage);
+    // A list to choose from, where a letter goes to what begins with it.
+    CHECK(desk.click_text("The arena's own"));
+    CHECK(!desk.find("Koros, interior", x, y));
+    desk.type("k");
+    CHECK(desk.click_text("Koros, interior"));
+    CHECK((desk.editor.challenge().rules.music == Music{14, 2}));
+    CHECK(desk.click_text("Koros, interior"));
+    desk.key({key::kEscape});
+    CHECK(!desk.find("Kerwan", x, y));
 }
 
 void the_bar() {

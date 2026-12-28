@@ -59,6 +59,9 @@ public:
     void stop();
 
     bool busy() const { return phase_ != Phase::Idle; }
+    // Whether the challenge has begun, and whether it is over and the arena goes back to its menu.
+    bool begun() const { return phase_ == Phase::Start || phase_ == Phase::Play; }
+    bool ending() const { return phase_ == Phase::Leave; }
     // Whether the hero stands at the arena's terminal, which waits for him.
     bool beside_terminal() const;
     // Whether the terminal's menu is to be told to start: the pad's Cross is held for it.

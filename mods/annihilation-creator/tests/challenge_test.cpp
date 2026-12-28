@@ -1,6 +1,7 @@
 // The challenge model: its JSON read, written and refused, its limits, and the catalogue behind it.
 #include "challenge.hpp"
 
+#include <algorithm>
 #include <cfenv>
 #include <chrono>
 #include <set>
@@ -125,6 +126,27 @@ void written_and_read_back() {
         CHECK(again.rounds[0].groups[0].look == challenge.rounds[0].groups[0].look);
         CHECK(again.rounds[0].groups[0].scale == 1.35f && !again.rounds[0].groups[0].required);
     }
+}
+
+void the_music() {
+    CHECK(parse_challenge(file("[]")).rules.music == Music{});
+    CHECK(format_challenge(new_challenge()).find("music") == std::string::npos);
+    for (int i = 0; i <= static_cast<int>(tunes().size()); ++i) {
+        const Music music = music_at(i);
+        CHECK(music_index(music) == i && !music_name(music).empty());
+        CHECK((find_tune(music) == nullptr) == (i == 0));
+        Challenge challenge = new_challenge();
+        challenge.rules.music = music;
+        CHECK(parse_challenge(format_challenge(challenge)).rules.music == music);
+    }
+    CHECK(music_name({0, 1}) == "The arena's own" && music_name({4, 2}) == "Marcadia, interior" && music_name({4, 4}) == "No music" && music_name({4, 1}) == "Marcadia" && music_name({6, 1}) == "Phoenix Assault");
+    std::vector<std::string> names = music_names();
+    std::sort(names.begin(), names.end());
+    CHECK(std::adjacent_find(names.begin(), names.end()) == names.end());
+    CHECK(mentions(complaint(file("[]", R"("rules": {"music": {"planet": 4, "track": 9}}, )")), "rules.music: is not on the disc"));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"music": {"planet": 15}}, )")), "rules.music"));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"music": {"track": 1}}, )")), "rules.music.planet: is missing"));
+    CHECK(mentions(complaint(file("[]", R"("rules": {"music": "Marcadia"}, )")), "rules.music"));
 }
 
 void the_hero() {
@@ -428,6 +450,7 @@ int main() {
     the_catalogue();
     hostile_files();
     written_and_read_back();
+    the_music();
     the_hero();
     nobody_to_play_as();
     the_short_form();

@@ -486,11 +486,31 @@ void Editor::next_place(int by) {
     set_place(all[static_cast<std::size_t>(around(at, by, static_cast<int>(all.size())))]);
 }
 
+// Heard as it is chosen.
+Editor::Row Editor::music_row() {
+    const auto set = [this](int index) {
+        challenge_.rules.music = music_at(index);
+        changed_ = hears_ = true;
+    };
+    const int now = music_index(challenge_.rules.music), count = static_cast<int>(tunes().size()) + 1;
+    Row row{"Music", music_name(challenge_.rules.music), true, "Of any planet, and what the arena plays by itself.", {},
+            [set, now, count](int by) { set(((now + by) % count + count) % count); }, {}, {}};
+    row.options = music_names();
+    row.option = now;
+    row.pick = set;
+    return row;
+}
+
 std::vector<Editor::Row> Editor::course_rules_rows() {
     Rules& rules = challenge_.rules;
     std::vector<Row> list;
     list.push_back({"Place", place_name(challenge_.course->planet), true, "The canyon, or another planet: all of it is there, and the course starts where its hero does.", {},
                     [this](int by) { next_place(by); }, {}, {}});
+    for (const int planet : course_planets()) {
+        if (planet == challenge_.course->planet) list.back().option = static_cast<int>(list.back().options.size());
+        list.back().options.push_back(place_name(planet));
+    }
+    list.back().pick = [this](int i) { set_place(course_planets()[static_cast<std::size_t>(i)]); };
     const auto flag = [&](const char* label, bool& value, const char* note) {
         bool* at = &value;
         const auto flip = [this, at] {
@@ -538,6 +558,7 @@ std::vector<Editor::Row> Editor::course_rules_rows() {
                         changed_ = true;
                     },
                     {}, {}});
+    list.push_back(music_row());
     return list;
 }
 

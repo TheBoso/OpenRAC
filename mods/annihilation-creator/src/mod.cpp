@@ -12,6 +12,7 @@
 #include "catalogue.hpp"
 #include "clipboard.hpp"
 #include "editor.hpp"
+#include "jukebox.hpp"
 #include "library.hpp"
 #include "menu.hpp"
 #include "originals.hpp"
@@ -61,6 +62,7 @@ struct State {
     std::unique_ptr<annihilation::Screen> screen;
     std::unique_ptr<annihilation::Painter> painter;
     std::unique_ptr<annihilation::Studio> studio;
+    std::unique_ptr<annihilation::Jukebox> jukebox;
     annihilation::Records records;
     std::uint32_t open_button = 0;
     int open_key = 0;
@@ -379,6 +381,15 @@ bool at_the_terminal() {
     return state.arena->beside_terminal();
 }
 
+// The challenge's music while it is on or built, and what is chosen in the editor as it is.
+void play_music() {
+    const annihilation::Arena& arena = *state.arena;
+    const annihilation::Music* music = nullptr;
+    if (arena.begun() || arena.ending()) music = &(arena.builds() ? state.editor->challenge() : arena.challenge()).rules.music;
+    else if (!arena.busy()) music = state.editor->hears();
+    state.jukebox->tick(music ? annihilation::find_tune(*music) : nullptr, !arena.busy());
+}
+
 void frame() {
     // Opened in the pause menu's place, a level's end or a death: not over those.
     if (state.editor->is_open() && state.mod->play_status().phase != OPENRAC_PLAY_PLAYING && !state.menu->open())
@@ -387,6 +398,7 @@ void frame() {
     point_at_page();
     build_by_hand();
     state.arena->tick();
+    play_music();
     if (state.editor->building() && !state.arena->builds()) state.editor->stop_building();
     if (const auto result = state.arena->take_result()) {
         if (result->won) state.records.add_win(*state.mod, state.arena->challenge());
@@ -476,6 +488,7 @@ void load(openrac::Mod& mod) {
             [](int index) { return annihilation::original(*state.mod, index); },
             state.scenery->any() ? state.scenery.get() : nullptr,
         });
+    state.jukebox = std::make_unique<annihilation::Jukebox>(mod);
     state.painter = std::make_unique<annihilation::Painter>(mod, *state.scenery);
     state.studio = std::make_unique<annihilation::Studio>(
         *state.editor, annihilation::StudioHost{[](const std::string& text, float size, bool bold) { return state.painter->measure(text, size, bold); }, &try_course,
@@ -500,4 +513,5 @@ OPENRAC_MOD_CPP("annihilation-creator", "0.2.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.arena) state.arena->stop();
+    if (state.jukebox) state.jukebox->stop();
 }

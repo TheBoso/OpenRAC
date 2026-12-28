@@ -158,6 +158,7 @@ void Editor::back() {
         return;
     }
     stack_.pop_back();
+    if (left == Page::Rules) hears_ = false;
     if (left == Page::Thing) on_thing_ = false;
     if (left == Page::Pick && new_thing_) {
         // Nobody was chosen after all.
@@ -578,6 +579,7 @@ std::vector<Editor::Row> Editor::rules_rows() {
                         changed_ = true;
                     },
                     {}, {}});
+    list.push_back(music_row());
     return list;
 }
 

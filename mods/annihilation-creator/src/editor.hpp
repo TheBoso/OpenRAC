@@ -110,6 +110,10 @@ public:
         std::string* text = nullptr;
         int most = 0;
         bool picks = false;              // from the list of them
+        // Or what there is to choose from, and which it is now.
+        std::vector<std::string> options = {};
+        int option = 0;
+        std::function<void(int)> pick = {};
     };
     // The lines about one thing of the course, about what is in hand for none, or about the course itself.
     // They hold until the next call; after what one of them does, did().
@@ -129,6 +133,9 @@ public:
     void stop_building();
     // Another place for the course.
     void set_place(int planet);
+
+    // The music that was chosen last on the page that is open, to be heard.
+    const Music* hears() const { return hears_ && is_on(Page::Rules) ? &challenge_.rules.music : nullptr; }
 
     // Shown under the list until the next press: how the last challenge ended.
     void announce(std::string message) { message_ = std::move(message); }
@@ -158,6 +165,7 @@ private:
     std::vector<Row> thing_rows();
     std::vector<Row> course_rules_rows();
     void next_place(int by);
+    Row music_row();
     std::string title();
 
     void go(Page page, int cursor = 0) { stack_.push_back({page, cursor}); }
@@ -220,6 +228,7 @@ private:
     Which which_;
     Thing thing_;
     Group object_;              // an object, as it is chosen from the list
+    bool hears_ = false;
     int original_ = 0;      // of the arena's own courses, the one to copy
     std::string* text_ = nullptr;
     int text_most_ = 0;

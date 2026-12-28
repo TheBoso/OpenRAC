@@ -237,6 +237,13 @@ Rules read_rules(const json::Value& value) {
             }
         if (!found) fail("rules.weapon", "is not a weapon's name (\"Any\", \"Shock Blaster\" ...)");
     }
+    if (const json::Value* music = reader.get("music")) {
+        Reader inside(*music, reader.at("music"));
+        inside.number("planet", rules.music.planet, 1, 36, true);
+        inside.number("track", rules.music.track, 1, 9);
+        inside.done();
+        if (!find_tune(rules.music)) fail("rules.music", "is not on the disc: that planet has no such track");
+    }
     reader.done();
     return rules;
 }
@@ -599,23 +606,25 @@ std::string format_challenge(const Challenge& challenge) {
             {"allies", write_groups(round.allies, true)},
         }));
     }
+    json::Value held = object({
+        {"hero", kHeroes[static_cast<int>(rules.hero)]},
+        {"time_limit", rules.time_limit},
+        {"no_damage", rules.no_damage},
+        {"health_drain", rules.health_drain},
+        {"weapon_roulette", rules.weapon_roulette},
+        {"weapon", weapon_name(rules.weapon)},
+        {"turret", kTurret[static_cast<int>(rules.turret)]},
+        {"obstacles", kModes[static_cast<int>(rules.obstacles)]},
+        {"max_alive", rules.max_alive},
+    });
+    if (rules.music.planet != 0) held.set("music", object({{"planet", rules.music.planet}, {"track", rules.music.track}}));
     json::Value made = object({
                           {"format", kFormatName},
                           {"version", challenge.course ? kFormatVersion : 1},
                           {"name", challenge.name},
                           {"author", challenge.author},
                           {"description", challenge.description},
-                          {"rules", object({
-                                        {"hero", kHeroes[static_cast<int>(rules.hero)]},
-                                        {"time_limit", rules.time_limit},
-                                        {"no_damage", rules.no_damage},
-                                        {"health_drain", rules.health_drain},
-                                        {"weapon_roulette", rules.weapon_roulette},
-                                        {"weapon", weapon_name(rules.weapon)},
-                                        {"turret", kTurret[static_cast<int>(rules.turret)]},
-                                        {"obstacles", kModes[static_cast<int>(rules.obstacles)]},
-                                        {"max_alive", rules.max_alive},
-                                    })},
+                          {"rules", held},
                       });
     if (challenge.course) made.set("course", write_course(*challenge.course));
     else made.set("rounds", rounds);

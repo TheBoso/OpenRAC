@@ -189,6 +189,7 @@ void Studio::keys() {
         type();
         return;
     }
+    if (popup_.open) return;
     if (doing_ == Doing::Nothing || doing_ == Doing::Look) shortcuts();
     fly();
 }

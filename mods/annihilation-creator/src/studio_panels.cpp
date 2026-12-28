@@ -16,6 +16,7 @@ namespace {
 using namespace look;
 
 constexpr float kBar = 36, kFoot = 22, kListWide = 214, kWaysWide = 280, kThings = 172, kTitle = 24;
+constexpr float kAllWide = 30;    // of what chooses all of a part of the list
 constexpr float kLineHigh = 20, kRow = 24, kPad = 8;
 constexpr float kSmall = 13, kPlain = 14, kBig = 15;
 constexpr float kNoteHigh = 58;
@@ -385,6 +386,22 @@ void Studio::draw_list() {
             if (shut_[line.part]) canvas_.quad(mx - 3, my - 4, mx + 3, my, mx + 3, my, mx - 3, my + 4, kDim);
             else canvas_.quad(mx - 4, my - 2, mx + 4, my - 2, mx, my + 3, mx, my + 3, kDim);
             canvas_.text(x + 20, at + 3, kSmall, kDim, std::string(names[line.part]) + "  " + std::to_string(counts[line.part]), true);
+            // The first of them is mostly what no course is without, and has no room for it.
+            if (line.part > 0 && counts[line.part] > 0) {
+                const float all_x = x + 2 + wide - kAllWide;
+                const bool on_all = here && over(all_x, at, kAllWide, kLineHigh);
+                canvas_.text(all_x + (kAllWide - width_of("All", kSmall)) / 2, at + 3, kSmall, on_all ? kBright : kOff, "All");
+                if (on_all) tip_ = "Click: select all of these. Ctrl+click: with what is selected.";
+                if (click(all_x, at, kAllWide, kLineHigh)) {
+                    std::vector<Which> list;
+                    for (const Which& each : all)
+                        if (part_of(each, builder().at(each)) == line.part) list.push_back(each);
+                    choose_all(list, ctrl() || shift());
+                    anchor_ = list.front();
+                    list_shows_ = list.back();
+                    continue;
+                }
+            }
             if (click(x + 2, at, wide, kLineHigh)) shut_[line.part] = !shut_[line.part];
             continue;
         }
@@ -400,10 +417,23 @@ void Studio::draw_list() {
         canvas_.text(x + wide - place_w - 4, at + 5, 11, kOff, place);
         canvas_.text(x + 30, at + 3, kSmall, chosen ? kBright : thing.what == Thing::What::Placed && thing.placed.ally ? kFriend : kText,
                      fit(builder().name_of(line.which), kSmall, wide - 40 - place_w));
-        if (here) tip_ = "Click: select. Shift+click: add to what is selected. F: look at it.";
+        if (here) tip_ = "Click: select. Shift+click: all from the last one clicked to here. Ctrl+click: add it, or leave it out.";
         if (!click(x + 2, at, wide, kLineHigh)) continue;
-        choose(line.which, ctrl() || shift());
-        list_shows_ = line.which;
+        // From what was clicked last, here or on the course, if that is still chosen.
+        const Which from = builder().is_chosen(anchor_) ? anchor_ : builder().chosen().empty() ? Which{} : builder().chosen().back();
+        const auto start = std::find_if(lines.begin(), lines.end(), [&from](const Line& each) { return from && each.which == from; });
+        if (shift() && start != lines.end()) {
+            // What is not to be seen, in a part that is shut, stays out of it.
+            std::vector<Which> list;
+            const int first = static_cast<int>(start - lines.begin()), last = list_first_ + i, by = first <= last ? 1 : -1;
+            for (int k = first; k != last + by; k += by)
+                if (lines[static_cast<std::size_t>(k)].which) list.push_back(lines[static_cast<std::size_t>(k)].which);
+            choose_all(list, ctrl());
+            anchor_ = from;
+        } else {
+            choose(line.which, ctrl() || shift());
+        }
+        list_shows_ = builder().chosen().empty() ? Which{} : builder().chosen().back();
     }
 }
 
@@ -1057,6 +1087,7 @@ void Studio::draw_help() {
         {"Wheel", "zoom to the pointer, and away"},
         {"F", "look at what is selected, or at the whole course"},
         {"Click, Shift+click", "select; add one, or leave one out"},
+        {"In the list", "Shift+click: all from the last one clicked; Ctrl+click: one more, or less"},
         {"Drag from nothing", "select all in the frame"},
         {"Drag a thing", "move it, over the floors and the grid"},
         {"Drag an arrow, the ring", "one way only; turn it. Alt: off the grid"},

@@ -115,7 +115,9 @@ editor's list, **New course** starts one from a few floors, and **Copy an arena 
 choose which, at Annihilation Nation only) from one of the game's own. On its page, **Build** goes to
 the canyon with an editor around it, made for a mouse and a keyboard:
 
-- **On the left**, all that is on the course. Click a line to select it.
+- **On the left**, all that is on the course. Click a line to select it, then Shift+click another for all between
+  them, or Ctrl+click for one more or one less. **All** on a part's own line selects that part. Delete removes
+  what is selected, and Ctrl+Z brings it back.
 - **At the foot**, what can be put there: the pieces, and enemies, allies and objects of any planet with
   a search. Drag one in, or click it and then where it goes; a floor held down lays a row.
 - **On the right**, everything about what is selected: health, damage, look, size, tilt, where it is, how far it

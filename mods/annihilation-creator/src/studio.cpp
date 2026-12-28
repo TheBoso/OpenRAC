@@ -102,7 +102,7 @@ void Studio::begin() {
     hovered_.reset();
     starts_.clear();
     list_first_ = ways_first_ = tiles_first_ = 0;
-    list_shows_ = {};
+    list_shows_ = anchor_ = {};
     fresh_ = true;
     note_.clear();
     note_ticks_ = 0;
@@ -337,7 +337,19 @@ void Studio::choose(const Which& which, bool also) {
     placing_ = replacing_ = false;
     builder().let_go();
     builder().choose(which, also);
+    anchor_ = which;
     if (which) level_ = limited(builder().at(which).spot().at[2], 2);
+}
+
+void Studio::choose_all(const std::vector<Which>& list, bool also) {
+    placing_ = replacing_ = false;
+    builder().let_go();
+    std::vector<Which> chosen;
+    if (also) chosen = builder().chosen();
+    chosen.erase(std::remove_if(chosen.begin(), chosen.end(), [&list](const Which& each) { return std::find(list.begin(), list.end(), each) != list.end(); }), chosen.end());
+    chosen.insert(chosen.end(), list.begin(), list.end());
+    builder().choose(std::move(chosen));
+    if (!list.empty()) level_ = limited(builder().at(list.back()).spot().at[2], 2);
 }
 
 void Studio::put_in_hand() {

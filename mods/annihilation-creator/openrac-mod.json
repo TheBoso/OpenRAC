@@ -2,7 +2,7 @@
   "format": 2,
   "id": "annihilation-creator",
   "name": "Annihilation Creator",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "author": "TheBoso",
   "description": "Make your own Annihilation Nation challenges in the game: pick the hero, the enemies from any level, the rounds, the turret, the obstacles, the music and the rules, or build a course or a mission in the canyon or on any planet, play the Rangers' missions again, and share them as JSON.",
   "license": "MIT",

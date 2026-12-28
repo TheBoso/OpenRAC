@@ -2,6 +2,7 @@
 // what is drawn, and random input, which must never leave a course that cannot be read back.
 #include "studio.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <random>
@@ -215,6 +216,82 @@ void choosing() {
     CHECK(desk.chosen() == (Which{Thing::What::Piece, 4}));
     desk.click_at(0, 12, 7);
     CHECK(desk.chosen() == (Which{Thing::What::Placed, 0}));
+}
+
+// Many at once by the list, to be taken away.
+void choosing_many() {
+    Desk desk("many");
+    Builder& builder = desk.builder();
+    const auto pieces = [&builder] {
+        std::vector<int> list;
+        for (const Which& each : builder.chosen())
+            if (each.what == Thing::What::Piece) list.push_back(each.index);
+        std::sort(list.begin(), list.end());
+        return list;
+    };
+    using List = std::vector<int>;
+    const auto with = [&desk](std::initializer_list<int> held, int line) {
+        for (const int each : held) desk.keys[each] = 1;
+        CHECK(desk.click_text("Floor", line));
+        for (const int each : held) desk.keys[each] = 0;
+    };
+    // The first and the last with Shift: all between, and what was clicked last is what the rest goes by.
+    with({}, 0);
+    with({key::kShift}, 2);
+    CHECK(pieces() == List({0, 1, 2}));
+    CHECK(desk.chosen() == (Which{Thing::What::Piece, 2}));
+    // From the same one again, and the other way.
+    with({key::kShift}, 1);
+    CHECK(pieces() == List({0, 1}));
+    with({}, 3);
+    with({key::kShift}, 1);
+    CHECK(pieces() == List({1, 2, 3}));
+    CHECK(desk.chosen() == (Which{Thing::What::Piece, 1}));
+    // One less and one more.
+    with({key::kCtrl}, 2);
+    CHECK(pieces() == List({1, 3}));
+    with({key::kCtrl}, 0);
+    CHECK(pieces() == List({0, 1, 3}));
+    // From one that was clicked on the course.
+    desk.click_at(0, 8, 0);
+    with({key::kShift}, 1);
+    CHECK(pieces() == List({0, 1}));
+    // Over the parts, and all of a part.
+    Course& course = builder.change();
+    for (int i = 0; i < 3; ++i) {
+        Placed enemy;
+        enemy.group.oclass = 0x16BD;
+        enemy.spot = {{static_cast<float>(i) * 4, 30, 0}, 0};
+        course.placed.push_back(enemy);
+    }
+    builder.done();
+    desk.tick();
+    CHECK(desk.click_text("One-Eyed Tyhrranoid", 1));
+    with({key::kShift}, 1);
+    CHECK(pieces() == List({0, 1}));
+    CHECK(builder.chosen().size() == 4);
+    CHECK(desk.click_text("All", 0));
+    CHECK(builder.chosen().size() == 3 && pieces().empty());
+    desk.keys[key::kCtrl] = 1;
+    CHECK(desk.click_text("All", 1));
+    desk.keys[key::kCtrl] = 0;
+    CHECK(builder.chosen().size() == 7);
+    // A part that is shut stays out of it.
+    CHECK(desk.click_text("Enemies and allies  3"));
+    CHECK(desk.click_text("Finish"));
+    with({key::kShift}, 0);
+    CHECK(builder.chosen().size() == 2);
+    CHECK(desk.click_text("Enemies and allies  3"));
+    // Taken away in one go, and back with one undo.
+    CHECK(desk.click_text("One-Eyed Tyhrranoid", 0));
+    with({key::kShift}, 2);
+    desk.key({key::kDelete});
+    CHECK(builder.chosen().empty() && desk.course().placed.empty() && desk.pieces() == 1);
+    // With nothing chosen any more it is a click.
+    with({key::kShift}, 0);
+    CHECK(pieces() == List({0}));
+    desk.key({key::kCtrl, key::kZ});
+    CHECK(desk.course().placed.size() == 3 && desk.pieces() == 4);
 }
 
 void moving() {
@@ -507,6 +584,7 @@ void anything() {
 
 int main() {
     choosing();
+    choosing_many();
     moving();
     placing();
     whom_to_put_in();

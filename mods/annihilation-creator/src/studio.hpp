@@ -136,6 +136,8 @@ private:
     void copy();
     void paste();
     void choose(const Which& which, bool also);
+    // All of these, the last of them the one the rest goes by; `also` with those that are chosen.
+    void choose_all(const std::vector<Which>& list, bool also);
     std::optional<Which> thing_at(const Ray& ray) const;
     // Of what was there as the tick began: whether it still is, and is a floor.
     bool carries(const Solid& solid) const { return !solid.which || (builder().has(solid.which) && (solid.shape || builder().at(solid.which).floor())); }
@@ -232,6 +234,7 @@ private:
     int list_first_ = 0;
     bool shut_[5] = {};              // the parts of the list
     Which list_shows_;               // the choice it has been brought to
+    Which anchor_;                   // what was clicked last: Shift chooses from there
     int ways_first_ = 0;
     Tab tab_ = Tab::Pieces;
     Search search_;

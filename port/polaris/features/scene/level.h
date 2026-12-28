@@ -572,6 +572,17 @@ std::vector<renderer::Rgba8Image> load_sky_textures(
     const std::filesystem::path& dir, const std::filesystem::path& overrides = {}
 );
 
+// Copies the models of the moby classes `classes`, which a level that runs got from the level
+// extracted in `dir`, in their other palettes (LevelData::palette_models). A class with one palette
+// only costs a look at the names of that level's pictures. False, with `error`, when its manifest
+// cannot be read: the classes are then drawn in their first palette.
+bool add_palette_models(
+    LevelData& level,
+    const std::filesystem::path& dir,
+    const std::vector<int>& classes,
+    std::string& error
+);
+
 // Load one glTF or GLB file as one model (every mesh node, in its node's
 // transform, except skinned meshes, which are stored in their bind pose with
 // their skin: the joints by the number in their node's name, joint_NNN, the

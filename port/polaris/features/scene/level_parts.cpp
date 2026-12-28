@@ -884,6 +884,7 @@ void import_class(LevelLoad& load, int id, int from) {
     }
 
     load.mobys[id] = {*model, static_cast<float>(cls["scale"].number(1.0)), false};
+    load.imported[from].push_back(id);
 }
 
 }  // namespace

@@ -11,8 +11,12 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <format>
+#include <functional>
 #include <limits>
 #include <map>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "common/json.h"
@@ -401,12 +405,16 @@ void read_swapped_texture(
 // CLUTs for a moby that picks it (+0x7E), as the multiplayer troopers pick their team's. Each
 // listed class's model is copied with that palette's images in place of its own, sharing its
 // geometry and keeping its name (so the material rules and light catalogues still find it), for
-// LevelData::palette_models.
-void read_moby_palettes(LevelLoad& load) {
-    LevelData& out = load.out;
-
+// LevelData::palette_models. `palettes` is the list of the level extracted in `dir`, and `model_of`
+// gives the model of one of its classes, or nothing when that is not to be copied.
+void copy_palette_models(
+    LevelData& out,
+    const fs::path& dir,
+    const json::Value& palettes,
+    const std::function<std::optional<std::uint32_t>(const json::Value&)>& model_of
+) {
     // One entry per class and palette.
-    for (const json::Value& entry : load.manifest["moby_palettes"].items()) {
+    for (const json::Value& entry : palettes.items()) {
         const double palette = entry["palette"].number(-1);
 
         // Palette 0 is the class's own textures; a malformed number has no copy.
@@ -419,8 +427,8 @@ void read_moby_palettes(LevelLoad& load) {
         std::map<int, int> swaps;
 
         for (const auto& [from, to] : entry["textures"].members()) {
-            const int own = to.is_string() ? image_index(load.dir / from, out) : -1;
-            const int other = own >= 0 ? image_index(load.dir / to.string(), out) : -1;
+            const int own = to.is_string() ? image_index(dir / from, out) : -1;
+            const int other = own >= 0 ? image_index(dir / to.string(), out) : -1;
 
             // A texture no face uses, or a palette's picture that cannot be read, is left alone.
             if (own >= 0 && other >= 0) {
@@ -435,19 +443,21 @@ void read_moby_palettes(LevelLoad& load) {
 
         // The class and its bangles, each the class's own model or a mod's in its place.
         for (const json::Value& item : entry["classes"].items()) {
-            if (!loaded_class(load, item)) {
+            const std::optional<std::uint32_t> model = model_of(item);
+
+            // Not one to copy.
+            if (!model || *model >= out.models.size()) {
                 continue;
             }
 
-            const ClassModel cls = load.mobys.at(static_cast<int>(item.number(-1)));
-            const auto key = std::make_pair(cls.model, static_cast<int>(palette));
+            const auto key = std::make_pair(*model, static_cast<int>(palette));
 
-            // The stand-in box has no textures; a model copied before is shared.
-            if (cls.box || cls.model >= out.models.size() || out.palette_models.contains(key)) {
+            // A model copied before is shared.
+            if (out.palette_models.contains(key)) {
                 continue;
             }
 
-            Model copy = out.models[cls.model];
+            Model copy = out.models[*model];
             bool swapped = false;
 
             // Each draw whose material wears a swapped image takes an equal material with the
@@ -479,6 +489,39 @@ void read_moby_palettes(LevelLoad& load) {
             }
         }
     }
+}
+
+// The level's own classes in their other palettes (copy_palette_models).
+void read_moby_palettes(LevelLoad& load) {
+    const auto model_of = [&](const json::Value& item) -> std::optional<std::uint32_t> {
+        // A class the level did not load has no model.
+        if (!loaded_class(load, item)) {
+            return std::nullopt;
+        }
+
+        const ClassModel& cls = load.mobys.at(static_cast<int>(item.number(-1)));
+
+        // The stand-in box has no textures.
+        return cls.box ? std::nullopt : std::optional(cls.model);
+    };
+
+    copy_palette_models(load.out, load.dir, load.manifest["moby_palettes"], model_of);
+}
+
+// Whether the level extracted in `dir` has pictures of `oclass` in another palette than its first.
+bool has_palettes(const fs::path& dir, int oclass) {
+    const std::string start = std::format("moby_palette_{}_", oclass);
+    std::error_code ignored;
+
+    // Each picture of the level.
+    for (const fs::directory_entry& file : fs::directory_iterator(dir / "textures", ignored)) {
+        // One of the class's (extractor/port.py, write_mobys).
+        if (file.path().filename().string().starts_with(start)) {
+            return true;
+        }
+    }
+
+    return false;
 }
 
 // Milliseconds since `from`, for the load's stage times.
@@ -550,8 +593,18 @@ bool read_level_parts(LevelLoad& load) {
         load.out.moby_classes[id] = {cls.model, cls.box};
     }
 
-    // Their models in their other palettes.
+    // Their models in their other palettes, and those of the classes from other levels.
     read_moby_palettes(load);
+
+    for (const auto& [from, classes] : load.imported) {
+        const fs::path dir = load.dir.parent_path() / std::format("level_{:02}", from);
+        std::string why;
+
+        // Such a class stays in its first palette.
+        if (!add_palette_models(load.out, dir, classes, why)) {
+            log::warn("the palettes of level {}'s classes: {}", from, why);
+        }
+    }
 
     // The emission edits, the placements, the mod's spinning scenery, the instances, then the bake
     // surfaces and the materials' emission.
@@ -666,6 +719,42 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
 }
 
 }  // namespace
+
+bool add_palette_models(
+    LevelData& level, const fs::path& dir, const std::vector<int>& classes, std::string& error
+) {
+    // Most classes have one palette only.
+    if (std::ranges::none_of(classes, [&](int oclass) { return has_palettes(dir, oclass); })) {
+        return true;
+    }
+
+    json::Value manifest;
+
+    // The palettes are listed in the manifest.
+    if (!json::parse_file((dir / "manifest.json").string(), manifest, error)) {
+        return false;
+    }
+
+    copy_palette_models(
+        level,
+        dir,
+        manifest["moby_palettes"],
+        [&](const json::Value& item) -> std::optional<std::uint32_t> {
+            const int oclass = static_cast<int>(item.number(-1));
+            const auto found = level.moby_classes.find(oclass);
+
+            // Another class of that level, or one drawn as the stand-in box.
+            if (std::ranges::find(classes, oclass) == classes.end()
+                || found == level.moby_classes.end() || found->second.second) {
+                return std::nullopt;
+            }
+
+            return found->second.first;
+        }
+    );
+
+    return true;
+}
 
 bool load_level(
     const fs::path& dir, LevelData& out, std::string& error, const LevelLoadOptions& options

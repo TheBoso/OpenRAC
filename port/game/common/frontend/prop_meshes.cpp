@@ -204,6 +204,7 @@ std::vector<int> read_imported_classes() {
     // Each class and its level.
     for (const auto& [oclass, from] : mods::imported_classes()) {
         const auto folder = g->levels / std::format("level_{:02d}", from);
+        const std::size_t before = read.size();
 
         // Its body.
         if (read_imported_model(folder, oclass)) {
@@ -217,6 +218,16 @@ std::vector<int> read_imported_classes() {
             if (read_imported_model(folder, number)) {
                 read.push_back(number);
             }
+        }
+
+        const std::vector<int> parts(
+            read.begin() + static_cast<std::ptrdiff_t>(before), read.end()
+        );
+        std::string why;
+
+        // Its models in its other palettes, for a moby that picks one (a multiplayer Ranger's team).
+        if (!scene::add_palette_models(g->render.level, folder, parts, why)) {
+            log::warn("imported moby class {}: its palettes: {}", oclass, why);
         }
     }
 

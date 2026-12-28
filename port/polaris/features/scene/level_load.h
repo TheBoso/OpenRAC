@@ -60,6 +60,8 @@ struct LevelLoad {
     std::map<int, ClassModel> ties;
     std::map<int, ClassModel> shrubs;
     std::map<int, ClassModel> mobys;
+    // The moby classes a mod's classes.tsv took from other levels (import_classes), by level.
+    std::map<int, std::vector<int>> imported;
     // The tie classes' relighting data (format 16), by class: their entry in tie_relight_classes;
     // the shrub classes' normals (format 17): their entry in shrub_relight_classes.
     std::map<int, int> tie_relight_class;

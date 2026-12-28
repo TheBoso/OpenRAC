@@ -1,6 +1,5 @@
 // What the hero has to do on a course that has objectives, one after another (course.hpp): when each is done,
-// who the player is shown the way to, and the line about it. The canyon and everything else of a course is in
-// arena_course.cpp.
+// and the line about it. The canyon and everything else of a course is in arena_course.cpp.
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -18,8 +17,6 @@ constexpr float kFrom = 1.0f, kDown = 6.0f;      // how far over and under the h
 constexpr float kLeftBehind = 45.0f;             // units from the hero: an ally comes after then,
 constexpr float kBeside = 4.0f, kBehind = 2.2f;  // so far from the hero, and so far round
 constexpr int kFollows = 30;                     // ticks until it does
-constexpr float kUp = 1.2f, kTallest = 20.0f;     // from a place up, and over the head of anyone the game has a ball round
-constexpr gaddr kBallUp = 0x08, kBallRadius = 0x0C;
 
 float away_from(const openrac_pose& hero, const float (&at)[3]) {
     return length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]});
@@ -30,7 +27,6 @@ float away_from(const openrac_pose& hero, const float (&at)[3]) {
 void Arena::begin_orders() {
     run_.objective = challenge_.course->objectives.empty() ? -1 : 0;
     run_.on_it = 0;
-    run_.aim.reset();
 }
 
 bool Arena::floor_at(const float (&position)[3], float (&floor)[3]) const {
@@ -49,12 +45,12 @@ void Arena::run_orders(const openrac_pose& hero) {
     const Objective& now = list[static_cast<std::size_t>(run_.objective)];
     ++run_.on_it;
     call_after(hero);
-    aim_at(hero);
     bool done = false;
     switch (now.goal) {
         case Objective::Goal::Reach: {
             float middle[3];
             Track::place(now.spot, middle);
+            run_.away = away_from(hero, middle);
             const float within = static_cast<float>(now.within);
             done = std::hypot(hero.position[0] - middle[0], hero.position[1] - middle[1]) < within && std::fabs(hero.position[2] - middle[2]) < std::max(within, kUpLeast);
             break;
@@ -110,40 +106,6 @@ int Arena::left_to_defeat() const {
     for (const Coming& each : coming_)
         if (each.placed.counts() && each.left > 0 && each.placed.objective <= run_.objective + 1) left += each.left * heads_of(each.placed.group);
     return left;
-}
-
-// A place to reach; or the nearest of those there are to fight, and without one the nearest place that some come to.
-void Arena::aim_at(const openrac_pose& hero) {
-    const auto& memory = mod_.memory();
-    const Objective& now = challenge_.course->objectives[static_cast<std::size_t>(run_.objective)];
-    const bool defeat = now.goal == Objective::Goal::Defeat;
-    float best[3];
-    Track::place(now.spot, best);
-    float least = 1e9f, up = kUp;
-    const auto nearer = [&](const float (&at)[3], float over = kUp) {
-        const float away = away_from(hero, at);
-        if (away >= least) return;
-        least = away;
-        up = over;
-        std::copy(at, at + 3, best);
-    };
-    if (now.goal != Objective::Goal::Reach) {
-        for (const Fighter& each : fighters_) {
-            if (each.ally || (defeat && !each.required)) continue;
-            const gaddr one = moby(each.slot), place = one + kPosition;
-            const float foot = memory.read<float>(place + 8), top = memory.read<float>(one + kBallUp) + memory.read<float>(one + kBallRadius) * 0.8f - foot;
-            nearer({memory.read<float>(place), memory.read<float>(place + 4), foot}, top > kUp && top < kTallest ? top : kUp);
-        }
-        if (least > 1e8f)
-            for (const Coming& each : coming_) {
-                if (each.placed.ally || each.left == 0 || each.placed.objective > run_.objective + 1 || (defeat && !each.placed.counts())) continue;
-                float at[3];
-                Track::place(each.placed.spot, at);
-                nearer(at);
-            }
-    }
-    run_.away = away_from(hero, best);
-    run_.aim = Aim{{best[0], best[1], best[2] + up}, now.goal};
 }
 
 // "Defeat them all: 7 left", "Hold out: 0:23", "Go there: 45 away".

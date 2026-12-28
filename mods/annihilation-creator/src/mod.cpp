@@ -12,7 +12,6 @@
 #include "catalogue.hpp"
 #include "clipboard.hpp"
 #include "editor.hpp"
-#include "guide.hpp"
 #include "jukebox.hpp"
 #include "library.hpp"
 #include "menu.hpp"
@@ -54,7 +53,6 @@ const PageKey kPageKeys[] = {
 };
 constexpr int kRepeatAfter = 20, kRepeatEach = 4;  // reports
 constexpr int kNoticeTicks = 5 * 60;
-constexpr std::uint32_t kWayThere = 0x7CE38BFF, kWayFoe = 0xF0503CFF, kWayHold = 0xFFB53AFF;  // the colours of the way
 constexpr int kPadAfter = 10;   // ticks without the keyboard and mouse, for a button to be the pad's
 constexpr int kClicked = 4;
 constexpr int kPauses = 4, kPlainPlay = 30;
@@ -389,21 +387,8 @@ void point_at_page() {
     else if (under.line >= 0) state.editor->click(input.held(kKeyLeftShift) || input.held(kKeyRightShift));
 }
 
-// The way to what there is to do, while the challenge is played.
-void draw_way(const openrac_overlay* overlay) {
-    const auto aim = state.arena->aim();
-    openrac_camera camera{};
-    if (!aim || state.editor->is_open() || state.mod->play_status().phase != OPENRAC_PLAY_PLAYING || !state.mod->camera_view(camera)) return;
-    using Goal = annihilation::Objective::Goal;
-    const float width = overlay->aspect > 0 ? annihilation::kScreenHigh * overlay->aspect : state.painter->width(), none[3] = {};
-    annihilation::Canvas canvas;
-    annihilation::draw_guide(canvas, overlay, camera, aim->at, width, aim->goal == Goal::Reach ? kWayThere : aim->goal == Goal::Defeat ? kWayFoe : kWayHold);
-    state.painter->paint(overlay, canvas, none);
-}
-
 void draw_panels(void*, const openrac_overlay* overlay) {
-    if (!at_course()) return draw_way(overlay);
-    if (!state.panels) return;
+    if (!at_course() || !state.panels) return;
     float origin[3];
     annihilation::Track::place({}, origin);
     state.painter->look(overlay, state.arena->workshop().eye(), origin);

@@ -80,13 +80,6 @@ public:
     std::optional<Result> take_result();
     const Challenge& challenge() const { return challenge_; }
 
-    // Of a course with objectives in play: where the hero has to go, or who is nearest of those to defeat.
-    struct Aim {
-        Vec at;
-        Objective::Goal goal;
-    };
-    std::optional<Aim> aim() const { return begun() && !building() ? run_.aim : std::nullopt; }
-
     // For the overlay: "Preparing 2 of 5", or "" in play but for a fight that is watched.
     std::string status() const;
 
@@ -274,7 +267,6 @@ private:
     void call_after(const openrac_pose& hero);
     bool floor_at(const float (&position)[3], float (&floor)[3]) const;
     bool beside(const openrac_pose& hero, int index, float (&floor)[3]) const;
-    void aim_at(const openrac_pose& hero);
     int left_to_defeat() const;
     std::string order_status() const;
     void leave_canyon(int state, int outcome) const;
@@ -324,8 +316,7 @@ private:
         int note_ticks = 0;
         int objective = -1;      // which is on, -1 without any,
         int on_it = 0;           // for how many ticks,
-        std::optional<Aim> aim;  // where that is
-        float away = 0;          // from the hero
+        float away = 0;          // of its place from the hero
         int gap = 0;             // ticks until the next one comes in
     } run_;
     std::mt19937 random_;

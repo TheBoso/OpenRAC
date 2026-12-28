@@ -113,7 +113,7 @@ bool Track::build(const Course& course) {
         if (!make(mark_of(course.checkpoints[i], false))) return false;
         made_.back().checkpoint = static_cast<int>(i);
     }
-    // The way to an objective is shown over the picture (guide.cpp).
+    // Objectives have no mark: the line at the foot says what there is to do.
     return !course.objectives.empty() || make(mark_of(course.finish, true));
 }
 

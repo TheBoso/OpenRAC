@@ -48,7 +48,8 @@ const char* how_to_ride(int oclass);
 const std::vector<int>& vehicles();
 // Somebody who does nothing away from what leads it at home, or cannot: it is a figure to put up.
 bool only_stands(const Toy& toy);
-// "one5821:4", "obj71:1", "blk0", "scn12:4:0": for favourites and files. None for a code of nothing there is.
+// "one5821:4", "obj71:1", "blk0", "scn12:4:0": for favourites and files. None for a code of nothing there is,
+// or of somebody or something of the Vid-Comics, which do not work anywhere else.
 std::string code_of(const Toy& toy);
 std::optional<Toy> toy_of(const std::string& code);
 

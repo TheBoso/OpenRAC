@@ -65,6 +65,9 @@ void the_catalogue() {
     // Everything to choose from: each once, enemies first, no looks and none of those that cannot come.
     CHECK(std::set<int>(classes().begin(), classes().end()).size() == classes().size() && classes().size() > 900);
     CHECK(std::string(class_kind(classes().front())) == "Enemy" && class_kinds().front() == "Enemy");
+    // Qwark's own, and one that other levels have as well.
+    CHECK(std::find(classes().begin(), classes().end(), 0x1644) == classes().end() && is_comic(levels_with(0x1644).front()));
+    for (int oclass : classes()) CHECK(!is_comic(levels_with(oclass).front()));
     for (int oclass : classes()) CHECK(!levels_with(oclass).empty() && std::string(class_kind(oclass)) != "Look");
     CHECK(find_native(0x19D2, 7) && !find_native(0x19D2, 4) && !find_native(0x16BD, 7));
 }

@@ -67,6 +67,13 @@ void scenes() {
     CHECK(!wrong_with("").empty());
     CHECK(!wrong_with("[]").empty());
     CHECK(!wrong_with("{\"format\":99}").empty());
+    // What is of the Vid-Comics is left out, also where another level has it, and the rest of the scene is there.
+    CHECK(!toy_of("one5700:31") && !toy_of(code_of(object(0x1BFD, 33))));
+    Scene comic = scene;
+    comic.things.push_back(scene.things[0]);
+    comic.things.back().toy = somebody(0x1644, 31);
+    CHECK(read_scene(scene_text(comic)).things.size() == scene.things.size());
+
     std::string text = scene_text(scene);
     text.replace(text.find("2.5"), 3, "1e9");
     CHECK(!wrong_with(text).empty());

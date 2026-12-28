@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 
 namespace annihilation {
 namespace {
@@ -228,11 +229,16 @@ const Native* find_native(int oclass, int level) {
     return nullptr;
 }
 
+// The levels of the Vid-Comics.
+constexpr int kComicFirst = 30, kComicLast = 36;
+constexpr std::uint64_t kComics = ((1ULL << (kComicLast + 1)) - 1) & ~((1ULL << kComicFirst) - 1);
+static bool only_comic(const Moby& moby) { return (moby.levels & ~kComics) == 0; }
+
 std::vector<int> levels_with(int oclass) {
     std::vector<int> levels;
     if (const Moby* moby = find_moby(oclass))
         for (int level : kLevels)
-            if (moby->levels >> level & 1) levels.push_back(level);
+            if ((moby->levels >> level & 1) && is_comic(level) == only_comic(*moby)) levels.push_back(level);
     return levels;
 }
 
@@ -245,7 +251,7 @@ const std::vector<int>& classes() {
     static const std::vector<int> all = [] {
         std::vector<const Moby*> mobys;
         for (const Moby& moby : kMobys)
-            if (moby.kind != 'L' && !is_story(moby.oclass)) mobys.push_back(&moby);
+            if (moby.kind != 'L' && !is_story(moby.oclass) && !only_comic(moby)) mobys.push_back(&moby);
         std::sort(mobys.begin(), mobys.end(), [](const Moby* a, const Moby* b) {
             const std::size_t first = kind_of(a->kind), second = kind_of(b->kind);
             return first != second ? first < second : std::strcmp(a->name, b->name) < 0;
@@ -312,6 +318,16 @@ int look_level(int look, int level) {
 }
 
 const std::vector<int>& campaign_levels() { return kLevels; }
+bool is_comic(int level) { return level >= kComicFirst && level <= kComicLast; }
+
+const std::vector<int>& source_levels() {
+    static const std::vector<int> all = [] {
+        std::vector<int> made;
+        std::copy_if(kLevels.begin(), kLevels.end(), std::back_inserter(made), [](int level) { return !is_comic(level); });
+        return made;
+    }();
+    return all;
+}
 
 const char* level_name(int level) {
     return level > 0 && level < static_cast<int>(std::size(kLevelNames)) ? kLevelNames[level] : "";

@@ -867,7 +867,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
                     {}, {}});
     list.push_back({"Planet", search_.planet ? level_name(search_.planet) : "Any", true, "Only what this level has.", {},
                     [this](int by) {
-                        const auto& all = campaign_levels();
+                        const auto& all = source_levels();
                         int at = 0;
                         for (std::size_t i = 0; i < all.size(); ++i)
                             if (all[i] == search_.planet) at = static_cast<int>(i) + 1;

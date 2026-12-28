@@ -70,9 +70,11 @@ bool is_story(int oclass);
 
 // The levels (campaign numbers) that have a model for the class, in order; empty for a class that does
 // not exist.
+// Of the Vid-Comics only for one that no other level has.
 std::vector<int> levels_with(int oclass);
 bool has_class(int oclass, int level);
-// Every class but the looks of others: the enemies first, each kind by name.
+// Every class but the looks of others, and those of the Vid-Comics alone, which need their own hero and camera: the
+// enemies first, each kind by name.
 const std::vector<int>& classes();
 
 // The looks an enemy can be given, its first one first; empty for one that has only that.
@@ -97,6 +99,9 @@ const std::vector<std::string>& class_kinds();
 std::string class_number(int oclass);
 
 const std::vector<int>& campaign_levels();
+bool is_comic(int level);
+// Those that something can be taken from: all but the Vid-Comics.
+const std::vector<int>& source_levels();
 const char* level_name(int level);
 
 const std::vector<Weapon>& weapons();

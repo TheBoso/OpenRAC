@@ -135,7 +135,11 @@ std::string code_of(const Toy& toy) {
     return text;
 }
 
-std::optional<Toy> toy_of(const std::string& code) {
+namespace {
+
+bool of_comic(const Toy& toy) { return (toy.lives || toy.piece.kind == PieceKind::Object) && annihilation::is_comic(toy.level); }
+
+std::optional<Toy> read_code(const std::string& code) {
     if (code.size() < 4 || code.size() > 40) return std::nullopt;
     const std::string sort = code.substr(0, 3);
     int part[3] = {}, found = 0;
@@ -161,6 +165,13 @@ std::optional<Toy> toy_of(const std::string& code) {
     }
     // Written as it is written here, with nothing after it.
     return toy && code_of(*toy) == code ? toy : std::nullopt;
+}
+
+}  // namespace
+
+std::optional<Toy> toy_of(const std::string& code) {
+    const auto toy = read_code(code);
+    return toy && !of_comic(*toy) ? toy : std::nullopt;
 }
 
 std::string scene_text(const Scene& scene) {
@@ -224,8 +235,10 @@ Scene read_scene(const std::string& text) {
     if (things->size() > kThingsMost) wrong("the scene has too many objects: " + std::to_string(things->size()));
     for (const json::Value& one : things->elements()) {
         const json::Value *what = one.is_object() ? one.find("what") : nullptr, *at = one.is_object() ? one.find("at") : nullptr;
-        const auto toy = what && what->is_string() ? toy_of(what->text()) : std::nullopt;
+        const auto toy = what && what->is_string() ? read_code(what->text()) : std::nullopt;
         if (!toy) wrong("the scene has an object that this version of Sandbox does not know");
+        // Scenes of before may have some.
+        if (of_comic(*toy)) continue;
         if (!at || !at->is_array() || at->size() != 3) wrong(name_of(*toy) + " is nowhere");
         Stood stood;
         stood.toy = *toy;

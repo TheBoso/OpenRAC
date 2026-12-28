@@ -558,7 +558,7 @@ std::optional<Stood> Toybox::stood(const Pick& pick) const {
         return one;
     }
     const int oclass = class_in(pick.slot), level = mod_.loaded_level();
-    if (!annihilation::has_class(oclass, level)) return std::nullopt;
+    if (!annihilation::has_class(oclass, level) || annihilation::is_comic(level)) return std::nullopt;
     const std::string kind = annihilation::class_kind(oclass);
     const bool lives = kind == "Enemy" || kind == "Boss" || annihilation::find_ally(oclass);
     Stood one{lives ? somebody(oclass, level) : object(oclass, level), {}, place(pick), facing(pick)};

@@ -107,6 +107,8 @@ void pages() {
         }
     }
     CHECK(desk.shelf.items(Tab::Creatures, 0).size() > 100);
+    for (const Tab tab : {Tab::Creatures, Tab::Objects})
+        for (const Item& item : desk.shelf.items(tab, 0)) CHECK(!annihilation::is_comic(item.toy.level));
     CHECK(desk.shelf.items(Tab::Objects, 0).size() > 100);
     CHECK(desk.shelf.items(Tab::Planets, 0).size() == annihilation::campaign_levels().size());
     // To another planet in two clicks.

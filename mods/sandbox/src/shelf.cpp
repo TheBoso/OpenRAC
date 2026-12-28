@@ -155,7 +155,7 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
     }
     if (tab == Tab::Creatures || tab == Tab::Objects || tab == Tab::Scenery) {
         list.push_back({"By planet", Sort::Heading, 0});
-        for (const int level : campaign_levels()) list.push_back({level_name(level), Sort::Planet, level});
+        for (const int level : tab == Tab::Scenery ? campaign_levels() : annihilation::source_levels()) list.push_back({level_name(level), Sort::Planet, level});
     }
     return list;
 }

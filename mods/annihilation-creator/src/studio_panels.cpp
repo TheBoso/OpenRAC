@@ -1016,12 +1016,12 @@ void Studio::draw_things() {
     if (const float bx = fx; filter(search_.planet ? level_name(search_.planet) : "Any planet", "Only what this level has.")) {
         std::vector<std::string> lines{"Any planet"};
         int now = 0;
-        for (const int level : campaign_levels()) {
+        for (const int level : source_levels()) {
             if (level == search_.planet) now = static_cast<int>(lines.size());
             lines.push_back(level_name(level));
         }
         open_popup(bx, line - 260, filter_w, std::move(lines), now, [this](int i) {
-            search_.planet = i ? campaign_levels()[static_cast<std::size_t>(i) - 1] : 0;
+            search_.planet = i ? source_levels()[static_cast<std::size_t>(i) - 1] : 0;
             tiles_first_ = 0;
         });
     }

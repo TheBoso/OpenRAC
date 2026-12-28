@@ -303,8 +303,9 @@ first check that it is not a new one in the same slot.
 
 Each moby has a bounding ball. The one whose middle the pointer is nearest to, relative to its size, wins; not the
 nearest one, or a big invisible ball in front takes every click. Then ask the collision whether a wall is between,
-starting a step in front of the eye: a scripted camera can stand inside a wall and nothing could be picked. End the
-question where the ball begins. Asked as far as its middle, the ground answers for everyone pointed at by the feet.
+starting a step in front of the eye: a scripted camera can stand inside a wall and nothing could be picked. Ask it
+once, before looking at anybody, and leave out those whose ball begins behind the answer. Asked as far as a middle, the
+ground hides everyone pointed at by the feet; asked only for the winner, one behind the wall wins and nobody is picked.
 
 Skip mobys that are hidden, not drawn, the hero, or whose parent is the hero. Leave out classes with nothing to
 see, and those that are worn or held: the backpack is a moby of its own whose parent is not the hero, and it could be

@@ -387,17 +387,19 @@ bool Toybox::wild(int slot) const {
 
 Toybox::Pick Toybox::pick(const Ray& ray, float most) const {
     // Scenery is met where it is. The rest has a ball round it, which may be much bigger than what is seen of
-    // it: of those the pointer is in, the one whose middle it is nearest to, as big as they are.
+    // it: of those the pointer is in, the one whose middle it is nearest to, as big as they are. The level hides
+    // those whose ball begins behind it, but for one that the eye itself is in: the ground that one stands on is
+    // met before its middle when one points at its feet.
     Pick best, wall;
-    float front = most, blocked = most, least = 1.0f;
+    float blocked = most, least = 1.0f, hidden = most;
+    if (Vec hit; line(ray.at(kEyeInWall), ray.at(most), kLevelOnly, hit)) hidden = std::max(length(hit - ray.from), kEyeInWall) + 0.5f;
     std::vector<int> ours;
     const auto meets = [&](const Vec& middle, float radius, const Pick& which) {
         radius = std::max(radius, kLeastBall);
         const float along = dot(middle - ray.from, ray.along), aside = length(middle - ray.at(along));
         if (along <= 0 || aside > radius) return;
         const float half = std::sqrt(radius * radius - aside * aside);
-        if (along - half * 0.5f >= blocked || aside / radius >= least) return;
-        front = along - half;
+        if (along - half * 0.5f >= blocked || along - half >= hidden || aside / radius >= least) return;
         least = aside / radius;
         best = which;
     };
@@ -426,9 +428,6 @@ Toybox::Pick Toybox::pick(const Ray& ray, float most) const {
         float radius;
         if (ball_of(slot, middle, radius) && radius < kMostBall) meets(middle, radius, {-1, slot});
     }
-    // No wall may stand between the eye and its ball, but for one that the eye itself is in. In the ball there may
-    // be: the ground it stands on is met before its middle when one points at its feet.
-    if (Vec hit; best && front > kEyeInWall + 1.0f && line(ray.at(kEyeInWall), ray.at(front - 0.5f), kLevelOnly, hit)) best = {};
     return best ? best : wall;
 }
 

@@ -41,6 +41,7 @@ constexpr std::uint8_t kDoorAsked = 4;           // that it opens, among the bit
 
 constexpr float kNear = 2.6f, kUnder = 1.5f, kOver = 4.0f;  // of a checkpoint and the finish, across and up
 constexpr float kTooNear = 1.0f, kShort = 1.5f;
+constexpr float kInTheWay = 2.5f;                // of the hero, for one that comes in
 constexpr float kUnderfoot = 4.0f;               // how far down is still over a floor
 constexpr float kAloft = 1.5f;                   // over it, and for longer than a jump:
 constexpr int kFlies = 90;
@@ -48,7 +49,10 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
-constexpr int kComesIn = 40;                     // ticks of the light one teleports in by
+constexpr int kComesIn = 40;                     // ticks of the light one teleports in by,
+constexpr int kApart = 6, kAgain = 2 * 60;       // between two of them, and until one comes again
+constexpr int kTriesMost = 10, kTryAgain = 60;   // for one there was no room for
+constexpr float kReachMost = 36.0f;              // of anyone's own arena
 constexpr int kHelpTicks = 6 * 60;
 constexpr int kGoodLines[] = {0x4F, 0x50, 0x67, 0x68, 0x69};  // the announcer's, at a course's end
 
@@ -71,7 +75,7 @@ void Arena::want_course(const std::function<void(const Group&)>& want) const {
 Turncoats::Ground Arena::ground_of(const Placed& placed) {
     Turncoats::Ground ground{};
     Track::place(placed.spot, ground.centre);
-    const float reach = std::max(6.0f, static_cast<float>(placed.notices) * 0.6f);
+    const float reach = std::clamp(static_cast<float>(placed.notices) * 0.6f, 6.0f, kReachMost);
     ground.extent[0] = ground.extent[1] = reach;
     ground.extent[2] = 10.0f;
     ground.reach = static_cast<float>(placed.roams);
@@ -165,6 +169,7 @@ void Arena::begin_course() {
         return run_building();
     }
     if (!track_.build(*challenge_.course)) return end_course("The level has no room for all of this course: take some of it out.", false);
+    begin_orders();
     place_fighters();
     if (!enter_body()) return end_course("This game has only Ratchet to play as.", false);
     stand_at(challenge_.course->start);
@@ -173,42 +178,109 @@ void Arena::begin_course() {
 void Arena::place_fighters() {
     coming_.clear();
     for (const Placed& each : challenge_.course->placed) {
-        if (each.teleports) {
-            coming_.push_back(each);
+        const bool later = each.teleports || each.objective > 0;
+        const int again = each.times > 0 ? each.times - 1 : -1;
+        if (later) {
+            coming_.push_back({each, each.times > 0 ? each.times : -1});
             continue;
         }
         float at[3];
         Track::place(each.spot, at);
         if (make(each.group, at, each.ally, &each) < 0) continue;
         Fighter& fighter = fighters_.back();
-        if (each.ally) fighter.required = false;
+        fighter.required = each.counts();
+        if (again != 0) {
+            fighter.came = static_cast<int>(coming_.size());
+            coming_.push_back({each, again, true});
+        }
         fighter.notices = each.notices;
         fighter.roams = each.roams;
         hold(fighter);
     }
 }
 
-// Those that teleport in as the hero comes near, while there is room.
+// Whether one comes now, with the hero near enough. Those that an objective waits for come after it as well.
+bool Arena::wanted(const Coming& coming) const {
+    const int now = run_.objective + 1, with = coming.placed.objective;
+    return !coming.here && coming.left != 0 && coming.pause == 0 && (with == 0 || with == now || (with < now && coming.placed.counts()));
+}
+
+// Those that teleport in as the hero comes near, the nearest first and one after another.
 void Arena::call_in(const openrac_pose& hero) {
-    for (std::size_t i = 0; i < coming_.size() && fighters_.size() < static_cast<std::size_t>(kPlacedAtOnce);) {
-        const Placed& each = coming_[i];
-        float at[3];
-        Track::place(each.spot, at);
-        if (length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]}) > static_cast<float>(each.notices)) {
-            ++i;
-            continue;
-        }
-        if (make(each.group, at, each.ally, &each) >= 0) {
-            Fighter& fighter = fighters_.back();
-            if (each.ally) fighter.required = false;
-            fighter.roams = each.roams;
-            keep_on_floor(fighter);
-            fighter.appears = true;
-            fighter.wake_in = kComesIn;
-            bosses_.start(fighter.slot);
-        }
-        coming_.erase(coming_.begin() + static_cast<std::ptrdiff_t>(i));
+    for (std::size_t i = 0; i < coming_.size(); ++i) {
+        Coming& each = coming_[i];
+        if (each.pause > 0) --each.pause;
+        if (!each.here || std::any_of(fighters_.begin(), fighters_.end(), [i](const Fighter& f) { return f.came == static_cast<int>(i); })) continue;
+        each.here = false;
+        each.pause = kAgain;
     }
+    if (run_.gap > 0) {
+        --run_.gap;
+        return;
+    }
+    int next = -1;
+    float least = 1e9f;
+    for (std::size_t i = 0; i < coming_.size(); ++i) {
+        const Coming& each = coming_[i];
+        if (!wanted(each)) continue;
+        float at[3];
+        Track::place(each.placed.spot, at);
+        const float away = length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]});
+        if (away > static_cast<float>(each.placed.notices) || away >= least) continue;
+        least = away;
+        next = static_cast<int>(i);
+    }
+    if (next < 0 || (fighters_.size() >= static_cast<std::size_t>(kPlacedAtOnce) && !make_room(hero))) return;
+    bring_in(next, hero);
+    run_.gap = kApart;
+}
+
+void Arena::bring_in(int index, const openrac_pose& hero) {
+    Coming& each = coming_[static_cast<std::size_t>(index)];
+    float at[3];
+    Track::place(each.placed.spot, at);
+    // Not where the hero is.
+    if (float floor[3]; std::hypot(at[0] - hero.position[0], at[1] - hero.position[1]) < kInTheWay && std::fabs(at[2] - hero.position[2]) < kOver && beside(hero, index, floor)) std::copy(floor, floor + 3, at);
+    if (make(each.placed.group, at, each.placed.ally, &each.placed) < 0) {
+        each.pause = kTryAgain;
+        if (++each.failed >= kTriesMost) each.left = 0;
+        return;
+    }
+    Fighter& fighter = fighters_.back();
+    fighter.required = each.placed.counts();
+    fighter.roams = each.placed.roams;
+    fighter.came = index;
+    // What it stands on is solid only once somebody is there.
+    std::copy(at, at + 3, fighter.stood);
+    fighter.stands = true;
+    keep_on_floor(fighter);
+    fighter.appears = true;
+    fighter.wake_in = kComesIn;
+    bosses_.start(fighter.slot);
+    each.here = true;
+    if (each.left > 0) --each.left;
+}
+
+// Who came with an objective that is over and is not to be defeated goes, the furthest from the hero first.
+bool Arena::make_room(const openrac_pose& hero) {
+    const auto& memory = mod_.memory();
+    auto furthest = fighters_.end();
+    float most = 0;
+    for (auto fighter = fighters_.begin(); fighter != fighters_.end(); ++fighter) {
+        if (fighter->required || fighter->ally || fighter->came < 0) continue;
+        const int with = coming_[static_cast<std::size_t>(fighter->came)].placed.objective;
+        if (with == 0 || with > run_.objective) continue;
+        const gaddr at = moby(fighter->slot) + kPosition;
+        const float away = std::hypot(memory.read<float>(at) - hero.position[0], memory.read<float>(at + 4) - hero.position[1]);
+        if (away < most) continue;
+        most = away;
+        furthest = fighter;
+    }
+    if (furthest == fighters_.end()) return false;
+    drop_part(*furthest);
+    mod_.moby_kill(furthest->slot);
+    fighters_.erase(furthest);
+    return true;
 }
 
 void Arena::run_course() {
@@ -278,6 +350,7 @@ void Arena::run_course() {
             run_.note = "Checkpoint";
             run_.note_ticks = kNoteTicks;
         }
+    if (!course.objectives.empty()) return run_orders(hero);
     if (!at(course.finish)) return;
     if (!held()) return end_course("You won! \"" + challenge_.name + "\" complete.", true);
     run_.note = "Defeat everyone who has to be first";
@@ -397,7 +470,7 @@ void Arena::fall(bool dead) {
 
 // The arena's panel says how it went, and it fades back to its menu.
 void Arena::end_course(std::string text, bool won) {
-    if (run_.trying) return stop_trying(won ? "That was the finish." : std::move(text));
+    if (run_.trying) return stop_trying(!won ? std::move(text) : challenge_.course->objectives.empty() ? "That was the finish." : "That was the last of it.");
     const auto& memory = mod_.memory();
     const gaddr arena = course_controller();
     if (won)
@@ -438,11 +511,15 @@ void Arena::clear_course() {
 std::string Arena::course_status() const {
     if (run_.note_ticks > 0) return run_.note;
     if (run_.trying && run_.ticks < kHelpTicks) return "Trying it. " + (open_name_.empty() ? "The editor's button" : open_name_) + ": back to building";
-    if (!challenge_.rules.time_limit) return "";
-    const int left = std::max(0, challenge_.rules.time_limit - run_.ticks / 60);
-    char text[32];
-    std::snprintf(text, sizeof text, "%d:%02d", left / 60, left % 60);
-    return text;
+    std::string says;
+    if (challenge_.rules.time_limit) {
+        const int left = std::max(0, challenge_.rules.time_limit - run_.ticks / 60);
+        char text[32];
+        std::snprintf(text, sizeof text, "%d:%02d", left / 60, left % 60);
+        says = text;
+    }
+    if (run_.objective < 0) return says;
+    return says + (says.empty() ? "" : "   ") + order_status();
 }
 
 }  // namespace annihilation

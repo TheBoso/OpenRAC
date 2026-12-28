@@ -196,13 +196,67 @@ void what_is_next() {
         ++others;
     } while (others < 100 && !(builder.hand().what == first.what && builder.hand().piece.kind == first.piece.kind));
     // Every piece but an object and scenery, and the three marks.
-    CHECK(others == static_cast<int>(PieceKind::Count) - 2 + 3);
+    CHECK(others == static_cast<int>(PieceKind::Count) - 2 + 4);
     CHECK(builder.hand().spot().turn == 15.0f);
+}
+
+void the_objectives() {
+    Course course = small();
+    Builder builder;
+    builder.begin(course);
+    const auto size = builder.all().size();
+    for (int i = 0; i < 3; ++i) {
+        builder.go({{0, 10.0f * static_cast<float>(i), 0}, 0});
+        builder.put_mark(Thing::What::Objective);
+    }
+    // They end the course: no finish any more.
+    CHECK(course.objectives.size() == 3 && builder.all().size() == size + 2);
+    Thing somebody;
+    somebody.what = Thing::What::Placed;
+    somebody.placed.spot = {{4, 4, 0}, 0};
+    for (int i = 0; i <= 3; ++i) {
+        somebody.placed.objective = i;
+        course.placed.push_back(somebody.placed);
+    }
+    const auto with = [&course] {
+        std::string all;
+        for (const Placed& each : course.placed) all += std::to_string(each.objective);
+        return all;
+    };
+    // Picked up and put down, it is still the second.
+    Thing mark;
+    mark.what = Thing::What::Checkpoint;
+    builder.take(mark);
+    builder.go({{0, 10, 0}, 0});
+    CHECK(builder.act() && builder.carrying() && builder.hand().what == Thing::What::Objective);
+    builder.go({{6, 10, 0}, 0});
+    CHECK(builder.act() && !builder.carrying() && course.objectives.size() == 3 && course.objectives[1].spot.at[0] == 6);
+    CHECK(with() == "0123");
+    // Another turn, and who comes with it still does.
+    builder.choose({Thing::What::Objective, 2});
+    builder.reorder(2, 0);
+    CHECK(course.objectives[0].spot.at[1] == 20 && with() == "0231");
+    CHECK(builder.chosen()[0] == (Which{Thing::What::Objective, 0}));
+    CHECK(builder.name_of({Thing::What::Objective, 1}) == "2. Go there");
+    builder.undo();
+    CHECK(with() == "0123" && course.objectives[2].spot.at[1] == 20);
+    // Gone: who came with it comes with the next, or with the last there is.
+    CHECK(builder.remove({Thing::What::Objective, 0}) && with() == "0112");
+    CHECK(builder.remove({Thing::What::Objective, 1}) && with() == "0111");
+    CHECK(builder.remove({Thing::What::Objective, 0}) && with() == "0000");
+    CHECK(builder.all()[1] == (Which{Thing::What::Finish, 0}));
+    // Taken away while it is in hand.
+    builder.go({{0, 30, 0}, 0});
+    builder.put_mark(Thing::What::Objective);
+    CHECK(builder.act() && builder.carrying() && builder.remove() && course.objectives.empty());
+    for (int i = 0; i < kObjectivesMax + 1; ++i) builder.put_mark(Thing::What::Objective);
+    CHECK(static_cast<int>(course.objectives.size()) == kObjectivesMax);
 }
 
 }  // namespace
 
 int main() {
+    the_objectives();
     the_cursor();
     placing();
     one_on_another();

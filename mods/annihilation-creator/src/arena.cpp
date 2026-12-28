@@ -1052,7 +1052,9 @@ void Arena::count_fighters() {
                            const float across = std::hypot(memory.read<float>(at + kPosition) - middle[0],
                                                            memory.read<float>(at + kPosition + 4) - middle[1]);
                            const float up = memory.read<float>(at + kPosition + 8) - middle[2];
-                           const bool out = !(across < kLostAcross && up < kLostUp && up > -kLostDown);
+                           // One that goes far from its place has further to go.
+                           const float far = static_cast<float>(std::max(0, fighter.roams)), down = std::max(kLostDown, far / 2);
+                           const bool out = !(across < std::max(kLostAcross, far + kBeside) && up < kLostUp && up > -down);
                            fighter.outside = out ? fighter.outside + 1 : 0;
                            // One that hides from everything would hold the round for ever.
                            const bool in = fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0 && fighter.notices < 0;
@@ -1091,7 +1093,7 @@ void Arena::remove_fighters() {
 bool Arena::held() const {
     const auto required = [](const auto& each) { return each.required; };
     return std::any_of(fighters_.begin(), fighters_.end(), required) ||
-           std::any_of(coming_.begin(), coming_.end(), [](const Placed& each) { return !each.ally && each.group.required; }) ||
+           std::any_of(coming_.begin(), coming_.end(), [this](const Coming& each) { return each.placed.counts() && each.left > 0 && each.placed.objective <= run_.objective + 1; }) ||
            std::any_of(waiting_.begin(), waiting_.end(), [](const Waiting& each) { return each.group.required; }) ||
            std::any_of(machines_.begin(), machines_.end(), [](const Machine& machine) {
                return std::any_of(machine.load.begin(), machine.load.end(),

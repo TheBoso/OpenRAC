@@ -163,23 +163,24 @@ void Level::read_faces() {
     }
 }
 
+std::vector<float> Level::floors(float x, float y) {
+    read_faces();
+    std::vector<float> found;
+    for (std::size_t i = 0; i + 2 < corners_.size(); i += 3) {
+        const Vec &a = corners_[i], &b = corners_[i + 1], &c = corners_[i + 2];
+        const float whole = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+        if (std::abs(whole) < 1e-6f) continue;
+        const float u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / whole, v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / whole;
+        if (u >= 0 && v >= 0 && u + v <= 1) found.push_back(a.z + u * (b.z - a.z) + v * (c.z - a.z));
+    }
+    return found;
+}
+
 // Where its hero stands at the start, or on the floor nearest to there: in some levels something carries
 // the hero in, and there is nothing under the place.
 Vec Level::arrival() {
     constexpr float kNear = 6.0f, kLevel = 0.9f, kRoom = 3.0f, kSmall = 1.0f;  // units; kSmall is twice a face
     read_faces();
-    // How high the faces are at a place, of those that are nearly level.
-    const auto floors = [this](float x, float y) {
-        std::vector<float> found;
-        for (std::size_t i = 0; i + 2 < corners_.size(); i += 3) {
-            const Vec &a = corners_[i], &b = corners_[i + 1], &c = corners_[i + 2];
-            const float whole = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
-            if (std::abs(whole) < 1e-6f) continue;
-            const float u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / whole, v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / whole;
-            if (u >= 0 && v >= 0 && u + v <= 1) found.push_back(a.z + u * (b.z - a.z) + v * (c.z - a.z));
-        }
-        return found;
-    };
     float best = kNear;
     std::optional<float> under;
     for (const float height : floors(arrival_.x, arrival_.y))

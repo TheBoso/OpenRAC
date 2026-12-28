@@ -42,6 +42,8 @@ public:
     // All of it at once: where its hero stands at the start, blocks of its areas to draw, each in the
     // level's own measure, and every face there is to stand on.
     Vec arrival();
+    // How high its faces are at a place, of those that are nearly level.
+    std::vector<float> floors(float x, float y);
     // Its mobys, from there.
     std::vector<Resident> residents();
     std::optional<Air> air() const;

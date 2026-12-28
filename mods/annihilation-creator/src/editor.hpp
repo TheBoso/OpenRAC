@@ -11,6 +11,7 @@
 #include "challenge.hpp"
 #include "finder.hpp"
 #include "library.hpp"
+#include "missions.hpp"
 #include "scenery.hpp"
 
 namespace annihilation {
@@ -33,6 +34,8 @@ struct EditorHost {
     std::function<Challenge(int)> original;
     // The levels' buildings and the like: null where the levels cannot be read.
     Scenery* scenery = nullptr;
+    // The Rangers' missions of a planet: none where the disc cannot be read.
+    std::function<const std::vector<Mission>&(int)> missions;
 };
 
 struct Line {
@@ -141,7 +144,7 @@ public:
     void announce(std::string message) { message_ = std::move(message); }
 
 private:
-    enum class Page { Library, Challenge, Rules, Rounds, Round, Group, Pick, Text, Confirm, Build, Things, Thing };
+    enum class Page { Library, Challenge, Rules, Rounds, Round, Group, Pick, Text, Confirm, Build, Things, Thing, Missions };
 
     struct Place {
         Page page;
@@ -163,6 +166,9 @@ private:
     std::vector<Row> build_rows();
     std::vector<Row> things_rows();
     std::vector<Row> thing_rows();
+    std::vector<Row> missions_rows();
+    std::vector<Row> objective_rows();
+    void add_coming(std::vector<Row>& list);
     std::vector<Row> course_rules_rows();
     void next_place(int by);
     Row music_row();
@@ -230,6 +236,7 @@ private:
     Group object_;              // an object, as it is chosen from the list
     bool hears_ = false;
     int original_ = 0;      // of the arena's own courses, the one to copy
+    int missions_of_ = 0;   // which of the planets that have some
     std::string* text_ = nullptr;
     int text_most_ = 0;
     std::string text_name_;

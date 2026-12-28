@@ -79,6 +79,12 @@ void Track::place(const Spot& spot, float (&position)[3]) {
     for (int i = 0; i < 3; ++i) position[i] = course_origin[i] + spot.at[i];
 }
 
+Spot Track::spot_at(const float (&position)[3]) {
+    Spot spot;
+    for (int i = 0; i < 3; ++i) spot.at[i] = position[i] - course_origin[i];
+    return spot;
+}
+
 void Track::set_origin(const Vec* origin) {
     const float to[3] = {origin ? origin->x : kOrigin[0], origin ? origin->y : kOrigin[1], origin ? origin->z : kOrigin[2]};
     std::copy(to, to + 3, course_origin);
@@ -103,7 +109,8 @@ bool Track::build(const Course& course) {
         if (!make(mark_of(course.checkpoints[i], false))) return false;
         made_.back().checkpoint = static_cast<int>(i);
     }
-    return make(mark_of(course.finish, true));
+    // The way to an objective is shown over the picture (guide.cpp).
+    return !course.objectives.empty() || make(mark_of(course.finish, true));
 }
 
 std::size_t Track::free_room() const {

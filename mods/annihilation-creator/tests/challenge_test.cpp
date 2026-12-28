@@ -203,7 +203,7 @@ void refused() {
     CHECK(mentions(complaint(""), "line 1"));
     CHECK(mentions(complaint("{}"), "not an Annihilation Nation challenge"));
     CHECK(mentions(complaint("[]"), "must be an object"));
-    CHECK(mentions(complaint(R"({"format": "openrac-annihilation-challenge", "version": 3, "name": "a", "rounds": []})"), "newer"));
+    CHECK(mentions(complaint(R"({"format": "openrac-annihilation-challenge", "version": 4, "name": "a", "rounds": []})"), "newer"));
     CHECK(mentions(complaint(file("{}")), "rounds: must be a list"));
     CHECK(mentions(complaint(file("[{}]")), "rounds[0].enemies: is missing"));
     CHECK(mentions(complaint(file("[]", R"("colour": 1, )")), "colour: is not known"));
@@ -365,6 +365,26 @@ void those_who_teleport_in() {
     CHECK(one.size() == 1 && one[0].placed.teleports);
 }
 
+void what_there_is_to_do() {
+    Challenge challenge = parse_challenge(course_file(R"("pieces": [{"piece": "floor", "at": [0, 8, 0]}], "objectives": [
+        {"goal": "reach", "at": [0, 8, 0], "within": 9}, {"goal": "defeat", "at": [0, 8, 0], "order": "Clear the bridge"}, {"goal": "hold", "at": [0, 8, 0], "seconds": 45}],
+        "enemies": [{"class": "16BD", "at": [0, 8, 0], "objective": 2, "times": 3, "required": true}, {"class": "16BD", "at": [0, 8, 0], "objective": 3, "times": 0}])"));
+    const Course& course = *challenge.course;
+    CHECK(course.objectives.size() == 3 && course.objectives[0].within == 9 && course.objectives[2].seconds == 45);
+    CHECK(order_of(course.objectives[0]) == "Go there" && order_of(course.objectives[1]) == "Clear the bridge");
+    CHECK(course.placed[0].objective == 2 && course.placed[0].times == 3 && course.placed[0].counts() && !course.placed[1].counts());
+    const std::string text = format_challenge(challenge);
+    const Challenge again = parse_challenge(text);
+    CHECK(again.course->objectives == course.objectives && again.course->placed == course.placed);
+    CHECK(mentions(text, "\"version\": 3"));
+    // No finish is needed, wherever it is.
+    challenge.course->finish = challenge.course->start;
+    CHECK(problem(challenge).empty());
+    challenge.course->objectives.clear();
+    CHECK(!problem(challenge).empty());
+    CHECK(!complaint(course_file(R"("pieces": [], "objectives": [{"goal": "dance", "at": [0, 8, 0]}])")).empty());
+}
+
 void the_courses() {
     Challenge challenge = new_course_challenge();
     CHECK(challenge.course && problem(challenge).empty() && challenge.rounds.empty());
@@ -446,6 +466,7 @@ void numbers_as_written() {
 }  // namespace
 
 int main() {
+    what_there_is_to_do();
     numbers_as_written();
     the_catalogue();
     hostile_files();

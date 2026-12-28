@@ -61,7 +61,8 @@ Box box_of(const Thing& thing) {
             break;
         case Thing::What::Checkpoint: size[0] = size[1] = 2.6f; break;
         case Thing::What::Start: size[2] = 0.5f; break;
-        case Thing::What::Finish: size[0] = size[1] = 3.0f; break;
+        case Thing::What::Finish:
+        case Thing::What::Objective: size[0] = size[1] = 3.0f; break;
     }
     Box box;
     box.half = {size[0] / 2, size[1] / 2, size[2] / 2};
@@ -826,6 +827,7 @@ void Studio::draw_course() {
             canvas_.world(room.middle, there.middle, 2.0f, look::kWay);
             draw_box(there, 1.2f, look::kWay);
         }
+        if (thing.what == Thing::What::Objective && thing.objective.goal == Objective::Goal::Reach) draw_circle(at_spot(thing.objective.spot) + Vec{0, 0, 0.1f}, static_cast<float>(thing.objective.within), 1.5f, look::kRoams);
         if (thing.what == Thing::What::Placed && last) {
             // How near it notices the player, and how far it goes about.
             const Vec at = at_spot(thing.placed.spot) + Vec{0, 0, 0.1f};

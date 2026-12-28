@@ -79,6 +79,13 @@ public:
     std::optional<Result> take_result();
     const Challenge& challenge() const { return challenge_; }
 
+    // Of a course with objectives in play: where the hero has to go, or who is nearest of those to defeat.
+    struct Aim {
+        Vec at;
+        Objective::Goal goal;
+    };
+    std::optional<Aim> aim() const { return begun() && !building() ? run_.aim : std::nullopt; }
+
     // For the overlay: "Preparing 2 of 5", or "" in play but for a fight that is watched.
     std::string status() const;
 
@@ -129,10 +136,19 @@ private:
         bool pooled = false;  // one of the arena's own on its own: it does not die but waits to be used again
         Turncoats::Ground ground{};  // where it fights
         int notices = -1;   // on a course: how near the hero wakes it, -1 once it is awake,
-        int roams = -1;     // and how far from its place it goes, -1 for anywhere
+        int roams = -1;     // how far from its place it goes, -1 for anywhere,
+        int came = -1;      // and which of coming_ it is, -1 for none
         float stood[3] = {};  // where a floor was under it last
         bool stands = false;  // there was one
         int aloft = 0;        // ticks it has been well over it: one that flies
+    };
+    // On a course: one who is not there from the start, or comes more than once.
+    struct Coming {
+        Placed placed;
+        int left;             // how often it still comes, below 0 without end
+        bool here = false;
+        int pause = 0;        // ticks until it may come again
+        int failed = 0;       // how often there was no room for it
     };
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
@@ -220,6 +236,18 @@ private:
     void fall(bool dead);
     void place_fighters();
     void call_in(const openrac_pose& hero);
+    void bring_in(int index, const openrac_pose& hero);
+    bool make_room(const openrac_pose& hero);
+    bool wanted(const Coming& coming) const;
+    // ---- what there is to do on one (arena_orders.cpp)
+    void begin_orders();
+    void run_orders(const openrac_pose& hero);
+    void call_after(const openrac_pose& hero);
+    bool floor_at(const float (&position)[3], float (&floor)[3]) const;
+    bool beside(const openrac_pose& hero, int index, float (&floor)[3]) const;
+    void aim_at(const openrac_pose& hero);
+    int left_to_defeat() const;
+    std::string order_status() const;
     void leave_canyon(int state, int outcome) const;
     void end_course(std::string text, bool won);
     void hide_placers(bool hidden) const;
@@ -264,6 +292,11 @@ private:
         float dark = 0;          // of the screen, after a fall
         std::string note;        // what the line at the foot says, for a while
         int note_ticks = 0;
+        int objective = -1;      // which is on, -1 without any,
+        int on_it = 0;           // for how many ticks,
+        std::optional<Aim> aim;  // where that is
+        float away = 0;          // from the hero
+        int gap = 0;             // ticks until the next one comes in
     } run_;
     std::mt19937 random_;
     Phase phase_ = Phase::Idle;
@@ -284,7 +317,7 @@ private:
     std::vector<Waiting> waiting_;
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;
-    std::vector<Placed> coming_;      // of a course: who teleports in later
+    std::vector<Coming> coming_;      // of a course
     std::array<Machine, 6> machines_;
     // The looks, health and damage of the arena's own fighters: those the round still owes, by class; who is in the
     // fight; and the class and the health of each one changed, which it gets back.

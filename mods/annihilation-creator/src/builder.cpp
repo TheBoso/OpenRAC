@@ -36,6 +36,7 @@ std::string thing_name(const Thing& thing) {
         case Thing::What::Checkpoint: return "Checkpoint";
         case Thing::What::Start: return "Start";
         case Thing::What::Finish: return "Finish";
+        case Thing::What::Objective: return order_of(thing.objective);
     }
     return "";
 }
@@ -117,7 +118,7 @@ void Builder::next(int by) {
         one.placed = each;
         row.push_back(one);
     }
-    for (const Thing::What what : {Thing::What::Checkpoint, Thing::What::Start, Thing::What::Finish}) {
+    for (const Thing::What what : {Thing::What::Checkpoint, Thing::What::Objective, Thing::What::Start, Thing::What::Finish}) {
         Thing each;
         each.what = what;
         row.push_back(each);
@@ -147,15 +148,19 @@ Thing Builder::at(const Which& which) const {
         case Thing::What::Checkpoint: thing.mark = course_->checkpoints[index]; break;
         case Thing::What::Start: thing.mark = course_->start; break;
         case Thing::What::Finish: thing.mark = course_->finish; break;
+        case Thing::What::Objective: thing.objective = course_->objectives[index]; break;
     }
     return thing;
 }
 
 std::vector<Which> Builder::all() const {
-    std::vector<Which> list{{Thing::What::Start, 0}, {Thing::What::Finish, 0}};
+    std::vector<Which> list{{Thing::What::Start, 0}};
+    // Objectives end a course without one.
+    if (course_->objectives.empty()) list.push_back({Thing::What::Finish, 0});
     const auto add = [&list](Thing::What what, std::size_t count) {
         for (std::size_t i = 0; i < count; ++i) list.push_back({what, static_cast<int>(i)});
     };
+    add(Thing::What::Objective, course_->objectives.size());
     add(Thing::What::Checkpoint, course_->checkpoints.size());
     add(Thing::What::Placed, course_->placed.size());
     for (const bool floors : {false, true})
@@ -199,8 +204,9 @@ bool Builder::act() {
     if (would_lift(there)) {
         const Thing thing = at(there);
         keep();
-        // The start and the finish are always somewhere: they stay until they are put down.
-        take_off(there);
+        // The start and the finish are always somewhere, and an objective has its place among them: they stay until they are put down.
+        if (there.what == Thing::What::Objective) carried_ = there.index;
+        else take_off(there);
         before_ = hand_;
         hand_ = thing;
         carrying_ = true;
@@ -242,6 +248,14 @@ bool Builder::put(const Thing& thing) {
             return true;
         case Thing::What::Start: course_->start = thing.mark; return true;
         case Thing::What::Finish: course_->finish = thing.mark; return true;
+        case Thing::What::Objective:
+            if (carrying_) {
+                course_->objectives[static_cast<std::size_t>(carried_)] = thing.objective;
+                return true;
+            }
+            if (full(course_->objectives.size(), kObjectivesMax, "objectives")) return false;
+            course_->objectives.push_back(thing.objective);
+            return true;
     }
     return false;
 }
@@ -249,8 +263,8 @@ bool Builder::put(const Thing& thing) {
 void Builder::put_mark(Thing::What what) {
     Thing mark;
     mark.what = what;
-    std::copy(cursor_.at, cursor_.at + 3, mark.mark.at);
-    mark.mark.turn = hand_.spot().turn;
+    std::copy(cursor_.at, cursor_.at + 3, mark.spot().at);
+    mark.spot().turn = hand_.spot().turn;
     keep();
     if (!put(mark)) {
         undo_.pop_back();
@@ -275,8 +289,8 @@ bool Builder::remove() {
     if (carrying_) {
         // It is off the course already.
         note_ = thing_name(hand_) + " taken away";
-        const bool stays = hand_.what == Thing::What::Start || hand_.what == Thing::What::Finish;
-        if (stays) note_ = thing_name(hand_) + " left where it was";
+        if (hand_.what == Thing::What::Objective) take_off({hand_.what, carried_});
+        if (single(hand_.what)) note_ = thing_name(hand_) + " left where it was";
         hand_ = before_;
         carrying_ = false;
         ++changes_;
@@ -291,7 +305,7 @@ bool Builder::remove(const Which& which) {
         return false;
     }
     const std::string name = thing_name(at(which));
-    if (which.what == Thing::What::Start || which.what == Thing::What::Finish) {
+    if (single(which.what)) {
         note_ = "A course needs its " + std::string(which.what == Thing::What::Start ? "start" : "finish") + ": pick it up to move it.";
         return false;
     }
@@ -345,6 +359,7 @@ void Builder::take_off(const Which& which) {
     if (which.what == Thing::What::Piece) take_out(course_->pieces, which.index);
     else if (which.what == Thing::What::Placed) take_out(course_->placed, which.index);
     else if (which.what == Thing::What::Checkpoint) take_out(course_->checkpoints, which.index);
+    else if (which.what == Thing::What::Objective) move_objective(*course_, which.index, -1);
     else return;
     chosen_.erase(std::remove(chosen_.begin(), chosen_.end(), which), chosen_.end());
     for (Which& each : chosen_)
@@ -356,6 +371,7 @@ Which Builder::last(Thing::What what) const {
         case Thing::What::Piece: return {what, static_cast<int>(course_->pieces.size()) - 1};
         case Thing::What::Placed: return {what, static_cast<int>(course_->placed.size()) - 1};
         case Thing::What::Checkpoint: return {what, static_cast<int>(course_->checkpoints.size()) - 1};
+        case Thing::What::Objective: return {what, static_cast<int>(course_->objectives.size()) - 1};
         default: return {what, 0};
     }
 }
@@ -408,7 +424,7 @@ bool Builder::put_down(const std::vector<Thing>& things) {
     chosen_.clear();
     for (const Thing& thing : things) {
         // There is one start and one finish.
-        if (thing.what == Thing::What::Start || thing.what == Thing::What::Finish) continue;
+        if (single(thing.what)) continue;
         if (!put(thing)) break;
         chosen_.push_back(last(thing.what));
     }
@@ -425,8 +441,7 @@ bool Builder::remove_chosen() {
     if (chosen_.empty()) return false;
     // The start and the finish stay.
     std::vector<Which> gone = chosen_;
-    gone.erase(std::remove_if(gone.begin(), gone.end(), [](const Which& each) { return each.what == Thing::What::Start || each.what == Thing::What::Finish; }),
-               gone.end());
+    gone.erase(std::remove_if(gone.begin(), gone.end(), [](const Which& each) { return single(each.what); }), gone.end());
     if (gone.empty()) return remove(chosen_.back());
     const std::string name = gone.size() == 1 ? thing_name(at(gone[0])) : std::to_string(gone.size()) + " things";
     keep();
@@ -458,7 +473,24 @@ void Builder::set(const Which& which, const Thing& thing) {
         case Thing::What::Checkpoint: course.checkpoints[index] = thing.mark; break;
         case Thing::What::Start: course.start = thing.mark; break;
         case Thing::What::Finish: course.finish = thing.mark; break;
+        case Thing::What::Objective: course.objectives[index] = thing.objective; break;
     }
+}
+
+void Builder::reorder(int index, int to) {
+    to = std::clamp(to, 0, static_cast<int>(course_->objectives.size()) - 1);
+    if (to == index) return;
+    move_objective(change(), index, to);
+    for (Which& each : chosen_) {
+        if (each.what != Thing::What::Objective) continue;
+        if (each.index == index) each.index = to;
+        else if (index < each.index && each.index <= to) --each.index;
+        else if (to <= each.index && each.index < index) ++each.index;
+    }
+}
+
+std::string Builder::name_of(const Which& which) const {
+    return (which.what == Thing::What::Objective ? std::to_string(which.index + 1) + ". " : "") + thing_name(at(which));
 }
 
 std::string Builder::take_note() { return std::exchange(note_, ""); }

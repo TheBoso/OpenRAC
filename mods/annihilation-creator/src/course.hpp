@@ -14,8 +14,13 @@ inline constexpr int kPlacedMax = 100;       // enemies and allies,
 inline constexpr int kPlacedAtOnce = 30;     // and as many as are there at once: the others have to teleport in
 inline constexpr int kCheckpointsMax = 10;
 inline constexpr int kLivesMax = 99;
-inline constexpr int kNoticesMax = 60;       // units
-inline constexpr int kRoamsMax = 30;
+inline constexpr int kObjectivesMax = 20;
+inline constexpr int kTimesMax = 99;         // one that comes again
+inline constexpr int kWithinLeast = 2, kWithinMost = 40;  // units
+inline constexpr int kHoldMost = 600;        // seconds
+inline constexpr int kOrderMax = 60;         // letters of what the player is told to do
+inline constexpr int kNoticesMax = 100;      // units
+inline constexpr int kRoamsMax = 60;
 inline constexpr float kSceneryLeast = 0.1f, kSceneryMost = 5.0f;  // times its own size
 inline constexpr float kMotionMax = 60.0f;   // units, and seconds
 // How far a course goes from where it starts: the canyon's walls, its lava and its roof.
@@ -99,9 +104,35 @@ struct Placed {
     int notices = 25;     // units from the hero at which it wakes
     int roams = 6;        // units from its place that it goes, 0 for one that stays there
     bool teleports = false;  // it is not there until then, and comes out of a light
+    int objective = 0;    // it is not there before this one of the course's, from 1 on; 0 for one that is there from the start
+    int times = 1;        // how often it comes, each time once the one before is gone; 0 for as long as its objective lasts
 
-    bool operator==(const Placed& o) const { return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams && teleports == o.teleports; }
+    bool operator==(const Placed& o) const {
+        return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams && teleports == o.teleports && objective == o.objective &&
+               times == o.times;
+    }
+    // Whether an objective waits for its end: not when there is none.
+    bool counts() const { return !ally && group.required && times > 0; }
 };
+
+// What the hero has to do on a course, one after another, as in the Rangers' missions. With any, the course is
+// won after the last, and has no finish of its own.
+struct Objective {
+    enum class Goal {
+        Reach,   // go there
+        Defeat,  // everyone who came with it or before, and has to be defeated
+        Hold,    // stay alive for so long
+    };
+    Goal goal = Goal::Reach;
+    Spot spot;            // where it is: a light shows the way
+    int within = 5;       // units from there that are near enough
+    int seconds = 30;     // to hold out
+    std::string order;    // what the player reads, "" for what the goal is called
+
+    bool operator==(const Objective& o) const { return goal == o.goal && spot == o.spot && within == o.within && seconds == o.seconds && order == o.order; }
+};
+const char* goal_name(Objective::Goal goal);
+std::string order_of(const Objective& objective);
 
 struct Course {
     int planet = 0;       // the level it is on, 0 for the arena's own canyon
@@ -111,10 +142,15 @@ struct Course {
     int lives = 0;        // how often the hero may fall before it is over, 0 for as often as it takes
     std::vector<Piece> pieces;
     std::vector<Placed> placed;
+    std::vector<Objective> objectives;
 };
 
 // A few floors to begin with.
 Course new_course();
+
+// The objective at `index`, from 0, is somewhere else in their order, or gone with to = -1; who comes with
+// one still does.
+void move_objective(Course& course, int index, int to);
 
 // The nearest of 0 to 359 degrees.
 float turned(float degrees);

@@ -12,22 +12,25 @@ namespace annihilation {
 
 // Any of what a course has. Its place and turn are its own.
 struct Thing {
-    enum class What { Piece, Placed, Checkpoint, Start, Finish };
+    enum class What { Piece, Placed, Checkpoint, Start, Finish, Objective };
     What what = What::Piece;
     Piece piece;
     Placed placed;
-    Spot mark;              // of the last three
-    Spot& spot() { return what == What::Piece ? piece.spot : what == What::Placed ? placed.spot : mark; }
+    annihilation::Objective objective;
+    Spot mark;              // of the other three
+    Spot& spot() { return what == What::Piece ? piece.spot : what == What::Placed ? placed.spot : what == What::Objective ? objective.spot : mark; }
     const Spot& spot() const { return const_cast<Thing*>(this)->spot(); }
     // Whether it is something to stand on.
     bool floor() const;
     // How low it may be.
     float lowest(const Bounds& bounds) const { return what == What::Piece && piece.kind == PieceKind::Scenery ? bounds.lowest : bounds.least[2]; }
     bool operator==(const Thing& o) const {
-        return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : mark == o.mark);
+        return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : what == What::Objective ? objective == o.objective : mark == o.mark);
     }
 };
 std::string thing_name(const Thing& thing);
+// Whether there is always one, and only one.
+inline bool single(Thing::What what) { return what == Thing::What::Start || what == Thing::What::Finish; }
 
 // Which of the course's things: the index is of its list, and 0 for the start and the finish.
 struct Which {
@@ -86,6 +89,10 @@ public:
     // The cursor goes along with what it is at.
     void set(const Which& which, const Thing& thing);
     void put_mark(Thing::What what);
+    // The objective at `index` is done at another place in their order.
+    void reorder(int index, int to);
+    // What a list of them says: an objective with its number.
+    std::string name_of(const Which& which) const;
 
     // ---- by what is chosen, as the mouse has it (studio.hpp): the last of it is the one the rest goes by
     const std::vector<Which>& chosen() const { return chosen_; }
@@ -131,6 +138,7 @@ private:
     Thing hand_;
     Thing before_;          // in hand before something was picked up
     bool carrying_ = false;
+    int carried_ = 0;       // where in their order an objective in hand is
     std::vector<Placed> known_;     // whom was chosen, an enemy and an ally
     std::vector<Which> chosen_;
     std::vector<State> undo_, redo_;

@@ -383,6 +383,7 @@ std::vector<Editor::Row> Editor::rows() {
         case Page::Build: return build_rows();
         case Page::Things: return things_rows();
         case Page::Thing: return thing_rows();
+        case Page::Missions: return missions_rows();
     }
     return {};
 }
@@ -411,6 +412,9 @@ std::vector<Editor::Row> Editor::library_rows() {
                         },
                         {}, {}});
     }
+    list.push_back({"Ranger missions", "", host_.missions != nullptr,
+                    host_.missions ? "The missions the game has with the Rangers, on their own planets: to play here, and to change." : "The player's disc is not to be read here.",
+                    [this] { go(Page::Missions); }, {}, {}, {}});
     list.push_back({"Import from the clipboard", "", true,
                     "Paste a challenge someone sent you as text. A file goes in the challenges folder.",
                     [this] {
@@ -477,7 +481,7 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                         },
                         {}, {}, {}});
         const Course& course = *challenge_.course;
-        list.push_back({"What is on it", plural(static_cast<int>(course.pieces.size() + course.placed.size() + course.checkpoints.size() + 2), "thing"), true,
+        list.push_back({"What is on it", plural(static_cast<int>(course.pieces.size() + course.placed.size() + course.checkpoints.size() + (course.objectives.empty() ? 2 : 1 + course.objectives.size())), "thing"), true,
                         "All of it, as a list.", [this] { go(Page::Things); }, {}, {}, {}});
     } else {
         list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "What comes in, round by round.",
@@ -907,7 +911,8 @@ std::string Editor::title() {
         case Page::Round: return "Round " + std::to_string(round_ + 1);
         case Page::Build: return "Building";
         case Page::Things: return "What is on it";
-        case Page::Thing: return thing_name(thing_);
+        case Page::Thing: return which_ ? builder_.name_of(which_) : thing_name(thing_);
+        case Page::Missions: return "Ranger missions";
         case Page::Group: return "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");
         case Page::Pick: return on_thing_ && thing_.what == Thing::What::Piece ? "Choose an object" : ally_ ? "Choose an ally" : "Choose an enemy";
         case Page::Text: return text_name_;

@@ -19,6 +19,7 @@ public:
 
     // Where a spot is in the level, and the way it faces there, in radians.
     static void place(const Spot& spot, float (&position)[3]);
+    static Spot spot_at(const float (&position)[3]);
     // Where that is, of a planet that is there instead of the canyon; the canyon's own again without one.
     static void set_origin(const Vec* origin);
     static float yaw(const Spot& spot);

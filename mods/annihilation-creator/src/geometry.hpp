@@ -30,6 +30,7 @@ struct Ray {
 
 // Where the player looks from, and what of the world is on the picture of `width` by kScreenHigh.
 inline constexpr float kScreenHigh = 720.0f;
+inline constexpr float kOverlayWide = 512.0f, kOverlayHigh = 448.0f;  // OpenRAC's own measure of it
 struct Eye {
     Vec at;
     float yaw = 0, pitch = 0;        // radians

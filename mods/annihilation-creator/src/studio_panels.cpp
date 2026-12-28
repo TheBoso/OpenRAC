@@ -32,14 +32,14 @@ constexpr float kLarge = 20, kSmallest = 6;
 // What there is to put down, in the order of the kinds and with the marks after them.
 constexpr PieceKind kKinds[] = {PieceKind::Floor, PieceKind::Round, PieceKind::Falling, PieceKind::Fire, PieceKind::Block, PieceKind::Wall, PieceKind::Gate,
                                 PieceKind::WoodenCrate, PieceKind::AmmoCrate, PieceKind::NanotechCrate, PieceKind::MetalCrate, PieceKind::ExplosiveCrate};
-constexpr int kKindCount = static_cast<int>(std::size(kKinds)), kTileCount = kKindCount + 3;
+constexpr int kKindCount = static_cast<int>(std::size(kKinds)), kTileCount = kKindCount + 4;
 
 Thing tile_thing(int tile) {
     Thing thing;
     if (tile < kKindCount) {
         thing.piece.kind = kKinds[tile];
     } else {
-        constexpr Thing::What marks[] = {Thing::What::Checkpoint, Thing::What::Start, Thing::What::Finish};
+        constexpr Thing::What marks[] = {Thing::What::Checkpoint, Thing::What::Start, Thing::What::Finish, Thing::What::Objective};
         thing.what = marks[tile - kKindCount];
     }
     return thing;
@@ -49,7 +49,8 @@ const char* tile_note(const Thing& thing) {
     switch (thing.what) {
         case Thing::What::Checkpoint: return "Where the player goes on after a fall.";
         case Thing::What::Start: return "Where the player begins. There is one: it goes where you put it.";
-        case Thing::What::Finish: return "Where the course ends. There is one: it goes where you put it.";
+        case Thing::What::Finish: return "Where the course ends. There is one: it goes where you put it. A course with objectives ends with the last of them.";
+        case Thing::What::Objective: return "Something to do there: reach it, defeat everyone, or hold out. They are done one after another, and enemies can come with each.";
         default: return piece_info(thing.piece.kind).note;
     }
 }
@@ -232,6 +233,7 @@ void Studio::draw_icon(const Thing& thing, float x, float y, float size) {
         case Thing::What::Start: return flag(0x7CE38BFF);
         case Thing::What::Finish: return flag(kStrongOver);
         case Thing::What::Checkpoint: return flag(0x4FE0D0FF);
+        case Thing::What::Objective: return flag(0xF0503CFF);
         case Thing::What::Piece: break;
     }
     switch (thing.piece.kind) {
@@ -347,7 +349,7 @@ void Studio::draw_list() {
         Which which;  // none for the part's own line
     };
     std::vector<Line> lines;
-    const char* names[] = {"Start and finish", "Enemies and allies", "Props", "Scenery", "Floors"};
+    const char* names[] = {"Start, finish and objectives", "Enemies and allies", "Props", "Scenery", "Floors"};
     int counts[5] = {};
     for (int part = 0; part < 5; ++part) {
         lines.push_back({part, {}});
@@ -393,7 +395,7 @@ void Studio::draw_list() {
         const float place_w = width_of(place, 11);
         canvas_.text(x + wide - place_w - 4, at + 5, 11, kOff, place);
         canvas_.text(x + 30, at + 3, kSmall, chosen ? kBright : thing.what == Thing::What::Placed && thing.placed.ally ? kFriend : kText,
-                     fit(thing_name(thing), kSmall, wide - 40 - place_w));
+                     fit(builder().name_of(line.which), kSmall, wide - 40 - place_w));
         if (here) tip_ = "Click: select. Shift+click: add to what is selected. F: look at it.";
         if (!click(x + 2, at, wide, kLineHigh)) continue;
         choose(line.which, ctrl() || shift());
@@ -904,7 +906,7 @@ void Studio::draw_things() {
             canvas_.frame(tx, ty, kTileWide, kTileHigh, now ? kStrongOver : kEdge);
             if (now) canvas_.frame(tx + 1, ty + 1, kTileWide - 2, kTileHigh - 2, kStrongOver);
             draw_icon(thing, tx + kTileWide / 2 - 16, ty + 4, 32);
-            const std::string name = fit(thing_name(thing), 11.5f, kTileWide - 4);
+            const std::string name = fit(thing.what == Thing::What::Objective ? "Objective" : thing_name(thing), 11.5f, kTileWide - 4);
             canvas_.text(tx + (kTileWide - width_of(name, 11.5f)) / 2, ty + kTileHigh - 17, 11.5f, kText, name);
             if (i < 9) canvas_.text(tx + 5, ty + 4, 11, kOff, std::to_string(i + 1));
             if (on) tip_ = std::string(tile_note(thing)) + " Click, then click in the world; or drag it there.";

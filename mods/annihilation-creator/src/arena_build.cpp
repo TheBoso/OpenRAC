@@ -41,7 +41,7 @@ Piece shape_of(const Thing& thing) {
             button.level = kArenaLevel;
             return button;
         }
-        default: return mark_of(thing.mark, thing.what == Thing::What::Finish);
+        default: return mark_of(thing.spot(), thing.what != Thing::What::Checkpoint);
     }
 }
 
@@ -200,6 +200,7 @@ void Arena::go_and_try() {
     workshop_.end();
     track_.remove();
     if (!track_.build(*challenge_.course)) return stop_trying("The level has no room for all of this course: take some of it out.");
+    begin_orders();
     place_fighters();
     blows_.spare_hero(false);
     if (!enter_body()) return stop_trying("This game has only Ratchet to play as.");

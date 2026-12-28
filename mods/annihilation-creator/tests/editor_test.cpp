@@ -393,8 +393,6 @@ void any_buttons() {
     for (const Challenge& challenge : desk.played) CHECK(problem(challenge).empty());
 }
 
-}  // namespace
-
 // The pages of a course, with the canyon's side of building it played by the test.
 void a_course_from_nothing() {
     Desk desk("course");
@@ -467,7 +465,89 @@ void a_course_from_nothing() {
     CHECK(saved);
 }
 
+// What is to be done on a course, and who comes with it.
+void the_objectives() {
+    Desk desk("objectives");
+    Editor& editor = desk.editor;
+    CHECK(desk.choose("New course") && desk.choose("Build"));
+    Builder& builder = editor.builder();
+    const Course& course = *editor.challenge().course;
+    builder.go({{0, 8, 0}, 0});
+    editor.open();
+    CHECK(desk.choose("An objective here"));
+    CHECK(editor.view().title == "1. Go there" && course.objectives.size() == 1);
+    CHECK(desk.find("Within"));
+    editor.press(Key::Right);
+    CHECK(course.objectives[0].within == 6);
+    CHECK(desk.find("To do"));
+    editor.press(Key::Right);
+    editor.press(Key::Right);
+    CHECK(course.objectives[0].goal == Objective::Goal::Hold && desk.find("For"));
+    editor.press(Key::Right);
+    CHECK(course.objectives[0].seconds == 35);
+    CHECK(desk.choose("Says") && editor.typing());
+    for (char c : std::string("Stay")) editor.type(c);
+    editor.press(Key::Back);
+    CHECK(course.objectives[0].order == "Stay");
+    while (editor.is_open()) editor.press(Key::Back);
+
+    builder.go({{0, 14, 0}, 0});
+    editor.open();
+    CHECK(!desk.find("The finish here"));
+    CHECK(desk.choose("An objective here") && desk.find("Its turn"));
+    editor.press(Key::Left);
+    CHECK(course.objectives[1].order == "Stay" && editor.view().title == "1. Go there");
+    while (editor.is_open()) editor.press(Key::Back);
+
+    builder.go({{8, 8, 0}, 0});
+    Placed placed;
+    placed.spot = {{8, 8, 0}, 0};
+    builder.change().placed.push_back(placed);
+    editor.open();
+    CHECK(desk.choose("Change what is here") && desk.find("Comes with"));
+    CHECK(desk.line().value == "The start");
+    editor.press(Key::Left);
+    CHECK(desk.line().value == "2. Stay" && course.placed[0].objective == 2);
+    CHECK(!desk.find("Teleports in") && desk.find("Comes"));
+    editor.press(Key::Left);
+    CHECK(course.placed[0].times == 0 && desk.line().value == "As long as that lasts");
+}
+
+// Those of the game, one planet after another.
+void the_missions() {
+    Library library(fs::temp_directory_path() / "annihilation-creator-test" / "missions");
+    std::vector<Mission> some(1);
+    some[0].name = "The Bridge";
+    some[0].flown = true;
+    some[0].course.objectives.resize(2);
+    const std::vector<Mission> none;
+    EditorHost host;
+    host.missions = [&](int planet) -> const std::vector<Mission>& { return planet == Missions::planets()[1] ? some : none; };
+    Editor editor(library, host);
+    editor.open();
+    const auto find = [&editor](const std::string& label) {
+        for (std::size_t i = 0; i < editor.view().lines.size(); ++i) {
+            const View view = editor.view();
+            if (view.lines[static_cast<std::size_t>(view.cursor)].label == label) return true;
+            editor.press(Key::Down);
+        }
+        return false;
+    };
+    CHECK(find("Ranger missions"));
+    editor.press(Key::Choose);
+    CHECK(find("None can be read") && find("From"));
+    editor.press(Key::Right);
+    CHECK(find("The Bridge"));
+    CHECK(editor.view().note.find("ship") != std::string::npos);
+    editor.press(Key::Choose);
+    CHECK(editor.view().title == "The Bridge" && editor.challenge().course && editor.challenge().course->objectives.size() == 2);
+}
+
+}  // namespace
+
 int main() {
+    the_objectives();
+    the_missions();
     a_challenge_from_nothing();
     a_course_from_nothing();
     what_the_arena_has_room_for();

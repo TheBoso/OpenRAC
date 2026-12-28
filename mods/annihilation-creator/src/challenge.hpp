@@ -15,8 +15,9 @@
 
 namespace annihilation {
 
-// A challenge without a course is written as version 1, which is all that the mod up to 0.5 reads.
-inline constexpr int kFormatVersion = 2;
+// A challenge is written as the first version that can say it: 1 for rounds, 2 for a course, which the mod
+// reads since 0.6, and 3 for one with objectives.
+inline constexpr int kFormatVersion = 3;
 inline constexpr const char* kFormatName = "openrac-annihilation-challenge";
 
 inline constexpr int kRoundsMax = 100;      // as many as the game's own longest challenge

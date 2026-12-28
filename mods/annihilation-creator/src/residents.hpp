@@ -5,9 +5,17 @@
 #include <vector>
 
 #include "builder.hpp"
+#include "catalogue.hpp"
 #include "scenery.hpp"
 
 namespace annihilation {
+
+// The enemy a class is, or is another look of; null for none.
+struct Who {
+    const Enemy* enemy = nullptr;
+    int look = 0;
+};
+Who who_is(int oclass);
 
 enum class ResidentSort { Enemy, Crate, Object, None };
 ResidentSort resident_sort(const Resident& resident, int planet);

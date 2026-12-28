@@ -15,7 +15,6 @@
 namespace annihilation {
 namespace {
 
-constexpr float kOverlayWide = 512.0f, kOverlayHigh = 448.0f;
 constexpr int kCell = 56, kAcross = 16, kDown = 12;  // of the picture of letters, a cell for each
 constexpr int kLetterSize = 40, kLeft = 6;           // the size they are drawn at there, and from where in their cell
 constexpr float kLongest = 3.0f;                     // units, of a line on the course that is drawn as one
@@ -208,6 +207,7 @@ void Painter::text(const openrac_overlay* overlay, const Canvas::Mark& mark) con
 
 void Painter::paint(const openrac_overlay* overlay, const Canvas& canvas, const float (&origin)[3]) {
     if (!works() || !openrac::overlay_has_images(overlay)) return;
+    if (overlay->aspect > 0) width_ = kScreenHigh * overlay->aspect;
     for (const Canvas::Mark& mark : canvas.marks()) {
         const float(&at)[8] = mark.xy;
         switch (mark.what) {

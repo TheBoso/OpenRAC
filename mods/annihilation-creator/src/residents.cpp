@@ -18,18 +18,6 @@ const PieceKind* crate_of(int oclass) {
     return at == std::end(kCrates) ? nullptr : at;
 }
 
-// The enemy a class is, or is another look of.
-struct Who {
-    const Enemy* enemy = nullptr;
-    int look = 0;
-};
-Who who(int oclass) {
-    if (const Enemy* enemy = find_enemy(oclass)) return {enemy, 0};
-    for (const Enemy& each : enemies())
-        if (find_look(each.oclass, oclass)) return {&each, oclass};
-    return {};
-}
-
 float apart(const Vec& a, const float (&b)[3]) { return length(a - Vec{b[0], b[1], b[2]}); }
 
 Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
@@ -40,7 +28,7 @@ Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
     spot.at[2] = resident.at.z;
     spot.turn = resident.turn;
     if (sort == ResidentSort::Enemy) {
-        const Who is = who(resident.oclass);
+        const Who is = who_is(resident.oclass);
         made.what = Thing::What::Placed;
         made.placed.group.oclass = is.enemy->oclass;
         made.placed.group.level = has_class(is.enemy->oclass, planet) ? planet : is.enemy->level;
@@ -64,9 +52,16 @@ Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
 
 }  // namespace
 
+Who who_is(int oclass) {
+    if (const Enemy* enemy = find_enemy(oclass)) return {enemy, 0};
+    for (const Enemy& each : enemies())
+        if (find_look(each.oclass, oclass)) return {&each, oclass};
+    return {};
+}
+
 ResidentSort resident_sort(const Resident& resident, int planet) {
     if (crate_of(resident.oclass)) return ResidentSort::Crate;
-    if (const Who is = who(resident.oclass); is.enemy) return is.enemy->boss ? ResidentSort::None : ResidentSort::Enemy;
+    if (const Who is = who_is(resident.oclass); is.enemy) return is.enemy->boss ? ResidentSort::None : ResidentSort::Enemy;
     if (is_story(resident.oclass) || !has_class(resident.oclass, planet) || resident.scale < kObjectLeast || resident.scale > kObjectMost) return ResidentSort::None;
     const std::string kind = class_kind(resident.oclass);
     return kind == "Scenery" || kind == "Machine" || kind == "Vehicle" || kind == "Character" ? ResidentSort::Object : ResidentSort::None;

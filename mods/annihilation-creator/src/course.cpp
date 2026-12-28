@@ -54,6 +54,30 @@ Piece mark_of(const Spot& spot, bool finish) {
     return mark;
 }
 
+const char* goal_name(Objective::Goal goal) {
+    constexpr const char* names[] = {"Go there", "Defeat them all", "Hold out"};
+    return names[static_cast<std::size_t>(goal)];
+}
+
+std::string order_of(const Objective& objective) { return objective.order.empty() ? goal_name(objective.goal) : objective.order; }
+
+void move_objective(Course& course, int index, int to) {
+    auto& list = course.objectives;
+    const Objective moved = list[static_cast<std::size_t>(index)];
+    list.erase(list.begin() + index);
+    if (to >= 0) list.insert(list.begin() + to, moved);
+    for (Placed& each : course.placed) {
+        if (each.objective == 0) continue;
+        int now = each.objective - 1;
+        if (now == index) now = to >= 0 ? to : std::min(index, static_cast<int>(list.size()) - 1);
+        else {
+            if (now > index) --now;
+            if (to >= 0 && now >= to) ++now;
+        }
+        each.objective = now + 1;
+    }
+}
+
 const Bounds& bounds_of(int planet) {
     static const Bounds canyon{{-105.0f, -70.0f, -4.0f}, {80.0f, 260.0f, 80.0f}, -150.0f}, another{{-1500.0f, -1500.0f, -600.0f}, {1500.0f, 1500.0f, 600.0f}, -800.0f};
     return planet == 0 ? canyon : another;
@@ -87,6 +111,7 @@ void move_to(Course& course, int planet) {
     for (Spot& each : course.checkpoints) keep(each);
     for (Piece& each : course.pieces) keep(each.spot, each.kind == PieceKind::Scenery ? bounds.lowest : -1e9f);
     for (Placed& each : course.placed) keep(each.spot);
+    for (Objective& each : course.objectives) keep(each.spot);
 }
 
 const std::vector<int>& course_planets() {
@@ -112,10 +137,11 @@ std::string course_problem(const Course& course) {
     const auto runs = [](const Piece& piece) {
         return piece.kind == PieceKind::MetalCrate || piece.kind == PieceKind::ExplosiveCrate || (piece.kind == PieceKind::Object && piece.runs);
     };
-    const auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports; });
+    const auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports && placed.objective == 0; });
     if (waiting > kPlacedAtOnce) return "At most " + std::to_string(kPlacedAtOnce) + " enemies and allies can wait on it: have the others teleport in.";
     const auto running = std::count_if(course.pieces.begin(), course.pieces.end(), runs) + 2 * std::min<std::ptrdiff_t>(kPlacedAtOnce, static_cast<std::ptrdiff_t>(course.placed.size()));
     if (running > kRunningMost) return "There are too many metal and explosive crates, objects that run and enemies: take some out.";
+    if (!course.objectives.empty()) return "";
     if (std::hypot(course.finish.at[0] - course.start.at[0], course.finish.at[1] - course.start.at[1]) < kFinishApart &&
         std::fabs(course.finish.at[2] - course.start.at[2]) < kFinishApart)
         return "The finish is where the course starts.";

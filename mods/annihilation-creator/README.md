@@ -18,6 +18,8 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 - **Other planets**: a course can be on any of them, whole, with the enemies, crates and machines that
   stand there; or take single things from one. Any building, rock or plant of any level, and whole areas, ground and all,
   is there to stand on and to build a level out of.
+- **Ranger missions**: 24 of the game's own missions with the Rangers, on their planets, to play again and to
+  change; and **objectives** to make missions of your own: go there, defeat them all, hold out.
 - **Music** of any level, for rounds and courses.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
@@ -154,9 +156,40 @@ What a thing can have is the same with either:
   how far it **goes about** from its place. **On your side** makes a friend of an enemy, and the other way.
 - With **Teleports in** it is not there until you are that near: it comes out of a blue light, as allies do in
   the arena. Nobody of those does anything before, so a course can have 100 of them, and 30 who wait in sight.
+- It can come more than **once**, each time a little after the one before is gone, or without end.
 - An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
 
 A course has checkpoints, and lives if you want them. It is saved as you leave.
+
+### Objectives
+
+Put an **Objective** on the course and it is a mission: it has no finish any more, and is won with the last
+objective. They are done one after another, and an objective's page can move it earlier or later.
+
+| To do | |
+|---|---|
+| Go there | come near enough to it |
+| Defeat them all | everyone who came with it or before, and must be defeated |
+| Hold out | stay alive for so long |
+
+What it **says** is what the player reads at the foot of the picture, with how many are left, how long or how
+far. A mark over the picture shows the way: to the place, or to the nearest enemy.
+
+An enemy or an ally can **come with** an objective. It is not there before, and then teleports in once the
+player is as near as it notices (up to 100). One without end stops coming when its objective is over. Allies who
+came with one do not stay behind: when you are far ahead, they teleport after you. After a fall you go on from
+where you finished the last objective.
+
+### Ranger missions
+
+**Ranger missions** in the editor's list has those of Veldin, Marcadia, Rilgar, Aridia, Kerwan and Tyhrranosis,
+read from your own disc: who came, where, how many and when, what had to be done, and the Rangers with you.
+Choose one to play it, or build on it as on any other course. What the game has only there is left out:
+
+- Whoever comes by dropship on the planet teleports in where it let them down.
+- Turrets to repair, crank or fire are not there. Such a part is to hold out, or to defeat who is there.
+- Five are flown in the Hovership in the game. Here they are on foot, and the editor says which.
+- What the characters say, and the scenes between.
 
 ### On another planet
 
@@ -167,7 +200,7 @@ What is on the course already keeps its places round the start, and undo brings 
 Nobody lives there yet. With nothing selected, the panel on the right brings in what the planet has near the
 middle of the picture: **its enemies** (10 at a time), **its crates** and **its objects** (40 at a time). They
 stand where they do on the planet, and are yours to change, move or remove. The enemies fight as they do
-anywhere; the planet's own story, doors that open and missions do not come along. Objects stand still.
+anywhere; the planet's own story and doors that open do not come along (its missions can: see below). Objects stand still.
 
 A few planets are bare at the start (Holostar with Clank is mostly machines: bring its objects), and what kills
 there kills here, such as the freezing pools of the Thran asteroids.
@@ -215,7 +248,7 @@ there, and it is in the list.
 }
 ```
 
-A course has `"version": 2` and a `course` in place of the `rounds`. Places are right, ahead and up from the
+A course has `"version": 2`, or 3 with objectives, and a `course` in place of the `rounds`. Places are right, ahead and up from the
 middle of the pad where it starts, in the game's units (a floor is 4 wide); `turn` is in degrees to the left.
 
 ```json
@@ -277,11 +310,16 @@ And in a course:
 | `holds` | seconds, of a falling floor | 1 |
 | `burns`, `rests`, `late` | seconds, of a fire floor; `late` is how long before it first burns | 1; 1.5; 0 |
 | `class`, `level`, `scale`, `runs` | of an object; `runs` lets it do what it does | `runs` false |
-| `notices`, `roams` | of an enemy or ally: 0 to 60, and 0 to 30 units | 25; 6 |
+| `notices`, `roams` | of an enemy or ally: 0 to 100, and 0 to 60 units | 25; 6 |
 | `teleports` | of an enemy or ally: it comes once you are that near | false |
+| `objective` | of an enemy or ally: which objective it comes with, from 1 on; 0 for the start | 0 |
+| `times` | of an enemy or ally: how often it comes, 0 to 99, 0 without end | 1 |
+| `objectives` | a list, each with `goal` (`"reach"`, `"defeat"`, `"hold"`) and `at` | none |
+| `order` | of an objective: what the player reads, up to 60 letters | what the goal is called |
+| `within`, `seconds` | how near to reach it, 2 to 40 units; how long to hold out, up to 600 | 5; 30 |
 
-At most 200 pieces (a round floor counts as two), 100 enemies and allies of whom 30 do not teleport in, and
-10 checkpoints.
+At most 200 pieces (a round floor counts as two), 100 enemies and allies of whom 30 are there from the start,
+10 checkpoints and 20 objectives. An enemy of a course is only waited for with `"required": true`.
 
 At most 100 rounds, 10 kinds of enemy and 4 of ally in a round. A name the mod does not know is an
 error that says where it is.

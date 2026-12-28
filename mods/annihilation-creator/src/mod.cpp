@@ -12,6 +12,7 @@
 #include "catalogue.hpp"
 #include "clipboard.hpp"
 #include "editor.hpp"
+#include "guide.hpp"
 #include "jukebox.hpp"
 #include "library.hpp"
 #include "menu.hpp"
@@ -43,6 +44,7 @@ const PadKey kPadKeys[] = {
 };
 constexpr int kRepeatAfter = 20, kRepeatEach = 4;  // reports
 constexpr int kNoticeTicks = 5 * 60;
+constexpr std::uint32_t kWayThere = 0x7CE38BFF, kWayFoe = 0xF0503CFF, kWayHold = 0xFFB53AFF;  // the colours of the way
 constexpr int kPadAfter = 10;   // ticks without the keyboard and mouse, for a button to be the pad's
 constexpr int kClicked = 4;
 constexpr int kPauses = 4, kPlainPlay = 30;
@@ -56,6 +58,7 @@ struct State {
     openrac::Mod* mod = nullptr;
     std::unique_ptr<annihilation::Library> library;
     std::unique_ptr<annihilation::Scenery> scenery;
+    std::unique_ptr<annihilation::Missions> missions;
     std::unique_ptr<annihilation::Editor> editor;
     std::unique_ptr<annihilation::Arena> arena;
     std::unique_ptr<annihilation::Menu> menu;
@@ -364,8 +367,21 @@ void point_at_page() {
     else if (under.line >= 0) state.editor->click(input.held(kKeyLeftShift) || input.held(kKeyRightShift));
 }
 
+// The way to what there is to do, while the challenge is played.
+void draw_way(const openrac_overlay* overlay) {
+    const auto aim = state.arena->aim();
+    openrac_camera camera{};
+    if (!aim || state.editor->is_open() || state.mod->play_status().phase != OPENRAC_PLAY_PLAYING || !state.mod->camera_view(camera)) return;
+    using Goal = annihilation::Objective::Goal;
+    const float width = overlay->aspect > 0 ? annihilation::kScreenHigh * overlay->aspect : state.painter->width(), none[3] = {};
+    annihilation::Canvas canvas;
+    annihilation::draw_guide(canvas, overlay, camera, aim->at, width, aim->goal == Goal::Reach ? kWayThere : aim->goal == Goal::Defeat ? kWayFoe : kWayHold);
+    state.painter->paint(overlay, canvas, none);
+}
+
 void draw_panels(void*, const openrac_overlay* overlay) {
-    if (!state.panels || !at_course()) return;
+    if (!at_course()) return draw_way(overlay);
+    if (!state.panels) return;
     float origin[3];
     annihilation::Track::place({}, origin);
     state.painter->look(overlay, state.arena->workshop().eye(), origin);
@@ -448,6 +464,21 @@ void frame() {
     state.screen->show(open ? &view : nullptr, message);
 }
 
+const std::vector<annihilation::Mission>& missions_of(int planet) {
+    static const std::vector<annihilation::Mission> none;
+    const auto level = state.scenery->whole(planet);
+    return level ? state.missions->of(planet, *level) : none;
+}
+
+// They are on the disc the game runs from.
+void find_missions() {
+    std::string folder;
+    if (!state.scenery->any() || !state.mod->has_game_data() || state.mod->game_data_dir("rac3", folder) <= 0) return;
+    const auto disc = std::filesystem::u8path(folder) / "iso_data" / "rac3" / "disc.iso";
+    std::error_code missing;
+    if (std::filesystem::exists(disc, missing)) state.missions = std::make_unique<annihilation::Missions>(disc);
+}
+
 std::uint32_t button_named(const std::string& name) {
     if (name == "l3") return OPENRAC_PAD_L3;
     if (name == "r3") return OPENRAC_PAD_R3;
@@ -467,6 +498,7 @@ void load(openrac::Mod& mod) {
     state.prompt = mod.setting<bool>("prompt");
     state.library = std::make_unique<annihilation::Library>(std::filesystem::u8path(mod.data_dir()) / "challenges");
     state.scenery = std::make_unique<annihilation::Scenery>(std::filesystem::u8path(mod.levels_folder()), std::filesystem::u8path(mod.data_dir()));
+    find_missions();
     state.arena = std::make_unique<annihilation::Arena>(mod, *state.scenery);
     state.editor = std::make_unique<annihilation::Editor>(
         *state.library,
@@ -487,6 +519,7 @@ void load(openrac::Mod& mod) {
             [] { return annihilation::original_names(*state.mod); },
             [](int index) { return annihilation::original(*state.mod, index); },
             state.scenery->any() ? state.scenery.get() : nullptr,
+            state.missions ? &missions_of : nullptr,
         });
     state.jukebox = std::make_unique<annihilation::Jukebox>(mod);
     state.painter = std::make_unique<annihilation::Painter>(mod, *state.scenery);

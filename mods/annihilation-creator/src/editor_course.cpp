@@ -297,7 +297,16 @@ std::vector<Editor::Row> Editor::build_rows() {
         };
     };
     list.push_back({"A checkpoint here", "", true, "Where the player goes on after a fall.", mark(Thing::What::Checkpoint), {}, {}, {}});
-    list.push_back({"The finish here", "", true, place(challenge_.course->finish) + " now.", mark(Thing::What::Finish), {}, {}, {}});
+    list.push_back({"An objective here", "", true, "Something to do, one after another: go there, defeat everyone or hold out. Enemies can come with each.",
+                    [this] {
+                        const std::size_t before = challenge_.course->objectives.size();
+                        builder_.put_mark(Thing::What::Objective);
+                        if (challenge_.course->objectives.size() == before) message_ = builder_.take_note();
+                        else show_thing({Thing::What::Objective, static_cast<int>(before)});
+                    },
+                    {}, {}, {}});
+    if (challenge_.course->objectives.empty())
+        list.push_back({"The finish here", "", true, place(challenge_.course->finish) + " now.", mark(Thing::What::Finish), {}, {}, {}});
     list.push_back({"The start here", "", true, place(challenge_.course->start) + " now.", mark(Thing::What::Start), {}, {}, {}});
     list.push_back({"Grid", units(builder_.step()), true, "How far the cursor goes at a time. A tile is four wide.", {},
                     [this](int by) { builder_.next_step(by > 0 ? 1 : -1); }, {}, {}});
@@ -324,13 +333,14 @@ std::vector<Editor::Row> Editor::things_rows() {
     for (const Which& which : builder_.all()) {
         const Thing thing = builder_.at(which);
         Row row;
-        row.label = thing_name(thing);
+        row.label = builder_.name_of(which);
         row.value = place(thing.spot());
         row.friendly = thing.what == Thing::What::Placed && thing.placed.ally;
         if (thing.what == Thing::What::Placed) row.note = std::string("From ") + level_name(thing.placed.group.level) + ".";
         else if (thing.what == Thing::What::Piece) row.note = piece_info(thing.piece.kind).note;
         row.choose = [this, which] { show_thing(which); };
-        if (which.what != Thing::What::Start && which.what != Thing::What::Finish)
+        if (which.what == Thing::What::Objective) row.move = [this, which](int by) { builder_.reorder(which.index, which.index + by); };
+        if (!single(which.what))
             row.remove = [this, which] {
                 builder_.remove(which);
                 message_ = builder_.take_note();
@@ -369,10 +379,13 @@ std::vector<Editor::Row> Editor::thing_rows() {
               "How near the player has to be before it does anything. A tile is four wide.");
         whole("Goes about", &placed.roams, kRoamsMax, placed.roams ? units(static_cast<float>(placed.roams)) + " from there" : "Stays there",
               "How far it may go from its place: there is lava round most floors.");
+        add_coming(list);
         const auto flip = [this] { thing_.placed.teleports = !thing_.placed.teleports; };
-        list.push_back({"Teleports in", placed.teleports ? "Yes" : "No", true,
+        if (placed.objective == 0) list.push_back({"Teleports in", placed.teleports ? "Yes" : "No", true,
                         "It is not there until the player is that near, and then comes out of a light. A course can have more of those.", flip,
                         [flip](int) { flip(); }, {}, {}});
+    } else if (thing_.what == Thing::What::Objective) {
+        list = objective_rows();
     } else if (thing_.what == Thing::What::Piece) {
         Piece& piece = thing_.piece;
         const PieceInfo& info = piece_info(piece.kind);
@@ -460,7 +473,7 @@ std::vector<Editor::Row> Editor::thing_rows() {
         list.push_back({"Its top", units(top), true, "How high its highest point is. At 0 it is as high as the start pad, to walk onto.", {},
                         [set, top](int by) { set((std::round(top / 0.5f) + static_cast<float>(by)) * 0.5f); }, {}, {}, false, set, plain_number(top)});
     }
-    if (!beside_ && which_.what != Thing::What::Start && which_.what != Thing::What::Finish)
+    if (!beside_ && !single(which_.what))
         list.push_back({"Take it away", "", true, "",
                         [this] {
                             const Which gone = which_;
@@ -470,6 +483,104 @@ std::vector<Editor::Row> Editor::thing_rows() {
                             message_ = builder_.take_note();
                         },
                         {}, {}, {}});
+    return list;
+}
+
+// When somebody comes, and how often.
+void Editor::add_coming(std::vector<Row>& list) {
+    Placed& placed = thing_.placed;
+    const auto& objectives = challenge_.course->objectives;
+    if (!objectives.empty()) {
+        Row row;
+        row.label = "Comes with";
+        row.note = "The objective it is not there before. Then it comes out of a light, once the player is as near as it notices.";
+        row.options.push_back("The start");
+        for (std::size_t i = 0; i < objectives.size(); ++i) row.options.push_back(std::to_string(i + 1) + ". " + order_of(objectives[i]));
+        const int count = static_cast<int>(row.options.size());
+        row.option = std::clamp(placed.objective, 0, count - 1);
+        row.value = row.options[static_cast<std::size_t>(row.option)];
+        const auto set = [this](int i) {
+            // An objective is about those who come with it, unless the player says otherwise.
+            if ((i > 0) != (thing_.placed.objective > 0)) thing_.placed.group.required = i > 0 && !thing_.placed.ally;
+            thing_.placed.objective = i;
+        };
+        row.step = [this, set, count](int by) { set(around(thing_.placed.objective, by, count)); };
+        row.pick = set;
+        list.push_back(std::move(row));
+    }
+    const std::string often = placed.times == 1 ? "Once" : placed.times > 1 ? std::to_string(placed.times) + " times" : placed.objective > 0 ? "As long as that lasts" : "Again and again";
+    list.push_back({"Comes", often, true, "Each time once the one before is gone. Below one: without end, and then nobody waits for it to be defeated.", {},
+                    [this](int by) { thing_.placed.times = std::clamp(thing_.placed.times + by, 0, kTimesMax); }, {}, {}, false,
+                    [this](float number) { thing_.placed.times = std::clamp(static_cast<int>(number), 0, kTimesMax); }, std::to_string(placed.times)});
+}
+
+std::vector<Editor::Row> Editor::objective_rows() {
+    using Goal = Objective::Goal;
+    std::vector<Row> list;
+    Objective& here = thing_.objective;
+    const char* notes[] = {"The player has to come this near to where it is.", "Everyone has to be defeated who came with it or before, but for those nobody waits for.",
+                           "The player has to stay alive for so long."};
+    Row goal;
+    goal.label = "To do";
+    goal.value = goal_name(here.goal);
+    goal.note = notes[static_cast<std::size_t>(here.goal)];
+    goal.option = static_cast<int>(here.goal);
+    for (const Goal each : {Goal::Reach, Goal::Defeat, Goal::Hold}) goal.options.push_back(goal_name(each));
+    goal.pick = [this](int i) { thing_.objective.goal = static_cast<Goal>(i); };
+    goal.step = [this](int by) { thing_.objective.goal = static_cast<Goal>(around(static_cast<int>(thing_.objective.goal), by, 3)); };
+    list.push_back(std::move(goal));
+    const auto number = [&list](const char* label, int* value, int each, int least, int most, std::string shown, const char* note) {
+        list.push_back({label, std::move(shown), true, note, {}, [=](int by) { *value = std::clamp(*value + by * each, least, most); }, {}, {}, false,
+                        [=](float typed) { *value = std::clamp(static_cast<int>(typed), least, most); }, std::to_string(*value)});
+    };
+    if (here.goal == Goal::Reach) number("Within", &here.within, 1, kWithinLeast, kWithinMost, units(static_cast<float>(here.within)), "How near is near enough. A tile is four wide.");
+    if (here.goal == Goal::Hold) {
+        char time[16];
+        std::snprintf(time, sizeof time, "%d:%02d", here.seconds / 60, here.seconds % 60);
+        number("For", &here.seconds, 5, 5, kHoldMost, time, "How long.");
+    }
+    Row says;
+    says.label = "Says";
+    says.value = order_of(here);
+    says.note = "What the player reads while it is on.";
+    says.text = &here.order;
+    says.most = kOrderMax;
+    if (!beside_) says.choose = [this] { write_text(&thing_.objective.order, kOrderMax, "Says"); };
+    list.push_back(std::move(says));
+    if (which_) {
+        const int count = static_cast<int>(challenge_.course->objectives.size());
+        list.push_back({"Its turn", std::to_string(which_.index + 1) + " of " + std::to_string(count), count > 1, "They are done one after another. Who comes with it still does.", {},
+                        [this, count](int by) {
+                            const int to = std::clamp(which_.index + by, 0, count - 1);
+                            builder_.reorder(which_.index, to);
+                            which_.index = to;
+                        },
+                        {}, {}});
+    }
+    return list;
+}
+
+// The Rangers' missions of one planet after another.
+std::vector<Editor::Row> Editor::missions_rows() {
+    std::vector<Row> list;
+    const std::vector<int>& planets = Missions::planets();
+    const int count = static_cast<int>(planets.size()), planet = planets[static_cast<std::size_t>(missions_of_)];
+    list.push_back({"From", level_name(planet), true, "The planet they are on.", {}, [this, count](int by) { missions_of_ = around(missions_of_, by, count); }, {}, {}});
+    const std::vector<Mission>& missions = host_.missions(planet);
+    if (missions.empty()) list.push_back({"None can be read", "", false, "The player's disc or this planet's files are not where OpenRAC has them.", {}, {}, {}, {}});
+    for (std::size_t i = 0; i < missions.size(); ++i) {
+        const Mission& mission = missions[i];
+        const std::size_t steps = mission.course.objectives.size();
+        std::string note = mission.about;
+        if (mission.flown) note += (note.empty() ? "" : " ") + std::string("The game has a ship for this one: here it is on foot.");
+        if (note.empty()) note = "The game says nothing of it.";
+        list.push_back({challenge_of(mission, planet).name, std::to_string(steps) + (steps == 1 ? " objective" : " objectives"), true, note,
+                        [this, planet, i] {
+                            edit(challenge_of(host_.missions(planet)[i], planet), {});
+                            changed_ = true;
+                        },
+                        {}, {}, {}});
+    }
     return list;
 }
 

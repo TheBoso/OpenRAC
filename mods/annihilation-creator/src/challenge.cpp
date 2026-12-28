@@ -16,6 +16,7 @@ namespace {
 constexpr int kNativeGround = 20;
 constexpr int kSceneryNumberMax = 65535;
 constexpr const char* kScenerySorts[] = {"structure", "detail", "area"};
+constexpr const char* kGoals[] = {"reach", "defeat", "hold"};
 
 const char* const kItems[] = {"none", "crates", "special"};
 const char* const kModes[] = {"rounds", "fixed", "shuffle", "off"};
@@ -402,6 +403,18 @@ Course read_course(const json::Value& value) {
         each.done();
     });
     each_of(reader, "pieces", kPiecesMax, [&](Reader& each) { course.pieces.push_back(read_piece(each, bounds)); });
+    each_of(reader, "objectives", kObjectivesMax, [&](Reader& each) {
+        Objective one;
+        int goal = 0;
+        each.choice("goal", goal, kGoals);
+        one.goal = static_cast<Objective::Goal>(goal);
+        read_spot(each, one.spot, bounds);
+        each.text("order", one.order, kOrderMax);
+        each.number("within", one.within, kWithinLeast, kWithinMost);
+        each.number("seconds", one.seconds, 1, kHoldMost);
+        each.done();
+        course.objectives.push_back(one);
+    });
     for (const bool ally : {false, true})
         each_of(reader, ally ? "allies" : "enemies", kPlacedMax, [&](Reader& each) {
             Placed one;
@@ -411,6 +424,8 @@ Course read_course(const json::Value& value) {
             each.number("notices", one.notices, 0, kNoticesMax);
             each.number("roams", one.roams, 0, kRoamsMax);
             each.flag("teleports", one.teleports);
+            each.number("objective", one.objective, 0, static_cast<int>(course.objectives.size()));
+            each.number("times", one.times, 0, kTimesMax);
             each.done();
             course.placed.push_back(one);
         });
@@ -473,6 +488,8 @@ json::Value write_course(const Course& course) {
         made.set("notices", one.notices);
         made.set("roams", one.roams);
         if (one.teleports) made.set("teleports", true);
+        if (one.objective) made.set("objective", one.objective);
+        if (one.times != 1) made.set("times", one.times);
         (one.ally ? allies : enemies).push_back(made);
     }
     json::Value made = json::Value::object();
@@ -481,6 +498,18 @@ json::Value write_course(const Course& course) {
     made.set("start", write_spot(course.start));
     made.set("finish", write_spot(course.finish));
     made.set("checkpoints", checkpoints);
+    if (!course.objectives.empty()) {
+        json::Value objectives = json::Value::array();
+        for (const Objective& one : course.objectives) {
+            json::Value each = object({{"goal", kGoals[static_cast<std::size_t>(one.goal)]}});
+            if (!one.order.empty()) each.set("order", one.order);
+            write_spot(each, one.spot);
+            if (one.goal == Objective::Goal::Reach) each.set("within", one.within);
+            if (one.goal == Objective::Goal::Hold) each.set("seconds", one.seconds);
+            objectives.push_back(each);
+        }
+        made.set("objectives", objectives);
+    }
     made.set("pieces", pieces);
     made.set("enemies", enemies);
     made.set("allies", allies);
@@ -620,7 +649,7 @@ std::string format_challenge(const Challenge& challenge) {
     if (rules.music.planet != 0) held.set("music", object({{"planet", rules.music.planet}, {"track", rules.music.track}}));
     json::Value made = object({
                           {"format", kFormatName},
-                          {"version", challenge.course ? kFormatVersion : 1},
+                          {"version", !challenge.course ? 1 : challenge.course->objectives.empty() ? 2 : kFormatVersion},
                           {"name", challenge.name},
                           {"author", challenge.author},
                           {"description", challenge.description},

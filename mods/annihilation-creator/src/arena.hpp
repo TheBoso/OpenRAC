@@ -256,6 +256,7 @@ private:
     void stand_at(const Spot& spot);
     const Spot& last_spot() const;
     void fall(bool dead);
+    void start_over();
     void place_fighters();
     void call_in(const openrac_pose& hero);
     void bring_in(int index, const openrac_pose& hero);
@@ -318,6 +319,7 @@ private:
         int objective = -1;      // which is on, -1 without any,
         int on_it = 0;           // for how many ticks,
         float away = 0;          // of its place from the hero
+        int again = 0;           // ticks until the course starts over
         std::optional<float> footing;  // how high the hero's floor is, for those that hover
         int gap = 0;             // ticks until the next one comes in
     } run_;

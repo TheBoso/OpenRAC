@@ -793,12 +793,18 @@ std::vector<Editor::Row> Editor::course_rules_rows() {
                     },
                     {}, {}});
     const int lives = challenge_.course->lives;
-    list.push_back({"Lives", lives ? std::to_string(lives) : "Unlimited", true, "How often the player may fall or be beaten. They go on from the last checkpoint.", {},
+    list.push_back({"Lives", lives ? std::to_string(lives) : "Unlimited", true, "How often the player may fall or be beaten.", {},
                     [this](int by) {
                         challenge_.course->lives = std::clamp(challenge_.course->lives + by, 0, kLivesMax);
                         changed_ = true;
                     },
                     {}, {}});
+    const auto over_again = [this](int) {
+        challenge_.course->all_over = !challenge_.course->starts_over();
+        changed_ = true;
+    };
+    list.push_back({"After a death", challenge_.course->starts_over() ? "Start over" : "Go on", true, "Start over: all of it from the beginning, with everybody back. Go on: from the last checkpoint, and who is beaten stays beaten.",
+                    [over_again] { over_again(1); }, over_again, {}, {}});
     char time[16];
     std::snprintf(time, sizeof time, "%d:%02d", rules.time_limit / 60, rules.time_limit % 60);
     list.push_back({"Time limit", rules.time_limit ? time : "None", true, beside_ ? "In seconds." : "L1 and R1 step by minutes.", {},

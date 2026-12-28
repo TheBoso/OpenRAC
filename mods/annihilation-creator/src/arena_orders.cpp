@@ -62,6 +62,7 @@ void Arena::run_orders(const openrac_pose& hero) {
     if (run_.objective + 1 == static_cast<int>(list.size())) return end_course("You won! \"" + challenge_.name + "\" complete.", true);
     ++run_.objective;
     run_.on_it = 0;
+    if (challenge_.course->starts_over()) return;
     // From here on after a fall, where there is something to stand on.
     const float here[3] = {hero.position[0], hero.position[1], hero.position[2]};
     float floor[3];

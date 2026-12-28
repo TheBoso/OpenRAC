@@ -2,6 +2,7 @@
 // it is made of and where all of it stands. No game in here (track.cpp builds one).
 #pragma once
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -149,6 +150,10 @@ struct Course {
     std::vector<Piece> pieces;
     std::vector<Placed> placed;
     std::vector<Objective> objectives;
+    std::optional<bool> all_over;  // whether a hero who dies begins it again; none: as it is usual for one of its kind
+
+    // A mission starts over with everybody in it, as the game's own do; else the hero goes on from the last checkpoint.
+    bool starts_over() const { return all_over.value_or(!objectives.empty()); }
 };
 
 // A few floors to begin with.

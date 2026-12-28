@@ -406,6 +406,9 @@ void a_course_from_nothing() {
     CHECK(desk.find("Lives"));
     editor.press(Key::Right);
     CHECK(editor.challenge().course->lives == 1);
+    CHECK(desk.find("After a death") && !editor.challenge().course->starts_over());
+    editor.press(Key::Right);
+    CHECK(editor.challenge().course->starts_over());
     // Heard as it is chosen, and only here.
     CHECK(!editor.hears());
     CHECK(desk.find("Music"));

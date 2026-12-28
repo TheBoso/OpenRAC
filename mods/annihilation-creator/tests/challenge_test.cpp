@@ -470,6 +470,14 @@ void the_courses() {
     CHECK(got.placed.size() == 2 && got.placed[0].group.required && got.placed[0].group.health == 50 && got.placed[0].roams == 0);
     CHECK(got.placed[0].notices == 12 && got.placed[0].spot.at[1] == 20.5f && got.placed[1].ally && !got.placed[1].group.required);
 
+    // What a death does: over again with objectives, on from there without, unless the course says it.
+    CHECK(!got.starts_over() && !mentions(text, "starts_over"));
+    challenge.course->all_over = true;
+    CHECK(parse_challenge(format_challenge(challenge)).course->starts_over());
+    CHECK(parse_challenge(course_file(R"("pieces": [], "objectives": [{"goal": "reach", "at": [0, 8, 0]}])")).course->starts_over());
+    CHECK(!parse_challenge(course_file(R"("pieces": [], "starts_over": false, "objectives": [{"goal": "reach", "at": [0, 8, 0]}])")).course->starts_over());
+    CHECK(mentions(complaint(course_file(R"("pieces": [], "starts_over": 1)")), "starts_over"));
+
     // A challenge of rounds is as it was, for those with the version before.
     CHECK(mentions(format_challenge(new_challenge()), "\"version\": 1"));
 

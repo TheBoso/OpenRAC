@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <utility>
 
 #include "arena.hpp"
 #include "arena_memory.hpp"
@@ -50,6 +51,7 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
+constexpr int kOverTicks = 12;                   // of the dark in which it starts over: the game has room again by then
 constexpr float kFootingDown = 30.0f;            // how far under the hero a floor is still the one they fight over
 // Of those who stand on a course with more of them than the game has at once: how near one is there, how many come in a
 // tick, and how much further away one has to be to make room for it.
@@ -344,6 +346,7 @@ void Arena::run_course() {
     const int state = state_of(course_controller());
     if (state != kCourseFading && state != kCourseRunning) return finish("The course was stopped.", false, true);
     world_.tick();
+    if (run_.again > 0) return start_over();
     track_.tick();
     count_fighters();
     openrac_pose hero{};
@@ -525,7 +528,7 @@ void Arena::heal() const {
     if (memory.read<std::int32_t>(kHealth) <= 0) memory.write<std::int32_t>(kHealth, memory.read<std::int32_t>(kMostHealth));
 }
 
-// The hero is back at the last checkpoint, or that was the last time.
+// The hero is back at the last checkpoint, or it all starts over, or that was the last time.
 void Arena::fall(bool dead) {
     const auto& memory = mod_.memory();
     const int lives = run_.trying ? 0 : challenge_.course->lives;
@@ -534,12 +537,37 @@ void Arena::fall(bool dead) {
     run_.rising = kRiseTicks;
     run_.dark = 1.0f;
     memory.write<float>(kFade, run_.dark);
+    if (challenge_.course->starts_over()) {
+        remove_fighters();
+        track_.remove();
+        run_.again = kOverTicks;
+        memory.write<std::int32_t>(kHealth, memory.read<std::int32_t>(kMostHealth));
+    }
     heal();
     stand_at(last_spot());
     track_.put_back();
     if (!lives) return;
     run_.note = std::to_string(lives - run_.falls) + (lives - run_.falls == 1 ? " life left" : " lives left");
     run_.note_ticks = kNoteTicks;
+}
+
+// All of the course again, once the game has made room of what was there. The hero is held where it starts.
+void Arena::start_over() {
+    mod_.memory().write<float>(kFade, 1.0f);
+    if (--run_.again > 0) return stand_at(last_spot());
+    const Run before = std::exchange(run_, {});
+    run_.on = true;
+    run_.trying = before.trying;
+    run_.from = before.from;
+    run_.falls = before.falls;
+    run_.note = before.note;
+    run_.note_ticks = before.note_ticks;
+    run_.dark = 1.0f;
+    run_.rising = kRiseTicks;
+    if (!track_.build(*challenge_.course)) return end_course("The level has no room for all of this course: take some of it out.", false);
+    begin_orders();
+    place_fighters();
+    stand_at(last_spot());
 }
 
 // The arena's panel says how it went, and it fades back to its menu.

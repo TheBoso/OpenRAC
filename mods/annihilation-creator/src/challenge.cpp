@@ -434,6 +434,10 @@ Course read_course(const json::Value& value) {
     read_spot(reader, "start", course.start, bounds);
     read_spot(reader, "finish", course.finish, bounds);
     reader.number("lives", course.lives, 0, kLivesMax);
+    if (reader.get("starts_over")) {
+        course.all_over = false;
+        reader.flag("starts_over", *course.all_over);
+    }
     each_of(reader, "checkpoints", kCheckpointsMax, [&](Reader& each) {
         course.checkpoints.emplace_back();
         read_spot(each, course.checkpoints.back(), bounds);
@@ -547,6 +551,7 @@ json::Value write_course(const Course& course) {
     json::Value made = json::Value::object();
     if (course.planet != 0) made.set("planet", course.planet);
     made.set("lives", course.lives);
+    if (course.all_over) made.set("starts_over", *course.all_over);
     made.set("start", write_spot(course.start));
     made.set("finish", write_spot(course.finish));
     made.set("checkpoints", checkpoints);

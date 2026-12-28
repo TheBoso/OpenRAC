@@ -112,6 +112,8 @@ private:
         int level = 0;
         int machine = -1;   // the one it stands in, waiting for its lid
         openrac::gaddr update = 0;  // what runs it, while it is held
+        openrac::gaddr upper = 0, upper_update = 0;  // the same of its upper half, and that one
+        int settles = 0;    // ticks it had to make that half before it was held
         Leap leap;          // its way from there to the floor
         int outside = 0;    // ticks it has been out of the arena
         int untouchable = 0;  // and that nothing could hit it
@@ -163,6 +165,7 @@ private:
         int pause = 0;        // ticks until it may come again
         int waited = 0;       // and how long it could have come already
         int failed = 0;       // how often there was no room for it
+        bool stands = false;  // it is there from the start, as far as anybody can tell: it comes while the hero is far
     };
     static constexpr int kComesIn = 40;                    // ticks of the light one teleports in by
     static constexpr int kTriesMost = 10, kTryAgain = 60;  // for one there was no room for
@@ -176,6 +179,7 @@ private:
 
     openrac::gaddr moby(int slot) const;
     openrac::gaddr other_half(const Fighter& fighter) const;
+    openrac::gaddr upper_half(const Fighter& fighter) const;
     void fade_in(Fighter& fighter);
     void go_on_fading(Fighter& fighter);
     void choose_sides();
@@ -260,6 +264,7 @@ private:
     void place_fighters();
     void call_in(const openrac_pose& hero);
     void bring_in(int index, const openrac_pose& hero);
+    bool put_back(const openrac_pose& hero, float nearer);
     bool make_room(const openrac_pose& hero);
     bool wanted(const Coming& coming) const;
     // ---- what there is to do on one (arena_orders.cpp)
@@ -299,6 +304,7 @@ private:
     int unshown_ = -1;                    // a planet that could not be there, which the player knows
     Builder* builder_ = nullptr;          // while a course is built
     unsigned built_ = 0;                  // its changes that are shown
+    int emptying_ = 0;                    // ticks until the game has the room of what was there before
     std::vector<Which> shown_;            // what each of the pieces shown is
     struct Run {
         bool on = false;

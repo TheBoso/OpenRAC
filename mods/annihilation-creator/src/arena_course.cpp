@@ -49,6 +49,11 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
+// Of those who stand on a course with more of them than the game has at once: how near one is there, how many come in a
+// tick, and how much further away one has to be to make room for it.
+constexpr float kStandsFrom = 110.0f, kFurther = 12.0f;
+constexpr float kRuns = 95.0f;                    // the game runs nobody who is much further from the camera
+constexpr int kStandATick = 3;
 constexpr int kApart = 6, kAgain = 2 * 60;       // ticks between two who teleport in, and until one comes again
 constexpr float kReachMost = 36.0f;              // of anyone's own arena
 constexpr int kHelpTicks = 6 * 60;
@@ -175,11 +180,14 @@ void Arena::begin_course() {
 
 void Arena::place_fighters() {
     coming_.clear();
-    for (const Placed& each : challenge_.course->placed) {
-        const bool later = !each.waits();
+    const std::vector<Placed>& placed = challenge_.course->placed;
+    const bool many = std::count_if(placed.begin(), placed.end(), [](const Placed& each) { return each.waits(); }) > kPlacedAtOnce;
+    for (const Placed& each : placed) {
+        const bool later = !each.waits() || many;
         const int again = each.times > 0 ? each.times - 1 : -1;
         if (later) {
             coming_.push_back({each, each.times > 0 ? each.times : -1});
+            coming_.back().stands = each.waits();
             continue;
         }
         float at[3];
@@ -212,6 +220,20 @@ void Arena::call_in(const openrac_pose& hero) {
         each.here = false;
         each.pause = each.placed.group.delay > 0 ? 0 : kAgain;
     }
+    const auto away_from_hero = [&hero](const Coming& each) {
+        float at[3];
+        Track::place(each.placed.spot, at);
+        return length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]});
+    };
+    for (int i = 0; i < kStandATick; ++i) {
+        int nearest = -1;
+        float least = kStandsFrom;
+        for (std::size_t k = 0; k < coming_.size(); ++k)
+            if (coming_[k].stands && wanted(coming_[k]))
+                if (const float away = away_from_hero(coming_[k]); away < least) least = away, nearest = static_cast<int>(k);
+        if (nearest < 0 || (fighters_.size() >= static_cast<std::size_t>(kPlacedAtOnce) && !put_back(hero, least))) break;
+        bring_in(nearest, hero);
+    }
     if (run_.gap > 0) {
         --run_.gap;
         return;
@@ -220,16 +242,14 @@ void Arena::call_in(const openrac_pose& hero) {
     float least = 1e9f;
     for (std::size_t i = 0; i < coming_.size(); ++i) {
         Coming& each = coming_[i];
-        if (!wanted(each)) continue;
-        float at[3];
-        Track::place(each.placed.spot, at);
-        const float away = length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]});
+        if (each.stands || !wanted(each)) continue;
+        const float away = away_from_hero(each);
         if (away > static_cast<float>(each.placed.notices)) continue;
         if (each.waited++ < each.placed.group.delay * 60 || away >= least) continue;
         least = away;
         next = static_cast<int>(i);
     }
-    if (next < 0 || (fighters_.size() >= static_cast<std::size_t>(kPlacedAtOnce) && !make_room(hero))) return;
+    if (next < 0 || (fighters_.size() >= static_cast<std::size_t>(kPlacedAtOnce) && !make_room(hero) && !put_back(hero, least))) return;
     bring_in(next, hero);
     run_.gap = kApart;
 }
@@ -240,7 +260,7 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     float at[3];
     Track::place(each.placed.spot, at);
     // Not where the hero is.
-    if (float floor[3]; std::hypot(at[0] - hero.position[0], at[1] - hero.position[1]) < kInTheWay && std::fabs(at[2] - hero.position[2]) < kOver && beside(hero, index, floor)) std::copy(floor, floor + 3, at);
+    if (float floor[3]; !each.stands && std::hypot(at[0] - hero.position[0], at[1] - hero.position[1]) < kInTheWay && std::fabs(at[2] - hero.position[2]) < kOver && beside(hero, index, floor)) std::copy(floor, floor + 3, at);
     if (make(each.placed.group, at, each.placed.ally, &each.placed) < 0) {
         each.pause = kTryAgain;
         if (++each.failed >= kTriesMost) each.left = 0;
@@ -250,6 +270,13 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     fighter.required = each.placed.counts();
     fighter.roams = each.placed.roams;
     fighter.came = index;
+    each.here = true;
+    each.waited = 0;
+    if (each.left > 0) --each.left;
+    if (each.stands) {
+        fighter.notices = each.placed.notices;
+        return hold(fighter);
+    }
     // What it stands on is solid only once somebody is there.
     std::copy(at, at + 3, fighter.stood);
     fighter.stands = true;
@@ -257,9 +284,30 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     fighter.appears = true;
     fighter.wake_in = kComesIn;
     bosses_.start(fighter.slot);
-    each.here = true;
-    each.waited = 0;
-    if (each.left > 0) --each.left;
+}
+
+// The furthest of those who stand on the course goes, for one that is nearer: it is there again when the hero comes back.
+bool Arena::put_back(const openrac_pose& hero, float nearer) {
+    const auto& memory = mod_.memory();
+    auto furthest = fighters_.end();
+    float most = nearer + kFurther;
+    for (auto fighter = fighters_.begin(); fighter != fighters_.end(); ++fighter) {
+        if (fighter->came < 0 || !coming_[static_cast<std::size_t>(fighter->came)].stands) continue;
+        const gaddr at = moby(fighter->slot) + kPosition;
+        const float away = length(Vec{hero.position[0] - memory.read<float>(at), hero.position[1] - memory.read<float>(at + 4), hero.position[2] - memory.read<float>(at + 8)});
+        if (away <= most) continue;
+        most = away;
+        furthest = fighter;
+    }
+    if (furthest == fighters_.end()) return false;
+    Coming& each = coming_[static_cast<std::size_t>(furthest->came)];
+    each.here = false;
+    each.pause = 0;
+    if (each.left >= 0) ++each.left;
+    drop_part(*furthest);
+    mod_.moby_kill(furthest->slot);
+    fighters_.erase(furthest);
+    return true;
 }
 
 // Who came with an objective that is over and is not to be defeated goes, the furthest from the hero first.
@@ -402,6 +450,7 @@ void Arena::wake_placed(const openrac_pose& hero) {
             const float d = hero.position[i] - memory.read<float>(moby(fighter.slot) + kPosition + i * 4);
             away += d * d;
         }
+        if (fighter.settles > 0 && !fighter.update && away < kRuns * kRuns) hold(fighter);
         if (away > static_cast<float>(fighter.notices * fighter.notices)) continue;
         fighter.notices = -1;
         keep_on_floor(fighter);  // where that is, before it can jump

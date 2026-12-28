@@ -11,6 +11,7 @@
 
 #include "area.hpp"
 #include "model.hpp"
+#include "residents.hpp"
 
 namespace annihilation {
 namespace {
@@ -243,7 +244,15 @@ std::shared_ptr<Level> Scenery::whole(int number) {
 const std::vector<Resident>& Scenery::residents(int number) {
     const auto [there, fresh] = residents_.try_emplace(number);
     if (fresh)
-        if (const auto all = whole(number)) there->second = all->residents();
+        if (const auto all = whole(number)) {
+            const Vec from = all->arrival();
+            there->second = all->residents();
+            find_spares(there->second, number, [&](const Vec& at) {
+                std::vector<float> under = all->floors(at.x + from.x, at.y + from.y);
+                for (float& each : under) each -= from.z;
+                return under;
+            });
+        }
     return there->second;
 }
 

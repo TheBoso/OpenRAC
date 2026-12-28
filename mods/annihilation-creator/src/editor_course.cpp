@@ -740,7 +740,9 @@ std::vector<Editor::Row> Editor::missions_rows() {
 // The course goes to a planet; while it is built, undo() takes that back.
 void Editor::set_place(int planet) {
     if (planet == challenge_.course->planet) return;
-    move_to(builder_.on() ? builder_.change() : *challenge_.course, planet);
+    Course& course = builder_.on() ? builder_.change() : *challenge_.course;
+    if (host_.scenery) go_to(course, planet, [this](int of) -> const std::vector<Resident>& { return host_.scenery->residents(of); });
+    else move_to(course, planet);
     changed_ = true;
 }
 

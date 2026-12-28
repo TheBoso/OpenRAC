@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
@@ -123,6 +124,7 @@ constexpr std::uint32_t kFadeBright = 0xFF8040, kFadeDark = 0x8F1010;
 constexpr gaddr kOpacity = 0x23;
 constexpr std::uint16_t kUnseen = 1;              // of a moby's flags
 constexpr std::uint16_t kFadeModes = 0x1042;      // of those, what the fade changes and does not put back
+constexpr int kSettles = 120;                     // ticks at most that one on a course has to make its other half: all may stand still at first
 constexpr int kWakeTicks = 3;                     // of its own update, which sets it up first
 constexpr int kLostTicks = 2 * kTicks;          // outside before it is taken for lost
 constexpr int kUntouchableTicks = 10 * kTicks;  // before one that nothing can hit is given up
@@ -552,6 +554,9 @@ void Arena::carry_parts() {
 
 // An enemy the arena took away leaves what it held; one that was beaten has seen to it.
 void Arena::drop_part(const Fighter& fighter) const {
+    // Its upper half does not see that the other is gone while it is held, or once somebody else has that slot.
+    const bool taken = fighter.upper_update || state_of(moby(fighter.slot)) < 0x80;
+    if (const gaddr upper = taken ? upper_half(fighter) : 0) mod_.moby_kill(static_cast<int>((upper - moby(0)) >> 8));
     if (fighter.part < 0) return;
     const auto& memory = mod_.memory();
     const gaddr held = moby(fighter.part);
@@ -789,14 +794,25 @@ void Arena::leap(Fighter& fighter, const float (&to)[3], float height, int ticks
 // Without its update an enemy stands as it was made (moby_drive does not reach this game's updates).
 void Arena::hold(Fighter& fighter) {
     if (Turncoats::waits(fighter.oclass)) return;
-    fighter.update = mod_.memory().read<gaddr>(moby(fighter.slot) + kUpdate);
-    mod_.memory().write<gaddr>(moby(fighter.slot) + kUpdate, 0);
+    const auto stop = [this](gaddr at) {
+        const gaddr runs = mod_.memory().read<gaddr>(at + kUpdate);
+        mod_.memory().write<gaddr>(at + kUpdate, 0);
+        return runs;
+    };
+    // One in two halves makes the other itself, in its first tick: until then it is legs alone, and may be seen so.
+    if (fighter.notices >= 0 && upper_of(fighter.oclass)) {
+        fighter.upper = upper_half(fighter);
+        if (!fighter.upper && fighter.settles++ < kSettles) return;
+        if (fighter.upper) fighter.upper_update = stop(fighter.upper);
+    }
+    fighter.update = stop(moby(fighter.slot));
 }
 
 void Arena::land(Fighter& fighter) {
     fighter.leap = Leap{};
     fighter.machine = -1;
     if (fighter.update) mod_.memory().write<gaddr>(moby(fighter.slot) + kUpdate, fighter.update);
+    if (fighter.upper_update) mod_.memory().write<gaddr>(fighter.upper + kUpdate, std::exchange(fighter.upper_update, 0));
     fighter.wake_in = kWakeTicks;
     bosses_.start(fighter.slot);
 }
@@ -904,6 +920,17 @@ gaddr Arena::other_half(const Fighter& fighter) const {
     const gaddr whole = moby(fighter.slot);
     for (gaddr at = memory.read<gaddr>(kMobys); state_of(at) != 0xFF; at += 0x100)
         if (state_of(at) < 0x80 && memory.read<gaddr>(at + kParent) == whole && memory.read<std::uint16_t>(at + kClass) != kFadeClass) return at;
+    return 0;
+}
+
+// The upper half of one that the game makes in two. 0 for none, or none yet.
+gaddr Arena::upper_half(const Fighter& fighter) const {
+    const int oclass = upper_of(fighter.oclass);
+    if (oclass == 0) return 0;
+    const auto& memory = mod_.memory();
+    const gaddr legs = moby(fighter.slot);
+    for (gaddr at = memory.read<gaddr>(kMobys); state_of(at) != 0xFF; at += 0x100)
+        if (state_of(at) < 0x80 && memory.read<std::uint16_t>(at + kClass) == oclass && memory.read<gaddr>(at + kParent) == legs) return at;
     return 0;
 }
 

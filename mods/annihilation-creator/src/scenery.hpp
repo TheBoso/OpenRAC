@@ -88,6 +88,7 @@ struct Resident {
     float tilt = 0, lean = 0;
     float scale = 1;     // times its class's own
     std::uint32_t colour = 0;  // of the light all round it, red in the lowest byte
+    bool spare = false;  // it waits out of the way until the level's own code wants one more (residents.hpp)
 };
 
 class Scenery {

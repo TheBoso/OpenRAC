@@ -10,8 +10,8 @@
 namespace annihilation {
 
 inline constexpr int kPiecesMax = 200;       // with the enemies, within what the level has room for
-inline constexpr int kPlacedMax = 100;       // enemies and allies,
-inline constexpr int kPlacedAtOnce = 30;     // and as many as are there at once: the others have to teleport in
+inline constexpr int kPlacedMax = 250;       // enemies and allies,
+inline constexpr int kPlacedAtOnce = 30;     // and as many as the game has at once: those nearest to the hero
 inline constexpr int kCheckpointsMax = 10;
 inline constexpr int kLivesMax = 99;
 inline constexpr int kObjectivesMax = 20;

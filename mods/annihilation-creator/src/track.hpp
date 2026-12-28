@@ -13,6 +13,9 @@
 
 namespace annihilation {
 
+// The class of the other half of one that the game makes in two, 0 for all others.
+int upper_of(int oclass);
+
 class Track {
 public:
     Track(openrac::Mod& mod, Scenery& scenery) : mod_(mod), scenery_(scenery) {}
@@ -27,8 +30,9 @@ public:
     // Makes all of it. False when the level has no room for the rest: what is made stays until remove().
     bool build(const Course& course);
     // While the course is built: all of `pieces` stand in the level and nothing else of ours, each new or
-    // changed one made again. They stay where they are, but for what is of the arena's own.
-    void show(const std::vector<Piece>& pieces);
+    // changed one made again. They stay where they are, but for what is of the arena's own. False when there was
+    // no room for some.
+    bool show(const std::vector<Piece>& pieces);
     // What is in hand, wherever the cursor is; null for nothing.
     void show_hand(const Piece* piece);
     // One of those shown stands out, and goes its way if it has one: -1 for none.

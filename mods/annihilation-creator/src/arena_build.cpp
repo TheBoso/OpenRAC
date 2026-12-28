@@ -15,6 +15,7 @@ using namespace level7;
 constexpr gaddr kHealth = 0x001A7430, kMostHealth = 0x00142668;  // the hero's, and hero_max_health
 constexpr float kInBall = 0.6f, kInLimbs = 0.2f;  // how much of the ball the game has round it: one that moves has room there for its limbs
 constexpr float kOffGround = 2;
+constexpr int kEmptied = 6;                                      // ticks after which the game has made room of what was taken away
 constexpr int kStartClass = 0x1ACF;                              // the arena's floor button, for the start
 
 // Somebody on the course, as they stand there while it is built.
@@ -101,7 +102,11 @@ bool Arena::go_to_planet() {
         unshown_ = planet;
         builder_->say(world_.problem());
     }
-    else builder_->say(planet == 0 ? "Back in the canyon" : "This is " + std::string(place_name(planet)));
+    else if (planet == 0) builder_->say("Back in the canyon");
+    else {
+        const std::size_t there = builder_->course().placed.size();
+        builder_->say("This is " + std::string(place_name(planet)) + (there == 0 ? ". Nobody to fight stands around here." : ", with " + std::to_string(there) + (there == 1 ? " enemy" : " enemies") + " to change, move or remove."));
+    }
     built_ = builder_->changes() - 1;
     builder_->go(builder_->course().start);
     workshop_.start_over(*builder_, world_.ground());
@@ -120,6 +125,10 @@ void Arena::run_building() {
     }
     world_.tick();
     if (builder_->course().planet != world_.planet() && !go_to_planet()) return;
+    if (emptying_ > 0) {
+        --emptying_;
+        return;
+    }
     if (run_.starting) return go_and_try();
     if (built_ != builder_->changes()) {
         built_ = builder_->changes();
@@ -131,7 +140,7 @@ void Arena::run_building() {
             shown_.push_back(which);
             all.push_back(std::move(piece));
         }
-        track_.show(all);
+        if (!track_.show(all)) builder_->say("There is no room here to show all of it at once. What is missing in the picture is still on the course.");
     }
     // What a press of the pad is about stands out; what is in hand is seen where it would go.
     const auto at = workshop_.desk() ? shown_.end() : std::find(shown_.begin(), shown_.end(), builder_->under());
@@ -195,6 +204,13 @@ void Arena::go_and_try() {
         run_.starting = false;
         return;
     }
+    // All that is shown goes first: what is played has no room beside it.
+    if (!shown_.empty()) {
+        track_.remove();
+        shown_.clear();
+        emptying_ = kEmptied;
+        return;
+    }
     const std::optional<Spot> from = run_.from;
     run_ = {};
     run_.on = run_.trying = true;
@@ -222,6 +238,7 @@ void Arena::stop_trying(std::string note) {
     run_ = {};
     run_.on = true;
     built_ = builder_->changes() - 1;
+    emptying_ = kEmptied;
     workshop_.begin(*builder_, true);
     if (!note.empty()) builder_->say(std::move(note));
 }

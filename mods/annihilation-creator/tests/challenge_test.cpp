@@ -338,31 +338,60 @@ void on_a_planet() {
     CHECK(residents_near(all, course, {}, ResidentSort::Object).empty());
 }
 
+// A course that goes to a planet has those who live there on it, and they stay behind when it goes on.
+void who_lives_there() {
+    std::vector<Resident> here, there;
+    for (int i = 0; i < 40; ++i) here.push_back({0x16BD, {static_cast<float>(i * 5), 0, 0}, 0, 0, 0, 1});
+    for (int i = 0; i < 6; ++i) here.push_back({0x16BD, {900, static_cast<float>(i * 4), 100}, 0, 0, 0, 1});
+    here.push_back({0x1C08, {300, 0, 40}, 0, 0, 0, 1});
+    here.push_back({0x1A90, {10, 10, 0}, 0, 0, 0, 1});
+    here.push_back({0x1F4, {5, 5, 0}, 0, 0, 0, 1});
+    there.push_back({0x1625, {50, 50, 3}, 0, 0, 0, 1});
+    // Those in a row over nothing are spares; one that flies is at home there.
+    find_spares(here, 4, [](const Vec& at) { return at.x < 250 ? std::vector<float>{0.0f} : std::vector<float>{}; });
+    CHECK(std::count_if(here.begin(), here.end(), [](const Resident& each) { return each.spare; }) == 6 && here[40].spare && !here[46].spare);
+    const auto of = [&](int planet) -> const std::vector<Resident>& { return planet == 4 ? here : there; };
+
+    Challenge challenge = new_course_challenge();
+    Course& course = *challenge.course;
+    go_to(course, 4, of);
+    CHECK(course.planet == 4 && course.placed.size() == 41 && course.pieces.size() == 1 && course.pieces[0].kind == PieceKind::WoodenCrate);
+    CHECK(std::none_of(course.placed.begin(), course.placed.end(), [](const Placed& each) { return each.teleports || each.group.required; }));
+    CHECK(course.finish.at[0] == 80 && problem(challenge).empty());
+    // What was changed stays, and so does what was put there.
+    challenge = parse_challenge(format_challenge(challenge));
+    Course& read = *challenge.course;
+    read.placed[3].group.health = 5;
+    Piece mine;
+    mine.spot.at[1] = 20;
+    read.pieces.push_back(mine);
+    go_to(read, 5, of);
+    CHECK(read.placed.size() == 2 && read.placed[0].group.health == 5 && read.placed[1].group.oclass == 0x1625);
+    CHECK(read.pieces.size() == 1 && read.pieces[0] == mine && read.finish.at[0] == 50);
+    // The canyon needs a floor.
+    Course back = new_course();
+    go_to(back, 5, of);
+    go_to(back, 0, of);
+    CHECK(back.planet == 0 && back.pieces == new_course().pieces && back.placed.empty() && back.finish == new_course().finish);
+}
+
 void those_who_teleport_in() {
     Challenge challenge = parse_challenge(course_file(R"("pieces": [{"piece": "floor", "at": [0, 8, 0]}], "enemies": [{"class": "16BD", "at": [0, 8, 0], "teleports": true}, {"class": "16BD", "at": [0, 8, 0]}])"));
     std::vector<Placed>& placed = challenge.course->placed;
     CHECK(placed[0].teleports && !placed[1].teleports);
     CHECK(parse_challenge(format_challenge(challenge)).course->placed == placed);
-    // Only so many can wait in sight.
+    // The game has only so many at once, but a course may have more of either.
     const Placed later = placed[0], waits = placed[1];
     placed.assign(static_cast<std::size_t>(kPlacedAtOnce), waits);
     CHECK(problem(challenge).empty());
     placed.push_back(waits);
-    CHECK(mentions(problem(challenge), "teleport in"));
+    CHECK(problem(challenge).empty());
     placed.back() = later;
     placed.resize(static_cast<std::size_t>(kPlacedMax), later);
     CHECK(problem(challenge).empty());
     CHECK(parse_challenge(format_challenge(challenge)).course->placed.size() == static_cast<std::size_t>(kPlacedMax));
     placed.push_back(later);
-    CHECK(mentions(complaint(format_challenge(challenge)), "more than 100"));
-
-    // Of a planet's own, those past that come so by themselves.
-    std::vector<Resident> all(1, {0x16BD, {200, 0, 0}, 0, 1});
-    Course course;
-    course.planet = 4;
-    course.placed.assign(static_cast<std::size_t>(kPlacedAtOnce), Placed{});
-    const std::vector<Thing> one = residents_near(all, course, {190, 0, 0}, ResidentSort::Enemy);
-    CHECK(one.size() == 1 && one[0].placed.teleports);
+    CHECK(mentions(complaint(format_challenge(challenge)), "more than 250"));
 }
 
 void what_there_is_to_do() {
@@ -556,6 +585,7 @@ int main() {
     the_obstacles();
     the_courses();
     on_a_planet();
+    who_lives_there();
     those_who_teleport_in();
     return result("challenge_test");
 }

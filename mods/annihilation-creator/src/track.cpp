@@ -34,7 +34,8 @@ constexpr std::uint32_t kVarsSize = 0x200;
 constexpr gaddr kWave = 0x150;  // of a barricade's: which mission it is of
 constexpr gaddr kParts = 0x7C;  // which of its parts a moby has: those that break off
 constexpr std::uint32_t kWallParts = 0x3FF;
-constexpr std::size_t kMadeMax = kPiecesMax + kPlacedMax + kCheckpointsMax + 3;  // the marks as well, and what is in hand
+// The marks as well, and what is in hand. Those that only stand there have none of their own: the first is for all of them.
+constexpr std::size_t kRoomsMax = 1 + kPiecesMax + kCheckpointsMax + 3;
 constexpr int kAnyKey = 1;
 constexpr std::uint32_t kCarries = 0x10;          // as the arena's sliding blocks have it
 
@@ -61,13 +62,7 @@ constexpr float kAhead = 1.5707964f, kDegree = 0.017453293f;
 // What the game makes in two halves, each with its own class.
 constexpr struct {
     int legs, upper;
-} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}};
-
-int upper_of(int oclass) {
-    for (const auto& each : kHalves)
-        if (each.legs == oclass) return each.upper;
-    return 0;
-}
+} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}, {0x1625, 0x1610}, {0x1E02, 0x1610}, {0x1699, 0x169B}, {0x1DFF, 0x1E00}};
 
 std::uint8_t breath(int ticks, float least, float most) {
     const float part = 0.5f + 0.5f * std::sin(static_cast<float>(ticks) * 0.12f);
@@ -77,6 +72,12 @@ std::uint8_t breath(int ticks, float least, float most) {
 int ticks_of(float seconds) { return static_cast<int>(std::lround(seconds * 60.0f)); }
 
 }  // namespace
+
+int upper_of(int oclass) {
+    for (const auto& each : kHalves)
+        if (each.legs == oclass) return each.upper;
+    return 0;
+}
 
 void Track::place(const Spot& spot, float (&position)[3]) {
     for (int i = 0; i < 3; ++i) position[i] = course_origin[i] + spot.at[i];
@@ -117,13 +118,14 @@ bool Track::build(const Course& course) {
 }
 
 std::size_t Track::free_room() const {
-    std::vector<bool> used(kMadeMax);
+    std::vector<bool> used(kRoomsMax);
+    used[0] = true;
     for (const std::vector<Made>* each : {&made_, &hand_})
         for (const Made& made : *each) used[made.room] = true;
     return static_cast<std::size_t>(std::find(used.begin(), used.end(), false) - used.begin());
 }
 
-void Track::show(const std::vector<Piece>& pieces) {
+bool Track::show(const std::vector<Piece>& pieces) {
     const int pointed = pointed_;
     point_at(-1);
     std::vector<bool> stays(made_.size());
@@ -157,9 +159,11 @@ void Track::show(const std::vector<Piece>& pieces) {
             kill(made_[i]);
             made_.erase(made_.begin() + static_cast<std::ptrdiff_t>(i));
         }
-    for (const Piece* piece : wanted) make(*piece, true);
+    bool all = true;
+    for (const Piece* piece : wanted) all = make(*piece, true) && all;
     shown_ = pieces;
     if (pointed < static_cast<int>(pieces.size())) point_at(pointed);
+    return all;
 }
 
 void Track::show_hand(const Piece* piece) {
@@ -318,11 +322,11 @@ bool Track::make(const Piece& piece, bool still) {
     std::fill(from.extent, from.extent + 3, 8.0f);
     const int slot = mod_.moby_spawn_from(from);
     if (slot < 0) return false;
-    Made made{slot, piece, free_room()};
-    std::copy(from.position, from.position + 3, made.home);
     const gaddr at = moby(slot);
     // A crate is as the game has it, and so is an object that runs.
     const bool object = piece.kind == PieceKind::Object, works = piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire;
+    Made made{slot, piece, object && !piece.moving() && (still || !piece.runs) ? 0 : free_room()};
+    std::copy(from.position, from.position + 3, made.home);
     if (still || (object && !piece.runs) || (!object && info.moves) || works) {
         if (!(made.vars = own_vars(at, made.room, !object && (info.moves || works)))) {
             mod_.moby_kill(slot);
@@ -537,8 +541,8 @@ gaddr Track::own_vars(gaddr at, std::size_t index, bool kept) const {
 // What it keeps of itself goes to a place of the mod's: OpenRAC has room for that of so few that enemies need it.
 gaddr Track::move_vars(gaddr at, std::size_t index, bool kept) const {
     const auto& memory = mod_.memory();
-    const gaddr blocks = mod_.guest_block("pieces", kMadeMax * kVarsSize);
-    if (!blocks || index >= kMadeMax) return 0;
+    const gaddr blocks = mod_.guest_block("pieces", kRoomsMax * kVarsSize);
+    if (!blocks || index >= kRoomsMax) return 0;
     const gaddr ours = blocks + static_cast<gaddr>(index) * kVarsSize, theirs = memory.read<gaddr>(at + kVars);
     std::memset(memory.pointer(ours), 0, kVarsSize);
     if (theirs && kept) {

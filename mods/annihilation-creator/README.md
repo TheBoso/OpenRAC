@@ -170,7 +170,9 @@ What a thing can have is the same with either:
 - An enemy has its health, damage, look and size, how near you have to be before it **notices** you, and
   how far it **goes about** from its place. **On your side** makes a friend of an enemy, and the other way.
 - With **Teleports in** it is not there until you are that near: it comes out of a blue light, as allies do in
-  the arena. Nobody of those does anything before, so a course can have 100 of them, and 30 who wait in sight.
+  the arena.
+- A course can have up to 250 enemies and allies. The game has 30 of them at once: those nearest to you, and
+  the others as you come nearer. One that was beaten stays beaten.
 - It can come more than **once**, each time a little after the one before is gone, or without end.
 - An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
 
@@ -212,14 +214,17 @@ Choose one to play it, or build on it as on any other course. What the game has 
 The list in the middle of the top bar is the course's **place**: the lava canyon, or any planet of the
 campaign. All of the planet is there, to walk on, under its own sky and in its own light, and the start is where its hero
 arrives.
-What is on the course already keeps its places round the start, and undo brings the canyon back.
+The planet comes with those who live there: its enemies stand where they do in the game, with crates and
+scenery from round the start, and the finish is where one of them stands, some way off. All of it is yours to
+change, move or remove. What else you had put on the course keeps its place round the start. When you choose
+another planet, those of the first that you did not change stay behind, and undo brings all of it back.
 
-Nobody lives there yet. With nothing selected, the panel on the right brings in what the planet has near the
-middle of the picture: **its enemies** (10 at a time), **its crates** and **its objects** (40 at a time). They
-stand where they do on the planet, and are yours to change, move or remove. The enemies fight as they do
-anywhere; the planet's own story and doors that open do not come along (its missions can: see below). Objects stand still.
+With nothing selected, the panel on the right brings in more of what the planet has near the middle of the
+picture, or what you removed: **its enemies** (10 at a time), **its crates** and **its objects** (40 at a time).
+The enemies fight as they do anywhere; the planet's own story and doors that open do not come along (its missions can: see below). Objects stand still.
 
-A few planets are bare at the start (Holostar with Clank is mostly machines: bring its objects), and what kills
+A few planets have nobody to fight standing about: the Starship Phoenix, or Rilgar and Aridia, where they all
+come with the Rangers' missions. Holostar with Clank is mostly machines: bring its objects, and what kills
 there kills here, such as the freezing pools of the Thran asteroids.
 
 ### Pieces of other planets
@@ -343,8 +348,7 @@ And in a course:
 | `order` | of an objective: what the player reads, up to 60 letters | what the goal is called |
 | `within`, `seconds` | how near to reach it, 2 to 40 units; how long to hold out, up to 600 | 5; 30 |
 
-At most 200 pieces (a round floor counts as two), 100 enemies and allies of whom 30 are there from the start,
-10 checkpoints and 20 objectives. An enemy of a course is only waited for with `"required": true`.
+At most 200 pieces (a round floor counts as two), 250 enemies and allies, 10 checkpoints and 20 objectives. An enemy of a course is only waited for with `"required": true`.
 
 At most 100 rounds, 10 kinds of enemy and 4 of ally in a round. A name the mod does not know is an
 error that says where it is.

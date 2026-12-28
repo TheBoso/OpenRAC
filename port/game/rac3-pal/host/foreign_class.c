@@ -3423,18 +3423,32 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     return at;
 }
 
-/* Writes the light and colour of an enemy the level placed to `out`: an imported one is lit as
- * they are. */
-static void enemy_light(uint8_t out[8]) {
+/* Writes the light and colour of the lit moby of the level nearest to `at` to `out`, the hero's too:
+ * a level is lit in parts, each with its own set of lights, and its mobys say which. */
+static void light_near(const float at[3], uint8_t out[8]) {
     const gaddr end = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS_END));
+    float nearest = -1.0f;
 
     for (gaddr m = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
-        /* The first enemy that is not one of these. */
-        if (GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
-            && (GREF(uint16_t, m + MOBY_MODE) & MODE_ENEMY) != 0
-            && find_class(GREF(int16_t, m + MOBY_OCLASS)) == NULL) {
+        const uint8_t* colour = G(m + MOBY_LIGHT + 4u);
+        float d = 0.0f;
+
+        /* One with no colour of its own is not lit, or as any new moby. */
+        if (GREF(uint8_t, m + MOBY_STATE) >= STATE_DEAD
+            || (colour[0] == colour[1] && colour[1] == colour[2])
+            || find_class(GREF(int16_t, m + MOBY_OCLASS)) != NULL) {
+            continue;
+        }
+
+        for (unsigned i = 0; i < 3; ++i) {
+            const float by = GREF(float, m + MOBY_POS + 4u * i) - at[i];
+
+            d += by * by;
+        }
+
+        if (nearest < 0.0f || d < nearest) {
+            nearest = d;
             memcpy(out, G(m + MOBY_LIGHT), 8);
-            return;
         }
     }
 }
@@ -3608,7 +3622,7 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     GREF(uint8_t, moby + MOBY_MISSION) = 0xFF;
     GREF(uint8_t, moby + MOBY_MISSION_PART) = NOT_RECORDED;
     GREF(int16_t, moby + MOBY_UID) = -1;
-    enemy_light(light);
+    light_near(spawn->position, light);
     memcpy(G(moby + MOBY_LIGHT), light, sizeof light);
 
     for (unsigned i = 0; i < 3; ++i) {

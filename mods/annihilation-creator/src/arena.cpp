@@ -7,6 +7,7 @@
 
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
+#include "shared.hpp"
 #include "wake.hpp"
 
 namespace annihilation {
@@ -22,11 +23,8 @@ constexpr gaddr kRoulette = 0x002B0EB0;         // the weapon roulette's sixteen
 constexpr gaddr kChallengeEnd = 0x00330F30;     // arena_challenge_end(controller)
 constexpr gaddr kAnnounceWin = 0x00335230;      // arena_announce_win(controller)
 constexpr gaddr kSendMachine = 0x003B0FC0;      // enemy_l07_spawner_activate(spawner)
-constexpr gaddr kAttach = 0x00450278;          // moby_attach_to_joint(owner, part, joint, flags)
-constexpr gaddr kRosterAdd = 0x004570F0;        // enemy_roster_add(moby, side)
 constexpr gaddr kTimeLeft = 0xA4;               // of the controller's variables, in its own frames
 constexpr std::int16_t kLastMoment = 3;
-constexpr gaddr kClassChange = 0x004464A0;      // moby_class_change(moby, class, the class whose moves it has)
 
 // More of a moby's fields, and the controller's own.
 constexpr gaddr kRadius = 0x0C;                 // of the sphere round it, in 1024ths
@@ -118,7 +116,6 @@ constexpr int kStartTicks = 20 * kTicks;
 constexpr int kMenuTicks = 2 * kTicks;           // for the terminal's menu to start it
 // teleport_fade_start(moby, place, turn, goes, then six numbers), as the arena's own fighters come: their
 // colours, which are blue. It makes a moby of its own, which says whom it fades.
-constexpr gaddr kFadeStart = 0x0040AA58;
 constexpr int kFadeClass = 0x1B10, kFadeTicks = 0x25;
 constexpr std::uint32_t kFadeBright = 0xFF8040, kFadeDark = 0x8F1010;
 constexpr gaddr kOpacity = 0x23;
@@ -146,7 +143,7 @@ bool Arena::pooled(const Group& group) const {
     return native && !challenge_.course && (!watched() || native->boss >= 0);
 }
 
-gaddr Arena::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + (static_cast<gaddr>(slot) << 8); }
+gaddr Arena::moby(int slot) const { return moby_in(mod_, slot); }
 
 gaddr Arena::terminal() const { return mod_.memory().read<gaddr>(kTerminal); }
 
@@ -420,10 +417,10 @@ void Arena::set_health(gaddr at, int health) const {
 // health of one of the round's, and those with none what the game gave it.
 void Arena::dress_natives() {
     const auto& memory = mod_.memory();
-    const auto change = mod_.function_at<int (*)(gaddr, int, int)>(kClassChange);
+    const auto change = shared<int (*)(gaddr, int, int)>(mod_, Shared::ClassChange);
     const auto chosen = [](const auto& each) { return std::any_of(each.second.begin(), each.second.end(), [](const Dress& dress) { return dress.look != 0 || dress.health != 0 || dress.damage != 1.0f; }); };
     if (!change || (undressed_.empty() && healths_.empty() && natives_in_.empty() && std::none_of(looks_.begin(), looks_.end(), chosen))) return;
-    const int count = static_cast<int>((memory.read<gaddr>(kMobysEnd) - memory.read<gaddr>(kMobys)) >> 8);
+    const int count = static_cast<int>((mobys_end(mod_) - moby_in(mod_, 0)) >> 8);
     for (int slot = 0; slot < count; ++slot) {
         const gaddr at = moby(slot);
         const int now = memory.read<std::uint16_t>(at + kClass), state = state_of(at);
@@ -458,7 +455,7 @@ void Arena::dress_natives() {
 }
 
 void Arena::undress_natives() {
-    const auto change = mod_.function_at<int (*)(gaddr, int, int)>(kClassChange);
+    const auto change = shared<int (*)(gaddr, int, int)>(mod_, Shared::ClassChange);
     for (const auto& [slot, own] : undressed_) {
         const int now = mod_.memory().read<std::uint16_t>(moby(slot) + kClass);
         for (const Enemy& enemy : enemies())
@@ -546,7 +543,7 @@ void Arena::arm(Fighter& fighter, float scale) {
 
 // Those on their way in do not run yet, and so do not carry it themselves.
 void Arena::carry_parts() {
-    const auto attach = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kAttach);
+    const auto attach = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::Attach);
     for (const Fighter& fighter : fighters_)
         if (attach && fighter.part >= 0 && (fighter.machine >= 0 || fighter.ride >= 0 || fighter.leap.ticks != 0))
             attach(moby(fighter.slot), moby(fighter.part), part_of(fighter.oclass)->joint, 0);
@@ -665,7 +662,7 @@ void Arena::send_machines() {
 // The machine at `at` has rolled in and its lid lifts: its enemies are made inside.
 void Arena::open_machine(Machine& machine, gaddr at) {
     const auto& memory = mod_.memory();
-    const int slot = static_cast<int>((at - memory.read<gaddr>(kMobys)) >> 8);
+    const int slot = static_cast<int>((at - moby_in(mod_, 0)) >> 8);
     float middle[3] = {};
     if (!mod_.moby_joint_position(slot, 1, middle))
         for (gaddr i = 0; i < 3; ++i) middle[i] = memory.read<float>(at + kPosition + i * 4);
@@ -752,8 +749,8 @@ void Arena::board(int ship, bool required, bool ally) {
 
 void Arena::carry_crews() {
     const auto& memory = mod_.memory();
-    const auto attach = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kAttach);
-    const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds);
+    const auto attach = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::Attach);
+    const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
     int out = 0;
     for (Fighter& fighter : fighters_) {
         if (fighter.ride < 0) continue;
@@ -819,7 +816,7 @@ void Arena::land(Fighter& fighter) {
 
 void Arena::run_leaps() {
     const auto& memory = mod_.memory();
-    const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds);
+    const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
     for (Fighter& fighter : fighters_) {
         Leap& leap = fighter.leap;
         if (leap.ticks == 0 || ++leap.done <= 0) continue;
@@ -918,7 +915,7 @@ gaddr Arena::other_half(const Fighter& fighter) const {
     if (const gaddr upper = turncoats_.upper_half(fighter.slot)) return upper;
     const auto& memory = mod_.memory();
     const gaddr whole = moby(fighter.slot);
-    for (gaddr at = memory.read<gaddr>(kMobys); state_of(at) != 0xFF; at += 0x100)
+    for (gaddr at = moby_in(mod_, 0); state_of(at) != 0xFF; at += 0x100)
         if (state_of(at) < 0x80 && memory.read<gaddr>(at + kParent) == whole && memory.read<std::uint16_t>(at + kClass) != kFadeClass) return at;
     return 0;
 }
@@ -929,7 +926,7 @@ gaddr Arena::upper_half(const Fighter& fighter) const {
     if (oclass == 0) return 0;
     const auto& memory = mod_.memory();
     const gaddr legs = moby(fighter.slot);
-    for (gaddr at = memory.read<gaddr>(kMobys); state_of(at) != 0xFF; at += 0x100)
+    for (gaddr at = moby_in(mod_, 0); state_of(at) != 0xFF; at += 0x100)
         if (state_of(at) < 0x80 && memory.read<std::uint16_t>(at + kClass) == oclass && memory.read<gaddr>(at + kParent) == legs) return at;
     return 0;
 }
@@ -938,7 +935,7 @@ gaddr Arena::upper_half(const Fighter& fighter) const {
 void Arena::fade_in(Fighter& fighter) {
     fighter.appears = false;
     const auto& memory = mod_.memory();
-    const auto fade = mod_.function_at<int (*)(gaddr, gaddr, gaddr, int, int, int, int, int, std::uint32_t, std::uint32_t)>(kFadeStart);
+    const auto fade = shared<int (*)(gaddr, gaddr, gaddr, int, int, int, int, int, std::uint32_t, std::uint32_t)>(mod_, Shared::FadeStart);
     const gaddr both[] = {moby(fighter.slot), other_half(fighter)};
     // One that has hidden comes by itself, as the Nefarious Megabot does once there is somebody to fight.
     const bool hidden = memory.read<std::uint16_t>(both[0] + kMode) & kUnseen;
@@ -997,7 +994,7 @@ void Arena::wake_fighters() {
 // Those that do not say they are there, at home nobody's prey but the hero's, are told of for the allies;
 // and an ally that does not is told of for them.
 void Arena::choose_sides() {
-    const auto add = mod_.function_at<void (*)(gaddr, int)>(kRosterAdd);
+    const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
     if (!add || std::none_of(fighters_.begin(), fighters_.end(), [](const Fighter& f) { return f.ally; })) return;
     for (const Fighter& fighter : fighters_) {
         if (fighter.machine >= 0 || fighter.ride >= 0 || fighter.leap.ticks != 0 || fighter.notices >= 0 || Turncoats::is(fighter.oclass)) continue;
@@ -1102,7 +1099,7 @@ void Arena::put_hero_away() { put_away(kCentre); }
 void Arena::put_away(const float (&over)[3]) {
     const auto& memory = mod_.memory();
     blows_.spare_hero(true);
-    const auto teleport = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kHeroTeleport);
+    const auto teleport = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::HeroTeleport);
     const gaddr place = mod_.guest_block("away", 32);
     if (!teleport || !place) throw openrac::Error("this disc's arena is not the one the mod knows");
     for (gaddr i = 0; i < 8; ++i) memory.write<float>(place + i * 4, i < 3 ? over[i] + (i == 2 ? kHeroUp : 0.0f) : i == 3 ? 1.0f : 0.0f);
@@ -1193,7 +1190,7 @@ void Arena::begin() {
     if (!from_menu_) {
         start(terminal());
         // The menu leaves the screen dark, which is how long a course waits for ours to be put there.
-        if (challenge_.course) memory.write<float>(kFade, 1.0f);
+        if (challenge_.course) memory.write<float>(here(mod_, kFade), 1.0f);
     }
     phase_ = Phase::Start;
     ticks_ = 0;

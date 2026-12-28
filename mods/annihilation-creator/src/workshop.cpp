@@ -223,7 +223,7 @@ float Workshop::clear(const float (&from)[3], const float (&eye)[3]) const {
         if (!level7::first_hit(mod_, start, eye, level7::kSolid, 0, hit)) break;
         for (int i = 0; i < 3; ++i) far += (hit[i] - from[i]) * (hit[i] - from[i]);
         far = std::sqrt(far);
-        if (mod_.memory().read<level7::gaddr>(level7::kCollMoby) == 0) return std::clamp((far - kOffWall) / whole, 0.1f, 1.0f);
+        if (mod_.memory().read<level7::gaddr>(here(mod_, level7::kCollMoby)) == 0) return std::clamp((far - kOffWall) / whole, 0.1f, 1.0f);
         const float on = (far + kOffWall) / whole;
         if (on >= 1.0f) break;
         for (int i = 0; i < 3; ++i) start[i] = from[i] + (eye[i] - from[i]) * on;

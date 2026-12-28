@@ -5,21 +5,16 @@
 #include <cstring>
 
 #include "catalogue.hpp"
+#include "shared.hpp"
 
 namespace annihilation {
 namespace {
 
 using openrac::gaddr;
 
-constexpr gaddr kMobys = 0x001DF41C;             // annihilation_moby_base
-constexpr gaddr kUpdateBounds = 0x0043CC00;      // moby_update_bounds(moby)
-constexpr gaddr kRecordMotion = 0x0044D4C8;      // moby_record_motion(record, movement, old angles, new angles)
 constexpr gaddr kFireStart = 0x003A6C90;         // fire_hazard_activate(moby, position, ?, delay, burn, period, controller, key)
 constexpr gaddr kFallingPlace = 0x003BA000;      // collapsing_platform_place(moby, position, how long it shakes, controller, key)
 constexpr gaddr kFallingReturn = 0x003BA098;     // collapsing_platform_return(moby)
-constexpr gaddr kAttach = 0x00450278;            // moby_attach_to_joint(owner, part, joint, flags)
-constexpr gaddr kParticleFree = 0x004609C0;      // particle_free(particle)
-constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, moby)
 
 // A moby's fields.
 constexpr gaddr kBall = 0x00, kPosition = 0x10, kState = 0x20, kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kMode = 0x34, kUpdate = 0x64,
@@ -96,7 +91,7 @@ void Track::set_origin(const Vec* origin) {
 
 float Track::yaw(const Spot& spot) { return std::remainder(kAhead + spot.turn * kDegree, 6.2831853f); }
 
-gaddr Track::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + (static_cast<gaddr>(slot) << 8); }
+gaddr Track::moby(int slot) const { return moby_in(mod_, slot); }
 
 bool Track::gone(const Made& made) const {
     const auto& memory = mod_.memory();
@@ -244,7 +239,7 @@ void Track::put_at(const Made& made, const float (&position)[3]) const {
 // The upper half is on the legs' first joint, as the game holds it there.
 void Track::join(const Made& made) const {
     if (!has_upper(made)) return;
-    if (const auto attach = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kAttach)) attach(moby(made.slot), moby(made.upper), 0, 0);
+    if (const auto attach = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::Attach)) attach(moby(made.slot), moby(made.upper), 0, 0);
 }
 
 bool Track::has_upper(const Made& made) const {
@@ -349,7 +344,7 @@ bool Track::make(const Piece& piece, bool still) {
     if (still || (object && !piece.runs)) complete(made);
     lay(made);
     made_.push_back(made);
-    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    if (const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds)) bounds(at);
     join(made);
     if (scenery) dress(made_.back(), !still && piece.solid);
     return still || piece.kind != PieceKind::Round || fill(piece);
@@ -431,7 +426,7 @@ bool Track::harden(Made& made, std::size_t shell) {
     memory.write<gaddr>(at + kClassAt, block);
     memory.write<gaddr>(at + kShape, block + kClassSize);
     memory.write<float>(at + kScale, scenery_.shells(key)[shell].scale * made.piece.scale);
-    if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
+    if (const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds)) bounds(at);
     return true;
 }
 
@@ -509,7 +504,7 @@ void Track::show_prop(const Made& made, const float (&position)[3], float bright
 
 // All that it is made of goes to a place.
 void Track::each_moby(const Made& made, const float (&position)[3]) const {
-    const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds);
+    const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
     const auto place_one = [&](int slot) {
         for (gaddr i = 0; i < 3; ++i) mod_.memory().write<float>(moby(slot) + kPosition + i * 4, position[i]);
         if (bounds) bounds(moby(slot));
@@ -624,7 +619,7 @@ void Track::carry(const Made& made, int ticks) const {
     }
     memory.write<float>(step + 12, 0.0f);
     if (made.vars)
-        if (const auto record = mod_.function_at<void (*)(gaddr, gaddr, gaddr, gaddr)>(kRecordMotion)) record(made.vars + kMotion, step, at + kRotation, at + kRotation);
+        if (const auto record = shared<void (*)(gaddr, gaddr, gaddr, gaddr)>(mod_, Shared::RecordMotion)) record(made.vars + kMotion, step, at + kRotation, at + kRotation);
     if (now == before) return;
     each_moby(made, there);
     show_prop(made, there, 1.0f);
@@ -634,7 +629,7 @@ void Track::carry(const Made& made, int ticks) const {
 void Track::put_back() {
     const auto& memory = mod_.memory();
     const auto take = mod_.function_at<void (*)(gaddr)>(kFallingReturn);
-    const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds);
+    const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
     for (const Made& made : made_) {
         if (made.piece.kind != PieceKind::Falling || gone(made)) continue;
         const gaddr at = moby(made.slot);
@@ -648,8 +643,8 @@ void Track::put_back() {
 // A fire's flames and its sound are not its moby's: they would stay.
 void Track::quench(const Made& made) const {
     const auto& memory = mod_.memory();
-    if (const auto stop = mod_.function_at<void (*)(int, gaddr)>(kSoundsStop)) stop(0, moby(made.slot));
-    const auto put_out = mod_.function_at<void (*)(gaddr)>(kParticleFree);
+    if (const auto stop = shared<void (*)(int, gaddr)>(mod_, Shared::SoundsStop)) stop(0, moby(made.slot));
+    const auto put_out = shared<void (*)(gaddr)>(mod_, Shared::ParticleFree);
     for (gaddr i = 0; i < kFlameCount; ++i) {
         const gaddr flame = memory.read<gaddr>(made.vars + kFlames + i * 4);
         if (flame && put_out) put_out(flame);

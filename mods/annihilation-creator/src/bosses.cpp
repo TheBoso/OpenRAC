@@ -5,6 +5,7 @@
 #include <cstdint>
 
 #include "catalogue.hpp"
+#include "shared.hpp"
 
 namespace annihilation {
 namespace {
@@ -13,9 +14,6 @@ using openrac::gaddr;
 
 constexpr int kGunship = 0x19B1, kDropship = 0x1A90, kDaxxShip = 0x1A13, kKlunk = 0x1A0A, kCourtney = 0x1BC5, kNefarious = 0x1AFD;
 
-constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100;
-constexpr gaddr kExplosion = 0x0032D2A8;    // explosion_spawn
-constexpr gaddr kBlend = 0x00445280;        // moby_anim_blend(moby, sequence, keyframe, ticks)
 constexpr gaddr kState = 0x20, kOclass = 0xAA, kPosition = 0x10, kUpdateFrom = 0x30, kVars = 0x68, kMode = 0x34, kUpdate = 0x64, kHits = 0x98,
                 kPrevious = 0x94, kSubstate = 0x95, kTimer = 0x96, kEntered = 0xBE;
 constexpr std::uint16_t kHidden = 0x41;     // not drawn, not hit
@@ -116,7 +114,7 @@ void Bosses::comes_from(float angle, const float (&centre)[3], float (&place)[3]
 
 float Bosses::height(int oclass) { return oclass == kGunship ? kShipUp : 0.0f; }
 
-gaddr Bosses::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + static_cast<gaddr>(slot) * kMobySize; }
+gaddr Bosses::moby(int slot) const { return moby_in(mod_, slot); }
 
 bool Bosses::gone(const Boss& boss) const {
     const gaddr at = moby(boss.slot);
@@ -241,7 +239,7 @@ void Bosses::finish(const Boss& boss, bool blast) {
     using Explosion = int (*)(gaddr, int, int, int, int, int, int, int, float, float, float, float, int, int, int, int, int, int, int,
                               int, int, int, int, int, int, int, int, int, int, int);
     const auto& memory = mod_.memory();
-    const auto explode = mod_.function_at<Explosion>(kExplosion);
+    const auto explode = shared<Explosion>(mod_, Shared::Explosion);
     const gaddr place = mod_.guest_block("blast", 16);
     if (blast && explode && place) {
         for (gaddr i = 0; i < 3; ++i)
@@ -464,7 +462,7 @@ void Bosses::unload_again(int slot) {
 void Bosses::daxx_ship(const Boss& boss, const float (&centre)[3]) {
     const auto& memory = mod_.memory();
     // The array ends with one in state 255.
-    for (gaddr at = memory.read<gaddr>(kMobys); memory.read<std::uint8_t>(at + kState) != 0xFF; at += kMobySize) {
+    for (gaddr at = moby_in(mod_, 0); memory.read<std::uint8_t>(at + kState) != 0xFF; at += kMobySize) {
         if (memory.read<std::uint16_t>(at + kOclass) != kMissile || memory.read<std::uint8_t>(at + kState) >= 0x80) continue;
         const gaddr vars = memory.read<gaddr>(at + kVars);
         const float floor = centre[2] + kOverFloor;
@@ -555,7 +553,7 @@ bool Bosses::nefarious(Boss& boss) {
     // His own end is the game's.
     if (health(boss) <= 0.0f) return !(sees_end(boss, 90) || mode == kOver || mode == 5 || mode == 7);
     if (mode == 0 || mode == 5 || mode == 7 || (mode == 1 && state == 2) || state == kFirstMeeting) {
-        if (const auto blend = mod_.function_at<void (*)(gaddr, int, int, int)>(kBlend)) blend(at, kStalkMoves, 0, 8);
+        if (const auto blend = shared<void (*)(gaddr, int, int, int)>(mod_, Shared::Blend)) blend(at, kStalkMoves, 0, 8);
         set_state(at, kStalking, kFights);
     }
     return true;

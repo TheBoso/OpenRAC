@@ -18,8 +18,6 @@ using namespace level7;
 
 constexpr gaddr kCourseReset = 0x003BA970;       // arena_challenge_reset(controller)
 constexpr gaddr kSay = 0x003A2380;               // sound_stream_queue_add(line, moby, ?, volume)
-constexpr gaddr kSoundsStop = 0x004A95C0;        // class_sounds_stop(sound, moby)
-constexpr gaddr kItemRequest = 0x0044D628;       // hero_item_request(item)
 
 // The courses' controller (arena_l07_controller_update): of its own fields, how many of a
 // course's announcements have been made, and whether the hero is unhurt, for a skill point.
@@ -110,7 +108,7 @@ bool Arena::course_is_starting() const {
 // The arena's marks stand where its own courses have their floors.
 void Arena::hide_placers(bool hidden) const {
     const auto& memory = mod_.memory();
-    for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100)
+    for (gaddr at = moby_in(mod_, 0), end = mobys_end(mod_); at < end; at += 0x100)
         if (memory.read<std::uint16_t>(at + kClass) == kPlacer && state_of(at) < 0x80)
             memory.write<std::uint8_t>(at + kState, hidden ? kPlacerAway : kPlacerReady);
 }
@@ -119,7 +117,7 @@ void Arena::hide_placers(bool hidden) const {
 // through any of them, so all of them are open from the start.
 void Arena::open_doors(bool open) const {
     const auto& memory = mod_.memory();
-    for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100) {
+    for (gaddr at = moby_in(mod_, 0), end = mobys_end(mod_); at < end; at += 0x100) {
         if (state_of(at) >= 0x80 || memory.read<gaddr>(at + kUpdate) != kDoorUpdate) continue;
         const std::uint8_t asked = memory.read<std::uint8_t>(at + kEntered);
         memory.write<std::uint8_t>(at + kEntered, static_cast<std::uint8_t>(open ? asked | kDoorAsked : asked & ~kDoorAsked));
@@ -129,7 +127,7 @@ void Arena::open_doors(bool open) const {
 
 void Arena::stand_at(const Spot& spot) {
     const auto& memory = mod_.memory();
-    const auto teleport = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(kHeroTeleport);
+    const auto teleport = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::HeroTeleport);
     const gaddr place = mod_.guest_block("away", 32);
     if (!teleport || !place) throw openrac::Error("this disc's arena is not the one the mod knows");
     float at[3];
@@ -459,7 +457,7 @@ void Arena::run_course() {
     if (run_.note_ticks > 0) --run_.note_ticks;
     if (run_.dark > 0) {
         run_.dark = std::max(0.0f, run_.dark - kDarkRate);
-        memory.write<float>(kFade, run_.dark);
+        memory.write<float>(here(mod_, kFade), run_.dark);
     }
     const float over[3] = {hero.position[0], hero.position[1], hero.position[2] + 1.0f}, under[3] = {hero.position[0], hero.position[1], hero.position[2] - kFootingDown};
     if (float hit[3]; first_hit(mod_, over, under, kSolid, 0, hit) && hit[2] > world_.lowest()) run_.footing = hit[2];
@@ -541,7 +539,7 @@ void Arena::hold_weapon() const {
         return;
     }
     memory.write<std::uint8_t>(kItemLocked, 0);
-    if (const auto request = mod_.function_at<void (*)(int)>(kItemRequest)) request(challenge_.rules.weapon);
+    if (const auto request = shared<void (*)(int)>(mod_, Shared::ItemRequest)) request(challenge_.rules.weapon);
 }
 
 void Arena::release_weapon() const { mod_.memory().write<std::uint8_t>(kItemLocked, 0); }
@@ -629,7 +627,7 @@ void Arena::fall(bool dead) {
     if (lives && run_.falls >= lives) return end_course(lives == 1 ? (dead ? "You were beaten." : "You fell.") : "No lives are left.", false);
     run_.rising = kRiseTicks;
     run_.dark = 1.0f;
-    memory.write<float>(kFade, run_.dark);
+    memory.write<float>(here(mod_, kFade), run_.dark);
     if (challenge_.course->starts_over()) {
         remove_fighters();
         track_.remove();
@@ -646,7 +644,7 @@ void Arena::fall(bool dead) {
 
 // All of the course again, once the game has made room of what was there. The hero is held where it starts.
 void Arena::start_over() {
-    mod_.memory().write<float>(kFade, 1.0f);
+    mod_.memory().write<float>(here(mod_, kFade), 1.0f);
     if (--run_.again > 0) return stand_at(last_spot());
     const Run before = std::exchange(run_, {});
     run_.on = true;
@@ -670,11 +668,11 @@ void Arena::end_course(std::string text, bool won) {
     const gaddr arena = course_controller();
     if (won)
         if (const auto say = mod_.function_at<void (*)(int, gaddr, int, int)>(kSay)) say(kGoodLines[random_() % std::size(kGoodLines)], arena, 0, 100);
-    if (const auto stop = mod_.function_at<void (*)(int, gaddr)>(kSoundsStop))
+    if (const auto stop = shared<void (*)(int, gaddr)>(mod_, Shared::SoundsStop))
         for (const int sound : {0, 1}) stop(sound, arena);
     // Not into the lava while it is up.
     if (!won) stand_at(last_spot());
-    memory.write<float>(kFade, 0.0f);
+    memory.write<float>(here(mod_, kFade), 0.0f);
     leave_canyon(kShowing, won ? kWonNoBolts : kLost);
     run_.note.clear();
     finish(std::move(text), won, true);

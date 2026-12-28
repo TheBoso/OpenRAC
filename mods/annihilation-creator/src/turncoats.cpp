@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "shared.hpp"
+
 namespace annihilation {
 namespace {
 
@@ -10,7 +12,6 @@ using openrac::gaddr;
 
 constexpr int kTurret = 0x1B29, kRanger = 0x1A92, kTorso = 0x19C1;
 // A moby.
-constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100;
 constexpr gaddr kPosition = 0x10, kState = 0x20, kScale = 0x2C, kMode = 0x34, kLight = 0x38, kVars = 0x68,
                 kColour = 0x78, kPrevious = 0x94, kSubstate = 0x95, kTimer = 0x96, kOclass = 0xAA, kOwner = 0xB8,
                 kEntered = 0xBE, kYaw = 0xF8;
@@ -51,7 +52,6 @@ constexpr int kWalkShotTicks = 26, kFirstShotTicks = 16;
 constexpr float kWalkSpeed = 0.05f, kWalkGain = 0.0028f;    // galactic_ranger_update's walk, state 9
 constexpr float kFollowRate = 0.06f;
 constexpr float kTwistMost = 1.7f, kTwistRate = 0.1f, kOnTarget = 0.3f;
-constexpr gaddr kBlend = 0x00445280;    // moby_anim_blend(moby, sequence, keyframe, ticks)
 enum { kWalkMoves = 6, kGunMoves = 2 };
 
 // Their shot (galactic_ranger_shot_spawn).
@@ -61,12 +61,11 @@ constexpr float kMuzzleUp = 0.9f, kMuzzleAhead = 1.1f, kHeroMiddle = 1.0f, kSpra
 
 // The ring of hits: a moby's stays there until it asks for one of the kinds it takes. The hero's side's
 // are of one kind, the enemies' of another.
-constexpr gaddr kHits = 0x001ECE80, kHitSize = 0x40, kHitCount = 64;
+constexpr gaddr kRing = 0x001ECE80, kHitSize = 0x40, kHitCount = 64;
 constexpr gaddr kHitAttacker = 0x20, kHitFlags = 0x24, kHitDamage = 0x2C, kHitVictim = 0x38;
 constexpr std::uint32_t kFriendly = 0x10000, kHostile = 1;
 constexpr gaddr kHero = 0x001A71A0;     // the hero's moby
 constexpr gaddr kPending = 0xA8;        // a moby's hit in the ring, 0xFF for none
-constexpr gaddr kQueueGet = 0x00447D80;   // damage_queue_get(moby, kinds, keep): OpenRAC gives the hit the damage of who made it here
 
 // Colours, red in the low byte: the game's own are these with red and blue the other way round.
 constexpr std::uint32_t kRed = 0x7F3838FF, kWhite = 0x7FFFFFFF;
@@ -78,7 +77,7 @@ constexpr int kFlashTicks = 4, kDyingTicks = 24;
 bool Turncoats::is(int oclass) { return oclass == kTurret || oclass == kRanger; }
 bool Turncoats::waits(int oclass) { return oclass == kRanger; }
 
-gaddr Turncoats::moby(int slot) const { return mod_.memory().read<gaddr>(kMobys) + static_cast<gaddr>(slot) * kMobySize; }
+gaddr Turncoats::moby(int slot) const { return moby_in(mod_, slot); }
 
 Turncoats::Turncoat* Turncoats::find(gaddr at) {
     for (Turncoat& each : all_)
@@ -158,8 +157,8 @@ void Turncoats::start(int slot) {
 // the hero nor they take.
 void Turncoats::hits() {
     const auto& memory = mod_.memory();
-    const gaddr hero = memory.read<gaddr>(kHero);
-    for (gaddr at = kHits; at < kHits + kHitCount * kHitSize; at += kHitSize) {
+    const gaddr hero = memory.read<gaddr>(kHero), ring = here(mod_, kRing);
+    for (gaddr at = ring; at < ring + kHitCount * kHitSize; at += kHitSize) {
         const gaddr victim = memory.read<gaddr>(at + kHitVictim);
         const auto flags = memory.read<std::uint32_t>(at + kHitFlags);
         if (victim == 0 || (flags & kFriendly) == 0) continue;
@@ -170,8 +169,8 @@ void Turncoats::hits() {
         if (!hit && victim != hero && !ours) continue;
         if (hit && !ours) {
             // The turret never asks for its hits, and the Ranger may not have yet.
-            if (memory.read<std::uint8_t>(victim + kPending) == (at - kHits) / kHitSize)
-                if (const auto get = mod_.function_at<gaddr (*)(gaddr, int, int)>(kQueueGet)) get(victim, 0, 1);
+            if (memory.read<std::uint8_t>(victim + kPending) == (at - ring) / kHitSize)
+                if (const auto get = shared<gaddr (*)(gaddr, int, int)>(mod_, Shared::QueueGet)) get(victim, 0, 1);
             hit->health -= memory.read<float>(at + kHitDamage);
             hit->flash = kFlashTicks;
         }
@@ -186,20 +185,21 @@ void Turncoats::hits() {
         memory.write<std::uint32_t>(at + kHitFlags, (flags & ~kFriendly) | kHostile);
         // Whoever was hit has looked at it by now and left it: it is to be looked at again.
         if (memory.read<std::uint8_t>(victim + kPending) == 0xFF)
-            memory.write<std::uint8_t>(victim + kPending, static_cast<std::uint8_t>((at - kHits) / kHitSize));
+            memory.write<std::uint8_t>(victim + kPending, static_cast<std::uint8_t>((at - ring) / kHitSize));
     }
 }
 
 // The hardest hit on each ally of the last two ticks.
 void Turncoats::hits_on_allies() {
     const auto& memory = mod_.memory();
+    const gaddr ring = here(mod_, kRing);
     for (Turncoat& each : all_) {
         each.hit = each.next_hit;
         each.next_hit = 0;
     }
     for (std::size_t k = 0; k < seen_.size(); ++k) {
         Hit hit;
-        for (gaddr i = 0; i < hit.size(); ++i) hit[i] = memory.read<std::uint32_t>(kHits + static_cast<gaddr>(k) * kHitSize + i * 4);
+        for (gaddr i = 0; i < hit.size(); ++i) hit[i] = memory.read<std::uint32_t>(ring + static_cast<gaddr>(k) * kHitSize + i * 4);
         // One of his own side's, unless whoever it hit has yet to say whose it is.
         if ((hit[kHitFlags / 4] & kHostile) == 0) continue;
         // The ring keeps them all, and where it was says one from another.
@@ -209,7 +209,7 @@ void Turncoats::hits_on_allies() {
         if (!fresh) continue;
         for (Turncoat& each : all_) {
             if (!each.friendly || moby(each.slot) != hit[kHitVictim / 4]) continue;
-            const float damage = memory.read<float>(kHits + static_cast<gaddr>(k) * kHitSize + kHitDamage);
+            const float damage = memory.read<float>(ring + static_cast<gaddr>(k) * kHitSize + kHitDamage);
             each.next_hit = std::max(each.next_hit, damage);
             each.hit = std::max(each.hit, damage);
         }
@@ -219,7 +219,8 @@ void Turncoats::hits_on_allies() {
 // A new moby has the place of one that died, whose last hits still name it in the ring.
 void Turncoats::forget_hits(gaddr moby) const {
     const auto& memory = mod_.memory();
-    for (gaddr at = kHits; at < kHits + kHitCount * kHitSize; at += kHitSize)
+    const gaddr ring = here(mod_, kRing);
+    for (gaddr at = ring; at < ring + kHitCount * kHitSize; at += kHitSize)
         if (memory.read<gaddr>(at + kHitVictim) == moby) memory.write<gaddr>(at + kHitVictim, 0);
 }
 
@@ -335,7 +336,7 @@ bool Turncoats::plan_walk(Turncoat& each, const openrac_pose& hero) {
 void Turncoats::twist(Turncoat& each, float angle) {
     each.twist = angle;
     if (!each.torso) return;
-    const int slot = static_cast<int>((each.torso - mod_.memory().read<gaddr>(kMobys)) / kMobySize);
+    const int slot = static_cast<int>((each.torso - moby_in(mod_, 0)) / kMobySize);
     std::vector<openrac_joint_offset> joints;
     if (angle != 0.0f) joints.push_back({0, {0.0f, 0.0f, -std::sin(angle / 2), std::cos(angle / 2)}, {}});
     mod_.moby_set_joints(slot, joints);
@@ -354,7 +355,7 @@ void Turncoats::walk(Turncoat& each, const openrac_pose& hero, bool seen) {
         set_state(at, kChoosing, kFights);
         return;
     }
-    const auto blend = mod_.function_at<void (*)(gaddr, int, int, int)>(kBlend);
+    const auto blend = shared<void (*)(gaddr, int, int, int)>(mod_, Shared::Blend);
     if (!blend) return;
     // The state's first update has set him running.
     if (each.running < kWalkTicks - 1) {
@@ -415,7 +416,7 @@ void Turncoats::shoot(const Turncoat& each, float yaw) {
 void Turncoats::see_to_shots() {
     const auto& memory = mod_.memory();
     // The array ends with one in state 255.
-    for (gaddr at = memory.read<gaddr>(kMobys); memory.read<std::uint8_t>(at + kState) != 0xFF; at += kMobySize) {
+    for (gaddr at = moby_in(mod_, 0); memory.read<std::uint8_t>(at + kState) != 0xFF; at += kMobySize) {
         if (memory.read<std::uint16_t>(at + kOclass) != kShot || memory.read<std::uint8_t>(at + kState) >= 0x80) continue;
         const gaddr vars = memory.read<gaddr>(at + kVars), owner = memory.read<gaddr>(at + kOwner);
         if (vars == 0) continue;
@@ -434,7 +435,7 @@ void Turncoats::see_to_shots() {
 void Turncoats::drop_torso(const Turncoat& each) const {
     const auto& memory = mod_.memory();
     if (each.torso && memory.read<std::uint16_t>(each.torso + kOclass) == kTorso && memory.read<std::uint8_t>(each.torso + kState) < 0x80)
-        mod_.moby_kill(static_cast<int>((each.torso - memory.read<gaddr>(kMobys)) / kMobySize));
+        mod_.moby_kill(static_cast<int>((each.torso - moby_in(mod_, 0)) / kMobySize));
 }
 
 void Turncoats::tick() {

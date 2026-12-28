@@ -142,7 +142,7 @@ void World::seat_ground() {
 // The arena's own mobys: all that were there before the course.
 void World::hide_canyon() {
     const auto& memory = mod_.memory();
-    for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100) {
+    for (gaddr at = moby_in(mod_, 0), end = mobys_end(mod_); at < end; at += 0x100) {
         if (memory.read<std::uint8_t>(at + kState) >= 0x80 || memory.read<std::uint16_t>(at + kClass) == kHero || memory.read<std::int16_t>(at + kPlacedAs) < 0) continue;
         hidden_.push_back({at, memory.read<std::uint16_t>(at + kMode), memory.read<gaddr>(at + kHits), memory.read<std::uint32_t>(at + kLitBy), memory.read<std::uint32_t>(at + kLitRound)});
     }

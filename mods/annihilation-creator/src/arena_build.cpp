@@ -232,7 +232,7 @@ void Arena::stop_trying(std::string note) {
     leave_body();
     remove_fighters();
     track_.remove();
-    memory.write<float>(kFade, 0.0f);
+    memory.write<float>(here(mod_, kFade), 0.0f);
     memory.write<std::int32_t>(kHealth, memory.read<std::int32_t>(kMostHealth));
     release_weapon();
     run_ = {};

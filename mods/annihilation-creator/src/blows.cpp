@@ -3,12 +3,14 @@
 #include <cstdint>
 #include <openrac/games/rac3.hpp>
 
+#include "shared.hpp"
+
 namespace annihilation {
 namespace {
 
 using openrac::gaddr;
 
-constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100, kClass = 0xAA;
+constexpr gaddr kClass = 0xAA;
 
 }  // namespace
 
@@ -41,7 +43,7 @@ void Blows::clear() {
 void Blows::tick() {
     const auto& memory = mod_.memory();
     for (const auto& [slot, fighter] : fighters_) {
-        const gaddr moby = memory.read<gaddr>(kMobys) + static_cast<gaddr>(slot) * kMobySize;
+        const gaddr moby = moby_in(mod_, slot);
         if (memory.read<std::uint16_t>(moby + kClass) == fighter.oclass) mod_.moby_damage_set(slot, fighter.times);
     }
 }

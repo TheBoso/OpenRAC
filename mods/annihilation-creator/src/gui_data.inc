@@ -1,4 +1,4 @@
-// Made by tools/gen_gui.py. Do not edit.
+// Made by tools/gen_functions.py. Do not edit.
 // A level, then the address there of:
 //   FrameBuild: func_003B9298, gui_frame_build
 //   ContainerCreate: func_L01_00518D40, gui_l01_container_create

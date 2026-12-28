@@ -124,7 +124,7 @@ struct Reader {
             });
         };
         if (from < 0) return !taken(placed.spot);
-        point(memory.read<gaddr>(kMobys) + (static_cast<gaddr>(from) << 8) + kPosition, at);
+        point(moby_in(mod, from) + kPosition, at);
         for (int i = 0; i < 8; ++i) {
             const float way = static_cast<float>(i) * 0.7853982f;
             const float above[3] = {at[0] + kOut * std::cos(way), at[1] + kOut * std::sin(way), at[2] + 2.0f};
@@ -176,7 +176,7 @@ Challenge original(openrac::Mod& mod, int index) {
     challenge.course.emplace();
     Course& course = *challenge.course;
     course.finish = kLeftEnd;
-    for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100) {
+    for (gaddr at = moby_in(mod, 0), end = mobys_end(mod); at < end; at += 0x100) {
         if (memory.read<std::uint8_t>(at + kState) >= 0x80 || memory.read<gaddr>(at + kVars) == 0) continue;
         Piece piece;
         Placed placed;

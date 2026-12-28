@@ -2541,6 +2541,7 @@ struct Registers {
     std::array<std::uint32_t, 32> origin{};  // Where a known value's high half was formed.
     std::array<bool, 32> known{};            // The value is known.
     std::array<bool, 32> whole{};  // A known value is a whole address (an add completed it).
+    std::array<bool, 32> number{};  // A known value is a plain number (Operand::number).
 };
 
 // The kinds of instruction that name an address, by opcode.
@@ -2568,6 +2569,10 @@ struct Operand {
     std::uint32_t formed = 0;  // Where its high half was formed.
     bool have = false;         // The instruction names an address.
     bool offset = false;       // It is an offset from a whole address (Derived).
+    // Both codes form one value and an ori completed it, or it was added to one that was: the
+    // compiler makes a plain number so (an address takes addiu), and nothing is read through it.
+    // Up Your Arsenal's widgets have such numbers (0x1E0003), which lie among the globals.
+    bool number = false;
 };
 
 // pair_code's walk: both codes read in step, one instruction at a time, each register's value
@@ -2669,6 +2674,7 @@ private:
                     m_regs.origin[r] = t->second.origin[r];
                     m_regs.known[r] = true;
                     m_regs.whole[r] = t->second.whole[r];
+                    m_regs.number[r] = t->second.number[r];
                 }
             }
         }
@@ -2722,6 +2728,7 @@ private:
         m_regs.origin[rt] = i;
         m_regs.known[rt] = true;
         m_regs.whole[rt] = false;
+        m_regs.number[rt] = false;
     }
 
     // Returns the address the instruction `we` (`wl` in the copy) at `i` names, of the kind
@@ -2751,6 +2758,7 @@ private:
             o.formed = m_regs.origin[rs];
             o.have = true;
             o.offset = m_regs.whole[rs];
+            o.number = access.add && o.ae == o.al && (op == 0x0D || m_regs.number[rs]);
         }
 
         return o;
@@ -2779,6 +2787,7 @@ private:
             m_regs.origin[rd] = m_regs.origin[rs];
             m_regs.known[rd] = m_regs.known[rs];
             m_regs.whole[rd] = m_regs.whole[rs];
+            m_regs.number[rd] = m_regs.number[rs];
         } else if (op == 0x00 || op == 0x1C) {
             // Other special and mmi results are no known value; jalr is a call.
             m_regs.known[rd] = false;
@@ -2796,6 +2805,7 @@ private:
             // addiu, daddiu and ori: the result is known when the address was.
             m_regs.known[rt] = operand.have;
             m_regs.whole[rt] = operand.have;
+            m_regs.number[rt] = operand.number;
 
             // An add of a known value forms a whole address.
             if (operand.have) {
@@ -2813,6 +2823,11 @@ private:
     void record(const Operand& operand, std::uint32_t i) {
         // Only an address in the range asked for is a pair.
         if (operand.ae - m_source.low >= m_source.high - m_source.low) {
+            return;
+        }
+
+        // A plain number is no address, whatever lies at it.
+        if (operand.number) {
             return;
         }
 

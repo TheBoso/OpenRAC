@@ -969,6 +969,55 @@ void test_relocation_gp_as_work_register() {
     openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
 }
 
+// A stand-in for the function that makes a widget's number.
+int widget_number(int a) {
+    return a;
+}
+
+// A stand-in for the function that names the global before the number.
+int widget_global(int a) {
+    return a;
+}
+
+// A number an ori completes, the same in both codes, is no address: Up Your Arsenal's widget 0x1E0003 lies
+// among its globals, and paired with itself it kept what follows it from its own global's pair.
+void test_relocation_number_is_no_address() {
+    const auto words = [](gaddr at, std::initializer_list<std::uint32_t> w) {
+        std::memcpy(G(at), w.begin(), w.size() * 4);
+    };
+    std::vector<std::uint8_t> exe(0x200, 0);
+    // lui $a0, 0x15; ori $a0, $a0, 0x7FE3; addiu $a1, $a0, 1; jr $ra
+    const std::uint32_t number[] = {0x3C040015u, 0x34847FE3u, 0x24850001u, 0x03E00008u, 0};
+    // lui $a1, 0x15; addiu $a1, $a1, 0x7FC0; jr $ra
+    const std::uint32_t global[] = {0x3C050015u, 0x24A57FC0u, 0x03E00008u, 0};
+
+    std::memcpy(exe.data(), number, sizeof number);
+    std::memcpy(exe.data() + 0x100, global, sizeof global);
+    words(0x001D0000u, {0x3C040015u, 0x34847FE3u, 0x24850001u, 0x03E00008u, 0});
+    words(0x001D0100u, {0x3C050015u, 0x24A57F40u, 0x03E00008u, 0});
+    const auto fn = [](auto f) {
+        return reinterpret_cast<openrac_host_fn>(f);
+    };
+    static const openrac_fn_entry exe_fns[] = {
+        {0x0010E000u, fn(widget_number), "number"},
+        {0x0010E100u, fn(widget_global), "global"},
+    };
+    static const openrac_fn_entry level_fns[] = {
+        {0x001D0000u, fn(widget_number), "number"},
+        {0x001D0100u, fn(widget_global), "global"},
+    };
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, exe_fns, 2);
+    openrac_guest_register(12, level_fns, 2);
+    openrac_guest_set_relocation(
+        0x00140000u, 0x00170000u, 0, exe.data(), 0x0010E000u, static_cast<std::uint32_t>(exe.size())
+    );
+    openrac_guest_set_overlay(12);
+    CHECK(OPENRAC_DATA(0x00157FC0u) == 0x00157F40u);
+    CHECK(OPENRAC_DATA(0x00157FE8u) == 0x00157F68u);  // the global's, not the number's
+    openrac_guest_set_overlay(OPENRAC_OVERLAY_EXE);
+    openrac_guest_set_relocation(0, 0, 0, exe.data(), 0, 0);
+}
+
 // Relocatable modules: what a shared function uses is where the table says in the module that is loaded, and an
 // address of one module is found in another.
 void test_module_places() {
@@ -1023,6 +1072,7 @@ int main() {
     test_port_function_past_ram();
     test_relocation_between_pairs();
     test_relocation_gp_as_work_register();
+    test_relocation_number_is_no_address();
     test_level_data_in_the_executable();
     test_module_places();
     test_elf();

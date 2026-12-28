@@ -448,6 +448,7 @@ enum {
 #define HIT_VICTIM 0x38u
 #define HIT_FROM_HERO 0x10000u
 #define HIT_FROM_ENEMY 1u
+#define MOBY_CLASS_SLOT 0x22u
 #define MOBY_HIT 0xA8u    /* a moby's next hit in the queue, 0xFF for none */
 #define MOBY_PARENT 0xB8u /* who fired it */
 #define L1_POSE_OWNERS 0x001DFF80u /* by pose: the moby that blends from it; then a word more each */
@@ -3203,7 +3204,7 @@ static void foreign_update(gaddr moby) {
 
 /* moby_init, the levels' copy. The foreign code makes a class the loaded level does not have (its
  * shot): the class is imported first. One that cannot be is made as a class with no data and no
- * update, a dead moby: its slot, 0xFF, is past the tables. */
+ * update, a dead moby. */
 void func_L01_00439058(gaddr moby, int oclass) {
     uint8_t* level = moby_level(moby);
 
@@ -3252,6 +3253,9 @@ void func_L01_00439058(gaddr moby, int oclass) {
     GREF(uint32_t, update) = 0;
     func_L01_00439058__game(moby, oclass);
     GREF(uint32_t, update) = was;
+
+    /* The game sorts the mobys by slot each frame, into lists it empties for the slots there are. */
+    GREF(uint8_t, moby + MOBY_CLASS_SLOT) = CLASS_SLOTS - 1u;
 }
 
 /* particle_alloc, the levels' copy: notes those that call a function or name keys, for

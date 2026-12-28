@@ -403,6 +403,7 @@ Course read_course(const json::Value& value) {
             read_spot(each, one.spot, bounds);
             each.number("notices", one.notices, 0, kNoticesMax);
             each.number("roams", one.roams, 0, kRoamsMax);
+            each.flag("teleports", one.teleports);
             each.done();
             course.placed.push_back(one);
         });
@@ -464,6 +465,7 @@ json::Value write_course(const Course& course) {
         write_spot(made, one.spot);
         made.set("notices", one.notices);
         made.set("roams", one.roams);
+        if (one.teleports) made.set("teleports", true);
         (one.ally ? allies : enemies).push_back(made);
     }
     json::Value made = json::Value::object();

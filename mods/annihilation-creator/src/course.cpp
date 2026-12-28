@@ -112,7 +112,9 @@ std::string course_problem(const Course& course) {
     const auto runs = [](const Piece& piece) {
         return piece.kind == PieceKind::MetalCrate || piece.kind == PieceKind::ExplosiveCrate || (piece.kind == PieceKind::Object && piece.runs);
     };
-    const auto running = std::count_if(course.pieces.begin(), course.pieces.end(), runs) + 2 * static_cast<std::ptrdiff_t>(course.placed.size());
+    const auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports; });
+    if (waiting > kPlacedAtOnce) return "At most " + std::to_string(kPlacedAtOnce) + " enemies and allies can wait on it: have the others teleport in.";
+    const auto running = std::count_if(course.pieces.begin(), course.pieces.end(), runs) + 2 * std::min<std::ptrdiff_t>(kPlacedAtOnce, static_cast<std::ptrdiff_t>(course.placed.size()));
     if (running > kRunningMost) return "There are too many metal and explosive crates, objects that run and enemies: take some out.";
     if (std::hypot(course.finish.at[0] - course.start.at[0], course.finish.at[1] - course.start.at[1]) < kFinishApart &&
         std::fabs(course.finish.at[2] - course.start.at[2]) < kFinishApart)

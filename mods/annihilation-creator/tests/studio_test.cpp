@@ -345,6 +345,10 @@ void whom_to_put_in() {
     if (desk.course().placed.empty()) return;
     CHECK(!desk.course().placed[0].ally);
     CHECK(near(desk.course().placed[0].spot.at[1], 12));
+    // It is a boss, who fights for nobody.
+    CHECK(desk.find("On your side", x, y));
+    desk.click(desk.hands.width - 150, y);
+    CHECK(!desk.course().placed[0].ally);
     const int oclass = desk.course().placed[0].group.oclass;
 
     // Another in its place, where it is.
@@ -358,6 +362,15 @@ void whom_to_put_in() {
     CHECK(desk.course().placed.size() == 1);
     CHECK(desk.course().placed[0].group.oclass != oclass);
     CHECK(near(desk.course().placed[0].spot.at[1], 12));
+    // Which side it is on, and how it comes in: boxes to tick, each of which can be undone.
+    CHECK(desk.find("On your side", x, y));
+    desk.click(desk.hands.width - 150, y);
+    CHECK(desk.course().placed[0].ally);
+    CHECK(desk.find("Teleports in", x, y));
+    desk.click(desk.hands.width - 150, y);
+    CHECK(desk.course().placed[0].teleports);
+    CHECK(desk.builder().undo() && !desk.course().placed[0].teleports && desk.course().placed[0].ally);
+    CHECK(desk.builder().undo() && !desk.course().placed[0].ally);
 
     // An ally is one.
     CHECK(desk.click_text("Allies"));

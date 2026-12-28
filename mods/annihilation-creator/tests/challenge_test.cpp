@@ -316,6 +316,33 @@ void on_a_planet() {
     CHECK(residents_near(all, course, {}, ResidentSort::Object).empty());
 }
 
+void those_who_teleport_in() {
+    Challenge challenge = parse_challenge(course_file(R"("pieces": [{"piece": "floor", "at": [0, 8, 0]}], "enemies": [{"class": "16BD", "at": [0, 8, 0], "teleports": true}, {"class": "16BD", "at": [0, 8, 0]}])"));
+    std::vector<Placed>& placed = challenge.course->placed;
+    CHECK(placed[0].teleports && !placed[1].teleports);
+    CHECK(parse_challenge(format_challenge(challenge)).course->placed == placed);
+    // Only so many can wait in sight.
+    const Placed later = placed[0], waits = placed[1];
+    placed.assign(static_cast<std::size_t>(kPlacedAtOnce), waits);
+    CHECK(problem(challenge).empty());
+    placed.push_back(waits);
+    CHECK(mentions(problem(challenge), "teleport in"));
+    placed.back() = later;
+    placed.resize(static_cast<std::size_t>(kPlacedMax), later);
+    CHECK(problem(challenge).empty());
+    CHECK(parse_challenge(format_challenge(challenge)).course->placed.size() == static_cast<std::size_t>(kPlacedMax));
+    placed.push_back(later);
+    CHECK(mentions(complaint(format_challenge(challenge)), "more than 100"));
+
+    // Of a planet's own, those past that come so by themselves.
+    std::vector<Resident> all(1, {0x16BD, {200, 0, 0}, 0, 1});
+    Course course;
+    course.planet = 4;
+    course.placed.assign(static_cast<std::size_t>(kPlacedAtOnce), Placed{});
+    const std::vector<Thing> one = residents_near(all, course, {190, 0, 0}, ResidentSort::Enemy);
+    CHECK(one.size() == 1 && one[0].placed.teleports);
+}
+
 void the_courses() {
     Challenge challenge = new_course_challenge();
     CHECK(challenge.course && problem(challenge).empty() && challenge.rounds.empty());
@@ -409,5 +436,6 @@ int main() {
     the_obstacles();
     the_courses();
     on_a_planet();
+    those_who_teleport_in();
     return result("challenge_test");
 }

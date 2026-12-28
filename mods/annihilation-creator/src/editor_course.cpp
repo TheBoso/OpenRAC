@@ -357,10 +357,22 @@ std::vector<Editor::Row> Editor::thing_rows() {
     if (thing_.what == Thing::What::Placed) {
         list = group_rows();
         Placed& placed = thing_.placed;
+        const bool boss = class_kind(placed.group.oclass) == std::string("Boss");
+        const auto side = [this] {
+            Placed& here = thing_.placed;
+            here.ally = ally_ = !here.ally;
+            if (here.ally) here.group.required = false;
+        };
+        list.push_back({"On your side", placed.ally ? "Yes" : "No", !boss, boss ? "A boss is nobody's ally." : "Whether it fights for the player or against them: any enemy can, and any friend.", side,
+                        [side](int) { side(); }, {}, {}, placed.ally});
         whole("Notices", &placed.notices, kNoticesMax, units(static_cast<float>(placed.notices)) + " away",
               "How near the player has to be before it does anything. A tile is four wide.");
         whole("Goes about", &placed.roams, kRoamsMax, placed.roams ? units(static_cast<float>(placed.roams)) + " from there" : "Stays there",
               "How far it may go from its place: there is lava round most floors.");
+        const auto flip = [this] { thing_.placed.teleports = !thing_.placed.teleports; };
+        list.push_back({"Teleports in", placed.teleports ? "Yes" : "No", true,
+                        "It is not there until the player is that near, and then comes out of a light. A course can have more of those.", flip,
+                        [flip](int) { flip(); }, {}, {}});
     } else if (thing_.what == Thing::What::Piece) {
         Piece& piece = thing_.piece;
         const PieceInfo& info = piece_info(piece.kind);

@@ -1074,6 +1074,7 @@ void Arena::remove_fighters() {
         mod_.moby_kill(fighter.slot);
     }
     fighters_.clear();
+    coming_.clear();
     allies_.clear();
     bosses_.remove();
     blows_.clear();
@@ -1090,6 +1091,7 @@ void Arena::remove_fighters() {
 bool Arena::held() const {
     const auto required = [](const auto& each) { return each.required; };
     return std::any_of(fighters_.begin(), fighters_.end(), required) ||
+           std::any_of(coming_.begin(), coming_.end(), [](const Placed& each) { return !each.ally && each.group.required; }) ||
            std::any_of(waiting_.begin(), waiting_.end(), [](const Waiting& each) { return each.group.required; }) ||
            std::any_of(machines_.begin(), machines_.end(), [](const Machine& machine) {
                return std::any_of(machine.load.begin(), machine.load.end(),

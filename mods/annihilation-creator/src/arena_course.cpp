@@ -48,6 +48,7 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
+constexpr int kComesIn = 40;                     // ticks of the light one teleports in by
 constexpr int kHelpTicks = 6 * 60;
 constexpr int kGoodLines[] = {0x4F, 0x50, 0x67, 0x68, 0x69};  // the announcer's, at a course's end
 
@@ -170,7 +171,12 @@ void Arena::begin_course() {
 }
 
 void Arena::place_fighters() {
+    coming_.clear();
     for (const Placed& each : challenge_.course->placed) {
+        if (each.teleports) {
+            coming_.push_back(each);
+            continue;
+        }
         float at[3];
         Track::place(each.spot, at);
         if (make(each.group, at, each.ally, &each) < 0) continue;
@@ -179,6 +185,29 @@ void Arena::place_fighters() {
         fighter.notices = each.notices;
         fighter.roams = each.roams;
         hold(fighter);
+    }
+}
+
+// Those that teleport in as the hero comes near, while there is room.
+void Arena::call_in(const openrac_pose& hero) {
+    for (std::size_t i = 0; i < coming_.size() && fighters_.size() < static_cast<std::size_t>(kPlacedAtOnce);) {
+        const Placed& each = coming_[i];
+        float at[3];
+        Track::place(each.spot, at);
+        if (length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]}) > static_cast<float>(each.notices)) {
+            ++i;
+            continue;
+        }
+        if (make(each.group, at, each.ally, &each) >= 0) {
+            Fighter& fighter = fighters_.back();
+            if (each.ally) fighter.required = false;
+            fighter.roams = each.roams;
+            keep_on_floor(fighter);
+            fighter.appears = true;
+            fighter.wake_in = kComesIn;
+            bosses_.start(fighter.slot);
+        }
+        coming_.erase(coming_.begin() + static_cast<std::ptrdiff_t>(i));
     }
 }
 
@@ -210,6 +239,7 @@ void Arena::run_course() {
         memory.write<float>(kFade, run_.dark);
     }
     wake_placed(hero);
+    call_in(hero);
     bosses_.tick();
     turncoats_.tick();
     choose_sides();

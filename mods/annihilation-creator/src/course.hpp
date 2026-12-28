@@ -10,7 +10,8 @@
 namespace annihilation {
 
 inline constexpr int kPiecesMax = 200;       // with the enemies, within what the level has room for
-inline constexpr int kPlacedMax = 30;        // enemies and allies
+inline constexpr int kPlacedMax = 100;       // enemies and allies,
+inline constexpr int kPlacedAtOnce = 30;     // and as many as are there at once: the others have to teleport in
 inline constexpr int kCheckpointsMax = 10;
 inline constexpr int kLivesMax = 99;
 inline constexpr int kNoticesMax = 60;       // units
@@ -97,8 +98,9 @@ struct Placed {
     Spot spot;
     int notices = 25;     // units from the hero at which it wakes
     int roams = 6;        // units from its place that it goes, 0 for one that stays there
+    bool teleports = false;  // it is not there until then, and comes out of a light
 
-    bool operator==(const Placed& o) const { return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams; }
+    bool operator==(const Placed& o) const { return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams && teleports == o.teleports; }
 };
 
 struct Course {

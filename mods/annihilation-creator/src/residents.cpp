@@ -82,6 +82,7 @@ std::vector<Thing> residents_near(const std::vector<Resident>& all, const Course
         if (const float far = length(each.at - place); far < kResidentsFrom && resident_sort(each, course.planet) == sort) near.push_back({far, &each});
     std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Thing> list;
+    auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports; });
     for (const auto& each : near) {
         if (static_cast<int>(list.size()) >= std::min(room, residents_at_once(sort))) break;
         Thing thing = thing_of(*each.second, course.planet, sort);
@@ -89,6 +90,9 @@ std::vector<Thing> residents_near(const std::vector<Resident>& all, const Course
         const bool here = enemies ? std::any_of(course.placed.begin(), course.placed.end(), [&](const Placed& o) { return o.group.oclass == thing.placed.group.oclass && apart(at, o.spot.at) < kSame; })
                                   : std::any_of(course.pieces.begin(), course.pieces.end(), [&](const Piece& o) { return piece_class(o) == piece_class(thing.piece) && apart(at, o.spot.at) < kSame; });
         if (here) continue;
+        // No more wait there than there is room for.
+        if (enemies && waiting >= kPlacedAtOnce) thing.placed.teleports = true;
+        waiting += enemies;
         list.push_back(std::move(thing));
     }
     return list;

@@ -216,6 +216,7 @@ private:
     const Spot& last_spot() const;
     void fall(bool dead);
     void place_fighters();
+    void call_in(const openrac_pose& hero);
     void leave_canyon(int state, int outcome) const;
     void end_course(std::string text, bool won);
     void hide_placers(bool hidden) const;
@@ -280,6 +281,7 @@ private:
     std::vector<Waiting> waiting_;
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;
+    std::vector<Placed> coming_;      // of a course: who teleports in later
     std::array<Machine, 6> machines_;
     // The looks, health and damage of the arena's own fighters: those the round still owes, by class; who is in the
     // fight; and the class and the health of each one changed, which it gets back.

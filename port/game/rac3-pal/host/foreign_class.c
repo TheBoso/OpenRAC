@@ -106,6 +106,13 @@ void func_L04_004F21E8__game(void);
 void func_L02_004B8000(void);
 void func_L02_004B8000__game(void);
 
+/* hero_set_character, the levels' copy, and hero_enter_body of the program that has Clank and giant Clank
+ * (libraries.tsv, wrap): the hero becomes `moby`. */
+void func_L01_004ED3F8(int body, int state, gaddr moby);
+void func_L01_004ED3F8__game(int body, int state, gaddr moby);
+void func_L23_004CF590(int body, int state, gaddr moby);
+void func_L23_004CF590__game(int body, int state, gaddr moby);
+
 /* moby_anim_frame, the levels' copy (libraries.tsv, wrap): a key of a moby's sequence, to `out`. */
 int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out);
 int func_L01_004DFCC8__game(gaddr moby, int sequence, int key, int out);
@@ -166,6 +173,14 @@ void func_L04_004F21E8(void) {
 
 void func_L02_004B8000(void) {
     func_L02_004B8000__game();
+}
+
+void func_L01_004ED3F8(int body, int state, gaddr moby) {
+    func_L01_004ED3F8__game(body, state, moby);
+}
+
+void func_L23_004CF590(int body, int state, gaddr moby) {
+    func_L23_004CF590__game(body, state, moby);
 }
 
 int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out) {
@@ -4413,6 +4428,11 @@ int32_t rac3_hero_body(int32_t body) {
         return 0;
     }
 
+    /* The level itself has him as somebody else. */
+    if (GREF(uint8_t, HERO_BODY_KIND) != 0) {
+        return -1;
+    }
+
     openrac_game_spawn_from spawn = {0};
 
     spawn.oclass = k_bodies[body].oclass;
@@ -4490,6 +4510,21 @@ int func_L01_00443828(gaddr moby) {
     const int record = func_L01_00443828__game(moby);
 
     return s_running >= 0 || s_foreign_count == 0 || is_record((gaddr)record) ? record : 0;
+}
+
+/* The body of another level's hero, that he becomes as he comes near it: an imported one is only there to
+ * be seen. Its level's code would have him be it with that level's data, which the loaded one has not. */
+void func_L01_004ED3F8(int body, int state, gaddr moby) {
+    if (s_running < 0) {
+        func_L01_004ED3F8__game(body, state, moby);
+    }
+}
+
+/* The hero enters the one a mod gives him with this, too. */
+void func_L23_004CF590(int body, int state, gaddr moby) {
+    if (s_running < 0 || moby == s_body_moby) {
+        func_L23_004CF590__game(body, state, moby);
+    }
 }
 
 /* The hero's frame, `own` the loaded level's. */

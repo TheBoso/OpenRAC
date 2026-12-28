@@ -572,6 +572,8 @@ func_L01_00447490	level	rac3DamageQueueGet	wrap	damage_queue_get, the levels' co
 func_L01_004E20E8	level	rac3HeroTick	wrap	hero_tick, the levels' copy: while a mod has the hero in another body, his frame is that of the level with that body (host/foreign_class.c)	void (void)
 func_L04_004F21E8	level	rac3HeroTickMarcadia	wrap	hero_tick of Marcadia, Aquatos, Tyhrranosis and the Aquatos base (rac3-decomp's hero_frame_marcadia): as rac3HeroTick (host/foreign_class.c)	void (void)
 func_L02_004B8000	level	rac3HeroTickFlorana	wrap	Florana's hero_tick: as rac3HeroTick (host/foreign_class.c)	void (void)
+func_L01_004ED3F8	level	rac3HeroSetCharacter	wrap	hero_set_character, the levels' copy: an imported moby does not make the hero somebody else (host/foreign_class.c)	void (int, int, gaddr)
+func_L23_004CF590	level	rac3HeroEnterBody	wrap	hero_enter_body of the level with Clank and giant Clank: as rac3HeroSetCharacter, but for the body a mod gives the hero (host/foreign_class.c)	void (int, int, gaddr)
 func_L01_004DFCC8	level	rac3MobyAnimFrame	wrap	moby_anim_frame, the levels' copy: a key of an imported class is copied, never unpacked (host/foreign_class.c)	int (gaddr, int, int, int)
 func_L23_004E3428	level	rac3HeroBodyState	wrap	hero_change_state of the level with Clank and giant Clank: a state of Ratchet's that the body has not is the body's own (host/foreign_class.c)	int (int, int)
 func_L01_0041A120	level	rac3SceneQueue	wrap	popup_queue_push, the levels' copy: another level's code starts no scene of the level loaded (host/foreign_class.c)	int (gaddr, int)

@@ -50,6 +50,8 @@ constexpr int kSeenFrom = 200, kRunsFrom = 100;  // units
 // Where the arena's own courses start: the edge of the pad in the canyon lies six units ahead of it, and
 // their first tiles eight.
 constexpr float kOrigin[3] = {462.0f, 245.3f, 426.0f};
+// One of the two for all there is: there is one course at a time.
+float course_origin[3] = {kOrigin[0], kOrigin[1], kOrigin[2]};
 constexpr float kAhead = 1.5707964f, kDegree = 0.017453293f;
 
 // Between two parts of all there is to see of a moby, to and fro.
@@ -74,7 +76,12 @@ int ticks_of(float seconds) { return static_cast<int>(std::lround(seconds * 60.0
 }  // namespace
 
 void Track::place(const Spot& spot, float (&position)[3]) {
-    for (int i = 0; i < 3; ++i) position[i] = kOrigin[i] + spot.at[i];
+    for (int i = 0; i < 3; ++i) position[i] = course_origin[i] + spot.at[i];
+}
+
+void Track::set_origin(const Vec* origin) {
+    const float to[3] = {origin ? origin->x : kOrigin[0], origin ? origin->y : kOrigin[1], origin ? origin->z : kOrigin[2]};
+    std::copy(to, to + 3, course_origin);
 }
 
 float Track::yaw(const Spot& spot) { return std::remainder(kAhead + spot.turn * kDegree, 6.2831853f); }

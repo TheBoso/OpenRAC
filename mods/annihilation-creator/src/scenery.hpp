@@ -10,7 +10,9 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "geometry.hpp"
@@ -58,7 +60,11 @@ struct Shape {
     float under = 0;        // how much of its height is below its foot
     std::vector<Vec> corners;
     std::vector<Face> faces;
+    // Blocks round so many of the faces each, for one of very many: a ray that misses a block misses all in it.
+    static constexpr std::size_t kBundle = 48;
+    std::vector<std::pair<Vec, Vec>> bundles;
 
+    void bundle();
     // How far along the ray it meets one of size `scale` that stands at `at`, turned by so many radians;
     // `level`: whether one could stand there.
     std::optional<float> meets(const Ray& ray, const Vec& at, float turn, float scale, bool* level = nullptr) const;
@@ -72,6 +78,15 @@ struct Shell {
     Vec least, most;        // and the block it is in, in units
 };
 std::vector<Shell> shells_of(const Shape& shape, std::size_t most_corners);
+
+// One of a level's mobys, where the level puts it: from where the level's hero starts, turned by so many degrees from
+// straight ahead.
+struct Resident {
+    int oclass = 0;
+    Vec at;
+    float turn = 0;
+    float scale = 1;     // times its class's own
+};
 
 class Scenery {
 public:
@@ -95,6 +110,12 @@ public:
     Picture portrait(const SceneryKey& key, int width, int height);
     // What to make a prop of: a path that OpenRAC reads, "" for none. An area is put together for it.
     std::string prop(const SceneryKey& key);
+    // The same for a block of a whole level (Level::blocks), where the level has it.
+    std::string block(int level, int number);
+    // A whole level: null where there is none.
+    std::shared_ptr<Level> whole(int number);
+    // The mobys a level has, from where its hero starts. Read once.
+    const std::vector<Resident>& residents(int level);
     // A building's or a plant's file in the levels' folder.
     static std::string file(const SceneryKey& key);
 
@@ -106,11 +127,14 @@ private:
 
     Level& level(int number);
     std::optional<Mesh> mesh(const SceneryKey& key);
+    bool write(const std::string& name, Mesh& mesh) const;
 
     std::filesystem::path levels_, own_;
     std::map<int, std::vector<SceneryItem>> lists_, areas_;
+    std::map<int, std::vector<Resident>> residents_;
     std::shared_ptr<Level> level_;             // the last one asked for
     std::map<SceneryKey, std::string> written_;
+    std::set<std::pair<int, int>> blocks_;     // and those of whole levels
     std::map<SceneryKey, Known> known_;
 };
 

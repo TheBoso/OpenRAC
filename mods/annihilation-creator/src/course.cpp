@@ -54,6 +54,11 @@ Piece mark_of(const Spot& spot, bool finish) {
     return mark;
 }
 
+const Bounds& bounds_of(int planet) {
+    static const Bounds canyon{{-105.0f, -70.0f, -4.0f}, {80.0f, 260.0f, 80.0f}, -150.0f}, another{{-1500.0f, -1500.0f, -600.0f}, {1500.0f, 1500.0f, 600.0f}, -800.0f};
+    return planet == 0 ? canyon : another;
+}
+
 float turned(float degrees) {
     const float whole = std::fmod(std::round(degrees), 360.0f);
     return whole < 0 ? whole + 360.0f : whole;
@@ -71,8 +76,33 @@ Course new_course() {
     return course;
 }
 
+void move_to(Course& course, int planet) {
+    course.planet = planet;
+    const Bounds& bounds = bounds_of(planet);
+    const auto keep = [&bounds](Spot& spot, float least = -1e9f) {
+        for (int i = 0; i < 3; ++i) spot.at[i] = std::clamp(spot.at[i], i == 2 && least > -1e8f ? least : bounds.least[i], bounds.most[i]);
+    };
+    keep(course.start);
+    keep(course.finish);
+    for (Spot& each : course.checkpoints) keep(each);
+    for (Piece& each : course.pieces) keep(each.spot, each.kind == PieceKind::Scenery ? bounds.lowest : -1e9f);
+    for (Placed& each : course.placed) keep(each.spot);
+}
+
+const std::vector<int>& course_planets() {
+    static const std::vector<int> all = [] {
+        std::vector<int> made{0};
+        for (const int level : campaign_levels())
+            if (level != kArenaLevel) made.push_back(level);
+        return made;
+    }();
+    return all;
+}
+
+const char* place_name(int planet) { return planet == 0 ? "The canyon" : level_name(planet); }
+
 std::string course_problem(const Course& course) {
-    if (course.pieces.empty()) return "The course has no floor yet.";
+    if (course.pieces.empty() && course.planet == 0) return "The course has no floor yet.";
     for (const Piece& piece : course.pieces)
         if (piece.kind == PieceKind::Object && piece.oclass == 0) return "One of its objects is no moby yet.";
     // Each round floor has a tile in its middle (track.cpp).

@@ -22,7 +22,7 @@ struct Thing {
     // Whether it is something to stand on.
     bool floor() const;
     // How low it may be.
-    float lowest() const { return what == What::Piece && piece.kind == PieceKind::Scenery ? kSceneryLowest : kCourseLeast[2]; }
+    float lowest(const Bounds& bounds) const { return what == What::Piece && piece.kind == PieceKind::Scenery ? bounds.lowest : bounds.least[2]; }
     bool operator==(const Thing& o) const {
         return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : mark == o.mark);
     }
@@ -44,6 +44,7 @@ public:
     void end() { course_ = nullptr; }
     bool on() const { return course_ != nullptr; }
     const Course& course() const { return *course_; }
+    const Bounds& bounds() const { return bounds_of(course_ ? course_->planet : 0); }
 
     // The cursor: where what is in hand goes.
     const Spot& cursor() const { return cursor_; }

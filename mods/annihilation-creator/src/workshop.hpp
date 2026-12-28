@@ -18,7 +18,7 @@ public:
     explicit Workshop(openrac::Mod& mod) : mod_(mod) {}
 
     // `again`: from where the player looked before.
-    void begin(const Builder& builder, bool again = false);
+    void begin(const Builder& builder, bool again = false, const Shape* ground = nullptr);
     void end();
     bool on() const { return on_; }
     // The pad's report, before the game sees it. Everything on it but Start is taken off.
@@ -37,6 +37,8 @@ public:
     bool shows_hand(const Builder& builder) const { return desk_ ? shows_hand_ : !builder.lifts(); }
     // Where the camera is, on the course.
     Eye eye() const;
+    // The course is somewhere else now.
+    void start_over(const Builder& builder, const Shape* ground);
     // Each tick. False when this OpenRAC cannot put the camera anywhere.
     bool tick(Builder& builder);
     // Whether the menu was asked for, once.
@@ -50,6 +52,8 @@ private:
     bool fires(Key key, bool down, int each);
     void press(Builder& builder);
     bool look(const Builder& builder);
+    void bound(const Builder& builder);
+    void look_from_behind(const Spot& spot, const Shape* ground);
     float clear(const float (&from)[3], const float (&eye)[3]) const;
 
     openrac::Mod& mod_;
@@ -58,6 +62,8 @@ private:
     float target_[3] = {};
     float eye_[3] = {};                   // the camera, in the level
     bool desk_ = false, shows_hand_ = false;
+    Bounds bounds_ = bounds_of(0);        // how far it goes, and how low
+    float least_up_ = 0;
     std::optional<Vec> going_;            // where it is on its way to
     float left_[2] = {}, right_[2] = {};  // the sticks, -1 to 1
     std::uint32_t held_ = 0, pressed_ = 0;

@@ -14,6 +14,7 @@ namespace {
 constexpr int kRow = 100, kMiddle = 50;    // an area's number is its row and its column, each from -50 to 49
 constexpr float kFlat = 0.7f;              // how much of a face's way out is up, for a floor
 constexpr float kFloorStep = 0.5f;         // floors as near as this are one
+constexpr int kBlockSide = 4;              // areas, of a block that is drawn at once
 constexpr std::size_t kFewest = 3;         // things, where there is no ground under them
 constexpr std::uint8_t kPlain = 0x1F, kWater = 0;
 
@@ -65,9 +66,9 @@ Level::Level(std::filesystem::path folder, int number) : folder_(std::move(folde
     } catch (const json::Error&) {
     }
     read_stands();
-    for (auto each = cells_.begin(); each != cells_.end();)
-        each = !each->second.grounds.empty() || each->second.stands.size() >= kFewest ? std::next(each) : cells_.erase(each);
 }
+
+bool Level::fills(const Cell& cell) { return !cell.grounds.empty() || cell.stands.size() >= kFewest; }
 
 void Level::read_ground() {
     auto glb = open_glb(folder_ / "terrain.glb", true);
@@ -108,6 +109,32 @@ void Level::read_stands() {
         cell.high = std::max(cell.high, made.matrix[14]);
         stands_.push_back(made);
     }
+    // The first moby of a level is its hero.
+    at = others;
+    while (at != std::string::npos && (at = text.find("\"class\":", at)) != std::string::npos) {
+        Resident made;
+        made.oclass = std::atoi(text.c_str() + at + 8);
+        const auto numbers = [&](const char* name, float* to, int count) {
+            const std::size_t from = text.find(name, at);
+            if (from == std::string::npos) return false;
+            const char* next = text.c_str() + from + std::strlen(name);
+            for (int i = 0; i < count; ++i) {
+                next += std::strspn(next, " \t\r\n,[");
+                char* end = nullptr;
+                to[i] = std::strtof(next, &end);
+                if (end == next) return false;
+                next = end;
+            }
+            return true;
+        };
+        float matrix[16], turns[3];
+        if (!numbers("\"matrix\":", matrix, 16) || !numbers("\"rotation\":", turns, 3) || !numbers("\"scale\":", &made.scale, 1)) break;
+        made.at = {matrix[12], matrix[13], matrix[14]};
+        made.turn = turned(turns[2] * 57.29578f - 90.0f);
+        if (residents_.empty()) arrival_ = made.at;
+        residents_.push_back(made);
+        at += 8;
+    }
 }
 
 void Level::read_faces() {
@@ -126,8 +153,8 @@ void Level::read_faces() {
             const auto cell = cells_.find(area_at((at[0] + at[3] + at[6]) / 3, (at[1] + at[4] + at[7]) / 3));
             const std::uint8_t surface = surface_of(rgba);
             // The level's water is not brought along: nobody walks on nothing.
-            if (cell == cells_.end() || surface == kWater) continue;
-            cell->second.faces.push_back(static_cast<std::uint32_t>(corners_.size()));
+            if (surface == kWater) continue;
+            if (cell != cells_.end()) cell->second.faces.push_back(static_cast<std::uint32_t>(corners_.size()));
             for (int k = 0; k < 9; k += 3) corners_.push_back({at[k], at[k + 1], at[k + 2]});
             surfaces_.push_back(surface);
         }
@@ -136,9 +163,58 @@ void Level::read_faces() {
     }
 }
 
+// Where its hero stands at the start, or on the floor nearest to there: in some levels something carries
+// the hero in, and there is nothing under the place.
+Vec Level::arrival() {
+    constexpr float kNear = 6.0f, kLevel = 0.9f, kRoom = 3.0f, kSmall = 1.0f;  // units; kSmall is twice a face
+    read_faces();
+    // How high the faces are at a place, of those that are nearly level.
+    const auto floors = [this](float x, float y) {
+        std::vector<float> found;
+        for (std::size_t i = 0; i + 2 < corners_.size(); i += 3) {
+            const Vec &a = corners_[i], &b = corners_[i + 1], &c = corners_[i + 2];
+            const float whole = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
+            if (std::abs(whole) < 1e-6f) continue;
+            const float u = ((x - a.x) * (c.y - a.y) - (c.x - a.x) * (y - a.y)) / whole, v = ((b.x - a.x) * (y - a.y) - (x - a.x) * (b.y - a.y)) / whole;
+            if (u >= 0 && v >= 0 && u + v <= 1) found.push_back(a.z + u * (b.z - a.z) + v * (c.z - a.z));
+        }
+        return found;
+    };
+    float best = kNear;
+    std::optional<float> under;
+    for (const float height : floors(arrival_.x, arrival_.y))
+        if (const float far = std::abs(height - arrival_.z); far < best) best = far, under = height;
+    if (under) return {arrival_.x, arrival_.y, std::max(*under, arrival_.z)};
+
+    std::vector<std::pair<float, Vec>> spots;
+    for (std::size_t i = 0; i + 2 < corners_.size(); i += 3) {
+        const Vec a = corners_[i], one = corners_[i + 1] - a, other = corners_[i + 2] - a;
+        const Vec up{one.y * other.z - one.z * other.y, one.z * other.x - one.x * other.z, one.x * other.y - one.y * other.x};
+        const float twice = std::sqrt(up.x * up.x + up.y * up.y + up.z * up.z);
+        if (twice < kSmall || up.z < kLevel * twice) continue;
+        const Vec middle = a + (one + other) * (1.0f / 3), way = middle - arrival_;
+        spots.push_back({way.x * way.x + way.y * way.y + way.z * way.z, middle});
+    }
+    std::sort(spots.begin(), spots.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& each : spots) {
+        const Vec& spot = each.second;
+        const auto over = floors(spot.x, spot.y);
+        if (std::none_of(over.begin(), over.end(), [&](float height) { return height > spot.z + 0.2f && height < spot.z + kRoom; })) return spot;
+    }
+    return arrival_;
+}
+
+std::vector<Resident> Level::residents() {
+    const Vec from = arrival();
+    std::vector<Resident> list = residents_;
+    for (Resident& each : list) each.at = each.at - from;
+    return list;
+}
+
 std::vector<SceneryItem> Level::areas() const {
     std::vector<SceneryItem> list;
-    for (const auto& [area, cell] : cells_) list.push_back({{number_, ScenerySort::Area, area}, {kAreaSide, kAreaSide, cell.high - cell.low}, static_cast<int>(cell.stands.size())});
+    for (const auto& [area, cell] : cells_)
+        if (fills(cell)) list.push_back({{number_, ScenerySort::Area, area}, {kAreaSide, kAreaSide, cell.high - cell.low}, static_cast<int>(cell.stands.size())});
     const auto much = [this](const SceneryItem& item) { return cells_.at(item.key.number).grounds.size() * 2 + static_cast<std::size_t>(item.things); };
     std::stable_sort(list.begin(), list.end(), [&](const SceneryItem& a, const SceneryItem& b) { return much(a) > much(b); });
     return list;
@@ -182,7 +258,49 @@ Vec Level::foot(int area) {
 
 std::optional<Mesh> Level::mesh(int area) {
     if (!has(area)) return std::nullopt;
-    const Vec middle = foot(area);
+    return gather({&cells_.at(area)}, foot(area));
+}
+
+std::optional<Air> Level::air() const {
+    std::ifstream file(folder_ / "bake-inputs" / "gameplay.bin", std::ios::binary);
+    // Two colours, how far off the fog begins and is whole, how clear it is there, and where a fall ends.
+    std::uint32_t at = 0;
+    std::int32_t colours[6];
+    float rest[5];
+    file.read(reinterpret_cast<char*>(&at), sizeof at);
+    file.seekg(at);
+    file.read(reinterpret_cast<char*>(colours), sizeof colours);
+    file.read(reinterpret_cast<char*>(rest), sizeof rest);
+    if (!file) return std::nullopt;
+    Air air;
+    for (std::size_t i = 0; i < 3; ++i) {
+        air.background[i] = std::clamp(static_cast<float>(colours[i]) / 255, 0.0f, 1.0f);
+        air.fog[i] = std::clamp(static_cast<float>(colours[3 + i]) / 255, 0.0f, 1.0f);
+    }
+    constexpr float kUnit = 1024;
+    air.near = std::clamp(rest[0] / kUnit, 0.0f, 1.0e4f);
+    air.far = std::clamp(rest[1] / kUnit, air.near + 1, 2.0e4f);
+    air.thick = std::clamp(1 - rest[3] / 255, 0.0f, 1.0f);
+    if (rest[4] != 0) air.low = rest[4];
+    return air;
+}
+
+std::vector<int> Level::blocks() const {
+    std::vector<int> list;
+    for (const auto& [area, cell] : cells_) list.push_back(area / kRow / kBlockSide * kRow + area % kRow / kBlockSide);
+    std::sort(list.begin(), list.end());
+    list.erase(std::unique(list.begin(), list.end()), list.end());
+    return list;
+}
+
+std::optional<Mesh> Level::block(int number) {
+    std::vector<const Cell*> cells;
+    for (const auto& [area, cell] : cells_)
+        if (area / kRow / kBlockSide * kRow + area % kRow / kBlockSide == number) cells.push_back(&cell);
+    return gather(cells, {});
+}
+
+std::optional<Mesh> Level::gather(const std::vector<const Cell*>& cells, const Vec& middle) {
     // What looks alike is one part of it, wherever it stands.
     struct Part {
         Mesh::Part look;
@@ -209,11 +327,12 @@ std::optional<Mesh> Level::mesh(int area) {
         }
     };
     constexpr float kAsItIs[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
-    const Cell& cell = cells_.at(area);
-    for (const std::size_t each : cell.grounds)
-        if (const auto mesh = mesh_of(ground_, each, folder_)) add(*mesh, kAsItIs);
-    for (const std::size_t each : cell.stands)
-        if (const Mesh* mesh = model(stands_[each].plant, stands_[each].number)) add(*mesh, stands_[each].matrix);
+    for (const Cell* cell : cells) {
+        for (const std::size_t each : cell->grounds)
+            if (const auto mesh = mesh_of(ground_, each, folder_)) add(*mesh, kAsItIs);
+        for (const std::size_t each : cell->stands)
+            if (const Mesh* mesh = model(stands_[each].plant, stands_[each].number)) add(*mesh, stands_[each].matrix);
+    }
     for (Part& part : parts) {
         part.look.first = whole.indices.size();
         part.look.count = part.indices.size();

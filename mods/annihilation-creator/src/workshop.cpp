@@ -28,7 +28,7 @@ constexpr int kNoteTicks = 2 * 60, kHelpTicks = 20 * 60;
 
 }  // namespace
 
-void Workshop::begin(const Builder& builder, bool again) {
+void Workshop::begin(const Builder& builder, bool again, const Shape* ground) {
     on_ = true;
     going_.reset();
     clear_ = 1.0f;
@@ -38,12 +38,34 @@ void Workshop::begin(const Builder& builder, bool again) {
     menu_ = false;
     note_.clear();
     note_ticks_ = 0;
+    bound(builder);
     if (again && desk_) return;
     Track::place(builder.cursor(), target_);
     if (again) return;
+    look_from_behind(builder.cursor(), ground);
+}
+
+void Workshop::bound(const Builder& builder) {
+    bounds_ = builder.bounds();
+    least_up_ = builder.course().planet == 0 ? kLeastUp : -1e9f;
+}
+
+void Workshop::start_over(const Builder& builder, const Shape* ground) {
+    going_.reset();
+    bound(builder);
+    Track::place(builder.cursor(), target_);
+    look_from_behind(builder.cursor(), ground);
+}
+
+// On another planet there may be a roof over the place: from under that.
+void Workshop::look_from_behind(const Spot& spot, const Shape* ground) {
     yaw_ = 1.5707964f;
     pitch_ = kStart;
     away_ = kUsual;
+    if (ground) {
+        const Ray back{{spot.at[0], spot.at[1], spot.at[2] + kOverCursor}, {-std::cos(yaw_) * std::cos(pitch_), -std::sin(yaw_) * std::cos(pitch_), -std::sin(pitch_)}};
+        if (const auto far = ground->meets(back, {}, 0, 1)) away_ = std::clamp(*far - kOffWall, kOverCursor, kUsual);
+    }
     const float flat = std::cos(pitch_) * away_;
     eye_[0] = target_[0] - std::cos(yaw_) * flat;
     eye_[1] = target_[1] - std::sin(yaw_) * flat;
@@ -91,11 +113,11 @@ void Workshop::steer(const Steer& steer, bool shows_hand) {
         if (length(left) < kThere) going_.reset();
     }
     float least[3], most[3];
-    Track::place({{kCourseLeast[0], kCourseLeast[1], kCourseLeast[2]}, 0}, least);
-    Track::place({{kCourseMost[0], kCourseMost[1], kCourseMost[2]}, 0}, most);
+    Track::place({{bounds_.least[0], bounds_.least[1], bounds_.least[2]}, 0}, least);
+    Track::place({{bounds_.most[0], bounds_.most[1], bounds_.most[2]}, 0}, most);
     const float by[3] = {to.x, to.y, to.z};
     for (int i = 0; i < 3; ++i) eye_[i] = std::clamp(eye_[i] + by[i], least[i] - kBeside, most[i] + kBeside);
-    eye_[2] = std::max(eye_[2], kLeastUp);
+    eye_[2] = std::max(eye_[2], least_up_);
 }
 
 void Workshop::pad(std::uint8_t* report, int size) {
@@ -183,7 +205,7 @@ bool Workshop::look(const Builder& builder) {
     // From over the cursor, or it would look out of the floor there. Nearer when the canyon's wall is in
     // between, as it is in the tunnels: at once, and slowly back.
     const float from[3] = {target_[0], target_[1], target_[2] + kOverCursor}, flat = std::cos(pitch_) * away_;
-    float eye[3] = {from[0] - std::cos(yaw_) * flat, from[1] - std::sin(yaw_) * flat, std::max(kLeastUp, target_[2] - std::sin(pitch_) * away_)};
+    float eye[3] = {from[0] - std::cos(yaw_) * flat, from[1] - std::sin(yaw_) * flat, std::max(least_up_, target_[2] - std::sin(pitch_) * away_)};
     clear_ = std::min(clear(from, eye), clear_ + kClearRate);
     for (int i = 0; i < 3; ++i) eye[i] = from[i] + (eye[i] - from[i]) * clear_;
     std::copy(eye, eye + 3, eye_);

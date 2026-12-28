@@ -145,7 +145,9 @@ void Studio::scroll_bar(float x, float y, float h, int count, int visible, int& 
 }
 
 void Studio::open_popup(float x, float y, float w, std::vector<std::string> lines, int now, std::function<void(int)> choose) {
-    popup_ = {true, x, y, w, std::move(lines), now, std::max(0, now - kPopupLines / 2), std::move(choose)};
+    // It is drawn before use_popup() sees it.
+    const int first = std::clamp(now - kPopupLines / 2, 0, std::max(0, static_cast<int>(lines.size()) - kPopupLines));
+    popup_ = {true, x, y, w, std::move(lines), now, first, std::move(choose)};
 }
 
 // It is over the rest: it has the mouse before them.
@@ -286,7 +288,16 @@ void Studio::draw_bar() {
     if (button("Delete", next(56, 14), y, 56, any, "Removes what is selected. Delete")) it.remove_chosen();
     if (const int by = stepper("Grid", number(it.step()), next(32 + 76, 14), y + 1, 32, 76, "What things snap to. A floor is 4 wide. G. Hold Alt for no grid")) it.next_step(by);
     if (const int by = stepper("Height", number(level_), next(44 + 76), y + 1, 44, 76, "How high the next floor goes. Page Up and Page Down, or Ctrl and the wheel"))
-        level_ = std::clamp((std::round(level_ * 2) + static_cast<float>(by)) / 2, kCourseLeast[2], kCourseMost[2]);
+        level_ = limited((std::round(level_ * 2) + static_cast<float>(by)) / 2, 2);
+    if (const float w = narrow ? 110 : 170; draw_filter(x + 14, y + 1, w, place_name(it.course().planet), "Where the course is: in the canyon, or on another planet, with all there is of it.")) {
+        std::vector<std::string> names;
+        int now = 0;
+        for (const int planet : course_planets()) {
+            if (planet == it.course().planet) now = static_cast<int>(names.size());
+            names.push_back(place_name(planet));
+        }
+        open_popup(x + 14, y + 26, w, std::move(names), now, [this](int i) { editor_.set_place(course_planets()[static_cast<std::size_t>(i)]); });
+    }
 
     // From the right.
     float right = hands_.width - kPad;
@@ -377,8 +388,19 @@ void Studio::draw_list() {
 // ---- the ways of what is chosen
 
 std::vector<Studio::Row> Studio::rows() {
+    constexpr float kNoGround = 20.0f;
     if (placing_ || by_pad_) return editor_.about(by_pad_ && !builder().chosen().empty() ? builder().chosen().back() : Which{});
-    if (builder().chosen().empty()) return editor_.about_course();
+    if (builder().chosen().empty()) {
+        if (builder().course().planet != 0) {
+            // What is in the middle of the picture, or a way before the player.
+            float area[4];
+            view_area(area);
+            const Ray ahead = eye_.through(area[0] + area[2] / 2, area[1] + area[3] / 2, hands_.width);
+            const auto on = spot_at(ahead, false, false);
+            editor_.looks_at(on ? *on : ahead.at(kNoGround));
+        }
+        return editor_.about_course();
+    }
     return editor_.about(builder().chosen().back());
 }
 
@@ -514,6 +536,14 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
             });
             builder().done();
         }
+        return;
+    }
+    if (row.choose) {
+        canvas_.fill(at, y, wide, h, on_field ? kButtonOver : kButton);
+        canvas_.frame(at, y, wide, h, kEdge);
+        canvas_.text(at + (wide - width_of(row.value, kSmall)) / 2, y + 3, kSmall, colour, row.value);
+        if (on_field && click(at, y, wide, h))
+            use_row(row.label, [](const Row& each) { each.choose(); });
         return;
     }
     canvas_.text(at + 6, y + 3, kSmall, colour, fit(row.value, kSmall, wide - 12));
@@ -734,10 +764,11 @@ void Studio::add_beside(const Piece& area, int right, int ahead, std::vector<Thi
     thing.piece.oclass = next->key.number;
     const float turn = area.spot.turn * kPi / 180.0f, c = std::cos(turn) * area.scale, s = std::sin(turn) * area.scale;
     const float by[3] = {next->from.x * c - next->from.y * s, next->from.x * s + next->from.y * c, next->from.z * area.scale};
+    const Bounds& bounds = builder().bounds();
     for (int i = 0; i < 3; ++i) {
         // To the hundredth, as the file has it.
         thing.piece.spot.at[i] = std::round((area.spot.at[i] + by[i]) * 100) / 100;
-        if (thing.piece.spot.at[i] < (i == 2 ? thing.lowest() : kCourseLeast[i]) || thing.piece.spot.at[i] > kCourseMost[i]) return;
+        if (thing.piece.spot.at[i] < (i == 2 ? thing.lowest(bounds) : bounds.least[i]) || thing.piece.spot.at[i] > bounds.most[i]) return;
     }
     to.push_back(std::move(thing));
 }

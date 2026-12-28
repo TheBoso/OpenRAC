@@ -7,6 +7,7 @@
 
 #include "catalogue.hpp"
 #include "check.hpp"
+#include "residents.hpp"
 
 using namespace annihilation;
 
@@ -283,6 +284,38 @@ std::string course_file(const std::string& course) {
            course + "}}";
 }
 
+void on_a_planet() {
+    // It needs no floor of its own, and goes as far as the planet does.
+    const Challenge read = parse_challenge(course_file(R"("planet": 4, "pieces": [{"piece": "floor", "at": [0, 900, 0]}])"));
+    CHECK(read.course->planet == 4 && read.course->pieces[0].spot.at[1] == 900);
+    CHECK(parse_challenge(format_challenge(read)).course->planet == 4);
+    Challenge bare = read;
+    bare.course->pieces.clear();
+    CHECK(problem(bare).empty());
+    bare.course->planet = 0;
+    CHECK(mentions(problem(bare), "floor"));
+    CHECK(format_challenge(bare).find("planet") == std::string::npos);
+    CHECK(mentions(complaint(course_file(R"("planet": 99)")), "course.planet"));
+    for (const int planet : course_planets()) CHECK(*place_name(planet) != 0);
+
+    // What lives there: the nearest first, no farther than it is looked for, and nobody twice.
+    std::vector<Resident> all;
+    for (int i = 0; i < 30; ++i) all.push_back({0x16BD, {static_cast<float>(i * 3), 0, 1}, 90, 1});
+    all.push_back({0x1F4, {5, 5, 0}, 0, 1});
+    Course course = *read.course;
+    const std::vector<Thing> some = residents_near(all, course, {}, ResidentSort::Enemy);
+    CHECK(static_cast<int>(some.size()) == residents_at_once(ResidentSort::Enemy));
+    for (std::size_t i = 0; i < some.size(); ++i) CHECK(some[i].placed.spot.at[0] == static_cast<float>(i * 3) && !some[i].placed.group.required);
+    for (const Thing& each : some) course.placed.push_back(each.placed);
+    const std::vector<Thing> more = residents_near(all, course, {}, ResidentSort::Enemy);
+    CHECK(more.size() == 10 && more[0].placed.spot.at[0] == 30 && more.back().placed.spot.at[0] == 57);
+    for (const Thing& each : more) course.placed.push_back(each.placed);
+    CHECK(residents_near(all, course, {}, ResidentSort::Enemy).empty());
+    const std::vector<Thing> crates = residents_near(all, course, {}, ResidentSort::Crate);
+    CHECK(crates.size() == 1 && crates[0].what == Thing::What::Piece && crates[0].piece.kind == PieceKind::WoodenCrate);
+    CHECK(residents_near(all, course, {}, ResidentSort::Object).empty());
+}
+
 void the_courses() {
     Challenge challenge = new_course_challenge();
     CHECK(challenge.course && problem(challenge).empty() && challenge.rounds.empty());
@@ -375,5 +408,6 @@ int main() {
     what_can_be_played();
     the_obstacles();
     the_courses();
+    on_a_planet();
     return result("challenge_test");
 }

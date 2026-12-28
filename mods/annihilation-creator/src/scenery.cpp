@@ -83,7 +83,27 @@ std::optional<float> Shape::meets(const Ray& ray, const Vec& at, float turn, flo
     const auto within = [c, s](const Vec& v) { return Vec{v.x * c + v.y * s, v.y * c - v.x * s, v.z}; };
     const Vec from = within(ray.from - at) * (1.0f / scale), along = within(ray.along);
     float best = 1.0e9f;
-    for (const Face& face : faces) {
+    const auto misses = [&](const std::pair<Vec, Vec>& block) {
+        float in = 0, out = best;
+        const float least[3] = {block.first.x, block.first.y, block.first.z}, most[3] = {block.second.x, block.second.y, block.second.z};
+        const float at[3] = {from.x, from.y, from.z}, way[3] = {along.x, along.y, along.z};
+        for (int i = 0; i < 3; ++i) {
+            if (std::fabs(way[i]) < 1.0e-9f) {
+                if (at[i] < least[i] || at[i] > most[i]) return true;
+                continue;
+            }
+            const float one = (least[i] - at[i]) / way[i], two = (most[i] - at[i]) / way[i];
+            in = std::max(in, std::min(one, two));
+            out = std::min(out, std::max(one, two));
+        }
+        return in > out;
+    };
+    for (std::size_t i = 0; i < faces.size(); ++i) {
+        if (i % kBundle == 0 && !bundles.empty() && misses(bundles[i / kBundle])) {
+            i += kBundle - 1;
+            continue;
+        }
+        const Face& face = faces[i];
         const Vec &a = corners[face.at[0]], one = corners[face.at[1]] - a, two = corners[face.at[2]] - a, side = cross(along, two);
         const float whole = dot(one, side);
         if (std::fabs(whole) < 1.0e-9f) continue;
@@ -98,6 +118,30 @@ std::optional<float> Shape::meets(const Ray& ray, const Vec& at, float turn, flo
     }
     if (best >= 1.0e9f) return std::nullopt;
     return best * scale;
+}
+
+// Puts the faces that are near each other after each other.
+void Shape::bundle() {
+    constexpr float kSide = 8.0f;  // units
+    const auto place = [this](const Face& face) {
+        const Vec& at = corners[face.at[0]];
+        return std::array<int, 3>{static_cast<int>(std::floor(at.y / kSide)), static_cast<int>(std::floor(at.x / kSide)), static_cast<int>(std::floor(at.z / kSide))};
+    };
+    std::vector<std::pair<std::array<int, 3>, Face>> all;
+    all.reserve(faces.size());
+    for (const Face& face : faces) all.push_back({place(face), face});
+    std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    bundles.clear();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        faces[i] = all[i].second;
+        if (i % kBundle == 0) bundles.push_back({{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}});
+        auto& [least, most] = bundles.back();
+        for (const std::uint32_t corner : faces[i].at) {
+            const Vec& at = corners[corner];
+            least = {std::min(least.x, at.x), std::min(least.y, at.y), std::min(least.z, at.z)};
+            most = {std::max(most.x, at.x), std::max(most.y, at.y), std::max(most.z, at.z)};
+        }
+    }
 }
 
 std::vector<Shell> shells_of(const Shape& shape, std::size_t most_corners) {
@@ -190,6 +234,40 @@ const std::vector<SceneryItem>& Scenery::areas(int number) {
     return place->second;
 }
 
+std::shared_ptr<Level> Scenery::whole(int number) {
+    if (!any() || areas(number).empty()) return nullptr;
+    level(number);
+    return level_;
+}
+
+const std::vector<Resident>& Scenery::residents(int number) {
+    const auto [there, fresh] = residents_.try_emplace(number);
+    if (fresh)
+        if (const auto all = whole(number)) there->second = all->residents();
+    return there->second;
+}
+
+std::string Scenery::block(int number, int which) {
+    char name[48];
+    std::snprintf(name, sizeof name, "worlds/level_%02d_%04d.glb", number, which);
+    // They are large, and those of an earlier game may be of levels that were made again since.
+    std::error_code wrong;
+    if (blocks_.empty()) std::filesystem::remove_all(own_ / "worlds", wrong);
+    if (!blocks_.insert({number, which}).second) return std::string("data:") + name;
+    auto mesh = level(number).block(which);
+    return mesh && write(name, *mesh) ? std::string("data:") + name : "";
+}
+
+// Its pictures by the way there from the file, whatever letters are in the folders' names.
+bool Scenery::write(const std::string& name, Mesh& mesh) const {
+    const std::filesystem::path to = own_ / name;
+    for (Mesh::Part& part : mesh.parts) {
+        const std::filesystem::path way = part.picture.lexically_relative(to.parent_path());
+        if (!way.empty()) part.picture = way;
+    }
+    return write_mesh(to, mesh);
+}
+
 std::string Scenery::prop(const SceneryKey& key) {
     if (key.sort != ScenerySort::Area) return "levels:" + file(key);
     const auto [place, fresh] = written_.try_emplace(key);
@@ -198,13 +276,7 @@ std::string Scenery::prop(const SceneryKey& key) {
     if (!mesh) return "";
     char name[48];
     std::snprintf(name, sizeof name, "areas/level_%02d_%04d.glb", key.level, key.number);
-    const std::filesystem::path to = own_ / name;
-    // Its pictures by the way there from the file, whatever letters are in the folders' names.
-    for (Mesh::Part& part : mesh->parts) {
-        const std::filesystem::path way = part.picture.lexically_relative(to.parent_path());
-        if (!way.empty()) part.picture = way;
-    }
-    if (write_mesh(to, *mesh)) place->second = std::string("data:") + name;
+    if (write(name, *mesh)) place->second = std::string("data:") + name;
     return place->second;
 }
 

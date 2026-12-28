@@ -115,6 +115,8 @@ public:
     // They hold until the next call; after what one of them does, did().
     std::vector<Row> about(const Which& which);
     std::vector<Row> about_course();
+    // Where the player looks at, for what about_course() brings from near there; the cursor without one.
+    void looks_at(const std::optional<Vec>& place) { looks_at_ = place; }
     void did();
     // One that was found: in hand, or in the place of what about() was asked for.
     void take(Search::For what, const Found& found);
@@ -125,6 +127,8 @@ public:
     bool save_now() { return !unsaved() || save(); }
     // The canyon is left, however that came: the course is saved, and the page is the challenge's again.
     void stop_building();
+    // Another place for the course.
+    void set_place(int planet);
 
     // Shown under the list until the next press: how the last challenge ended.
     void announce(std::string message) { message_ = std::move(message); }
@@ -153,6 +157,7 @@ private:
     std::vector<Row> things_rows();
     std::vector<Row> thing_rows();
     std::vector<Row> course_rules_rows();
+    void next_place(int by);
     std::string title();
 
     void go(Page page, int cursor = 0) { stack_.push_back({page, cursor}); }
@@ -176,6 +181,7 @@ private:
     void commit_thing();
     void picked();
     void next_scenery(int by);
+    void add_residents(std::vector<Row>& list);
     void next_planet(int by);
     bool unsaved() const { return changed_ || (challenge_.course && builder_.changes() != saved_); }
     // Of the side the page is about.
@@ -207,6 +213,7 @@ private:
     Builder builder_;
     unsigned saved_ = 0;
     bool building_ = false;
+    std::optional<Vec> looks_at_;
     bool on_thing_ = false;
     bool beside_ = false;       // its lines are for about(), not for a page
     bool new_thing_ = false;    // it goes to the cursor once it is chosen

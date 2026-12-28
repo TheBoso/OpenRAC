@@ -44,7 +44,6 @@ constexpr float kTooNear = 1.0f, kShort = 1.5f;
 constexpr float kUnderfoot = 4.0f;               // how far down is still over a floor
 constexpr float kAloft = 1.5f;                   // over it, and for longer than a jump:
 constexpr int kFlies = 90;
-constexpr float kLava = 420.5f;                  // too low for the hero
 constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
@@ -155,8 +154,13 @@ void Arena::begin_course() {
     run_.on = true;
     phase_ = Phase::Play;
     ticks_ = 0;
+    if (!world_.enter()) {
+        if (!builder_) return end_course(world_.problem(), false);
+        unshown_ = challenge_.course->planet;
+        builder_->say(world_.problem());
+    }
     if (builder_) {
-        workshop_.begin(*builder_);
+        workshop_.begin(*builder_, false, world_.ground());
         return run_building();
     }
     if (!track_.build(*challenge_.course)) return end_course("The level has no room for all of this course: take some of it out.", false);
@@ -182,6 +186,7 @@ void Arena::run_course() {
     const auto& memory = mod_.memory();
     const int state = state_of(course_controller());
     if (state != kCourseFading && state != kCourseRunning) return finish("The course was stopped.", false, true);
+    world_.tick();
     track_.tick();
     count_fighters();
     openrac_pose hero{};
@@ -215,7 +220,7 @@ void Arena::run_course() {
     keep_to_places();
 
     const int doing = memory.read<std::int32_t>(kHeroState);
-    const bool down = doing == kDead || doing == kInLava || hero.position[2] < kLava;
+    const bool down = doing == kDead || doing == kInLava || hero.position[2] < world_.lowest();
     if (run_.rising > 0) {
         // The game lets go of a hero who was down only on its next frames.
         if (!down) run_.rising = 0;
@@ -324,8 +329,8 @@ void Arena::keep_on_floor(Fighter& fighter) {
     // From a step over it down, as the game's own walkers look for their ground (walker_probe_ground).
     const float from[3] = {here[0], here[1], here[2] + 1.0f}, to[3] = {here[0], here[1], here[2] - kUnderfoot};
     float hit[3];
-    const float floor = first_hit(mod_, from, to, kSolid, moby(fighter.slot), hit) ? hit[2] : 0.0f;
-    if (floor > kLava) {
+    const float floor = first_hit(mod_, from, to, kSolid, moby(fighter.slot), hit) ? hit[2] : -1e9f;
+    if (floor > world_.lowest()) {
         fighter.aloft = here[2] - floor > kAloft ? fighter.aloft + 1 : 0;
         fighter.stands = true;
         std::copy(here, here + 3, fighter.stood);

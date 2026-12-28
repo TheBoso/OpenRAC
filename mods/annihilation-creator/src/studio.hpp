@@ -28,7 +28,7 @@ struct Hands {
     std::string typed;                           // letters, and '\b'
 };
 
-// Something of the course, and the room it takes.
+// Something of the course, and the room it takes; nothing of it for the ground of a planet, all in one.
 struct Solid {
     Which which;
     Box box;
@@ -138,11 +138,14 @@ private:
     void choose(const Which& which, bool also);
     std::optional<Which> thing_at(const Ray& ray) const;
     // Of what was there as the tick began: whether it still is, and is a floor.
-    bool carries(const Solid& solid) const { return builder().has(solid.which) && (solid.shape || builder().at(solid.which).floor()); }
+    bool carries(const Solid& solid) const { return !solid.which || (builder().has(solid.which) && (solid.shape || builder().at(solid.which).floor())); }
     Box room_of(const Which& which) const;
     // The place on the course at the pointer, for something to stand there or for a floor.
     std::optional<Vec> spot_at(const Ray& ray, bool floor, bool but_chosen) const;
     float snapped(float value, float step) const;
+    // Kept to where a course may be.
+    float limited(float value, int axis) const;
+    Spot moved(const Thing& thing, Spot spot, const Vec& by) const;
     float handle_length(const Vec& at) const;
     int handle_at(const Vec& at) const;
     // Where a thing's handles are: at its place, but over the lava of a tower that rises out of it.

@@ -53,6 +53,7 @@ std::string Arena::start_building(const Challenge& challenge, Builder& builder) 
     built_ = builder.changes() - 1;
     brought_.clear();
     refused_.clear();
+    unshown_ = -1;
     std::string wrong = start(challenge);
     if (!wrong.empty()) builder_ = nullptr;
     return wrong;
@@ -78,6 +79,33 @@ bool Arena::bring(const Piece& piece) {
     return false;
 }
 
+// The course was given another place: it is taken there, and all that is on it with it. False until it is there.
+bool Arena::go_to_planet() {
+    const int planet = builder_->course().planet;
+    if (planet == unshown_) return true;
+    if (!shown_.empty()) {
+        // What is on the course is made again there.
+        track_.remove();
+        shown_.clear();
+        built_ = builder_->changes() - 1;
+    }
+    if (!world_.prepare(planet)) {
+        builder_->say("Bringing " + std::string(place_name(planet)) + " here: " + std::to_string(world_.ready()) + "%");
+        return false;
+    }
+    world_.leave();
+    unshown_ = -1;
+    if (!world_.enter()) {
+        unshown_ = planet;
+        builder_->say(world_.problem());
+    }
+    else builder_->say(planet == 0 ? "Back in the canyon" : "This is " + std::string(place_name(planet)));
+    built_ = builder_->changes() - 1;
+    builder_->go(builder_->course().start);
+    workshop_.start_over(*builder_, world_.ground());
+    return true;
+}
+
 void Arena::run_building() {
     const int state = state_of(course_controller());
     if (state != kCourseFading && state != kCourseRunning) return finish("Building was stopped.", false, true);
@@ -88,6 +116,8 @@ void Arena::run_building() {
         leave_canyon(kFadeOut, kLost);
         return finish("This OpenRAC cannot show a course being built: it needs an update.", false, false);
     }
+    world_.tick();
+    if (builder_->course().planet != world_.planet() && !go_to_planet()) return;
     if (run_.starting) return go_and_try();
     if (built_ != builder_->changes()) {
         built_ = builder_->changes();
@@ -111,6 +141,7 @@ void Arena::run_building() {
 std::vector<Solid> Arena::solids() const {
     std::vector<Solid> list;
     if (!building()) return list;
+    if (const Shape* ground = world_.ground()) list.push_back({{}, {}, ground, {}, 1});
     float origin[3];
     Track::place({}, origin);
     const bool current = built_ == builder_->changes();

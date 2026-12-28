@@ -167,20 +167,41 @@ bool write_mesh(const std::filesystem::path& file, const Mesh& mesh) {
         data.insert(data.end(), bytes, bytes + count * size);
         lists.push_back(std::move(made));
     };
-    Vec least{1e9f, 1e9f, 1e9f}, most{-1e9f, -1e9f, -1e9f};
-    for (const Vec& at : mesh.corners) {
-        least = {std::min(least.x, at.x), std::min(least.y, at.y), std::min(least.z, at.z)};
-        most = {std::max(most.x, at.x), std::max(most.y, at.y), std::max(most.z, at.z)};
-    }
     const auto three = [](const Vec& at) { return array({static_cast<double>(at.x), static_cast<double>(at.y), static_cast<double>(at.z)}); };
     static_assert(sizeof(Vec) == 12);
-    list(mesh.corners.data(), mesh.corners.size(), 12, kFloat, "VEC3", {{"min", three(least)}, {"max", three(most)}});
-    list(mesh.ways.data(), mesh.ways.size(), 12, kFloat, "VEC3");
-    list(mesh.places.data(), mesh.places.size(), 8, kFloat, "VEC2");
+    // Each part has corners of its own: the game reads all of a part's list, so one list for all of
+    // them would be read as many times as there are parts.
+    constexpr std::uint32_t kNone = 0xFFFFFFFF;
+    std::vector<std::uint32_t> now(mesh.corners.size(), kNone), used, indices;
     for (const Mesh::Part& part : mesh.parts) {
-        json::Value has = object({{"POSITION", 0}, {"NORMAL", 1}, {"TEXCOORD_0", 2}});
+        std::vector<Vec> corners, ways;
+        std::vector<std::array<float, 2>> places;
+        indices.clear();
+        for (std::size_t i = part.first; i < part.first + part.count; ++i) {
+            const std::uint32_t corner = mesh.indices[i];
+            if (now[corner] == kNone) {
+                now[corner] = static_cast<std::uint32_t>(corners.size());
+                used.push_back(corner);
+                corners.push_back(mesh.corners[corner]);
+                ways.push_back(mesh.ways[corner]);
+                places.push_back(mesh.places[corner]);
+            }
+            indices.push_back(now[corner]);
+        }
+        for (const std::uint32_t corner : used) now[corner] = kNone;
+        used.clear();
+        Vec least{1e9f, 1e9f, 1e9f}, most{-1e9f, -1e9f, -1e9f};
+        for (const Vec& at : corners) {
+            least = {std::min(least.x, at.x), std::min(least.y, at.y), std::min(least.z, at.z)};
+            most = {std::max(most.x, at.x), std::max(most.y, at.y), std::max(most.z, at.z)};
+        }
+        const std::size_t own = lists.size();
+        list(corners.data(), corners.size(), 12, kFloat, "VEC3", {{"min", three(least)}, {"max", three(most)}});
+        list(ways.data(), ways.size(), 12, kFloat, "VEC3");
+        list(places.data(), places.size(), 8, kFloat, "VEC2");
+        json::Value has = object({{"POSITION", number(own)}, {"NORMAL", number(own + 1)}, {"TEXCOORD_0", number(own + 2)}});
         parts.push_back(object({{"attributes", std::move(has)}, {"indices", number(lists.size())}, {"material", number(looks.size())}, {"mode", kTriangles}}));
-        list(mesh.indices.data() + part.first, part.count, 4, kWord, "SCALAR");
+        list(indices.data(), indices.size(), 4, kWord, "SCALAR");
         json::Value plain = object({{"metallicFactor", 0}, {"roughnessFactor", 1}});
         if (!part.picture.empty()) {
             const json::Value index = number(textures.size());

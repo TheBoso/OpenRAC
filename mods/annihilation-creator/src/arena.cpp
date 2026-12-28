@@ -138,7 +138,7 @@ constexpr int kLeapTicks = 45, kLeapGap = 12, kDropTicks = 50;
 }  // namespace
 
 Arena::Arena(openrac::Mod& mod, Scenery& scenery)
-    : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), scenery_(scenery), track_(mod, scenery), workshop_(mod), random_(std::random_device{}()) {
+    : mod_(mod), blows_(mod), bosses_(mod), turncoats_(mod), spectator_(mod), scenery_(scenery), track_(mod, scenery), workshop_(mod), world_(mod, scenery), random_(std::random_device{}()) {
     const auto prey = [this](int slot, openrac_pose& pose) { return this->prey(slot, pose); };
     bosses_.look_for(prey);
     turncoats_.look_for(prey);
@@ -271,7 +271,8 @@ std::string Arena::status() const {
     switch (phase_) {
         case Phase::Travel: return "On the way to Annihilation Nation";
         case Phase::Prepare:
-            if (prepared_ >= classes_.size()) return "";
+            if (prepared_ >= classes_.size())
+                return challenge_.course && challenge_.course->planet && world_.ready() < 100 ? "Getting " + std::string(place_name(challenge_.course->planet)) + " ready: " + std::to_string(world_.ready()) + "%" : "";
             return "Getting everyone ready: " + std::to_string(prepared_ + 1) + " of " + std::to_string(classes_.size());
         case Phase::Play: return building() ? workshop_.desk() ? "" : workshop_.hint(*builder_) : challenge_.course ? course_status() : verdict_.empty() ? spectator_.hint() : verdict_;
         // The menu says it too, but not the dark before it.
@@ -1235,6 +1236,7 @@ void Arena::refuse(std::string why) {
 void Arena::leave() {
     leave_body();
     clear_course();
+    world_.leave();
     spectator_.end();
     workshop_.end();
     builder_ = nullptr;
@@ -1254,6 +1256,7 @@ void Arena::forget() {
     weapon_lent_ = -1;
     body_on_ = false;
     track_.clear();
+    world_.forget();
     run_ = {};
     spectator_.end();
     workshop_.end();
@@ -1278,6 +1281,7 @@ void Arena::stop() {
     if (in_arena_level() && mod_.play_status().loads == loads_) {
         leave_body();
         clear_course();
+        world_.leave();
         remove_fighters();
         restore_tables();
     }
@@ -1399,6 +1403,8 @@ void Arena::tick() {
                     return refuse(class_name(oclass) + " cannot come here, or there is no room for it: take it out.");
                 }
                 ++prepared_;
+            } else if (challenge_.course && !world_.prepare(challenge_.course->planet)) {
+                break;
             } else {
                 used_loads_ = loads_;
                 begin();
@@ -1436,6 +1442,7 @@ void Arena::tick() {
             else run_round();
             break;
         case Phase::Leave: {
+            world_.tick();
             // The terminal shows how it ended, fades out, sends the hero back to itself and opens its menu.
             const int state = state_of(terminal());
             if (watching() && state != kFadeIn && state != kMenu && state != kWaiting) {

@@ -5,6 +5,7 @@
 
 #include "catalogue.hpp"
 #include "editor.hpp"
+#include "residents.hpp"
 
 namespace annihilation {
 namespace {
@@ -119,7 +120,34 @@ std::vector<Editor::Row> Editor::about_course() {
     beside_ = true;
     for (Row& row : course_rules_rows()) list.push_back(std::move(row));
     beside_ = false;
+    add_residents(list);
     return list;
+}
+
+// While a course is built on another planet: what lives there can come too.
+void Editor::add_residents(std::vector<Row>& list) {
+    const int planet = challenge_.course->planet;
+    if (planet == 0 || !builder_.on() || !host_.scenery) return;
+    const Spot& cursor = builder_.cursor();
+    const Vec place = looks_at_ ? *looks_at_ : Vec{cursor.at[0], cursor.at[1], cursor.at[2]};
+    const struct {
+        ResidentSort sort;
+        const char *label, *note;
+    } sorts[] = {
+        {ResidentSort::Enemy, "Its enemies", "Those the planet has around here, where they stand there. They can be changed like any others."},
+        {ResidentSort::Crate, "Its crates", "The crates the planet has around here."},
+        {ResidentSort::Object, "Its objects", "What else stands around here on the planet: doors, machines, ships and people. They stand still."},
+    };
+    for (const auto& each : sorts) {
+        const std::vector<Thing> near = residents_near(host_.scenery->residents(planet), *challenge_.course, place, each.sort);
+        list.push_back({each.label, near.empty() ? "None here" : "Bring " + std::to_string(near.size()), !near.empty(), each.note,
+                        [this, near] {
+                            if (builder_.carrying()) message_ = "Put down what is in hand first.";
+                            if (!builder_.put_down(near)) return;
+                            builder_.say(std::to_string(near.size()) + (near.size() == 1 ? " is here" : " are here") + ". Undo takes them away again.");
+                            changed_ = true;
+                        }, {}, {}, {}});
+    }
 }
 
 void Editor::did() {
@@ -260,6 +288,8 @@ std::vector<Editor::Row> Editor::build_rows() {
                         show_thing({});
                     },
                     {}, {}, {}});
+    looks_at_.reset();
+    add_residents(list);
     const auto mark = [this](Thing::What what) {
         return [this, what] {
             builder_.put_mark(what);
@@ -409,11 +439,12 @@ std::vector<Editor::Row> Editor::thing_rows() {
                     [this](float number) { thing_.spot().turn = turned(number); }, plain_number(spot.turn)});
     if (!which_) return list;
     const char* axes[] = {"Right", "Ahead", "Up"};
-    for (int i = 0; i < 3; ++i) amount(axes[i], &spot.at[i], 0.5f, i == 2 ? thing_.lowest() : kCourseLeast[i], kCourseMost[i], units(spot.at[i]), "Where it is, from the start pad's middle.");
+    const Bounds& bounds = builder_.bounds();
+    for (int i = 0; i < 3; ++i) amount(axes[i], &spot.at[i], 0.5f, i == 2 ? thing_.lowest(bounds) : bounds.least[i], bounds.most[i], units(spot.at[i]), "Where it is, from the start pad's middle.");
     if (const Shape* shape = thing_.what == Thing::What::Piece && thing_.piece.kind == PieceKind::Scenery && thing_.piece.sort != ScenerySort::Area && host_.scenery ? host_.scenery->shape(scenery_of(thing_.piece)) : nullptr) {
         // To make a floor of its roof: how far that is up, whatever its size.
         const float high = shape->size[2] * thing_.piece.scale, top = std::round((spot.at[2] + high) * 100) / 100;
-        const auto set = [this, high](float number) { thing_.spot().at[2] = std::clamp(number - high, thing_.lowest(), kCourseMost[2]); };
+        const auto set = [this, high](float number) { thing_.spot().at[2] = std::clamp(number - high, thing_.lowest(builder_.bounds()), builder_.bounds().most[2]); };
         list.push_back({"Its top", units(top), true, "How high its highest point is. At 0 it is as high as the start pad, to walk onto.", {},
                         [set, top](int by) { set((std::round(top / 0.5f) + static_cast<float>(by)) * 0.5f); }, {}, {}, false, set, plain_number(top)});
     }
@@ -430,9 +461,24 @@ std::vector<Editor::Row> Editor::thing_rows() {
     return list;
 }
 
+// The course goes to a planet; while it is built, undo() takes that back.
+void Editor::set_place(int planet) {
+    if (planet == challenge_.course->planet) return;
+    move_to(builder_.on() ? builder_.change() : *challenge_.course, planet);
+    changed_ = true;
+}
+
+void Editor::next_place(int by) {
+    const std::vector<int>& all = course_planets();
+    const auto at = static_cast<int>(std::find(all.begin(), all.end(), challenge_.course->planet) - all.begin());
+    set_place(all[static_cast<std::size_t>(around(at, by, static_cast<int>(all.size())))]);
+}
+
 std::vector<Editor::Row> Editor::course_rules_rows() {
     Rules& rules = challenge_.rules;
     std::vector<Row> list;
+    list.push_back({"Place", place_name(challenge_.course->planet), true, "The canyon, or another planet: all of it is there, and the course starts where its hero does.", {},
+                    [this](int by) { next_place(by); }, {}, {}});
     const auto flag = [&](const char* label, bool& value, const char* note) {
         bool* at = &value;
         const auto flip = [this, at] {

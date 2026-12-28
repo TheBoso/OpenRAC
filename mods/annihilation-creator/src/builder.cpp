@@ -72,7 +72,7 @@ void Builder::move(int right, int ahead, int up) {
         const float each = i == 2 ? kUpStep : step(), from = cursor_.at[i] / each;
         // Off the lines, the first step is to the next of them.
         const float line = by[i] > 0 ? std::floor(from + 0.001f) : std::ceil(from - 0.001f);
-        cursor_.at[i] = std::clamp((line + static_cast<float>(by[i])) * each, i == 2 ? hand_.lowest() : kCourseLeast[i], kCourseMost[i]);
+        cursor_.at[i] = std::clamp((line + static_cast<float>(by[i])) * each, i == 2 ? hand_.lowest(bounds()) : bounds().least[i], bounds().most[i]);
     }
 }
 

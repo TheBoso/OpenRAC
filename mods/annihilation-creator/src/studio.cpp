@@ -38,16 +38,16 @@ float to_segment(float x, float y, float x0, float y0, float x1, float y1) {
     return std::hypot(x - x0 - dx * part, y - y0 - dy * part);
 }
 
-float limited(float value, int axis) { return std::clamp(value, kCourseLeast[axis], kCourseMost[axis]); }
+}  // namespace
 
-Spot moved(const Thing& thing, Spot spot, const Vec& by) {
+float Studio::limited(float value, int axis) const { return std::clamp(value, builder().bounds().least[axis], builder().bounds().most[axis]); }
+
+Spot Studio::moved(const Thing& thing, Spot spot, const Vec& by) const {
     spot.at[0] = limited(spot.at[0] + by.x, 0);
     spot.at[1] = limited(spot.at[1] + by.y, 1);
-    spot.at[2] = std::clamp(spot.at[2] + by.z, thing.lowest(), kCourseMost[2]);
+    spot.at[2] = std::clamp(spot.at[2] + by.z, thing.lowest(builder().bounds()), builder().bounds().most[2]);
     return spot;
 }
-
-}  // namespace
 
 Box box_of(const Thing& thing) {
     float size[3] = {2, 2, 2};
@@ -445,7 +445,7 @@ std::optional<Which> Studio::thing_at(const Ray& ray) const {
     float least = kFarthest * 2;
     for (const Solid& each : solids_) {
         const auto far = meets(ray, each);
-        if (!far || *far > kFarthest * 2 || !builder().has(each.which)) continue;
+        if (!far || *far > kFarthest * 2 || (each.which && !builder().has(each.which))) continue;
         // The nearest, but one that stands in the room of a bigger one goes before it.
         const bool within = best && !best->shape && best->box.size() > each.box.size() && best->box.holds(ray.at(*far));
         const bool round = best && !each.shape && each.box.size() > best->box.size() && each.box.holds(ray.at(least));
@@ -453,7 +453,7 @@ std::optional<Which> Studio::thing_at(const Ray& ray) const {
         least = *far;
         best = &each;
     }
-    return best ? std::optional<Which>(best->which) : std::nullopt;
+    return best && best->which ? std::optional<Which>(best->which) : std::nullopt;
 }
 
 float Studio::snapped(float value, float step) const { return alt() ? std::round(value * 10) / 10 : std::round(value / step) * step; }
@@ -671,7 +671,7 @@ void Studio::drag() {
         const float left = std::min(from_x_, hands_.x), right = std::max(from_x_, hands_.x), top = std::min(from_y_, hands_.y), bottom = std::max(from_y_, hands_.y);
         for (const Solid& each : solids_) {
             float x, y;
-            if (gone_ <= kClickReach || !eye_.shows(each.box.middle, hands_.width, x, y) || x < left || x > right || y < top || y > bottom) continue;
+            if (!each.which || gone_ <= kClickReach || !eye_.shows(each.box.middle, hands_.width, x, y) || x < left || x > right || y < top || y > bottom) continue;
             if (std::find(inside.begin(), inside.end(), each.which) == inside.end()) inside.push_back(each.which);
         }
         builder().choose(std::move(inside));
@@ -721,7 +721,7 @@ float Studio::handle_length(const Vec& at) const { return std::max(0.5f, eye_.de
 Vec Studio::handles_of(const Which& which) const {
     const Thing thing = builder().at(which);
     Vec at = at_spot(thing.spot());
-    if (thing.lowest() < kCourseLeast[2]) at.z = std::max(at.z, std::min(kOverLava, room_of(which).top()));
+    if (builder().course().planet == 0 && thing.lowest(builder().bounds()) < builder().bounds().least[2]) at.z = std::max(at.z, std::min(kOverLava, room_of(which).top()));
     return at;
 }
 

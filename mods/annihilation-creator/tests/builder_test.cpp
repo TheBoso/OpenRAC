@@ -35,7 +35,7 @@ void the_cursor() {
     builder.move(0, 0, 1);
     CHECK(builder.cursor().at[2] == 0.5f);
     for (int i = 0; i < 1000; ++i) builder.move(1, 1, 1);
-    for (int i = 0; i < 3; ++i) CHECK(builder.cursor().at[i] == kCourseMost[i]);
+    for (int i = 0; i < 3; ++i) CHECK(builder.cursor().at[i] == bounds_of(0).most[i]);
 }
 
 void placing() {

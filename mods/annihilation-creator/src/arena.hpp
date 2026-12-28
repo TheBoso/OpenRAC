@@ -26,6 +26,7 @@
 #include "track.hpp"
 #include "turncoats.hpp"
 #include "workshop.hpp"
+#include "world.hpp"
 
 namespace annihilation {
 
@@ -225,6 +226,7 @@ private:
     // ---- building one (arena_build.cpp)
     bool bring(const Piece& piece);
     void run_building();
+    bool go_to_planet();
     void go_and_try();
     void put_away(const float (&over)[3]);
     void leave();
@@ -238,6 +240,8 @@ private:
     Scenery& scenery_;
     Track track_;
     Workshop workshop_;
+    World world_;
+    int unshown_ = -1;                    // a planet that could not be there, which the player knows
     Builder* builder_ = nullptr;          // while a course is built
     unsigned built_ = 0;                  // its changes that are shown
     std::vector<Which> shown_;            // what each of the pieces shown is

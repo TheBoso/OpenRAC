@@ -304,22 +304,22 @@ void read_seconds(Reader& reader, const char* key, float& out, double least) {
     out = static_cast<float>(rounded(static_cast<float>(found->as_double())));
 }
 
-void read_spot(Reader& reader, Spot& spot, float lowest = kCourseLeast[2]) {
-    const float least[3] = {kCourseLeast[0], kCourseLeast[1], lowest};
-    read_numbers(reader, "at", spot.at, least, kCourseMost, true);
+void read_spot(Reader& reader, Spot& spot, const Bounds& bounds, bool scenery = false) {
+    const float least[3] = {bounds.least[0], bounds.least[1], scenery ? bounds.lowest : bounds.least[2]};
+    read_numbers(reader, "at", spot.at, least, bounds.most, true);
     int turn = 0;
     reader.number("turn", turn, 0, 359);
     spot.turn = static_cast<float>(turn);
 }
 
-void read_spot(Reader& course, const char* key, Spot& spot) {
+void read_spot(Reader& course, const char* key, Spot& spot, const Bounds& bounds) {
     const json::Value* found = course.get(key, true);
     Reader reader(*found, course.at(key));
-    read_spot(reader, spot);
+    read_spot(reader, spot, bounds);
     reader.done();
 }
 
-Piece read_piece(Reader& reader) {
+Piece read_piece(Reader& reader, const Bounds& bounds) {
     Piece piece;
     const char* keys[static_cast<std::size_t>(PieceKind::Count)];
     for (std::size_t i = 0; i < std::size(keys); ++i) keys[i] = piece_info(static_cast<PieceKind>(i)).key;
@@ -327,7 +327,7 @@ Piece read_piece(Reader& reader) {
     if (!reader.get("piece", true)) return piece;
     reader.choice("piece", kind, keys);
     piece.kind = static_cast<PieceKind>(kind);
-    read_spot(reader, piece.spot, piece.kind == PieceKind::Scenery ? kSceneryLowest : kCourseLeast[2]);
+    read_spot(reader, piece.spot, bounds, piece.kind == PieceKind::Scenery);
     if (piece.kind == PieceKind::Object) {
         const Group group = read_moby(reader);
         piece.oclass = group.oclass;
@@ -384,21 +384,23 @@ void each_of(Reader& reader, const char* key, int most, const std::function<void
 Course read_course(const json::Value& value) {
     Reader reader(value, "course");
     Course course;
-    read_spot(reader, "start", course.start);
-    read_spot(reader, "finish", course.finish);
+    reader.number("planet", course.planet, 1, 36);
+    const Bounds& bounds = bounds_of(course.planet);
+    read_spot(reader, "start", course.start, bounds);
+    read_spot(reader, "finish", course.finish, bounds);
     reader.number("lives", course.lives, 0, kLivesMax);
     each_of(reader, "checkpoints", kCheckpointsMax, [&](Reader& each) {
         course.checkpoints.emplace_back();
-        read_spot(each, course.checkpoints.back());
+        read_spot(each, course.checkpoints.back(), bounds);
         each.done();
     });
-    each_of(reader, "pieces", kPiecesMax, [&](Reader& each) { course.pieces.push_back(read_piece(each)); });
+    each_of(reader, "pieces", kPiecesMax, [&](Reader& each) { course.pieces.push_back(read_piece(each, bounds)); });
     for (const bool ally : {false, true})
         each_of(reader, ally ? "allies" : "enemies", kPlacedMax, [&](Reader& each) {
             Placed one;
             one.ally = ally;
             one.group = read_group(each, ally, true);
-            read_spot(each, one.spot);
+            read_spot(each, one.spot, bounds);
             each.number("notices", one.notices, 0, kNoticesMax);
             each.number("roams", one.roams, 0, kRoamsMax);
             each.done();
@@ -464,15 +466,16 @@ json::Value write_course(const Course& course) {
         made.set("roams", one.roams);
         (one.ally ? allies : enemies).push_back(made);
     }
-    return object({
-        {"lives", course.lives},
-        {"start", write_spot(course.start)},
-        {"finish", write_spot(course.finish)},
-        {"checkpoints", checkpoints},
-        {"pieces", pieces},
-        {"enemies", enemies},
-        {"allies", allies},
-    });
+    json::Value made = json::Value::object();
+    if (course.planet != 0) made.set("planet", course.planet);
+    made.set("lives", course.lives);
+    made.set("start", write_spot(course.start));
+    made.set("finish", write_spot(course.finish));
+    made.set("checkpoints", checkpoints);
+    made.set("pieces", pieces);
+    made.set("enemies", enemies);
+    made.set("allies", allies);
+    return made;
 }
 
 Group group(int oclass, int count, int delay = 0) {

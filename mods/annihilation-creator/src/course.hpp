@@ -18,8 +18,12 @@ inline constexpr int kRoamsMax = 30;
 inline constexpr float kSceneryLeast = 0.1f, kSceneryMost = 5.0f;  // times its own size
 inline constexpr float kMotionMax = 60.0f;   // units, and seconds
 // How far a course goes from where it starts: the canyon's walls, its lava and its roof.
-inline constexpr float kCourseLeast[3] = {-105.0f, -70.0f, -4.0f}, kCourseMost[3] = {80.0f, 260.0f, 80.0f};
-inline constexpr float kSceneryLowest = -150.0f;  // a tower may rise out of the lava
+// A tower may rise out of the lava. On another planet it is from where its hero starts to anywhere on it.
+struct Bounds {
+    float least[3], most[3];
+    float lowest;        // for scenery
+};
+const Bounds& bounds_of(int planet);
 
 // A place on the course, in the game's units: to the right, ahead and up from where the arena's own courses
 // start, which is the pad in the canyon; and the way it faces, in degrees to the left of straight ahead. A
@@ -98,6 +102,7 @@ struct Placed {
 };
 
 struct Course {
+    int planet = 0;       // the level it is on, 0 for the arena's own canyon
     Spot start;
     Spot finish;
     std::vector<Spot> checkpoints;
@@ -111,6 +116,13 @@ Course new_course();
 
 // The nearest of 0 to 359 degrees.
 float turned(float degrees);
+
+// It goes to another planet, or to the canyon with 0; all that is on it stays as far from its start, or as far
+// as there is room.
+void move_to(Course& course, int planet);
+// The planets there are for that, and what the player reads of one or of none.
+const std::vector<int>& course_planets();
+const char* place_name(int planet);
 
 // Why the course cannot be run as it is, or "".
 std::string course_problem(const Course& course);

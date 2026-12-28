@@ -127,6 +127,32 @@ void test_shape(Scenery& scenery) {
     CHECK(shells_of(many, 300).size() <= 2);
 }
 
+// The game reads all of a part's corners: none may have those of the others.
+void test_parts(const fs::path& own) {
+    Mesh mesh = block({0, 0, 0}, {1, 1, 1});
+    mesh.parts[0].count = 6;
+    Mesh::Part rest;
+    rest.first = 6;
+    rest.count = mesh.indices.size() - 6;
+    rest.picture = "other.png";
+    mesh.parts.push_back(rest);
+    CHECK(write_mesh(own / "parts.glb", mesh));
+    const auto glb = open_glb(own / "parts.glb", true);
+    CHECK(glb);
+    if (!glb) return;
+    const auto& parts = in(in(in(glb->head, "meshes"), std::size_t{0}), "primitives").elements();
+    CHECK(parts.size() == 2);
+    const auto corners = [&](const json::Value& part) { return count_of(in(in(in(glb->head, "accessors"), count_of(in(in(part, "attributes"), "POSITION"))), "count")); };
+    CHECK(parts.size() == 2 && corners(parts[0]) == 4 && corners(parts[1]) == 8);
+    const auto back = mesh_of(*glb, 0, own);
+    CHECK(back && back->indices.size() == mesh.indices.size());
+    if (!back) return;
+    for (std::size_t i = 0; i < mesh.indices.size(); ++i) {
+        const Vec was = mesh.corners[mesh.indices[i]], now = back->corners[back->indices[i]];
+        CHECK(near(was.x, now.x) && near(was.y, now.y) && near(was.z, now.z));
+    }
+}
+
 void test_areas(Scenery& scenery, const fs::path& own) {
     const auto& areas = scenery.areas(4);
     CHECK(areas.size() == 2);
@@ -149,7 +175,7 @@ void test_areas(Scenery& scenery, const fs::path& own) {
     const auto glb = open_glb(own / "areas" / "level_04_5050.glb", true);
     Vec least, most;
     CHECK(glb && bounds_of(*glb, 0, least, most));
-    CHECK(near(least.x, -16) && near(most.x, 16) && near(least.z, -1) && near(most.z, 10));
+    CHECK(near(least.x, -16) && near(most.x, 16) && near(least.z, 0) && near(most.z, 10));
     const auto mesh = glb ? mesh_of(*glb, 0, own) : std::nullopt;
     CHECK(mesh && mesh->indices.size() == 6 + 36 + 36 && mesh->parts.size() == 1);
     CHECK(!scenery.portrait(first, 32, 24).rgba.empty());
@@ -193,6 +219,7 @@ int main() {
     test_lists(scenery);
     test_shape(scenery);
     test_areas(scenery, dir / "own");
+    test_parts(dir / "own");
     test_broken(dir);
     test_file();
     std::error_code wrong;

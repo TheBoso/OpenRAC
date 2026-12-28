@@ -4441,7 +4441,10 @@ int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out) {
 
 /* hero_change_state of the bodies' program */
 int func_L23_004E3428(int state, int animate) {
-    if (s_body != 0) {
+    /* As he leaves the body it puts Ratchet at rest. */
+    const int in_body = s_body != 0 && s_hero_call.function != BODY_LEAVE;
+
+    if (in_body) {
         const uint32_t held = body_state((uint32_t)state);
 
         /* None of the body's: he stays as he is. */
@@ -4455,7 +4458,7 @@ int func_L23_004E3428(int state, int animate) {
     const int changed = func_L23_004E3428__game(state, animate);
 
     /* The end of the sequence before would pass for the end of the death's. */
-    if (s_body != 0 && body_dead((uint32_t)state)) {
+    if (in_body && body_dead((uint32_t)state)) {
         GREF(int16_t, HERO_DEATH_WAIT) = DEATH_WAIT;
     }
 

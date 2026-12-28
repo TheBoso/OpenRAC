@@ -46,6 +46,7 @@ static openrac_mod* s_mod;       /* This mod's handle. */
 static int (*s_add)(int);        /* The game's Test_Add, under the hook. */
 static void (*s_record)(int);    /* The test's Test_Record, or none. */
 static int s_tag;                /* The "tag" setting. */
+static int s_unload_record;      /* The unload behaviour: record when it is unloaded. */
 static int s_frames;             /* Frames since load. */
 static int s_input;              /* The input behaviour. */
 static int s_views;              /* The views behaviour. */
@@ -94,6 +95,13 @@ static void ui_page(void* user, int page, const openrac_ui_event* event) {
         s_api->ui_sound(s_mod, OPENRAC_UI_SOUND_SELECT);
     } else if (event->kind == OPENRAC_UI_ANSWER) {
         s_record(6000 + 10 * event->value + (int)event->tag);
+    }
+}
+
+/* Tells the test that it is unloaded, for the unload behaviour. */
+OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
+    if (s_unload_record && s_record != NULL) {
+        s_record(17000 + s_tag);
     }
 }
 
@@ -1062,6 +1070,7 @@ OPENRAC_MOD_EXPORT int openrac_mod_load(const openrac_api* api, openrac_mod* mod
     s_record = (void (*)(int))api->function("Test_Record");
     const char* behaviour = api->setting_string(mod, "behaviour");
 
+    s_unload_record = strcmp(behaviour, "ok_unload") == 0;
     api->log(mod, OPENRAC_LOG_INFO, behaviour);
 
     /* "native_handles": reports whether the Vulkan handles came with the device (14000s). */

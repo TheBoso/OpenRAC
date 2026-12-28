@@ -2940,11 +2940,18 @@ bool view_source_can_use_vulkan() {
 void unload() {
     // Last loaded first, so a mod goes before those it requires.
     for (auto it = g_loaded.rbegin(); it != g_loaded.rend(); ++it) {
-        // A built-in, a script, or a library that exports none has no unload entry.
+        // A built-in, a script, or a library that exports none has no unload entry, nor has one
+        // that was unloaded already.
         if ((*it)->unload != nullptr) {
-            (*it)->unload();
+            const auto callback = (*it)->unload;
+
+            (*it)->unload = nullptr;
+            callback();
         }
     }
+
+    // The frame that is still being drawn as the program ends has none of theirs.
+    g_overlays.clear();
 }
 
 int rac1_weapon_hud_icon(int native_icon) {

@@ -167,6 +167,7 @@ void install_with(
         "settings": [{"key": "tag", "name": "Tag", "type": "int", "default": 0},
                      {"key": "behaviour", "name": "Behaviour", "type": "choice", "default": "ok",
                       "choices": [{"value": "ok", "name": "OK"}, {"value": "fail", "name": "Fail"},
+                                  {"value": "ok_unload", "name": "Unload"},
                                   {"value": "unknown_hook", "name": "Unknown"},
                                   {"value": "bad_signature", "name": "Bad"},
                                   {"value": "input", "name": "Input"},
@@ -633,6 +634,22 @@ void two_mods_chain_in_load_order(const fs::path& plugins) {
 // Interface 1.21: a hook point's entry, which the game calls by the point's symbol: the mods'
 // replacements, then the game's own. Another signature (i32 and u32 are one) and an unknown point
 // get none.
+void unload_is_once_per_load(const fs::path& plugins) {
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "enabled": true, "settings": {"tag": 1, "behaviour": "ok_unload"}},
+        {"id": "test-b", "enabled": true, "settings": {"tag": 2, "behaviour": "ok_unload"}}]})");
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0, test-b 1.0.0");
+    mods::unload();
+    mods::unload();
+    mods::reset();
+    CHECK((g_records == std::vector<int>{17002, 17001}));
+    g_records.clear();
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0, test-b 1.0.0");
+    mods::reset();
+    CHECK((g_records == std::vector<int>{17002, 17001}));
+}
+
 void a_hook_point_is_called_as_the_game_calls_it(const fs::path& plugins) {
     write(plugins / "plugins.json", R"({"format": 1, "mods": [
         {"id": "test-a", "enabled": true, "settings": {"tag": 1}},
@@ -4498,6 +4515,7 @@ void set_up(const fs::path& plugins) {
 // Runs the tests of loading, the call table, settings, input, views, menus, saves and the pack.
 void run_the_load_and_call_tests(const fs::path& plugins, const fs::path& dir) {
     two_mods_chain_in_load_order(plugins);
+    unload_is_once_per_load(plugins);
     a_hook_point_is_called_as_the_game_calls_it(plugins);
     every_call_of_the_table_is_filled(plugins);
     menu_options_follow_the_newest_call(plugins);

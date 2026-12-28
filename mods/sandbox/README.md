@@ -16,7 +16,8 @@ anything of any level. A mod for OpenRAC.
 ## Install
 
 It needs an OpenRAC with mod interface **1.43** that has `moby_spawn_from`, and your own PAL disc. Add the
-mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on.
+mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on. It gets on with Annihilation
+Creator from its version 0.9.5: the menu stays shut while the editor is open.
 
 ## Play
 

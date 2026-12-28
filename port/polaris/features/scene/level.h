@@ -230,6 +230,8 @@ struct ModelLod {
 
 // One placed copy of a model: a tie, shrub, moby, terrain or sky instance.
 struct Instance {
+    static constexpr float kLitInColours = 0.25f;
+
     // Index into LevelData::models.
     std::uint32_t model = 0;
     // Model to world matrix, game axes, column-major.
@@ -244,7 +246,8 @@ struct Instance {
     int lights = -1;
     // A live moby lit as the game lights it: its light word (set 0, set 1, the cross-fade
     // 0..1; w = 1 to light it) and its ambient colour (RGB bytes / 128).
-    // w: 0 static, 1 live world, 2 UI; -1 adds scripted RGB as emission alongside GI.
+    // w: 0 static, 1 live world, 2 UI; -1 adds scripted RGB as emission alongside GI; kLitInColours
+    // for a mesh whose vertex colours have its light in them.
     std::array<float, 4> moby_light{0.0f, 0.0f, 0.0f, 0.0f};
     std::array<float, 4> moby_ambient{0.5f, 0.5f, 0.5f, 1.0f};
     // How a live moby is blended, as MobyProc picks it (the explosions' flashes and fireballs,

@@ -209,7 +209,9 @@ void MobyReader::add_prop(const mods::PropDraw& prop) {
 
     scene::Instance instance{model->second, place, prop.tint};
 
-    instance.moby_light = {0.0f, 0.0f, 0.0f, 1.0f};
+    // Lit by light set 0 as a moby is, or, when its mesh has its light in it, by none, as the
+    // level's own terrain.
+    instance.moby_light = {0.0f, 0.0f, 0.0f, prop.baked ? scene::Instance::kLitInColours : 1.0f};
     instance.occlusion = scene::Pvs::kAlways;
     instance.blend = prop.blend;
     const int joints = pose_prop(prop, instance);

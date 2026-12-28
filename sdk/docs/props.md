@@ -13,6 +13,7 @@ spark where a shot hits: native mods, interface 1.12 (1.18 for a prop on a joint
 | `prop_pose(id, position, rotation, scale)` | 1.12 | At a place, turned by a unit quaternion (x, y, z, w), scaled |
 | `prop_pose(id, matrix)` | 1.12 | By a 4 by 4 matrix, column-major (`matrix[12..14]` the place) |
 | `prop_pose(id, matrix, tint, blend)` | 1.12 | Also its colour times `tint` (RGBA) and drawn opaque, blended at its alpha, or added to what is behind it (`OPENRAC_PROP_OPAQUE`, `_ALPHA`, `_ADD`): a glow, a spark, a fading flash. A blended prop casts no shadow |
+| `prop_pose_baked(id, matrix, tint)` | 1.43 | Lit by its mesh's own vertex colours alone (`OPENRAC_PROP_BAKED`), as a level's ground and buildings are: for a mesh with another level's light in it |
 | `prop_hide(id, hidden)` | 1.12 | Hides it or shows it again |
 | `prop_remove(id)` | 1.12 | Takes it out, its place free for another |
 | `prop_attach(id, slot, joint, flags, offset)` | 1.18 | Fixes it to a moby's joint (below) |

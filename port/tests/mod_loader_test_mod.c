@@ -420,6 +420,7 @@ static void motion_frame(void) {
     where.position[2] = 3.0f;
     where.rotation[3] = 1.0f;
     where.scale = 2.0f;
+    where.flags = OPENRAC_PROP_BAKED;
 
     /* Frame 1 sets the pose and makes the prop; later frames move and remove it. */
     if (s_frames == 1) {

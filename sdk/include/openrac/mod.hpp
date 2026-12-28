@@ -2015,6 +2015,21 @@ public:
         return has_api_12() && m_api->prop_pose(m_handle, id, &p) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: places prop `id` by a matrix, lit by its mesh's own vertex colours alone, as a
+    // level's ground and buildings are (OPENRAC_PROP_BAKED), times `tint` (RGBA; null for none). An
+    // older port lights it as a moby.
+    bool prop_pose_baked(int id, const float matrix[16], const float tint[4] = nullptr) const {
+        openrac_prop_pose p{};
+        p.size = sizeof p;
+        p.flags = OPENRAC_PROP_MATRIX | OPENRAC_PROP_BAKED;
+        std::copy(matrix, matrix + 16, p.matrix);
+        if (tint != nullptr) {
+            p.flags |= OPENRAC_PROP_TINT;
+            std::copy(tint, tint + 4, p.tint);
+        }
+        return has_api_12() && m_api->prop_pose(m_handle, id, &p) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.12: hides prop `id` or shows it again; takes it out of the level.
     bool prop_hide(int id, bool hidden = true) const {
         return has_api_12() && m_api->prop_hide(m_handle, id, hidden ? 1 : 0) == OPENRAC_HOOK_OK;

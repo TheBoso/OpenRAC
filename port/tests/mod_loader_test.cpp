@@ -3145,7 +3145,7 @@ void check_the_props(unsigned generation) {
     CHECK(
         drawn.size() == 2 && drawn[0].matrix[0] == 2.0f && drawn[0].matrix[5] == 2.0f
         && drawn[0].matrix[12] == 1.0f && drawn[0].matrix[13] == 2.0f && drawn[0].matrix[14] == 3.0f
-        && drawn[0].attached_moby == 0
+        && drawn[0].attached_moby == 0 && drawn[0].baked && !drawn[1].baked
     );
     CHECK(
         drawn.size() == 2 && drawn[0].animation == 2 && drawn[0].seconds == 1.5f && drawn[0].loop

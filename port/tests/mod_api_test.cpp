@@ -483,10 +483,13 @@ void test_prop_pose_matrix_and_tint() {
     pose.blend = OPENRAC_PROP_ADD + 1;
     CHECK(api_prop_pose(&mod, 0, &pose) == OPENRAC_HOOK_OK);
     CHECK(p.blend == 0);
-    pose.flags = OPENRAC_PROP_MATRIX;
+    pose.flags = OPENRAC_PROP_MATRIX | OPENRAC_PROP_BAKED;
     p.blend = static_cast<int>(OPENRAC_PROP_ADD);
     CHECK(api_prop_pose(&mod, 0, &pose) == OPENRAC_HOOK_OK);
-    CHECK(p.tint[0] == 1.0f && p.tint[3] == 1.0f && p.blend == 0);
+    CHECK(p.tint[0] == 1.0f && p.tint[3] == 1.0f && p.blend == 0 && p.baked);
+    // The next pose says again how it is lit.
+    pose.flags = OPENRAC_PROP_MATRIX;
+    CHECK(api_prop_pose(&mod, 0, &pose) == OPENRAC_HOOK_OK && !p.baked);
     g_play = nullptr;
 }
 

@@ -953,6 +953,7 @@ std::vector<PropDraw> props_drawn() {
                  p.matrix,
                  p.tint,
                  p.blend,
+                 p.baked,
                  p.attached_moby,
                  p.attached_joint,
                  p.skin,

@@ -211,6 +211,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_PROP_JOINTS_MAX` | `256` | The most joints one prop's skin has (openrac_api.prop_set_skin): a joint is numbered 0 to 255. Since 1.33. |
 | `OPENRAC_PROP_MATRIX` | `0x1u` | openrac_prop_pose.flags: the pose is `matrix`. Since 1.12. |
 | `OPENRAC_PROP_TINT` | `0x2u` | openrac_prop_pose.flags: `tint` and `blend` are set. Since 1.12. |
+| `OPENRAC_PROP_BAKED` | `0x4u` | openrac_prop_pose.flags: the mesh's vertex colours are all the light there is on it, 1 its picture as it is, as on a level's own ground and buildings: neither the level's light sets nor what is lit near it change it. For a mesh that has another level's light in it. A port that does not know the flag lights the prop as a moby, as without it. Since 1.43. |
 | `OPENRAC_PROP_OPAQUE` | `0u` | openrac_prop_pose.blend: drawn as it is, blended at its alpha (the tint's alpha times the texture's), or added to what is behind it (its colour times its alpha). Since 1.12. |
 | `OPENRAC_PROP_ALPHA` | `1u` |  |
 | `OPENRAC_PROP_ADD` | `2u` |  |

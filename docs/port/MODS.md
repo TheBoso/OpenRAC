@@ -1065,7 +1065,7 @@ into the port: nothing of it crosses the boundary.
   `has_sounds()`, `has_camera()`), `mod.hero_set_pose(pose)`, `mod.hero_set_joints(joints)` (a vector; empty takes
   them off), `mod.collision_triangles(lo, hi, max)` (a vector),
   `mod.prop_create(path)` (-1 for none), `mod.prop_pose(id, position, rotation, scale)` or
-  `mod.prop_pose(id, matrix)`, `mod.prop_hide(id, hidden)`, `mod.prop_remove(id)`,
+  `mod.prop_pose(id, matrix)`, `mod.prop_pose_baked(id, matrix, tint)`, `mod.prop_hide(id, hidden)`, `mod.prop_remove(id)`,
   `mod.has_prop_skin()`, `mod.prop_set_skin(id, matrices, count)` or `mod.prop_set_skin(id, vector)`
   (the vector's size a whole number of joints, else refused) and `mod.prop_clear_skin(id)`
   (1.33; the joint matrices of 16 floats each, column-major),

@@ -318,6 +318,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool prop_pose(int id, const float position[3], const float rotation[4], float scale = 1.0f) const` | Since 1.12: places prop `id` at `position`, turned by the unit quaternion `rotation` (x, y, z, w) and scaled by `scale`; false for a prop gone with its level (make another). |
 | `bool prop_pose(int id, const float matrix[16]) const` | Since 1.12: places prop `id` by a 4 by 4 matrix, column-major. |
 | `bool prop_pose(int id, const float matrix[16], const float tint[4], uint32_t blend) const` | Since 1.12: places prop `id` by a matrix, its colour times `tint` (RGBA) and drawn as `blend` says (OPENRAC_PROP_OPAQUE, _ALPHA or _ADD): a glow or a spark. |
+| `bool prop_pose_baked(int id, const float matrix[16], const float tint[4] = nullptr) const` | Since 1.43: places prop `id` by a matrix, lit by its mesh's own vertex colours alone, as a level's ground and buildings are (OPENRAC_PROP_BAKED), times `tint` (RGBA; null for none). An older port lights it as a moby. |
 | `bool prop_hide(int id, bool hidden = true) const` | Since 1.12: hides prop `id` or shows it again; takes it out of the level. |
 | `bool prop_remove(int id) const` |  |
 | `bool has_prop_skin() const` | Since 1.33: whether the port skins props (prop_set_skin). |

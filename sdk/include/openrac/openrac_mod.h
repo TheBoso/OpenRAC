@@ -1188,6 +1188,11 @@ typedef struct openrac_prop_pose {
 #define OPENRAC_PROP_MATRIX 0x1u
 /* openrac_prop_pose.flags: `tint` and `blend` are set. Since 1.12. */
 #define OPENRAC_PROP_TINT 0x2u
+/* openrac_prop_pose.flags: the mesh's vertex colours are all the light there is on it, 1 its picture
+ * as it is, as on a level's own ground and buildings: neither the level's light sets nor what is lit
+ * near it change it. For a mesh that has another level's light in it. A port that does not know the
+ * flag lights the prop as a moby, as without it. Since 1.43. */
+#define OPENRAC_PROP_BAKED 0x4u
 
 /* openrac_prop_pose.blend: drawn as it is, blended at its alpha (the tint's alpha times the
  * texture's), or added to what is behind it (its colour times its alpha). Since 1.12. */

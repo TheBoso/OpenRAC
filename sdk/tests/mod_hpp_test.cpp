@@ -3245,6 +3245,19 @@ int main() {
         api.size = sizeof api;
     }
 
+    // Interface 1.43: a prop lit by its mesh's own colours, a flag of its pose.
+    {
+        static openrac_prop_pose posed{};
+        const float at[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 7, 8, 9, 1};
+        api.prop_pose = [](openrac_mod*, int id, const openrac_prop_pose* pose) {
+            posed = *pose;
+            return static_cast<int>(id == 3 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.prop_pose_baked(3, at) && !mod.prop_pose_baked(4, at));
+        CHECK(posed.flags == (OPENRAC_PROP_MATRIX | OPENRAC_PROP_BAKED) && posed.matrix[13] == 8);
+        CHECK(mod.prop_pose_baked(3, at, at) && (posed.flags & OPENRAC_PROP_TINT) != 0 && posed.tint[0] == 1);
+    }
+
     // Interface 1.43: where the level is heard from, likewise.
     {
         static const float* asked = nullptr;

@@ -237,6 +237,7 @@ struct Prop {
     std::array<float, 16> matrix{};                     // Its 4x4 matrix in the world.
     std::array<float, 4> tint{1.0f, 1.0f, 1.0f, 1.0f};  // Its colour times this, RGBA.
     int blend = 0;                                      // OPENRAC_PROP_OPAQUE, _ALPHA or _ADD.
+    bool baked = false;                                 // OPENRAC_PROP_BAKED was in its pose.
     // Fixed to a moby's joint (1.18): the moby, its joint; `matrix` is the offset then.
     gaddr attached_moby = 0;
     int attached_joint = -1;

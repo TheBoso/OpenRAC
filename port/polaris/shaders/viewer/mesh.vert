@@ -32,7 +32,7 @@ layout(location = 12) in float light_slot;
 layout(location = 13) in float lights;
 #if !defined(OPENRAC_STATIC_COLOUR)
 layout(location = 14) in vec4
-    moby_light;  // set 0, set 1, cross-fade; -1 authored light, 1 world, 2 UI
+    moby_light;  // set 0, set 1, cross-fade; -1 authored light, 0.25 in its colours, 1 world, 2 UI
 #endif
 #if !defined(OPENRAC_STATIC_COLOUR)
 layout(location = 15) in vec4 moby_ambient;  // ambient RGB / 128; w: 1 + glow RGB (mode 0x10), else 0
@@ -417,6 +417,10 @@ void main() {
                      / 128.0 * tint;
             v_glow = 1;
         }
+        v_lit = 1;
+    } else if (moby_light.w > 0.125) {
+        // Its vertex colours have their light in them, as terrain's do: no viewer sun over them, nor
+        // the NaN that has of a surface with no normal (a tie's own glow).
         v_lit = 1;
     }
 #endif

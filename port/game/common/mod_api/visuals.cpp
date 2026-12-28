@@ -478,6 +478,7 @@ int api_prop_pose(openrac_mod* mod, int id, const openrac_prop_pose* pose) {
         p->blend = 0;
     }
 
+    p->baked = (pose->flags & OPENRAC_PROP_BAKED) != 0;
     p->posed = true;
     p->attached_moby = 0;
     p->attached_joint = -1;

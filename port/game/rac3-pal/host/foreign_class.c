@@ -272,6 +272,11 @@ enum {
  * its sizes, its times, the last key (s16)}, KEYS_SIZE bytes in all. */
 #define PARTICLE_KEYFRAMES 0x56
 #define PARTICLE_KEYS 0x30u
+/* And the one that has a routine of its own, by a table that this word names. */
+#define PARTICLE_CUSTOM 0x75
+#define PARTICLE_CUSTOM_LONG 0x78
+#define PARTICLE_ROUTINE 0x24u
+#define PARTICLE_ROUTINE_LONG 0x34u
 #define KEYS_SIZE 24u
 #define KEYS_LAST 12u
 
@@ -1548,6 +1553,20 @@ static void leave_particles(void) {
 
             /* No keys to name: it is gone. */
             if (copy == 0) {
+                func_L01_00461A28(s_particles[k]);
+            }
+
+            continue;
+        }
+
+        /* Its table and what that calls are its own program's: it is gone. */
+        if (GREF(uint8_t, s_particles[k]) == PARTICLE_CUSTOM
+            || GREF(uint8_t, s_particles[k]) == PARTICLE_CUSTOM_LONG) {
+            const int is_long = GREF(uint8_t, s_particles[k]) == PARTICLE_CUSTOM_LONG;
+            const gaddr routine =
+                GREF(gaddr, s_particles[k] + (is_long ? PARTICLE_ROUTINE_LONG : PARTICLE_ROUTINE));
+
+            if (routine >= PROGRAM_LOW && routine < PROGRAM_HIGH) {
                 func_L01_00461A28(s_particles[k]);
             }
 
@@ -2966,8 +2985,8 @@ gaddr func_L01_004618E0(int type) {
     const gaddr particle = func_L01_004618E0__game(type);
 
     if (s_running >= 0 && particle != 0
-        && (type == PARTICLE_CALLBACK_A || type == PARTICLE_CALLBACK_B
-            || type == PARTICLE_KEYFRAMES)
+        && (type == PARTICLE_CALLBACK_A || type == PARTICLE_CALLBACK_B || type == PARTICLE_KEYFRAMES
+            || type == PARTICLE_CUSTOM || type == PARTICLE_CUSTOM_LONG)
         && s_particle_count < (int)(sizeof s_particles / sizeof s_particles[0])) {
         s_particles[s_particle_count++] = particle;
     }

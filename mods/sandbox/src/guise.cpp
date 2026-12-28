@@ -27,20 +27,20 @@ bool Guise::ready() const {
 }
 
 std::string Guise::wear(int body) {
-    if (!mod_.has_hero_body()) return "This OpenRAC has only Ratchet: it needs an update.";
+    if (!mod_.has_hero_body()) return "This version of OpenRAC only supports Ratchet: please update it.";
     const int was = now();
     // Some levels have somebody else for the hero themselves, and so may another mod.
-    if (was != OPENRAC_HERO_BODY_OWN && was != on_) return "You cannot change who you are here.";
-    if (mod_.memory().read<std::int32_t>(kHealth) <= 0) return "Not now.";
-    if (!ready()) return "Not now: stand on your own feet first.";
+    if (was != OPENRAC_HERO_BODY_OWN && was != on_) return "You cannot change character here.";
+    if (mod_.memory().read<std::int32_t>(kHealth) <= 0) return "Not available right now.";
+    if (!ready()) return "Not available right now: stand on the ground first.";
     const std::string name = hero_name(body);
     if (was != body && !mod_.hero_body_set(body)) {
         on_ = now();
-        return "There is no room for " + name + " here.";
+        return "Not enough room for " + name + " here.";
     }
     wished_ = on_ = body;
     calm_ = 0;
-    return "You are " + name;
+    return "Playing as " + name;
 }
 
 void Guise::tick() {

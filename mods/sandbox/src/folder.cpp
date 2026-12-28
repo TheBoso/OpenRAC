@@ -19,10 +19,10 @@ constexpr std::size_t kFavouritesMost = 2000;
 std::string text_of(const fs::path& path) {
     std::error_code error;
     const auto size = fs::file_size(path, error);
-    if (error || size > kMostBytes) throw std::runtime_error(error ? "It cannot be read." : "It is too large.");
+    if (error || size > kMostBytes) throw std::runtime_error(error ? "The file cannot be read." : "The file is too large.");
     std::ifstream file(path, std::ios::binary);
     std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    if (!file) throw std::runtime_error("It cannot be read.");
+    if (!file) throw std::runtime_error("The file cannot be read.");
     return text;
 }
 
@@ -38,7 +38,7 @@ void write(const fs::path& path, const std::string& text) {
     if (file) fs::rename(fresh, path, error);
     if (!file || error) {
         fs::remove(fresh, error);
-        throw std::runtime_error("It cannot be written.");
+        throw std::runtime_error("The file cannot be written.");
     }
 }
 

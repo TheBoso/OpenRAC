@@ -54,32 +54,32 @@ void Hand::carry(const Hands& hands, const annihilation::Ray& ray) {
 void Hand::ask_spawner(const Hands& hands, const Vec& hero, const Stood& one) {
     const Toybox::Pick pick = pick_;
     std::vector<Lines::Line> lines;
-    lines.push_back({"Change it", [this, pick] { edit_ = pick.id; }});
-    lines.push_back({one.spawns->on ? "Turn it off" : "Turn it on", [this, pick, one] {
+    lines.push_back({"Edit", [this, pick] { edit_ = pick.id; }});
+    lines.push_back({one.spawns->on ? "Disable" : "Enable", [this, pick, one] {
                          box_.freeze(pick, one.spawns->on);
-                         note_ = one.spawns->on ? "It is off" : "It is on";
+                         note_ = one.spawns->on ? "Spawner disabled" : "Spawner enabled";
                      }});
-    lines.push_back({"Take away what it made", [this, pick] {
+    lines.push_back({"Remove spawned", [this, pick] {
                          const int count = box_.remove_made(pick);
-                         note_ = count == 1 ? "1 is gone" : std::to_string(count) + " are gone";
+                         note_ = count == 1 ? "1 removed" : std::to_string(count) + " removed";
                      }});
-    lines.push_back({"Take it away", [this, pick] {
-                         note_ = box_.name(pick) + " is gone";
+    lines.push_back({"Delete", [this, pick] {
+                         note_ = box_.name(pick) + " deleted";
                          box_.remove(pick);
                      }});
-    lines.push_back({"Take it and all of them away", [this, pick] {
-                         note_ = box_.name(pick) + " is gone";
+    lines.push_back({"Delete with spawned", [this, pick] {
+                         note_ = box_.name(pick) + " deleted";
                          box_.remove_made(pick);
                          box_.remove(pick);
                      }});
-    lines.push_back({"Another one", [this, one, hero] {
+    lines.push_back({"Duplicate", [this, one, hero] {
                          const float way = to_face(one.at, hero) + annihilation::kPi / 2;
                          Vec at = one.at + Vec{std::cos(way), std::sin(way), 0} * kBeside;
                          if (const auto floor = box_.ground(at, 3.0f, 12.0f)) at = *floor;
                          note_ = box_.put_spawner(one.toy, one.how, *one.spawns, at, one.yaw);
                      }});
-    lines.push_back({"Go to it", [this, pick] {
-                         if (!box_.go_to(pick)) note_ = "There is no room beside it.";
+    lines.push_back({"Teleport to", [this, pick] {
+                         if (!box_.go_to(pick)) note_ = "No room to teleport there.";
                      }});
     lines_.open(hands.x, hands.y, box_.name(pick), std::move(lines));
     noise_ = Noise::Move;
@@ -92,8 +92,8 @@ Toybox::Pick Hand::label_spawners(const Hands& hands, const annihilation::Eye& e
         float x, y;
         if (length(each.at - eye.at) > kLabels || !eye.shows(each.at + Vec{0, 0, kLabelUp}, hands.width, x, y)) continue;
         const Spawning& spawns = each.spawns;
-        const std::string left = spawns.in_all ? ", " + std::to_string(std::max(0, spawns.in_all - each.made)) + " to come" : "";
-        const std::string lines[] = {each.of, spawns.on ? std::to_string(each.alive) + " of " + std::to_string(spawns.alive) + left : "Off"};
+        const std::string left = spawns.in_all ? ", " + std::to_string(std::max(0, spawns.in_all - each.made)) + " left" : "";
+        const std::string lines[] = {each.of, spawns.on ? std::to_string(each.alive) + "/" + std::to_string(spawns.alive) + " alive" + left : "Disabled"};
         for (int i = 0; i < 2; ++i) {
             const float wide = letters_.measure(lines[i], kSmall, Face::Narrow);
             slate.fill(x - wide / 2 - 4, y + static_cast<float>(i) * 16 - 1, wide + 8, 16, 0x00000070);
@@ -108,15 +108,15 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
     const Toybox::Pick pick = pick_;
     std::vector<Lines::Line> lines;
     const auto one = box_.stood(pick);
-    lines.push_back({"Take it away", [this, pick] {
-                         note_ = box_.name(pick) + " is gone";
+    lines.push_back({"Delete", [this, pick] {
+                         note_ = box_.name(pick) + " deleted";
                          box_.remove(pick);
                      }});
     if (one && one->spawns) return ask_spawner(hands, hero, *one);
     const bool figure = one && only_stands(one->toy);
-    if (!figure) lines.push_back({box_.frozen(pick) ? "Let it go on" : "Freeze it", [this, pick] { box_.freeze(pick, !box_.frozen(pick)); }});
+    if (!figure) lines.push_back({box_.frozen(pick) ? "Unfreeze" : "Freeze", [this, pick] { box_.freeze(pick, !box_.frozen(pick)); }});
     if (one) {
-        lines.push_back({"Another one", [this, one, hero] {
+        lines.push_back({"Duplicate", [this, one, hero] {
                              // Beside it, as the player sees it.
                              const float way = to_face(one->at, hero) + annihilation::kPi / 2;
                              Vec at = one->at + Vec{std::cos(way), std::sin(way), 0} * (kBeside * std::max(1.0f, one->how.scale));
@@ -124,7 +124,7 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
                              note_ = box_.put(one->toy, one->how, at, one->yaw);
                          }});
         if (one->toy.lives && !figure) {
-            constexpr const char* sides[] = {"Make it an enemy", "Make it a friend", "Make it leave me alone"};
+            constexpr const char* sides[] = {"Set as enemy", "Set as ally", "Set as neutral"};
             for (int i = 0; i < 3; ++i)
                 if (pick.id < 0 || static_cast<int>(one->how.side) != i) lines.push_back({sides[i], [this, pick, one, i] {
                                                                                              How how = one->how;
@@ -132,30 +132,30 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
                                                                                              box_.change(pick, how);
                                                                                          }});
             if (pick.id >= 0 && one->how.side == Side::Friend)
-                lines.push_back({one->how.follow ? "Have it stay here" : "Have it follow me", [this, pick, one] {
+                lines.push_back({one->how.follow ? "Stop following me" : "Follow me", [this, pick, one] {
                                      box_.follow(pick, !one->how.follow);
-                                     note_ = box_.name(pick) + (one->how.follow ? " stays" : " follows you");
+                                     note_ = box_.name(pick) + (one->how.follow ? " stopped following you" : " is following you");
                                  }});
         } else if (pick.id >= 0 && one->toy.piece.kind == PieceKind::Object && !rides(one->toy)) {
-            lines.push_back({one->how.runs ? "Have it stand still" : "Have it do what it does", [this, pick, one] {
+            lines.push_back({one->how.runs ? "Deactivate" : "Activate", [this, pick, one] {
                                  How how = one->how;
                                  how.runs = !how.runs;
                                  box_.change(pick, how);
                              }});
         }
     }
-    lines.push_back({"Bigger", [this, pick] { pick_ = box_.resize(pick, 1.25f); }});
-    lines.push_back({"Smaller", [this, pick] { pick_ = box_.resize(pick, 0.8f); }});
-    lines.push_back({"Turn it to me", [this, pick, hero] { box_.turn(pick, to_face(box_.place(pick), hero)); }});
-    lines.push_back({"Bring it here", [this, pick, hero] {
+    lines.push_back({"Scale up", [this, pick] { pick_ = box_.resize(pick, 1.25f); }});
+    lines.push_back({"Scale down", [this, pick] { pick_ = box_.resize(pick, 0.8f); }});
+    lines.push_back({"Face me", [this, pick, hero] { box_.turn(pick, to_face(box_.place(pick), hero)); }});
+    lines.push_back({"Bring to me", [this, pick, hero] {
                          const Vec from = box_.place(pick), way = from - hero;
                          const float far = std::hypot(way.x, way.y);
                          Vec to = hero + (far > 0.1f ? Vec{way.x / far, way.y / far, 0} : Vec{1, 0, 0}) * 5.0f;
                          if (const auto floor = box_.ground(to, 4.0f, 20.0f)) to = *floor;
                          box_.move(pick, to);
                      }});
-    lines.push_back({"Go to it", [this, pick] {
-                         if (!box_.go_to(pick)) note_ = "There is no room beside it.";
+    lines.push_back({"Teleport to", [this, pick] {
+                         if (!box_.go_to(pick)) note_ = "No room to teleport there.";
                      }});
     lines_.open(hands.x, hands.y, box_.name(pick), std::move(lines));
     noise_ = Noise::Move;
@@ -196,9 +196,9 @@ void Hand::tick(const Hands& hands, const annihilation::Eye& eye, const Vec& her
         if (hands.left_down) begin(ray);
         else if (hands.right_down) ask(hands, hero);
     }
-    const std::string hint = pad ? "X: pick it up    L2 R2: turn it    Square: more    Triangle: done"
-                             : carrying_ ? "Wheel: turn it    Shift and wheel: up and down    Ctrl and wheel: its size"
-                                         : "Drag: move it    Right click: more";
+    const std::string hint = pad ? "X: grab    L2 R2: rotate    Square: options    Triangle: close"
+                             : carrying_ ? "Wheel: rotate    Shift + wheel: raise or lower    Ctrl + wheel: scale"
+                                         : "Drag: move    Right click: options";
     slate.text((hands.width - letters_.measure(hint, kSmall, Face::Narrow)) / 2, annihilation::kScreenHigh - 38, kSmall, Face::Narrow, kText, hint);
 }
 

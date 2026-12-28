@@ -147,7 +147,7 @@ void more() {
     Desk desk;
     desk.to_tile();
     desk.press(true);
-    auto orders = desk.click("As a friend");
+    auto orders = desk.click("Spawn as ally");
     CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].how.side == Side::Friend);
     CHECK(desk.menu.how({}).side == Side::Enemy);
     desk.to_tile();
@@ -161,16 +161,16 @@ void more() {
     desk.hands.x = 700;
     desk.hands.y = 500;
     CHECK(desk.press().empty());
-    CHECK(!desk.has("As a friend"));
+    CHECK(!desk.has("Spawn as ally"));
     desk.click("Weapons");
     orders = desk.click("Shock Blaster", true);
     orders = desk.click("Level 5");
     CHECK(orders.size() == 1 && orders[0].what == Do::Raise && orders[0].number == 5);
     desk.click("Saves");
-    orders = desk.click("Save what");
+    orders = desk.click("Save scene");
     CHECK(orders.size() == 1 && orders[0].what == Do::Save);
     desk.click("Marcadia 1", true);
-    orders = desk.click("Throw it away");
+    orders = desk.click("Delete");
     CHECK(orders.size() == 1 && orders[0].what == Do::Erase && orders[0].number == 0);
 }
 
@@ -181,14 +181,14 @@ void settings() {
     CHECK(desk.menu.how(enemy).side == Side::Enemy && desk.menu.how(ally).side == Side::Friend);
     desk.click("Enemy");
     CHECK(desk.menu.how(ally).side == Side::Enemy);
-    desk.click("Friend");
+    desk.click("Ally");
     CHECK(desk.menu.how({}).side == Side::Friend);
-    desk.click("Nothing hurts me");
+    desk.click("God mode");
     CHECK(desk.menu.world().unhurt);
     desk.click("1/4");
     CHECK(desk.menu.world().slow == 2);
     // All to the right, and beyond.
-    for (const char* what : {"Size", "Health", "Damage", "How many"}) {
+    for (const char* what : {"Size", "Health", "Damage", "Amount"}) {
         desk.tick();
         desk.find(what, desk.hands.x, desk.hands.y);
         desk.hands.y += 20;
@@ -203,7 +203,7 @@ void settings() {
     CHECK(how.scale == kScaleMost && how.health == kHealthMost && how.damage == 100 && how.count == kCountMost);
     // Everything at once goes only when it is pressed twice.
     CHECK(desk.click("Remove all").empty());
-    const auto orders = desk.click("Sure?");
+    const auto orders = desk.click("Confirm?");
     CHECK(orders.size() == 1 && orders[0].what == Do::RemoveAll);
 }
 
@@ -230,9 +230,9 @@ void by_pad() {
 
 void heroes() {
     Desk desk;
-    CHECK(!desk.has("You"));
+    CHECK(!desk.has("Active"));
     desk.click("Utilities");
-    CHECK(desk.has("You") && desk.shelf.items(Tab::Utility, 0).size() == static_cast<std::size_t>(kHeroes));
+    CHECK(desk.has("Active") && desk.shelf.items(Tab::Utility, 0).size() == static_cast<std::size_t>(kHeroes));
     for (int body = 0; body < kHeroes; ++body) {
         const auto orders = desk.click(hero_name(body), body == 2);
         CHECK(orders.size() == 1 && orders[0].what == Do::Hero && orders[0].number == body);
@@ -251,17 +251,17 @@ void spawners() {
     Desk desk;
     desk.click("Utilities");
     desk.click("Enemies");
-    CHECK(desk.has("New spawners") && desk.has("What they make") && !desk.has("World"));
+    CHECK(desk.has("Spawner settings") && desk.has("Spawn settings") && !desk.has("World"));
     desk.to_tile();
     auto orders = desk.press();
     CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns && *orders[0].spawns == Spawning{});
     // How the next ones are.
     float x, y;
-    CHECK(desk.find("At most, at a time", x, y));
+    CHECK(desk.find("Max alive", x, y));
     desk.hands.x = 1240;
     desk.hands.y = y + 20;
     desk.press();
-    desk.click("It is on");
+    desk.click("Enabled");
     desk.to_tile();
     orders = desk.press();
     CHECK(orders.size() == 1 && orders[0].spawns && orders[0].spawns->alive == kAliveMost && !orders[0].spawns->on);
@@ -276,13 +276,13 @@ void spawners() {
     desk.menu.close();
     desk.menu.open(false);
     desk.menu.edit(12, one);
-    CHECK(desk.tick().empty() && desk.has("This spawner") && desk.has("30 s") && desk.menu.editing() == 12);
-    orders = desk.click("Friend");
+    CHECK(desk.tick().empty() && desk.has("Edit spawner") && desk.has("30 s") && desk.menu.editing() == 12);
+    orders = desk.click("Ally");
     CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && orders[0].number == 12 && orders[0].how.side == Side::Friend && orders[0].spawns->every == 30 && orders[0].item.toy == one.toy);
     desk.to_tile();
     orders = desk.press();
     CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && !(orders[0].item.toy == one.toy) && orders[0].how.side == Side::Friend);
-    orders = desk.click("Take it away");
+    orders = desk.click("Delete");
     CHECK(orders.size() == 1 && orders[0].what == Do::Unspawn && orders[0].number == 12 && !desk.menu.editing());
     desk.menu.edit(12, one);
     desk.click("Creatures");
@@ -290,7 +290,7 @@ void spawners() {
     // From anywhere else.
     desk.to_tile();
     desk.press(true);
-    orders = desk.click("A spawner of it");
+    orders = desk.click("Create spawner");
     CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns);
     CHECK(desk.shelf.items(Tab::Utility, 1).size() == vehicles().size());
 }

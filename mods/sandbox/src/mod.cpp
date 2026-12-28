@@ -182,19 +182,19 @@ std::optional<Vec> spot(const sandbox::Hands* pointed) {
 
 void put(const Order& order, const sandbox::Hands& hands) {
     const auto at = spot(order.pointed ? &hands : nullptr);
-    if (!at) return say("There is no ground there.");
+    if (!at) return say("No ground there.");
     const Vec to = hero() - *at;
     const float yaw = std::atan2(to.y, to.x);
     if (!order.spawns) return say(state.box->put(order.item.toy, order.how, *at, yaw));
     const std::string wrong = state.box->put_spawner(order.item.toy, order.how, *order.spawns, *at, yaw);
-    say(wrong.empty() ? "Spawner of " + order.item.name + (state.pad ? "" : ": " + state.hand_name + " and a right click to change it") : wrong);
+    say(wrong.empty() ? "Spawner placed: " + order.item.name + (state.pad ? "" : ". Hold " + state.hand_name + " and right click to edit") : wrong);
 }
 
 // ---- what the menu asks for -----------------------------------------------------------------------------------
 
 void travel(int level) {
     const int result = state.mod->play_travel(level);
-    if (result != OPENRAC_HOOK_OK) return say("There is no way there now.");
+    if (result != OPENRAC_HOOK_OK) return say("Cannot travel there right now.");
     state.travelled = true;
     set_mode(Mode::None);
 }
@@ -204,7 +204,7 @@ void load_scene(sandbox::Scene scene) {
     if (scene.level == state.level) {
         state.box->remove(sandbox::Toybox::Which::All);
         state.box->queue(std::move(scene.things));
-        return say(scene.name + ": " + std::to_string(count) + (count == 1 ? " thing" : " things"));
+        return say(scene.name + ": " + std::to_string(count) + (count == 1 ? " object" : " objects"));
     }
     const int level = scene.level;
     state.to_come = std::move(scene);
@@ -218,18 +218,18 @@ void save_scene() {
     sandbox::Scene scene;
     scene.level = state.level;
     scene.things = state.box->all();
-    if (scene.things.empty()) return say("There is nothing of yours here yet.");
+    if (scene.things.empty()) return say("Nothing to save: nothing has been spawned yet.");
     scene.name = state.folder->new_name(annihilation::level_name(state.level));
     state.folder->save(scene);
     show_scenes();
     say("Saved as " + scene.name);
 }
 
-void removed(int count) { say(count == 0 ? "There is nothing of yours." : std::to_string(count) + (count == 1 ? " thing is gone" : " things are gone")); }
+void removed(int count) { say(count == 0 ? "Nothing to remove." : std::to_string(count) + (count == 1 ? " object removed" : " objects removed")); }
 
 void undo() {
     const std::string what = state.box->undo();
-    say(what.empty() ? "There is nothing to undo." : what + " undone");
+    say(what.empty() ? "Nothing to undo." : "Undone: " + what);
     play_noise(what.empty() ? Noise::Back : Noise::Choose);
 }
 
@@ -250,7 +250,7 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
             for (const sandbox::Arm& each : state.shelf->arms())
                 if (!state.armoury->has(each)) state.armoury->give(each);
             state.armoury->fill();
-            return say("All weapons and gadgets are yours");
+            return say("All weapons and gadgets unlocked");
         case Do::Travel: return travel(order.number);
         case Do::Undo: return undo();
         case Do::RemoveLives: return removed(state.box->remove(Which::Lives));
@@ -266,17 +266,17 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
             const std::string name = scene().name;
             const bool gone = state.folder->erase(scene());
             show_scenes();
-            return say(gone ? name + " is gone" : name + " cannot be thrown away");
+            return say(gone ? name + " deleted" : name + " could not be deleted");
         }
         case Do::Copy:
-            return say(state.mod->clipboard_set(sandbox::scene_text(state.folder->read(scene()))) ? scene().name + " is on the clipboard: paste it to whoever is to have it" : "The clipboard cannot be used.");
+            return say(state.mod->clipboard_set(sandbox::scene_text(state.folder->read(scene()))) ? scene().name + " copied to the clipboard" : "Could not copy to the clipboard.");
         case Do::Paste: {
             const std::string text = annihilation::clipboard_text();
-            if (text.empty()) return say("The clipboard has no text.");
+            if (text.empty()) return say("The clipboard is empty.");
             const sandbox::Scene pasted = sandbox::read_scene(text);
             state.folder->save(pasted);
             show_scenes();
-            return say(pasted.name + " is among your scenes now");
+            return say(pasted.name + " imported");
         }
         case Do::Hero: return say(state.guise->wear(order.number));
         case Do::Respawn: return state.box->set_spawner({order.number, -1}, order.item.toy, order.how, *order.spawns);

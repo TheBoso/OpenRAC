@@ -1,20 +1,20 @@
 # Sandbox
 
-A spawn menu for Up Your Arsenal (PAL), after Garry's Mod's: open it on any planet and put in anybody and
-anything of any level. A mod for OpenRAC.
+A spawn menu for Up Your Arsenal (PAL), inspired by Garry's Mod: open it on any planet and spawn anything
+from any level. A mod for OpenRAC.
 
-- **Creatures**: every enemy, boss and Ranger the game has, in all their looks, as enemies, as friends, or
-  calm. Enemies fight friends, on any planet.
-- **Friends who follow you**: they walk and run after you, fight what is near, and come through the game's own
-  teleport effect when you are too far away or they are stuck. They come along to the next planet, too.
-- **Objects**: characters, vehicles, machines and crates of every level, standing or doing what they do at home.
-- **Scenery**: the buildings, rocks and plants of every level, solid, to build with.
+- **Creatures**: every enemy, boss and Ranger in the game, with all their looks, as enemies, allies or
+  neutral. Enemies fight allies, on any planet.
+- **Followers**: allies that follow you, fight nearby enemies, and teleport to you when they are too far away
+  or stuck. They come with you to the next planet, too.
+- **Objects**: characters, vehicles, machines and crates from every level, active or inactive.
+- **Scenery**: buildings, rocks and plants from every level, with collision, to build with.
 - **Weapons**: any weapon or gadget, at any level.
-- **Planets**: jump to any of them.
-- **Saves**: what you put in, as a scene to put back later, or to share as text.
-- **Vehicles**: the hovership, the turboslider and the mounted turret, to drive on any planet.
-- **Spawners**: places that keep making what you choose, as often and as many as you say.
-- **Play as** Clank or giant Clank, on any planet.
+- **Planets**: travel to any of them.
+- **Saves**: save what you spawned as a scene, load it later, or share it as text.
+- **Vehicles**: the hovership, the turboslider and the mounted turret, on any planet.
+- **Spawners**: spawn points with an interval, a maximum alive, a total limit and more.
+- **Play as** Clank or Giant Clank, on any planet.
 
 ## Install
 
@@ -26,43 +26,43 @@ Creator from its version 0.9.5: the menu stays shut while the editor is open.
 
 | Key | |
 |---|---|
-| **Q** | the spawn menu: hold it to have it while it is down, tap it to leave it open |
-| **F1** | the menu, ready to search |
-| **C** | pick things up: hold it to point at what is there |
-| **Z** | undo |
-| **L3** (pad) | the menu; from there Circle picks things up |
+| **Q** | Spawn menu: hold to show it, tap to keep it open |
+| **F1** | Spawn menu with the search box active |
+| **C** | Grab mode: hold to select and move objects |
+| **Z** | Undo |
+| **L3** (pad) | Spawn menu; from there Circle starts grab mode |
 
 All of them can be changed in the mod's settings.
 
 ### The menu
 
-Click something and it is put where you look. Or drag it out of the menu to where you want it. Right click
-it for more: as a friend, as a statue, ten of them, twice as big, and to have it among your favourites. The
-tabs are at the top, the kinds and planets on the left. You can walk about while it is open.
+Click an item to spawn it where you look, or drag it out of the menu to place it. Right click it for more
+options: as an ally, with AI disabled, ten at once, at double size, or add it to your favourites. The tabs are
+at the top, the categories and planets on the left. You can walk around while the menu is open.
 
-On the right is how new ones are to be: whose side they are on ("Usual" has Rangers as friends and the rest
-as enemies), their size, health and damage, and how many at once. Below it, the world: nothing hurts you,
-endless ammo, everybody stops, slow motion. At the bottom, undo and clearing up.
+The panel on the right has the spawn settings: side ("Default" makes Rangers allies and the rest enemies),
+size, health, damage and amount. Below it are the world settings: god mode, infinite ammo, freeze all and game
+speed. At the bottom are undo and the remove buttons.
 
-### Playing as somebody else
+### Playing as another character
 
-On the **Utilities** tab, under **Play as**, click **Clank** or **Giant Clank**, and you are him where you stand; click **Ratchet** to be
-yourself again. You stay who you are when you die and when you travel.
+On the **Utilities** tab, under **Play as**, click **Clank** or **Giant Clank**, and you switch on the spot; click **Ratchet** to
+switch back. Your choice is kept when you die and when you travel.
 
-| Who | What he can do |
+| Character | Abilities |
 |---|---|
-| Ratchet | All you have |
-| Clank | His fists. He takes four hits, whatever hits him. No weapons |
-| Giant Clank | Square hits, Circle fires missiles, and Triangle a shot that you hold to charge. He takes twelve times what Ratchet does. No weapons |
+| Ratchet | All your weapons and gadgets |
+| Clank | Melee only. Dies after four hits. No weapons |
+| Giant Clank | Square: melee, Circle: missiles, Triangle: charged shot (hold). 12x Ratchet's health. No weapons |
 
-It has to wait while you swim, hang, ride or fall. Where the game itself has you as somebody else (Holostar Studios
-as Clank, the Vid-Comics) you stay that one.
+You cannot switch while you swim, hang, ride or fall, or in levels where the game sets your character (Holostar
+Studios, the Vid-Comics).
 
 ### Vehicles
 
-On the **Utilities** tab, under **Vehicles**. They stand where you put them until you get in.
+On the **Utilities** tab, under **Vehicles**. They stay where you spawn them until you get in.
 
-| What | Get in | Drive | Fire | Get out |
+| Vehicle | Enter | Controls | Fire | Exit |
 |---|---|---|---|---|
 | Hovership | Triangle, beside it | Move to fly, look to turn, Cross for up and Square for down | R1 or Circle | Triangle |
 | Turboslider | Triangle, beside it | Move, or Cross and Square; L1 hops | R1 or Circle | Triangle |
@@ -72,47 +72,47 @@ A left click fires as well. Each has its own health, which the game shows at the
 
 ### Spawners
 
-On the **Utilities** tab, under **Spawners of**, choose what it is to make: a creature, an object or a crate. Click it and
-the spawner is put where you look, or drag it there. Set it up on the right:
+On the **Utilities** tab, under **Spawners**, choose what to spawn: a creature, an object or a crate. Click it to
+place the spawner where you look, or drag it there. The settings are on the right:
 
-| | |
+| Setting | |
 |---|---|
-| **One every** | The seconds from one to the next |
-| **At most at a time** | It waits while this many of them are there |
-| **Together** | How many come at once |
-| **In all** | It stops after this many, or never: **No end** |
-| **How far round it** | They come up somewhere this near |
-| **While I am within** | It works only while you are this near, or **Always** |
-| **It is on**, **It can be seen** | To stop it for a while, and to hide its pad |
+| **Spawn interval** | Seconds between spawns |
+| **Max alive** | It waits while this many are alive |
+| **Per spawn** | How many spawn at once |
+| **Total limit** | It stops after this many, or **Unlimited** |
+| **Spawn radius** | How far from the spawner they appear |
+| **Activation range** | It only works while you are this close, or **Always** |
+| **Enabled**, **Show pad** | Turns it off, and hides its pad |
 
-"What they make", below that, is whose side they are on, their size, health and damage.
+The spawn settings below that are the side, size, health and damage of what it spawns.
 
-Hold C and right click one to change it, turn it on or off, or take away what it made. Spawners are saved with
-a scene, what they made is not.
+Hold C and right click a spawner to edit, enable or disable, duplicate or delete it, or to remove what it
+spawned. Spawners are saved with a scene, what they spawned is not.
 
-### Following
+### Followers
 
-Turn on **Friends follow me** before you put them in, or right click one and choose **As a friend who follows
-me**. One that is there already: hold C, right click it, **Have it follow me** or **Have it stay here**.
+Turn on **Allies follow me** before you spawn them, or right click one in the menu and choose **Spawn as
+follower**. For one that is already there: hold C, right click it, **Follow me** or **Stop following me**.
 
-Those that fight walk to you by themselves. Turrets, vehicles and those with no legs of their own only
-teleport. They wait while you are in the air, and stay behind where there is no ground beside you.
+Those that can walk do so. Turrets, vehicles and creatures without legs only teleport. They wait while you are
+in the air, and stay behind where there is no ground beside you.
 
-### Picking things up
+### Grab mode
 
-Hold C and drag. The wheel turns it, Shift and the wheel lift it, Ctrl and the wheel change its size. The level's own
-crates, enemies and machines can be picked up too. Right click for the rest: take it away, freeze it, another
-one, change its side, bring it here, go to it.
+Hold C and drag to move an object. The wheel rotates it, Shift + wheel raises or lowers it, Ctrl + wheel scales
+it. The level's own crates, enemies and machines can be moved too. Right click for the options: delete,
+freeze, duplicate, change side, bring to me, teleport to.
 
 ## Good to know
 
-- Some creatures only stand there: they are parts of something bigger, or wait for something only their own
-  planet has. The menu says so.
-- What you put in is gone when you leave the planet, but for friends who follow you. When you die it is put
-  back. Save it as a scene to keep it.
-- There is room for 300 things. The game draws and moves all of them: many big ones slow it down.
-- After about 250 different kinds in one visit a planet has no room for new ones. Travel, there or
-  elsewhere, and it has.
+- Some creatures have no AI: they are parts of something bigger, or need something only their own planet has.
+  The menu says so.
+- Everything you spawned is removed when you leave the planet, except followers. When you die it is respawned.
+  Save it as a scene to keep it.
+- The object limit is 300. Many large objects slow the game down.
+- After about 250 different kinds in one visit a planet has no room for new ones. Travel to any planet to
+  free it.
 - On Rilgar, Aridia, Kerwan Rangers, Tyhrranosis Rangers and Final Boss the game may open its own list of
   missions as you arrive. Take one, or leave the list; then the menu opens.
 - Falling platforms and fire work in Annihilation Nation only.

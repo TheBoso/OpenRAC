@@ -42,10 +42,10 @@ struct Ride {
     const char* how;
 };
 constexpr Ride kRides[] = {
-    {0x107E, "Triangle beside it to get on and off. Cross goes up, Square down, R1 or Circle fires"},
-    {0x1A17, "Triangle beside it to get in and out. Cross drives, Square brakes, L1 hops, R1 or Circle fires"},
-    {0x107C, "Triangle beside it to get in and out. Cross drives, Square brakes, L1 hops, R1 or Circle fires"},
-    {0x1AD5, "Step on it to man it, and Triangle to get off. Look to aim, Circle fires"},
+    {0x107E, "Triangle to enter and exit. Cross: up, Square: down, R1 or Circle: fire"},
+    {0x1A17, "Triangle to enter and exit. Cross: accelerate, Square: brake, L1: hop, R1 or Circle: fire"},
+    {0x107C, "Triangle to enter and exit. Cross: accelerate, Square: brake, L1: hop, R1 or Circle: fire"},
+    {0x1AD5, "Step on it to enter, Triangle to exit. Look to aim, Circle: fire"},
 };
 
 // They wait out of sight for what sends them out at home, or are one of the parts of something bigger.
@@ -212,20 +212,20 @@ Scene read_scene(const std::string& text) {
     } catch (const json::Error& error) {
         wrong(error.what());
     }
-    if (!all.is_object() || !all.contains("sandbox")) wrong("this is no sandbox scene");
-    if (number(all, "sandbox", 0, 0, 1.0e6) > kFormat) wrong("this scene is of a newer Sandbox");
+    if (!all.is_object() || !all.contains("sandbox")) wrong("this is not a Sandbox scene");
+    if (number(all, "sandbox", 0, 0, 1.0e6) > kFormat) wrong("this scene was made with a newer version of Sandbox");
     Scene scene;
     const json::Value *name = all.find("name"), *things = all.find("things");
     scene.name = name && name->is_string() ? name->text() : "";
     scene.level = static_cast<int>(number(all, "level", 0, 0, 64));
     const auto& levels = annihilation::campaign_levels();
-    if (std::find(levels.begin(), levels.end(), scene.level) == levels.end()) wrong("it is of no level there is");
-    if (!things || !things->is_array()) wrong("it has nothing in it");
-    if (things->size() > kThingsMost) wrong("it has more in it than fits: " + std::to_string(things->size()));
+    if (std::find(levels.begin(), levels.end(), scene.level) == levels.end()) wrong("the scene has an unknown level");
+    if (!things || !things->is_array()) wrong("the scene is empty");
+    if (things->size() > kThingsMost) wrong("the scene has too many objects: " + std::to_string(things->size()));
     for (const json::Value& one : things->elements()) {
         const json::Value *what = one.is_object() ? one.find("what") : nullptr, *at = one.is_object() ? one.find("at") : nullptr;
         const auto toy = what && what->is_string() ? toy_of(what->text()) : std::nullopt;
-        if (!toy) wrong("it has something in it that this Sandbox does not know");
+        if (!toy) wrong("the scene has an object that this version of Sandbox does not know");
         if (!at || !at->is_array() || at->size() != 3) wrong(name_of(*toy) + " is nowhere");
         Stood stood;
         stood.toy = *toy;

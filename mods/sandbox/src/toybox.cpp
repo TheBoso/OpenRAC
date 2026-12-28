@@ -112,7 +112,7 @@ std::string Toybox::put(const Toy& toy, const How& how, const Vec& at, float yaw
 }
 
 std::string Toybox::make(const Stood& stood, int group) {
-    if (things_.size() >= kThingsMost) return "That is as much as fits: take something away first.";
+    if (things_.size() >= kThingsMost) return "Object limit reached: remove something first.";
     Thing thing;
     thing.id = ++last_id_;
     thing.group = group;
@@ -124,19 +124,19 @@ std::string Toybox::make(const Stood& stood, int group) {
     } else {
         Piece piece = stood.toy.piece;
         const bool scenery = piece.kind == PieceKind::Scenery;
-        if ((piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire) && mod_.loaded_level() != annihilation::kArenaLevel) return "Those work in Annihilation Nation only.";
-        if (scenery && !scenery_.has(annihilation::scenery_of(piece))) return "Its level is not among those OpenRAC has made ready.";
+        if ((piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire) && mod_.loaded_level() != annihilation::kArenaLevel) return "This only works in Annihilation Nation.";
+        if (scenery && !scenery_.has(annihilation::scenery_of(piece))) return "OpenRAC has not extracted that level yet.";
         if (stood.spawns) {
             thing.piece = pad(stood);
             things_.push_back(std::move(thing));
             return "";
         }
-        if (!memory_for(mod_)) return "Another mod has the memory this needs.";
+        if (!memory_for(mod_)) return "Not enough memory: another mod is using it.";
         piece.spot = spot_of(stood.at, stood.yaw);
         piece.scale = stood.how.scale;
         piece.runs = thing.stood.how.runs;
         piece.solid = stood.how.solid;
-        if ((thing.piece = track_.add(piece)) < 0) return "The level has no room for it.";
+        if ((thing.piece = track_.add(piece)) < 0) return "This level has no room for more objects.";
     }
     things_.push_back(std::move(thing));
     return "";
@@ -174,7 +174,7 @@ std::string Toybox::live(Thing& thing) {
     from.look = toy.look;
     from.look_level = annihilation::look_level(toy.look, toy.level);
     const int slot = mod_.moby_spawn_from(from);
-    if (slot < 0) return "The level has no room for " + annihilation::class_name(oclass) + ".";
+    if (slot < 0) return "This level has no room for " + annihilation::class_name(oclass) + ".";
     // A slot that comes round again is a new moby's.
     for (std::size_t i = things_.size(); i-- > 0;)
         if (things_[i].slot == slot) things_.erase(things_.begin() + static_cast<std::ptrdiff_t>(i));
@@ -327,7 +327,7 @@ std::string Toybox::undo() {
             drop(i);
             ++count;
         }
-    return count > 1 && !spawner ? std::to_string(count) + " things" : name;
+    return count > 1 && !spawner ? std::to_string(count) + " objects" : name;
 }
 
 int Toybox::remove(Which which) {

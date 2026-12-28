@@ -22,7 +22,7 @@ struct Kind {
     const char* name;
     const char* kind;
 };
-constexpr Kind kCreatures[] = {{"Enemies", "Enemy"}, {"Bosses", "Boss"}, {"On your side", ""}, {"Characters", "Character"}};
+constexpr Kind kCreatures[] = {{"Enemies", "Enemy"}, {"Bosses", "Boss"}, {"Allies", ""}, {"Characters", "Character"}};
 constexpr Kind kObjects[] = {{"Building blocks", ""}, {"Crates", ""}, {"Vehicles", "Vehicle"}, {"Machines", "Machine"}, {"Props", "Scenery"}, {"Pickups", "Pickup"}, {"Gear", "Gear"}, {"Shots", "Shot"}};
 constexpr int kAllies = 2, kBlocks = 0, kCrates = 1;
 constexpr PieceKind kBlockKinds[] = {PieceKind::Floor, PieceKind::Round, PieceKind::Block, PieceKind::Wall, PieceKind::Gate, PieceKind::Barricade, PieceKind::Falling, PieceKind::Fire};
@@ -74,7 +74,7 @@ void add_class(std::vector<Item>& to, int oclass, int level) {
     const bool lives = creature(oclass) && alive(oclass);
     const annihilation::Ally* const ally = annihilation::find_ally(oclass);
     const char* const ride = how_to_ride(oclass);
-    const std::string note = ride ? std::string(ride) + ". " + where(levels) : std::string(lives && only_stands(somebody(oclass, from)) ? "It only stands there" : ally && ally->fights ? "On your side" : class_kind(oclass)) + ". " + where(levels);
+    const std::string note = ride ? std::string(ride) + ". " + where(levels) : std::string(lives && only_stands(somebody(oclass, from)) ? "Has no AI" : ally && ally->fights ? "Ally" : class_kind(oclass)) + ". " + where(levels);
     to.push_back(item_of(lives ? somebody(oclass, from) : object(oclass, from), note));
     if (!lives) return;
     for (const annihilation::Look& look : annihilation::looks_of(oclass)) {
@@ -127,10 +127,10 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
     if (tab == Tab::Utility) {
         list.push_back({"Play as", Sort::Kind, kPlayAs});
         list.push_back({"Vehicles", Sort::Kind, kVehicles});
-        list.push_back({"Spawners of", Sort::Heading, 0});
+        list.push_back({"Spawners", Sort::Heading, 0});
         list.push_back({"Enemies", Sort::Kind, kSpawnEnemies});
         list.push_back({"Bosses", Sort::Kind, kSpawnBosses});
-        list.push_back({"On your side", Sort::Kind, kSpawnFriends});
+        list.push_back({"Allies", Sort::Kind, kSpawnFriends});
         list.push_back({"Objects", Sort::Kind, kSpawnObjects});
         list.push_back({"Crates", Sort::Kind, kSpawnCrates});
         return list;
@@ -177,8 +177,8 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
     } else if (tab == Tab::Weapons && !arms_.empty()) {
         Item whole;
         whole.what = Item::What::Arms;
-        whole.name = "All of them";
-        whole.note = "Every weapon and gadget there is";
+        whole.name = "All weapons and gadgets";
+        whole.note = "Unlocks every weapon and gadget";
         whole.code = "arms";
         all.push_back(std::move(whole));
         for (std::size_t i = 0; i < arms_.size(); ++i) {
@@ -195,7 +195,7 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             Item item;
             item.what = Item::What::Planet;
             item.name = level_name(level);
-            item.note = level == level_ ? "You are here: go there to begin it again" : "Go there";
+            item.note = level == level_ ? "Current planet: travel here to reload it" : "Travel here";
             item.code = "lvl" + std::to_string(level);
             item.number = level;
             all.push_back(std::move(item));
@@ -205,13 +205,13 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             Item item;
             item.what = Item::What::Scene;
             item.name = scenes_[i].name;
-            item.note = std::string(level_name(scenes_[i].level)) + ", " + std::to_string(scenes_[i].things) + (scenes_[i].things == 1 ? " thing" : " things");
+            item.note = std::string(level_name(scenes_[i].level)) + ", " + std::to_string(scenes_[i].things) + (scenes_[i].things == 1 ? " object" : " objects");
             item.code = "lvl" + std::to_string(scenes_[i].level);
             item.number = static_cast<int>(i);
             all.push_back(std::move(item));
         }
     } else if (tab == Tab::Utility) {
-        constexpr const char* notes[kHeroes] = {"Play as Ratchet: yourself again, with all your weapons", "Play as Clank: his fists and no weapons, and he takes four hits, whatever hits him", "Play as giant Clank: fists, missiles on Circle and a charged shot on Triangle. He takes twelve times what Ratchet does"};
+        constexpr const char* notes[kHeroes] = {"Play as Ratchet, with all your weapons", "Play as Clank: melee only, no weapons, dies after four hits", "Play as Giant Clank: melee, missiles on Circle, charged shot on Triangle, 12x Ratchet's health"};
         for (int body = 0; body < kHeroes; ++body) {
             Item item;
             item.what = Item::What::Hero;
@@ -230,13 +230,13 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     if (tab == Tab::Saves) {
         Item save;
         save.what = Item::What::Save;
-        save.name = "Save what is here";
-        save.note = "All that you put in on this planet, as a scene to put back or to share";
+        save.name = "Save scene";
+        save.note = "Saves everything you spawned on this planet";
         save.code = "save";
         list.push_back(save);
         save.what = Item::What::Paste;
-        save.name = "Paste a scene";
-        save.note = "One that somebody shared, from the clipboard";
+        save.name = "Import scene";
+        save.note = "Imports a shared scene from the clipboard";
         save.code = "paste";
         list.push_back(save);
         for (const Item& item : everything(tab))

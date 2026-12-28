@@ -516,6 +516,9 @@ typedef struct {
     int oclass, level;
     int native, modelless;
     uint32_t slot;
+    gaddr data;          /* its copy of its data in the port's memory, 0 for none */
+    int out;             /* another class has its slot: it is to be registered again */
+    uint32_t asked;      /* when it was last asked for, by s_asked */
     gaddr update;        /* in its level's program, 0 for none */
     uint8_t interface;   /* its row in its level's program */
     int said;
@@ -536,6 +539,7 @@ typedef struct {
 static LevelClasses s_levels[LEVELS];
 static Foreign s_foreign[FOREIGN_MAX];
 static int s_foreign_count;
+static uint32_t s_asked;
 static Later s_later[LATER_MAX];
 static int s_later_count;
 static uint32_t s_loads;
@@ -1701,7 +1705,7 @@ static void leave_interfaces(void) {
         const Foreign* f = &s_foreign[k];
 
         /* An imported class, maybe by the calls just made. */
-        if (!f->native) {
+        if (!f->native && !f->out) {
             GREF(uint8_t, (f->modelless ? modelless : with_data) + f->slot) = s_plain_interface;
         }
     }
@@ -2285,8 +2289,8 @@ static int still_registered(const Foreign* f) {
     const uint32_t slot =
         GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)f->oclass);
 
-    /* The loaded level's own class is always there. */
-    if (f->native) {
+    /* The loaded level's own class is always there, and one that is out is not missed. */
+    if (f->native || f->out) {
         return 1;
     }
 
@@ -2370,20 +2374,85 @@ static int find_update(Foreign* f) {
     return 0;
 }
 
-/* Registers class `f` in the tables of the program running, after its own classes, with row `row`
- * of its level's classes `l` (-1: a class with no data). Returns 0 when there is no room. */
+/* Whether a moby is of the imported class `f`, or looks like one. */
+static int in_use(const Foreign* f) {
+    const gaddr end = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS_END));
+
+    for (gaddr m = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        if (GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
+            && (GREF(int16_t, m + MOBY_OCLASS) == f->oclass
+                || (f->data != 0 && GREF(gaddr, m + MOBY_CLASS_DATA) == f->data))) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* The classes last asked for keep their slots: a moby is about to be made of them. */
+#define ASKED_LATELY 8u
+
+/* Takes the slot of the imported class that was not asked for the longest and that no moby is of.
+ * Returns its slot, NO_SLOT when there is none. */
+static uint32_t take_slot(int modelless) {
+    const Foreign* oldest = NULL;
+
+    for (int k = 0; k < s_foreign_count; ++k) {
+        const Foreign* f = &s_foreign[k];
+
+        if (!f->native && !f->out && f->modelless == modelless && s_asked - f->asked >= ASKED_LATELY
+            && (oldest == NULL || f->asked < oldest->asked) && !in_use(f)) {
+            oldest = f;
+        }
+    }
+
+    if (oldest == NULL) {
+        return NO_SLOT;
+    }
+
+    const int oclass = oldest->oclass;
+
+    GREF(uint8_t, OPENRAC_LDATA(1, L1_SLOT_BY_CLASS) + (gaddr)(unsigned)oclass) = NO_SLOT;
+
+    /* It may have come from several levels. */
+    for (int k = 0; k < s_foreign_count; ++k) {
+        if (s_foreign[k].oclass == oclass) {
+            s_foreign[k].out = 1;
+        }
+    }
+
+    return oldest->slot;
+}
+
+/* Registers class `f` in the tables of the program running, after its own classes or in the place
+ * of one no longer used, with row `row` of its level's classes `l` (-1: a class with no data).
+ * Returns 0 when there is no room. */
 static int register_class(Foreign* f, const LevelClasses* l, int row) {
     static gaddr texture_map;
     const uint8_t* data = row >= 0 ? l->data[row] : NULL;
     const uint32_t size = data != NULL ? l->data_size[row] : 0;
     const gaddr count = OPENRAC_LDATA(1, data != NULL ? L1_CLASS_COUNT : L1_MODELLESS_COUNT);
 
-    /* The slots are full, or the port's memory is; or a class the game takes away again is on top
-     * of the level's own (a menu's), and would take this one's slot with it. */
-    if (GREF(uint32_t, count) >= (data != NULL ? CLASS_SLOTS - 8u : MODELLESS_SLOTS)
-        || size > BLOBS + BLOBS_SIZE - s_blobs_end
+    const uint32_t registered = GREF(uint32_t, count);
+
+    /* The port's memory is full; or a class the game takes away again is on top of the level's own
+     * (a menu's), and would take this one's slot with it. */
+    if ((f->data == 0 && size > BLOBS + BLOBS_SIZE - s_blobs_end)
         || GREF(uint32_t, OPENRAC_LDATA(1, L1_TEMPORARY_CLASSES)) != 0) {
         return 0;
+    }
+
+    f->slot = registered;
+
+    /* The slots are full: one that an imported class needs no longer. */
+    if (registered >= (data != NULL ? CLASS_SLOTS - 8u : MODELLESS_SLOTS)) {
+        f->slot = take_slot(data == NULL);
+
+        if (f->slot == NO_SLOT) {
+            return 0;
+        }
+
+        GREF(uint32_t, count) = f->slot;
     }
 
     /* All of a class's textures are texture 0: the port draws the class's own model. */
@@ -2396,14 +2465,24 @@ static int register_class(Foreign* f, const LevelClasses* l, int row) {
 
     /* moby_class_register moves the pointers in the data in place, so each class has its copy. */
     if (data != NULL) {
-        at = s_blobs_end;
+        /* One that had a slot before has its place there. */
+        at = f->data != 0 ? f->data : s_blobs_end;
         memcpy(G(at), data, size);
-        s_blobs_end = (at + size + 63u) & ~63u;
+
+        if (f->data == 0) {
+            s_blobs_end = (at + size + 63u) & ~63u;
+        }
     }
 
-    f->slot = GREF(uint32_t, count);
+    f->data = at;
+    f->out = 0;
     f->modelless = data == NULL;
     func_L01_00427110(at, 0, texture_map, f->oclass);
+
+    /* The next takes the next free one, whatever slot this one was given. */
+    if (f->slot != registered) {
+        GREF(uint32_t, count) = registered;
+    }
 
     /* Its update is the stand-in's, and its interface one the loaded level's code can use. */
     GREF(uint32_t,
@@ -2593,9 +2672,62 @@ static void import_sprites(int level, const LevelClasses* l) {
     }
 }
 
+/* Gives the imported class `oclass` a slot again when another has had it. Returns 0 when there is
+ * none. */
+static int bring_back(int oclass) {
+    Foreign* first = find_class(oclass);
+
+    if (first == NULL || !first->out) {
+        return 1;
+    }
+
+    /* Its data is that of the level it came from first. */
+    const LevelClasses* l = level_classes(first->level);
+
+    if (l == NULL || !register_class(first, l, class_row(l, oclass))) {
+        return 0;
+    }
+
+    for (int k = 0; k < s_foreign_count; ++k) {
+        Foreign* f = &s_foreign[k];
+
+        if (f->oclass != oclass) {
+            continue;
+        }
+
+        f->slot = first->slot;
+        f->data = first->data;
+        f->out = 0;
+
+        /* The first may have none, and another level's one. */
+        if (f->update != 0) {
+            GREF(
+                uint32_t,
+                OPENRAC_LDATA(1, f->modelless ? L1_MODELLESS_UPDATES : L1_CLASS_UPDATES)
+                    + f->slot * 4u
+            ) = FOREIGN_UPDATE;
+        }
+    }
+
+    return 1;
+}
+
 /* Imports class `oclass` of level `level`, or returns it when it is there. NULL when the level does
  * not have it or there is no room for it. */
 static Foreign* import_class(int oclass, int level) {
+    ++s_asked;
+
+    if (!bring_back(oclass)) {
+        return NULL;
+    }
+
+    /* Those of the same number share a slot. */
+    for (int k = 0; k < s_foreign_count; ++k) {
+        if (s_foreign[k].oclass == oclass) {
+            s_foreign[k].asked = s_asked;
+        }
+    }
+
     Foreign* known = find_class_of(oclass, level);
 
     /* Imported before. */
@@ -2616,7 +2748,7 @@ static Foreign* import_class(int oclass, int level) {
     import_sprites(level, l);
     import_sounds(level, l);
 
-    Foreign f = {.oclass = oclass, .level = level, .settings = -1};
+    Foreign f = {.oclass = oclass, .level = level, .settings = -1, .asked = s_asked};
     const int row = class_row(l, oclass);
     const int listed = find_update(&f);
 
@@ -2634,6 +2766,7 @@ static Foreign* import_class(int oclass, int level) {
         f.native = known->native;
         f.modelless = known->modelless;
         f.slot = known->slot;
+        f.data = known->data;
 
         if (!f.native && f.update != 0) {
             GREF(
@@ -2657,7 +2790,8 @@ static Foreign* import_class(int oclass, int level) {
 
         if (said != oclass) {
             said = oclass;
-            say(&f, "is left out: the level's class slots or the port's memory are full");
+            say(&f,
+                "is left out: every class slot has a class in use, or the port's memory is full");
         }
 
         return NULL;

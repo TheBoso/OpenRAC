@@ -34,6 +34,7 @@
  * Its sounds: its level's sound bank is loaded beside the loaded level's, and the class's sounds are
  * numbered in it as its level's loader does. The level's own list of sounds, which its code plays by
  * number, is in place of the loaded level's while that code runs. */
+#include "foreign_class.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -275,6 +276,7 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define DRAW_DONE (UPDATE_DONE + 16u)              /* a draw callback run already */
 #define HERO_CALL (UPDATE_DONE + 32u)              /* the hero's frame in another body */
 #define NATIVE_UPDATE (UPDATE_DONE + 48u)          /* a loaded level's own class, made here */
+#define VISIT (UPDATE_DONE + 64u) /* another host file's work (rac3_foreign_visit) */
 
 /* The classes' data: some 200 KB each, so for as many as the level has slots for. Then the port's
  * memory, by use: the live mobys' settings, then the arena. */
@@ -2542,6 +2544,29 @@ static int run_foreign(int level, const Call* calls, int count) {
     return 1;
 }
 
+/* What rac3_foreign_visit runs. */
+static void (*s_visit)(gaddr moby);
+
+static void run_visit(gaddr moby) {
+    s_visit(moby);
+}
+
+int rac3_foreign_visit(gaddr moby, void (*work)(gaddr moby)) {
+    const Foreign* f = moby_class(moby);
+    const Call call = {VISIT, moby, 0};
+
+    if (f == NULL || s_loads != rac3_program_loads() || s_running >= 0) {
+        return 0;
+    }
+
+    s_visit = work;
+    return run_foreign(f->level, &call, 1);
+}
+
+gaddr rac3_foreign_updating(void) {
+    return s_running >= 0 ? s_updating : 0;
+}
+
 /* Returns the stand-in at `address`, or NULL when it is none that can run. */
 static const Later* later_at(gaddr address) {
     const uint32_t k = (address - LATER_BASE) / 16u;
@@ -4707,7 +4732,7 @@ static void register_stand_ins(void) {
         LATER_NAMES(0), LATER_NAMES(1), LATER_NAMES(2), LATER_NAMES(3),
         LATER_NAMES(4), LATER_NAMES(5), LATER_NAMES(6), LATER_NAMES(7),
     };
-    openrac_fn_entry entries[LATER_MAX + 5];
+    openrac_fn_entry entries[LATER_MAX + 6];
 
     /* Each has its address, 16 bytes apart. */
     for (int k = 0; k < LATER_MAX; ++k) {
@@ -4731,7 +4756,10 @@ static void register_stand_ins(void) {
     entries[LATER_MAX + 4].address = NATIVE_UPDATE;
     entries[LATER_MAX + 4].fn = (openrac_host_fn)native_update;
     entries[LATER_MAX + 4].name = "foreign_native_update";
-    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 5);
+    entries[LATER_MAX + 5].address = VISIT;
+    entries[LATER_MAX + 5].fn = (openrac_host_fn)run_visit;
+    entries[LATER_MAX + 5].name = "foreign_visit";
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 6);
 }
 
 #endif

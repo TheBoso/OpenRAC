@@ -295,6 +295,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `camera_visibility_bypass` | 1.33 | experimental | yes | yes | yes |
 | `camera_fov` | 1.35 | experimental | yes | yes | yes |
 | `camera_ear` | 1.43 | experimental | part | part | yes |
+| `picture_fill` | 1.43 | experimental | yes | yes | yes |
 
 ## sound
 

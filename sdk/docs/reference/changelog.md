@@ -26,6 +26,8 @@ How much damage one moby and its shots do, on the hero and on other mobys, as a 
 
 A moby of another level's follows that level's own paths, zones and volumes, moved to where the mod has that level, on Up Your Arsenal PAL (moby_home).
 
+A mod with tools of its own over the picture has it as wide as the window while they are open (picture_fill).
+
 Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
 
 A prop lit by its mesh's own vertex colours alone, as a level's ground and buildings are, for a mesh that has another level's light in it (prop_pose_baked, OPENRAC_PROP_BAKED).
@@ -40,7 +42,7 @@ The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPE
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`.
 
 ## 1.42
 

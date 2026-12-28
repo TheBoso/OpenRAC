@@ -49,6 +49,7 @@
 #include "game/common/profile.h"
 #include "mod_menu.h"
 #include "mod_overlay.h"
+#include "mod_play.h"
 #include "mod_ui.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -196,16 +197,28 @@ std::optional<float> own_aspect(float aspect) {
                : std::nullopt;
 }
 
+// The shape the player chose for the picture, or the window's while a mod asks for that.
+float asked_aspect(int window_width, int window_height) {
+    // Never narrower than the game's own picture, as with the setting for the window's shape.
+    if (window_width > 0 && window_height > 0 && mods::picture_filled()) {
+        return std::max(
+            4.0f / 3.0f, static_cast<float>(window_width) / static_cast<float>(window_height)
+        );
+    }
+
+    return settings::aspect_ratio(settings::get(), window_width, window_height);
+}
+
 }  // namespace
 
 float picture_aspect(int window_width, int window_height) {
-    const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
+    const float aspect = asked_aspect(window_width, window_height);
 
     return own_aspect(aspect).value_or(aspect);
 }
 
 Box picture_box(int window_width, int window_height) {
-    const float aspect = settings::aspect_ratio(settings::get(), window_width, window_height);
+    const float aspect = asked_aspect(window_width, window_height);
     const Box picture = frame_box(window_width, window_height, aspect);
     const std::optional<float> own = own_aspect(aspect);
 

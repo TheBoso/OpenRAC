@@ -2384,6 +2384,18 @@ public:
         c.size = sizeof(openrac_camera);
         return has_camera() && m_api->camera_set(m_handle, &c) == OPENRAC_HOOK_OK;
     }
+    // Since 1.43: whether the port has picture_fill().
+    bool has_picture_fill() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, picture_fill) + sizeof(void*);
+    }
+
+    // Since 1.43: the picture as wide as the window while `on`, whatever shape the player set for
+    // it (openrac_api.picture_fill). False outside a level in play, and on a port without it.
+    bool picture_fill(bool on) const {
+        return has_picture_fill() && m_api->picture_fill(m_handle, on ? 1 : 0) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.43: whether the port has camera_ear() (Up Your Arsenal answers it).
     bool has_camera_ear() const {
         return m_api->api_minor >= 43

@@ -101,10 +101,12 @@ std::uint32_t g_camera_loads = 0;
 
 }  // namespace
 
-// Guards g_camera_visibility, which the renderer reads.
+// Guards g_camera_visibility and g_picture_fill, which the renderer reads.
 std::mutex g_camera_visibility_lock;
 // The mods that asked camera_visibility_bypass, with the level load they asked on.
 std::map<const openrac_mod*, std::uint32_t> g_camera_visibility;
+// The mods that asked picture_fill, likewise.
+std::map<const openrac_mod*, std::uint32_t> g_picture_fill;
 
 // The ammo panel offsets mods set (rac1_ammo_panel_offset), by handle: hero.cpp sets them,
 // mod_play.cpp reads them.
@@ -137,17 +139,22 @@ int api_camera_view(openrac_camera* out) {
     return OPENRAC_HOOK_OK;
 }
 
-int api_camera_visibility_bypass(openrac_mod* mod, int enabled) {
-    // A call without a mod has no one to hold the bypass for.
+namespace {
+
+// Puts `mod` in or takes it out of `asked`, the mods that asked for something of the picture.
+int ask_of_picture(
+    std::map<const openrac_mod*, std::uint32_t>& asked, const openrac_mod* mod, int enabled
+) {
+    // A call without a mod has no one to hold it for.
     if (mod == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
     const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
 
-    // 0 clears the mod's bypass.
+    // 0 clears what the mod asked.
     if (enabled == 0) {
-        g_camera_visibility.erase(mod);
+        asked.erase(mod);
         return OPENRAC_HOOK_OK;
     }
 
@@ -158,9 +165,20 @@ int api_camera_visibility_bypass(openrac_mod* mod, int enabled) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    g_camera_visibility[mod] = loads_now();
+    asked[mod] = loads_now();
 
     return OPENRAC_HOOK_OK;
+}
+
+}  // namespace
+
+int api_camera_visibility_bypass(openrac_mod* mod, int enabled) {
+    return ask_of_picture(g_camera_visibility, mod, enabled);
+}
+
+// openrac_api.picture_fill. Since 1.43.
+int api_picture_fill(openrac_mod* mod, int enabled) {
+    return ask_of_picture(g_picture_fill, mod, enabled);
 }
 
 int api_camera_set(openrac_mod* mod, const openrac_camera* camera) {

@@ -3920,6 +3920,13 @@ typedef struct openrac_api {
      * a slot with no such moby, a number that is none): the moby keeps the box. From the mod's tick
      * callbacks. Since 1.43. */
     int (*moby_home)(openrac_mod* mod, int slot, const float moved[3]);
+
+    /* 1: the game's picture is as wide as the window, whatever shape the player set for it, until
+     * 0, or the level or the mod ends; what is seen to the sides is more of the level. For a mod
+     * with tools of its own over the picture, an editor say: give it back when they close, the
+     * shape is the player's choice. A window narrower than 4:3 keeps the bars over and under it.
+     * Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level in play. Since 1.43. */
+    int (*picture_fill)(openrac_mod* mod, int enabled);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

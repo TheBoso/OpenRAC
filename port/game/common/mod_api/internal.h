@@ -541,6 +541,8 @@ extern std::map<std::pair<int, std::uint32_t>, ClassMaterial> g_class_materials;
 // load; behind g_camera_visibility_lock.
 extern std::mutex g_camera_visibility_lock;
 extern std::map<const openrac_mod*, std::uint32_t> g_camera_visibility;
+// The mods that have the picture as wide as the window (picture_fill), likewise.
+extern std::map<const openrac_mod*, std::uint32_t> g_picture_fill;
 // The offsets of rac1's ammo panels, by queue handle (rac1_ammo_panel_offset).
 extern std::map<int, AmmoPanelOffset> g_ammo_panel_offsets;
 // The mods' visuals on classes, the classes they name, and a count that grows when they change.
@@ -1038,6 +1040,7 @@ int api_moby_damage_set(openrac_mod* mod, int slot, float times);
 int api_moby_home(openrac_mod* mod, int slot, const float moved[3]);
 
 int api_camera_ear(openrac_mod* mod, const float position[3]);
+int api_picture_fill(openrac_mod* mod, int enabled);
 
 int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size);
 

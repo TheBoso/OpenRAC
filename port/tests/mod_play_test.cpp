@@ -129,7 +129,7 @@ int filled(const openrac_api& api) {
     return n;
 }
 
-// fill_play_api sets its 73 members and fill_motion_api its 67 (counted in mod_play.cpp).
+// fill_play_api sets its 73 members and fill_motion_api its 68 (counted in mod_play.cpp).
 void test_the_fills_set_every_member() {
     openrac_api play_api{};
 
@@ -139,7 +139,7 @@ void test_the_fills_set_every_member() {
     openrac_api motion_api{};
 
     mods::fill_motion_api(motion_api, mods::Host{});
-    CHECK(filled(motion_api) == 67);
+    CHECK(filled(motion_api) == 68);
     CHECK(motion_api.hero_set_pose != nullptr && motion_api.moby_uid != nullptr);
 }
 
@@ -190,16 +190,36 @@ void test_drop_figures_drops_panel_offsets_and_bypass() {
 
     CHECK(g_api.rac1_ammo_panel_offset(&a, panel, 10, -20) == OPENRAC_HOOK_OK);
     CHECK(g_api.camera_visibility_bypass(&a, 1) == OPENRAC_HOOK_OK);
+    CHECK(g_api.picture_fill(&a, 1) == OPENRAC_HOOK_OK);
     mods::drop_figures(&b);
     int x = 0;
     int y = 0;
 
     CHECK(mods::ammo_panel_offset(panel, x, y) && x == 10 && y == -20);
-    CHECK(mods::camera_visibility_bypassed());
+    CHECK(mods::camera_visibility_bypassed() && mods::picture_filled());
     mods::drop_figures(&a);
     CHECK(!mods::ammo_panel_offset(panel, x, y));
-    CHECK(!mods::camera_visibility_bypassed());
+    CHECK(!mods::camera_visibility_bypassed() && !mods::picture_filled());
     mods::reset_play();
+}
+
+// The picture is the window's for as long as one of the mods asks, and only in a level.
+void test_picture_fill() {
+    start(OPENRAC_GAME_PHASE_PLAYING);
+    openrac_mod a;
+    openrac_mod b;
+
+    CHECK(!mods::picture_filled());
+    CHECK(g_api.picture_fill(nullptr, 1) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(g_api.picture_fill(&a, 2) == OPENRAC_HOOK_UNKNOWN && !mods::picture_filled());
+    CHECK(g_api.picture_fill(&a, 1) == OPENRAC_HOOK_OK && mods::picture_filled());
+    CHECK(g_api.picture_fill(&b, 1) == OPENRAC_HOOK_OK);
+    CHECK(g_api.picture_fill(&a, 0) == OPENRAC_HOOK_OK && mods::picture_filled());
+    CHECK(!mods::camera_visibility_bypassed());
+    CHECK(g_api.picture_fill(&b, 0) == OPENRAC_HOOK_OK && !mods::picture_filled());
+    mods::reset_play();
+    g_phase = OPENRAC_GAME_PHASE_FRONT_END;
+    CHECK(g_api.picture_fill(&a, 1) == OPENRAC_HOOK_UNKNOWN && !mods::picture_filled());
 }
 
 // reset_play cancels a scene and stops the level's mobys under the menus (in that order), forgets
@@ -311,6 +331,7 @@ int main() {
     test_drop_figures_takes_back_one_mods_figures();
     test_drop_figures_drops_only_its_mods_request();
     test_drop_figures_drops_panel_offsets_and_bypass();
+    test_picture_fill();
     test_reset_play_forgets_everything();
     test_play_update_does_a_request_in_its_phase();
     test_game_moby_hit_reaches_the_watcher();

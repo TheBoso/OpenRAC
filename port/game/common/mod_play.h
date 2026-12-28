@@ -39,6 +39,8 @@ void follow_built_in_level();
 std::uint32_t overlay_phase_now();
 // Whether a mod asked, in this level load, for the camera's visibility checks to be skipped.
 bool camera_visibility_bypassed();
+// Whether a mod asked, in this level load, for a picture as wide as the window (picture_fill).
+bool picture_filled();
 // Whether the game reports the view built from a camera it did not make (openrac_game_play).
 bool host_camera_overridden();
 // Gives in `x` and `y` the offset a mod set in this level load for the ammo panel `handle`; false

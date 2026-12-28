@@ -1040,6 +1040,9 @@ into the port: nothing of it crosses the boundary.
 - `mod.has_moby_home()` (1.43, Up Your Arsenal PAL) and `mod.moby_home(slot, moved)`: a moby just made
   by `moby_spawn_from` has its own level's volumes, zones and paths, `moved` from where that level has
   them, instead of the box it was given. For a fight of another level's on that level's own ground.
+- `mod.has_picture_fill()` (1.43) and `mod.picture_fill(on)`: the picture is as wide as the window,
+  whatever shape the player set for it, for a mod that has tools of its own over it. Give it back
+  when they close; the level's end does too.
 - `mod.has_camera_ear()` (1.43, Up Your Arsenal) and `mod.camera_ear(position)`: the level is heard
   from there while the mod holds the camera, and not from the camera's eye; null for the eye again.
 - `mod.levels_folder()` (1.43): the folder of the extracted levels the game draws from. A mod reads

@@ -751,6 +751,7 @@ void fill_motion_api(openrac_api& api, const Host& host) {
     api.camera_view = api_camera_view;
     api.camera_set = api_camera_set;
     api.camera_visibility_bypass = api_camera_visibility_bypass;
+    api.picture_fill = api_picture_fill;
     api.rac1_ammo_panel_offset = api_rac1_ammo_panel_offset;
     api.haze_set = api_haze_set;
     api.camera_shake = api_camera_shake;
@@ -890,13 +891,26 @@ bool host_camera_overridden() {
            && g_play->camera_overridden() != 0;
 }
 
-bool camera_visibility_bypassed() {
+namespace {
+
+// Whether a mod is in `asked` for the level load now.
+bool asked_now(const std::map<const openrac_mod*, std::uint32_t>& asked) {
     const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
     const auto loads = loads_now();
 
-    return std::ranges::any_of(g_camera_visibility, [loads](const auto& request) {
+    return std::ranges::any_of(asked, [loads](const auto& request) {
         return request.second == loads;
     });
+}
+
+}  // namespace
+
+bool camera_visibility_bypassed() {
+    return asked_now(g_camera_visibility);
+}
+
+bool picture_filled() {
+    return asked_now(g_picture_fill);
 }
 
 std::vector<HazeDraw> haze_drawn() {
@@ -1518,6 +1532,7 @@ void reset_screen() {
     {
         const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
         g_camera_visibility.clear();
+        g_picture_fill.clear();
     }
     {
         const std::lock_guard<std::mutex> lock(g_notice_lock);
@@ -1713,6 +1728,7 @@ void drop_mod_outputs(const openrac_mod* mod) {
     {
         const std::lock_guard<std::mutex> lock(g_camera_visibility_lock);
         g_camera_visibility.erase(mod);
+        g_picture_fill.erase(mod);
     }
 }
 

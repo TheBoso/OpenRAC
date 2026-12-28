@@ -3326,6 +3326,28 @@ int main() {
         }
     }
 
+    // Interface 1.43: the picture as wide as the window, likewise.
+    {
+        static int filled = -1;
+        api.picture_fill = [](openrac_mod*, int on) {
+            filled = on;
+            return static_cast<int>(OPENRAC_HOOK_OK);
+        };
+        CHECK(mod.has_picture_fill() && mod.picture_fill(true) && filled == 1);
+        CHECK(mod.picture_fill(false) && filled == 0);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, picture_fill));
+            }
+            filled = -1;
+            CHECK(!mod.has_picture_fill() && !mod.picture_fill(true) && filled == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

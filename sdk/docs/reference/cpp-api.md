@@ -363,6 +363,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool has_camera() const` | Since 1.12: whether the port offers camera_view(), camera_set() and haze_set(). |
 | `bool camera_view(openrac_camera& out) const` | Since 1.12: the camera the game made itself for its last view in the level. False outside a level or on a port without the call. |
 | `bool camera_set(const openrac_camera& camera) const` | Since 1.12: the game's camera put where `camera` says until camera_release() or the level goes. False outside a level, while another mod holds the camera, or on a port without it. |
+| `bool has_picture_fill() const` | Since 1.43: whether the port has picture_fill(). |
+| `bool picture_fill(bool on) const` | Since 1.43: the picture as wide as the window while `on`, whatever shape the player set for it (openrac_api.picture_fill). False outside a level in play, and on a port without it. |
 | `bool has_camera_ear() const` | Since 1.43: whether the port has camera_ear() (Up Your Arsenal answers it). |
 | `bool camera_ear(const float* position) const` | Since 1.43: the level heard from `position` while the mod holds the camera, null for the camera's eye again. False without the camera or when the game cannot. |
 | `void camera_release() const` |  |

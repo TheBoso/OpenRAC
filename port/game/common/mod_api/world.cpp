@@ -714,6 +714,17 @@ int api_moby_maker(openrac_mod* mod, int slot) {
                : -1;
 }
 
+// openrac_api.moby_follow. Since 1.43.
+int api_moby_follow(openrac_mod* mod, int slot, int enabled) {
+    // A game whose mobys take no sides.
+    if (mod == nullptr || slot < 0 || g_play == nullptr || g_play->moby_follow == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    return g_play->moby_follow(slot, enabled != 0 ? 1 : 0) == 0 ? OPENRAC_HOOK_OK
+                                                                : OPENRAC_HOOK_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

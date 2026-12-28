@@ -332,6 +332,26 @@ void test_moby_maker(openrac_game_play& play) {
     CHECK(api_moby_maker(nullptr, 3) == -1 && api_moby_maker(&mod, -1) == -1);
 }
 
+// A friend that comes along (moby_follow, 1.43).
+void test_moby_follow(openrac_game_play& play) {
+    using mods::detail::api_moby_follow;
+    static int asked = -1;
+    openrac_mod mod;
+
+    // A game without it.
+    CHECK(api_moby_follow(&mod, 3, 1) == OPENRAC_HOOK_UNKNOWN);
+    play.moby_follow = [](std::int32_t slot, std::int32_t on) {
+        asked = on;
+        return static_cast<std::int32_t>(slot == 9 ? -1 : 0);
+    };
+    CHECK(api_moby_follow(&mod, 3, 5) == OPENRAC_HOOK_OK && asked == 1);
+    CHECK(api_moby_follow(&mod, 3, 0) == OPENRAC_HOOK_OK && asked == 0);
+    CHECK(api_moby_follow(&mod, 9, 1) == OPENRAC_HOOK_UNKNOWN && asked == 1);
+    asked = -1;
+    CHECK(api_moby_follow(nullptr, 3, 1) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_follow(&mod, -1, 1) == OPENRAC_HOOK_UNKNOWN && asked == -1);
+}
+
 // Where the level is heard from (camera_ear, 1.43): for the mod that holds the camera only.
 void test_camera_ear(openrac_game_play& play) {
     using mods::detail::api_camera_ear;
@@ -525,6 +545,7 @@ int main() {
     test_moby_damage(play);
     test_moby_home(play);
     test_moby_maker(play);
+    test_moby_follow(play);
     test_camera_ear(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);

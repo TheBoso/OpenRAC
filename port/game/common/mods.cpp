@@ -1674,6 +1674,7 @@ void fill_api(const Host& host) {
     g_api.level_block = api_level_block;
     g_api.moby_home = api_moby_home;
     g_api.moby_maker = api_moby_maker;
+    g_api.moby_follow = api_moby_follow;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

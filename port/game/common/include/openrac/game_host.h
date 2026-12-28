@@ -1293,6 +1293,9 @@ typedef struct openrac_game_play {
     /* The slot of the moby of another level's whose code made the moby in `slot`
      * (openrac_api.moby_maker), -1 for none. NULL for a game without it. */
     int32_t (*moby_maker)(int32_t slot);
+    /* The moby in `slot`, put on the hero's side by moby_spawn_from, goes to the hero while `enabled`
+     * (openrac_api.moby_follow): 0 when it does, -1 for no such moby. NULL for a game without it. */
+    int32_t (*moby_follow)(int32_t slot, int32_t enabled);
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */
     void (*camera_ear)(const float position[3]);

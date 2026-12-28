@@ -243,6 +243,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `moby_damage_set` | 1.43 | experimental | no | no | yes |
 | `moby_home` | 1.43 | experimental | no | no | yes |
 | `moby_maker` | 1.43 | experimental | no | no | yes |
+| `moby_follow` | 1.43 | experimental | no | no | yes |
 
 ## visuals
 

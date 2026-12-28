@@ -258,3 +258,4 @@
 256	moby_home	2032	int (*)(openrac_mod *, int, const float *)
 257	picture_fill	2040	int (*)(openrac_mod *, int)
 258	moby_maker	2048	int (*)(openrac_mod *, int)
+259	moby_follow	2056	int (*)(openrac_mod *, int, int)

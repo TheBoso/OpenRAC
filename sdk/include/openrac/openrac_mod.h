@@ -3939,6 +3939,15 @@ typedef struct openrac_api {
      * mod's tick callbacks. Since 1.43. */
     int (*moby_maker)(openrac_mod* mod, int slot);
 
+    /* moby_follow: 1: the moby in `slot`, made by moby_spawn_from with OPENRAC_SPAWN_FROM_FRIENDLY,
+     * goes to the hero as it would go for an enemy, and for no enemy meanwhile; 0: it fights on. It
+     * comes near in its own way and at its own pace, and may strike when it is there, which does not
+     * hurt the hero: turn it on while the hero is far, and off once it is near. Each call with 1 also
+     * moves the place it fights in (openrac_spawn_from.centre) to where the hero is, so call it now
+     * and then on the way. One that stands or flies somewhere for good stays there. Returns
+     * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no such moby). From
+     * the mod's tick callbacks. Since 1.43. */
+    int (*moby_follow)(openrac_mod* mod, int slot, int enabled);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

@@ -1511,6 +1511,19 @@ public:
         return has_moby_maker() ? m_api->moby_maker(m_handle, slot) : -1;
     }
 
+    // Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL answers it).
+    bool has_moby_follow() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, moby_follow) + sizeof(void*);
+    }
+
+    // Since 1.43: the moby in `slot`, a friend made by moby_spawn_from(), goes to the hero while `on`
+    // and not at an enemy, and its place moves there. False when the game cannot.
+    bool moby_follow(int slot, bool on) const {
+        return has_moby_follow()
+               && m_api->moby_follow(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

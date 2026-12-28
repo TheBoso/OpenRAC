@@ -112,6 +112,7 @@ int32_t rac3_hero_body(int32_t body);
 int32_t rac3_moby_damage(int32_t slot, float times);
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);
 int32_t rac3_moby_maker(int32_t slot);
+int32_t rac3_moby_follow(int32_t slot, int32_t enabled);
 
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
@@ -140,6 +141,12 @@ int32_t rac3_moby_home(int32_t slot, const float moved[3]) {
 
 int32_t rac3_moby_maker(int32_t slot) {
     (void)slot;
+    return -1;
+}
+
+int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
+    (void)slot;
+    (void)enabled;
     return -1;
 }
 
@@ -669,6 +676,7 @@ typedef struct {
 
 /* Whether the places of an imported moby are its own level's, and how far that level is moved. */
 static uint8_t s_settings_home[SETTINGS_SLOTS];
+static uint8_t s_settings_follows[SETTINGS_SLOTS]; /* a friend that goes to the hero now */
 static uint8_t s_settings_alone[SETTINGS_SLOTS];   /* OPENRAC_SPAWN_FROM_ALONE */
 static uint8_t s_settings_sent[SETTINGS_SLOTS]; /* an arena's enemy that was sent out of its pool */
 static uint8_t
@@ -1901,6 +1909,13 @@ static void stand_in_for_hero(gaddr moby, StoodIn* was, int how) {
     memcpy(was->aimed_at, G(HERO_AIMED_AT), sizeof was->aimed_at);
     was->moby = GREF(gaddr, HERO_MOBY);
     memcpy(was->hits, G(OPENRAC_LDATA(1, L1_DAMAGE_QUEUE)), sizeof was->hits);
+
+    const uint32_t place = settings_place(moby);
+
+    /* It goes to the hero himself. */
+    if (place < SETTINGS_SLOTS && s_settings_follows[place]) {
+        return;
+    }
 
     for (int32_t k = 0; k < count && k < ROSTER; ++k) {
         const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
@@ -3287,8 +3302,8 @@ int func_L01_00456C98(
     /* And the other way round. The nearest of them may stand where the hero does (run_call), and is
      * then found as the hero is. */
     if (place < SETTINGS_SLOTS && s_settings_side[place] == SIDE_HEROS) {
-        no_hero = !s_stands_in;
-        team = HEROS_LOOK_FOR;
+        no_hero = !s_stands_in && !s_settings_follows[place];
+        team = s_settings_follows[place] ? 0 : HEROS_LOOK_FOR;
     }
 
     /* Its own kind may be on the other side. */
@@ -3612,6 +3627,7 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_home[place] = 0;
     s_settings_sent[place] = 0;
     s_settings_no_record[place] = 0;
+    s_settings_follows[place] = 0;
     s_settings_alone[place] = 0;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
@@ -3931,6 +3947,40 @@ int32_t rac3_moby_maker(int32_t slot) {
     return (int32_t)((s_moby_maker[slot] - first) / MOBY_SIZE);
 }
 
+#define HERO_OWN_MOBY 0x001A57D8u /* Ratchet's, whatever body he has */
+
+/* openrac_game_play's moby_follow. */
+int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
+    if (slot < 0 || slot >= MOBYS_NOTED || s_loads != rac3_program_loads()) {
+        return -1;
+    }
+
+    const gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
+    const uint32_t place = settings_place(moby);
+
+    /* One that is no friend goes for the hero by itself, or has nothing to do with him. */
+    if (GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD || place == SETTINGS_SLOTS
+        || s_settings_side[place] != SIDE_HEROS) {
+        return -1;
+    }
+
+    s_settings_follows[place] = enabled != 0;
+
+    /* Its fight comes along, or it would go back to where that was. */
+    if (enabled) {
+        memcpy(s_settings_fights[place].centre, G(HERO_POSITION), 3 * sizeof(float));
+
+        /* Lit as the hero is, where he goes. */
+        const gaddr hero = GREF(gaddr, HERO_OWN_MOBY);
+
+        if (hero != 0 && GREF(uint32_t, moby + MOBY_LIGHT) != GREF(uint32_t, hero + MOBY_LIGHT)) {
+            memcpy(G(moby + MOBY_LIGHT), G(hero + MOBY_LIGHT), 8);
+        }
+    }
+
+    return 0;
+}
+
 /* ---- The hero in another body ---- */
 
 /* Level 23's program has the hero as Ratchet, as Clank and as giant Clank, in one hero_tick
@@ -3957,7 +4007,6 @@ int32_t rac3_moby_maker(int32_t slot) {
 #define L1_HEALTH_HUD 0x001D80A4u  /* whether that has a HUD to show it on */
 #define HEALTH_SHOWN_FOR 360
 
-#define HERO_OWN_MOBY 0x001A57D8u     /* Ratchet's, whatever body he has */
 #define HERO_GIANT_HEALTH 0x001A6664u /* giant Clank's own */
 #define HERO_STATE 0x001A71A4u
 #define HERO_BODY_KIND 0x001A71C4u

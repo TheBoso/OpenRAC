@@ -2531,7 +2531,8 @@ static int run_foreign(int level, const Call* calls, int count) {
     if (vehicle) {
         move_hero_parts(aside, here);
 
-        /* As the damage code of the two that drive asks for each frame. */
+        /* As the damage code of the two that drive asks for each frame; the turret has a HUD of its own
+         * (ride_hud.c). */
         if (GREF(uint32_t, HERO_STATE) == HERO_RIDES
             && GREF(int16_t, GREF(gaddr, HERO_VEHICLE) + MOBY_OCLASS) != CLASS_TURRET) {
             func_L01_0047B388(VEHICLE_HEALTH_SHOWN);

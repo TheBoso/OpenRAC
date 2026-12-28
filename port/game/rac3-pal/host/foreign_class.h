@@ -17,4 +17,8 @@ gaddr rac3_foreign_updating(void);
  * vehicle to the camera, three floats; 0 while there is none. */
 gaddr rac3_ride_camera_arm(void);
 
+/* A frame of the HUD of the turret from another level that the hero is on (ride_hud.c), in the level
+ * loaded's program. */
+void rac3_ride_hud_frame(void);
+
 #endif /* OPENRAC_RAC3_FOREIGN_CLASS_H */

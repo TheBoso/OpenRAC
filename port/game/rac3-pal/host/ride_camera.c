@@ -280,6 +280,8 @@ int func_L01_003F3D58(int view) {
         return result;
     }
 
+    rac3_ride_hud_frame();
+
     const int rides = ride_pose();
 
     if (rides) {

@@ -40,6 +40,12 @@ FUNCTIONS = [
     ("FontSelect", "func_0038E150", "font_select"),
     ("StringWidth", "func_0038E548", "font_string_width"),
     ("Sound", "func_003A5348", "level_sound_play"),
+    ("BoltsDismiss", "func_L01_00479200", "hud_bolts_dismiss"),
+    ("WeaponDismiss", "func_L01_0047B948", "hud_weapon_dismiss"),
+    ("HealthDismiss", "func_L01_0047B3D8", "hud_health_dismiss"),
+    ("BoltsResume", "func_L01_00479280", "hud_bolts_resume"),
+    ("WeaponResume", "func_L01_0047B990", "hud_weapon_resume"),
+    ("HealthResume", "func_L01_0047B420", "hud_health_resume"),
 ]
 
 

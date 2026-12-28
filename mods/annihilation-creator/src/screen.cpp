@@ -3,13 +3,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <utility>
 
 namespace annihilation {
 namespace {
 
 using openrac::gaddr;
 
-constexpr int kFunctions = 20;
+constexpr int kFunctions = 26;
 struct Places {
     int level;
     gaddr at[kFunctions];
@@ -56,7 +57,6 @@ constexpr std::uint32_t kMessage = kOurs + 0x300, kMessagePanel = kOurs + 0x301,
                         kMessageLine = kOurs + 0x303;
 constexpr int kMessageLines = 2;
 // The roots of the arena's Challenges menu.
-constexpr std::uint32_t kHud[] = {0x10000, 0x20000, 0x90000};    // hud_bolts_dismiss and the two like it
 constexpr std::uint32_t kTerminalFrame = 0x470001, kTerminalPage = 0x470000;
 
 // Its flags of an element and of a text box.
@@ -122,6 +122,9 @@ struct Screen::Functions {
     void (*font_select)(int font);
     int (*string_width)(gaddr text, int length, float scale);
     int (*sound)(int sound, int flags, gaddr moby);
+    // Of the bolts, the weapon and the health: away and asleep, and awake again.
+    int (*hud_dismiss[3])();
+    int (*hud_resume[3])();
 };
 
 // Those of the level that is loaded; null where there are none.
@@ -428,11 +431,13 @@ Screen::Under Screen::under(const View& view, float x, float y) const {
     return found;
 }
 
+// As the pause menu does it. Only not to be shown is not enough: with a weapon in hand the game shows that one
+// again in every frame. Whatever else wakes them, they are put to sleep again.
 void Screen::hide_hud(bool hidden) {
-    hidden_ = hidden;
-    const Functions* gui = hidden && available() ? functions() : nullptr;
+    const bool changed = std::exchange(hidden_, hidden) != hidden;
+    const Functions* gui = (hidden || changed) && available() ? functions() : nullptr;
     if (!gui) return;
-    for (const std::uint32_t each : kHud) show_element(*gui, each, false);
+    for (const auto each : hidden ? gui->hud_dismiss : gui->hud_resume) each();
 }
 
 void Screen::play(Sound sound) {

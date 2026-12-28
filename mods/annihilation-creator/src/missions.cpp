@@ -47,6 +47,10 @@ constexpr std::size_t kNext = 0x00, kComes = 0x0C, kLasts = 0x34, kReaches = 0x3
 constexpr std::size_t kSpawns = 0x00, kPlaces = 0x04, kPlace = 0x08, kFirst = 0x10, kAtOnce = 0x18, kNextAfter = 0x20, kMore = 0x30, kToFall = 0x3C, kKeptAlive = 0x40, kMarked = 0x44,
                       kBroughtBy = 0x6C, kBroughtTo = 0xD0, kBroughtToOne = 0xE0;
 constexpr int kBrings = 4;
+// Of the mark that a saucer comes at (tyhrranoid_saucer_copy_settings): whether it waits there unseen and rises, and how far.
+constexpr int kSaucer = 0x18AD;
+constexpr std::size_t kRises = 0x30;
+constexpr float kRisesBy = 10.0f;
 // Of a dropship's pilot (rider_carrier_next_waypoint): the blocks it flies to, one after another.
 constexpr std::size_t kStopsAt = 0xC80;
 // Of a block: its middle, and its turn round the vertical.
@@ -313,7 +317,9 @@ private:
         Squad squad;
         const auto from = [&](int moby) {
             const std::size_t at = data_.moby(moby);
-            squad.places.push_back({data_.vec(at + kMobyAt), turn_of(data_.real(at + kMobyTurn))});
+            Vec place = data_.vec(at + kMobyAt);
+            if (oclass == kSaucer && data_.var(moby, kRises) > 0) place.z += kRisesBy;
+            squad.places.push_back({place, turn_of(data_.real(at + kMobyTurn))});
         };
         for (const int each : data_.group(data_.var(spawner, kPlaces))) from(each);
         if (const int each = data_.var(spawner, kPlace); each >= 0) from(each);

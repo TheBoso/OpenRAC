@@ -199,6 +199,18 @@ void a_dropship() {
     CHECK(problem(challenge).empty() && parse_challenge(format_challenge(challenge)).course->placed == challenge.course->placed);
 }
 
+// One that waits under the ground is where it comes up to, and one that hangs in the air stays there.
+void saucers() {
+    Made level;
+    const int under = level.moby(0x19E6, {120, 100, -5}, {{0x30, 1}}), over = level.moby(0x19E6, {130, 100, 12}, {{0x30, 0}});
+    const int some = level.moby(0x19E5, {}, {{0x00, 0x18AD}, {0x04, level.group({under, over})}, {0x10, 2}, {0x18, 2}, {0x30, 0}, {0x3C, 0}, {0x40, 0}, {0x44, 0}});
+    level.moby(0x19E2, {}, {{0x18, level.moby(0x19E3, {}, {{0x0C, level.group({some})}, {0x40, 1}})}});
+    const std::vector<Mission> list = missions_in(level.all(), 4, {100, 100, 5});
+    CHECK(list.size() == 1 && list[0].course.placed.size() == 2);
+    if (list.empty() || list[0].course.placed.size() != 2) return;
+    CHECK(list[0].course.placed[0].spot.at[2] == 0 && list[0].course.placed[1].spot.at[2] == 7);
+}
+
 // What it sets down that is nobody: the walls they fight behind, as they are turned, and once each.
 void its_cover() {
     Made level;
@@ -283,6 +295,7 @@ void packed_data() {
 int main() {
     a_mission();
     a_dropship();
+    saucers();
     its_cover();
     broken_data();
     on_the_ground();

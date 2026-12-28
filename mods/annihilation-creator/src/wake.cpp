@@ -90,6 +90,10 @@ void let_over_rims(const openrac::Memory& memory, gaddr moby) {
     memory.write<float>(walker + kSlope, kUpright);
 }
 
+void hover(const openrac::Memory& memory, gaddr moby, float up) {
+    if (const gaddr vars = memory.read<gaddr>(moby + kVars)) memory.write<float>(vars + kSaucerHover, up);
+}
+
 float hovers(int oclass) { return oclass == kSaucer ? kSaucerUp : 0.0f; }
 
 void wake(const openrac::Memory& memory, gaddr moby, int oclass) {

@@ -251,6 +251,7 @@ private:
     void release_weapon() const;
     void wake_placed(const openrac_pose& hero);
     void keep_to_places();
+    void keep_aloft(const Fighter& fighter) const;
     void keep_on_floor(Fighter& fighter);
     void stand_at(const Spot& spot);
     const Spot& last_spot() const;
@@ -317,6 +318,7 @@ private:
         int objective = -1;      // which is on, -1 without any,
         int on_it = 0;           // for how many ticks,
         float away = 0;          // of its place from the hero
+        std::optional<float> footing;  // how high the hero's floor is, for those that hover
         int gap = 0;             // ticks until the next one comes in
     } run_;
     std::mt19937 random_;

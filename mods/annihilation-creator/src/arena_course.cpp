@@ -8,6 +8,7 @@
 #include "arena.hpp"
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
+#include "wake.hpp"
 
 namespace annihilation {
 namespace {
@@ -49,6 +50,7 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
+constexpr float kFootingDown = 30.0f;            // how far under the hero a floor is still the one they fight over
 // Of those who stand on a course with more of them than the game has at once: how near one is there, how many come in a
 // tick, and how much further away one has to be to make room for it.
 constexpr float kStandsFrom = 110.0f, kFurther = 12.0f;
@@ -264,6 +266,8 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     Track::place(each.placed.spot, at);
     // Not where the hero is.
     if (float floor[3]; !each.stands && std::hypot(at[0] - hero.position[0], at[1] - hero.position[1]) < kInTheWay && std::fabs(at[2] - hero.position[2]) < kOver && beside(hero, index, floor)) std::copy(floor, floor + 3, at);
+    // Some of the game's missions have them wait under the ground, and rise.
+    if (const float over = hovers(each.placed.group.oclass); over > 0) at[2] = std::max(at[2], run_.footing.value_or(at[2]) + over);
     if (make(each.placed.group, at, each.placed.ally, &each.placed) < 0) {
         each.pause = kTryAgain;
         if (++each.failed >= kTriesMost) each.left = 0;
@@ -362,6 +366,8 @@ void Arena::run_course() {
         run_.dark = std::max(0.0f, run_.dark - kDarkRate);
         memory.write<float>(kFade, run_.dark);
     }
+    const float over[3] = {hero.position[0], hero.position[1], hero.position[2] + 1.0f}, under[3] = {hero.position[0], hero.position[1], hero.position[2] - kFootingDown};
+    if (float hit[3]; first_hit(mod_, over, under, kSolid, 0, hit) && hit[2] > world_.lowest()) run_.footing = hit[2];
     wake_placed(hero);
     call_in(hero);
     bosses_.tick();
@@ -474,8 +480,22 @@ void Arena::keep_to_places() {
             memory.write<float>(at + kPosition, fighter.ground.centre[0] + x / away * most);
             memory.write<float>(at + kPosition + 4, fighter.ground.centre[1] + y / away * most);
         }
-        keep_on_floor(fighter);
+        if (hovers(fighter.oclass) > 0) keep_aloft(fighter);
+        else keep_on_floor(fighter);
     }
+}
+
+// One that hovers goes by the ground under it, and with none by the height 0: over water or a drop it would sink
+// under everything. It stays over the hero's floor then, or over its own where that is the higher one.
+void Arena::keep_aloft(const Fighter& fighter) const {
+    if (!run_.footing) return;
+    const auto& memory = mod_.memory();
+    const gaddr one = moby(fighter.slot), at = one + kPosition;
+    // As the game itself looks for it (raycast_down_height).
+    const float x = memory.read<float>(at), y = memory.read<float>(at + 4), from[3] = {x, y, memory.read<float>(at + 8) + 0.5f}, to[3] = {x, y, 0.01f};
+    float hit[3];
+    const float ground = first_hit(mod_, from, to, kSolid, 0, hit) ? hit[2] : 0.0f;
+    hover(memory, one, std::max(ground, *run_.footing) + hovers(fighter.oclass) - ground);
 }
 
 void Arena::keep_on_floor(Fighter& fighter) {

@@ -521,7 +521,7 @@ void its_ways() {
 
 void the_bar() {
     Desk desk("bar");
-    CHECK(desk.click_text("Play from the start"));
+    CHECK(desk.click_text("Play"));
     CHECK(desk.tested == std::vector<bool>{false});
     CHECK(desk.click_text("Play here"));
     CHECK(desk.tested.size() == 2 && desk.tested[1]);
@@ -538,6 +538,72 @@ void the_bar() {
     CHECK(saved);
 }
 
+// The course has the more room the wider the picture is and the less there is of the panels.
+void the_room() {
+    Desk desk("room");
+    float area[4], less[4];
+    desk.studio.view_area(area);
+    CHECK(area[2] > 780 && area[3] > 480);
+    // The tab that is open puts the panel at the foot away, and any brings it back.
+    CHECK(desk.click_text("Pieces"));
+    desk.studio.view_area(less);
+    CHECK(less[2] == area[2] && less[3] > area[3] + 140);
+    CHECK(!desk.click_text("Round Floor"));
+    CHECK(desk.click_text("Enemies"));
+    desk.studio.view_area(less);
+    CHECK(less[3] == area[3]);
+    desk.key({key::kB});
+    desk.studio.view_area(less);
+    CHECK(less[3] > area[3]);
+    // To look for something it is there again.
+    desk.key({key::kCtrl, key::kF});
+    desk.studio.view_area(less);
+    CHECK(less[3] == area[3]);
+    desk.key({key::kEscape});
+    desk.key({key::kTab});
+    desk.studio.view_area(less);
+    CHECK(less[2] == 1280 && less[3] > 650);
+    desk.key({key::kTab});
+    // On a narrow one the bar still has room for all that is on it, one beside the other.
+    for (const float width : {960.0f, 1100.0f, 1280.0f, 1370.0f, 1720.0f}) {
+        desk.hands.width = width;
+        desk.click_at(0, 8, 0);
+        desk.tick();
+        float end = 0;
+        for (const char* each : {"Undo", "Redo", "Duplicate", "Delete", "To camera", "Play here", "Save", "Leave"}) {
+            float x = -1, y;
+            CHECK(desk.find(each, x, y));
+            const float half = static_cast<float>(std::string(each).size()) * 3.5f;
+            CHECK(x - half >= end);
+            end = x + half;
+        }
+        CHECK(end < width);
+        desk.studio.view_area(less);
+        CHECK(less[2] > 0.55f * width);
+    }
+}
+
+// What is chosen goes to where the camera is, as it stands together.
+void to_the_camera() {
+    Desk desk("camera");
+    const auto spot = [&desk](int i) -> const Spot& { return desk.course().pieces[static_cast<std::size_t>(i)].spot; };
+    desk.key({key::kCtrl, key::kShift, key::kF});
+    CHECK(near(spot(0).at[1], 8));
+    desk.click_at(0, 8, 0);
+    desk.keys[key::kCtrl] = 1;
+    desk.click_at(0, 12, 0);
+    desk.keys[key::kCtrl] = 0;
+    CHECK(desk.builder().chosen().size() == 2);
+    desk.eye.at = {6.04f, 2.01f, 21.5f};
+    desk.key({key::kCtrl, key::kShift, key::kF});
+    CHECK(near(spot(1).at[0], 6) && near(spot(1).at[1], 2) && near(spot(1).at[2], 21.5f));
+    CHECK(near(spot(0).at[0], 6) && near(spot(0).at[1], -2) && near(spot(0).at[2], 21.5f));
+    CHECK(near(spot(2).at[1], 16));
+    desk.key({key::kCtrl, key::kZ});
+    CHECK(near(spot(0).at[1], 8) && near(spot(1).at[1], 12) && near(spot(1).at[2], 0));
+    CHECK(desk.click_text("To camera") && near(spot(1).at[2], 21.5f));
+}
+
 void anything() {
     Desk desk("anything");
     // A dropship as well, whose stops are things of their own.
@@ -549,7 +615,7 @@ void anything() {
     desk.builder().done();
     std::mt19937 random(7);
     const auto below = [&](int most) { return static_cast<int>(random() % static_cast<unsigned>(most)); };
-    const int keys[] = {key::kDelete, key::kR, key::kG, key::kEscape, key::kOne, key::kOne + 3, key::kUp, key::kLeft, key::kPageUp, key::kPageDown, key::kEnter, key::kH, key::kTab, key::kF};
+    const int keys[] = {key::kDelete, key::kR, key::kG, key::kEscape, key::kOne, key::kOne + 3, key::kUp, key::kLeft, key::kPageUp, key::kPageDown, key::kEnter, key::kH, key::kTab, key::kF, key::kB};
     const int with_ctrl[] = {key::kZ, key::kY, key::kD, key::kC, key::kV, key::kX, key::kA, key::kF};
     for (int i = 0; i < 20000; ++i) {
         const float x = static_cast<float>(below(1280)), y = static_cast<float>(below(720));
@@ -590,6 +656,8 @@ int main() {
     whom_to_put_in();
     its_ways();
     the_bar();
+    the_room();
+    to_the_camera();
     anything();
     return result("studio_test");
 }

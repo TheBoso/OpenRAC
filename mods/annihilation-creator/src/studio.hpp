@@ -132,6 +132,8 @@ private:
     void step_back();
     void stop_placing();
     void look_at_chosen();
+    // What is chosen, all of it as it stands together, to where the camera is.
+    void bring_to_eye();
     void duplicate();
     void copy();
     void paste();
@@ -162,6 +164,9 @@ private:
     void draw_handles();
 
     // ---- the panels (studio_panels.cpp)
+    float list_wide() const;
+    float ways_wide() const;
+    float things_high() const;
     void draw_panels();
     void draw_bar();
     void draw_list();
@@ -226,6 +231,7 @@ private:
     bool fresh_ = false;             // building has just begun
 
     bool panels_ = true;
+    bool things_ = true;             // what there is to put down is open, and not its title alone
     bool help_ = false;
     std::string tip_;                // of what the pointer is on
     std::string note_;

@@ -98,6 +98,7 @@ struct State {
 
     // While a course is built: who has it, and the mouse, which the game holds for itself in play.
     bool desk = true;            // the keyboard and mouse, not the pad
+    bool wide = false;           // the picture is as wide as the window
     int quiet = 0;               // ticks since one of them did anything
     bool panels = false;         // the studio has something to show
     int pauses = 0;              // ticks that Start is held for the keyboard
@@ -468,6 +469,11 @@ void frame() {
         message = state.open_name + ": Challenge Editor";
     const annihilation::View view = open ? state.editor->view() : annihilation::View{};
     state.screen->hide_hud(state.arena->watching() || state.arena->building());
+    // The editor has all of the window; the game's picture is as the player has set it.
+    if (const bool wide = state.arena->building(); wide || state.wide) {
+        state.mod->picture_fill(wide);
+        state.wide = wide;
+    }
     state.screen->show(open ? &view : nullptr, message);
 }
 

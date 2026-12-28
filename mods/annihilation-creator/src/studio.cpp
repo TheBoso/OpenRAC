@@ -262,7 +262,10 @@ void Studio::shortcuts() {
         else if (pressed(key::kX)) {
             copy();
             it.remove_chosen();
+        } else if (pressed(key::kF) && shift()) {
+            bring_to_eye();
         } else if (pressed(key::kF)) {
+            things_ = true;
             if (tab_ == Tab::Pieces || tab_ == Tab::Areas || tab_ == Tab::Scenery) tab_ = Tab::Enemies;
             panels_ = true;
             field_ = {Field::On::Search, "", search_.text, 24, false, !search_.text.empty()};
@@ -290,6 +293,7 @@ void Studio::shortcuts() {
     if (pressed(key::kG)) it.next_step(shift() ? -1 : 1);
     if (pressed(key::kH)) help_ = !help_;
     if (pressed(key::kTab)) panels_ = !panels_;
+    if (pressed(key::kB)) things_ = !things_;
     for (int i = 0; i < 9; ++i)
         if (pressed(key::kOne + i)) take_piece(i);
     if (pressed(key::kRight)) nudge(1, 0, 0);
@@ -403,6 +407,16 @@ void Studio::look_at_chosen() {
     view_area(area);
     const float away = std::clamp(length(most - least) * kLookFrom + 5.0f, 8.0f, 90.0f);
     steer_.go_to = (least + most) * 0.5f - eye_.through(area[0] + area[2] / 2, area[1] + area[3] / 2, hands_.width).along * away;
+}
+
+void Studio::bring_to_eye() {
+    if (placing_ || builder().chosen().empty()) return;
+    const auto tenth = [](float value) { return std::round(value * 10) / 10; };
+    begin_move();
+    const Vec to{tenth(eye_.at.x), tenth(eye_.at.y), tenth(eye_.at.z)};
+    move_by(to - at_spot(starts_[0].spot));
+    drop();
+    say("Moved to the camera. Ctrl+Z: back.");
 }
 
 void Studio::copy() {

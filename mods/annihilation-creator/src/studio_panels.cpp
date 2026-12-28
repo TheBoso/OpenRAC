@@ -16,6 +16,7 @@ namespace {
 using namespace look;
 
 constexpr float kBar = 36, kFoot = 22, kListWide = 214, kWaysWide = 280, kThings = 172, kTitle = 24;
+constexpr float kListLess = 180, kWaysLess = 244, kNarrow = 1100, kLongNames = 1340;  // on a picture as narrow as the first
 constexpr float kAllWide = 30;    // of what chooses all of a part of the list
 constexpr float kLineHigh = 20, kRow = 24, kPad = 8;
 constexpr float kSmall = 13, kPlain = 14, kBig = 15;
@@ -76,8 +77,12 @@ std::string lower(std::string text) {
 
 }  // namespace
 
+float Studio::list_wide() const { return hands_.width < kNarrow ? kListLess : kListWide; }
+float Studio::ways_wide() const { return hands_.width < kNarrow ? kWaysLess : kWaysWide; }
+float Studio::things_high() const { return things_ ? kThings : kTitle; }
+
 void Studio::view_area(float (&area)[4]) const {
-    const float left = panels_ ? kListWide : 0, right = panels_ ? kWaysWide : 0, low = panels_ && !by_pad_ ? kThings : 0;
+    const float left = panels_ ? list_wide() : 0, right = panels_ ? ways_wide() : 0, low = panels_ && !by_pad_ ? things_high() : 0;
     area[0] = left;
     area[1] = kBar;
     area[2] = hands_.width - left - right;
@@ -294,10 +299,13 @@ void Studio::draw_bar() {
     Builder& it = builder();
     canvas_.fill(0, 0, hands_.width, kBar, kPanel);
     canvas_.fill(0, kBar - 1, hands_.width, 1, kStrong);
-    const bool narrow = hands_.width < 1100;
+    // A narrow one has no room for the name, which the course's own page has too.
+    const bool narrow = hands_.width < kNarrow;
     float x = kPad;
-    canvas_.text(x, 10, kBig, kAmber, fit(editor_.challenge().name, kBig, narrow ? 110 : kListWide - 2 * kPad, true), true);
-    x = narrow ? 126 : kListWide + kPad;
+    if (!narrow) {
+        canvas_.text(x, 10, kBig, kAmber, fit(editor_.challenge().name, kBig, kListWide - 2 * kPad, true), true);
+        x = kListWide + kPad;
+    }
     const auto next = [&x](float w, float gap = 4) {
         const float at = x;
         x += w + gap;
@@ -308,11 +316,15 @@ void Studio::draw_bar() {
     if (button("Redo", next(50, 14), y, 50, it.can_redo(), "Redo it. Ctrl+Y")) it.redo();
     const bool any = !it.chosen().empty();
     if (button("Duplicate", next(72), y, 72, any, "Another of what is selected, beside it. Ctrl+D")) duplicate();
-    if (button("Delete", next(56, 14), y, 56, any, "Removes what is selected. Delete")) it.remove_chosen();
+    if (button("Delete", next(56), y, 56, any, "Removes what is selected. Delete")) it.remove_chosen();
+    if (button("To camera", next(76, 14), y, 76, any && !placing_, "Moves what is selected to where the camera is. Ctrl+Shift+F")) bring_to_eye();
     if (const int by = stepper("Grid", number(it.step()), next(32 + 76, 14), y + 1, 32, 76, "What things snap to. A floor is 4 wide. G. Hold Alt for no grid")) it.next_step(by);
     if (const int by = stepper("Height", number(level_), next(44 + 76), y + 1, 44, 76, "How high the next floor goes. Page Up and Page Down, or Ctrl and the wheel"))
         level_ = limited((std::round(level_ * 2) + static_cast<float>(by)) / 2, 2);
-    if (const float w = narrow ? 110 : 170; draw_filter(x + 14, y + 1, w, place_name(it.course().planet), "Where the course is: in the canyon, or on another planet, with all there is of it.")) {
+    // As wide as what is at the right leaves it.
+    const bool long_names = hands_.width >= kLongNames;
+    const float play_w = long_names ? 140.0f : 48.0f, taken = kPad + 54 + 4 + 48 + 12 + play_w + 4 + 78;
+    if (const float w = std::clamp(hands_.width - taken - 14 - (x + 14), 80.0f, 170.0f); draw_filter(x + 14, y + 1, w, place_name(it.course().planet), "Where the course is: in the canyon, or on another planet, with all there is of it.")) {
         std::vector<std::string> names;
         int now = 0;
         for (const int planet : course_planets()) {
@@ -339,14 +351,14 @@ void Studio::draw_bar() {
     }
     if (button("Save", before(48, 12), y, 48, true, "Ctrl+S")) say(editor_.save_now() ? "Saved." : "It could not be saved.");
     const std::string wrong = problem(editor_.challenge());
-    if (button(narrow ? "Play" : "Play from the start", before(narrow ? 48 : 140), y, narrow ? 48 : 140, wrong.empty(), wrong.empty() ? "Play the whole course. Shift+F6, and F6 to come back" : wrong, wrong.empty())) host_.test(false);
+    if (button(long_names ? "Play from the start" : "Play", before(play_w), y, play_w, wrong.empty(), wrong.empty() ? "Play the whole course. Shift+F6, and F6 to come back" : wrong, wrong.empty())) host_.test(false);
     if (button("Play here", before(78), y, 78, true, "Play from what is selected, or from where you look. F6, and F6 again to come back")) host_.test(true);
 }
 
 // ---- what is on the course
 
 void Studio::draw_list() {
-    const float y = by_pad_ ? kPadTop : kBar, h = kScreenHigh - y - kFoot, x = 0, w = kListWide;
+    const float y = by_pad_ ? kPadTop : kBar, h = kScreenHigh - y - kFoot, x = 0, w = list_wide();
     const std::vector<Which> all = builder().all();
     panel(x, y, w, h, "Course");
     struct Line {
@@ -495,7 +507,7 @@ void Studio::ask_which(bool crew) {
     const bool piece = thing.what == Thing::What::Piece;
     if (piece && thing.piece.kind == PieceKind::Scenery) tab_ = thing.piece.sort == ScenerySort::Area ? Tab::Areas : Tab::Scenery;
     else tab_ = thing.what != Thing::What::Placed ? Tab::Objects : thing.placed.ally ? Tab::Allies : Tab::Enemies;
-    replacing_ = true;
+    replacing_ = things_ = true;
     replaces_crew_ = crew;
     tiles_first_ = 0;
 }
@@ -628,7 +640,7 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
 }
 
 void Studio::draw_ways() {
-    const float w = kWaysWide, x = hands_.width - w, y = by_pad_ ? kPadTop : kBar, h = kScreenHigh - y - kFoot;
+    const float w = ways_wide(), x = hands_.width - w, y = by_pad_ ? kPadTop : kBar, h = kScreenHigh - y - kFoot;
     const std::size_t chosen = builder().chosen().size();
     const std::vector<Row> list = rows();
     std::string title = editor_.challenge().name;
@@ -920,7 +932,7 @@ void Studio::take_scenery(const SceneryKey& key) {
 }
 
 void Studio::draw_things() {
-    const float x = kListWide, w = hands_.width - kListWide - kWaysWide, y = kScreenHigh - kFoot - kThings, h = kThings;
+    const float h = things_high(), x = list_wide(), w = hands_.width - x - ways_wide(), y = kScreenHigh - kFoot - h;
     panel(x, y, w, h, "");
     canvas_.fill(x, y, w, kTitle, kHead);
     canvas_.fill(x, y + kTitle - 1, w, 1, kStrong);
@@ -929,17 +941,25 @@ void Studio::draw_things() {
     float at = x + 4;
     for (int i = 0; i < static_cast<int>(std::size(names)); ++i) {
         const float wide = width_of(names[i], kPlain, true) + 20;
-        const bool now = static_cast<int>(tab_) == i, on = over(at, y, wide, kTitle) && !popup_.open;
+        const bool now = static_cast<int>(tab_) == i && things_, on = over(at, y, wide, kTitle) && !popup_.open;
+        if (on) tip_ = now ? "Click, or B: put this away, for more of the course. Tab: all the panels." : "Click: what there is of these to put down.";
         if (now) canvas_.fill(at, y + 2, wide, kTitle - 2, kStrong);
         else if (on) canvas_.fill(at, y + 2, wide, kTitle - 2, kButtonOver);
         canvas_.text(at + 10, y + 5, kPlain, now ? kOnStrong : kText, names[i], true);
         if (click(at, y, wide, kTitle)) {
+            things_ = !now;
             tab_ = static_cast<Tab>(i);
             tiles_first_ = 0;
             replacing_ = false;
         }
         at += wide + 2;
     }
+    // The same at the right end of it.
+    const float mx = x + w - 14, my = y + kTitle / 2, open = things_ ? 1.0f : -1.0f;
+    canvas_.quad(mx - 5, my - 2.5f * open, mx + 5, my - 2.5f * open, mx, my + 3 * open, mx, my + 3 * open, over(mx - 12, y, 26, kTitle) ? kBright : kDim);
+    if (click(mx - 12, y, 26, kTitle)) things_ = !things_;
+    // As tall as it was when it began: the rest is from the next tick on.
+    if (h == kTitle || !things_) return;
     const float inside = x + kPad, wide = w - 2 * kPad - 8;
     if (tab_ == Tab::Pieces) {
         const int across = std::max(1, static_cast<int>((wide + kTileGap) / (kTileWide + kTileGap))), lines = (kTileCount + across - 1) / across;
@@ -1098,9 +1118,10 @@ void Studio::draw_help() {
         {"Ctrl+D, Ctrl+C, Ctrl+V, Ctrl+X", "duplicate; copy, paste at the pointer, cut"},
         {"Ctrl+Z, Ctrl+Y", "undo, redo"},
         {"Ctrl+A, Delete", "select everything; remove it"},
+        {"Ctrl+Shift+F", "move what is selected to where the camera is"},
         {"G, Ctrl+F, Ctrl+S", "grid size; search; save"},
         {"F6, Shift+F6", "play from here, from the start; F6 again to come back"},
-        {"Tab", "hide the panels, and show them"},
+        {"Tab, B", "hide the panels, or only the one at the foot, and show them"},
     };
     constexpr int count = static_cast<int>(std::size(lines));
     const float w = 660, h = kTitle + 16 + static_cast<float>(count) * kLineHigh + 22, x = (hands_.width - w) / 2, y = (kScreenHigh - h) / 2;

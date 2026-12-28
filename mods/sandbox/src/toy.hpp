@@ -42,6 +42,8 @@ Toy object(int oclass, int level);
 Toy block(PieceKind kind);
 Toy scenery(ScenerySort sort, int number, int level);
 std::string name_of(const Toy& toy);
+// Who fights beside the hero unless told otherwise.
+bool usual_ally(const Toy& toy);
 // Something the hero can get on and drive or fire: it is always at work, and `how_to_ride` says how.
 bool rides(const Toy& toy);
 const char* how_to_ride(int oclass);

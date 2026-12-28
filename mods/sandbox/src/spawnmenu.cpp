@@ -64,10 +64,7 @@ float at_part(const float (&list)[N], float part) {
     return list[static_cast<std::size_t>(std::lround(std::clamp(part, 0.0f, 1.0f) * static_cast<float>(N - 1)))];
 }
 
-Side usual_side(const Toy& toy) {
-    const annihilation::Ally* const ally = toy.lives ? annihilation::find_ally(toy.oclass) : nullptr;
-    return ally && ally->fights ? Side::Friend : Side::Enemy;
-}
+Side usual_side(const Toy& toy) { return usual_ally(toy) ? Side::Friend : Side::Enemy; }
 
 bool inside(const Hands& hands, float x, float y, float w, float h) { return hands.x >= x && hands.x < x + w && hands.y >= y && hands.y < y + h; }
 

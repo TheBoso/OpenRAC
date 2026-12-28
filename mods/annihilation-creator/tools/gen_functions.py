@@ -67,6 +67,9 @@ SHARED = [
     ("ItemGive", "func_L01_00419188", "item_give"),
     ("TextGet", "func_00381FF0", "text_get"),
     ("SoundPlay", "func_003A5348", "level_sound_play"),
+    ("ClassSound", "func_L01_004AAC98", "class_sound_play"),
+    ("SpherePush", "func_L01_003FB640", "coll_sphere_push"),
+    ("Point", "func_003C2F58", "moby_point_position"),
 ]
 
 

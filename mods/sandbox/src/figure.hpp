@@ -11,8 +11,8 @@
 namespace sandbox {
 
 // Moby `oclass` of a level as it stands at the start of an animation, all of it; none where the level has no model
-// of it.
-std::optional<annihilation::Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level);
-annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height);
+// of it. `palette`: which of its class's palettes it is in, 0 for its own.
+std::optional<annihilation::Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette = 0);
+annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height, int palette = 0);
 
 }  // namespace sandbox

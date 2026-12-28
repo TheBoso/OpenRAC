@@ -22,9 +22,9 @@ struct Kind {
     const char* name;
     const char* kind;
 };
-constexpr Kind kCreatures[] = {{"Enemies", "Enemy"}, {"Bosses", "Boss"}, {"Allies", ""}, {"Characters", "Character"}};
+constexpr Kind kCreatures[] = {{"Enemies", "Enemy"}, {"Bosses", "Boss"}, {"Allies", ""}, {"Characters", "Character"}, {"Multiplayer", ""}};
 constexpr Kind kObjects[] = {{"Building blocks", ""}, {"Crates", ""}, {"Vehicles", "Vehicle"}, {"Machines", "Machine"}, {"Props", "Scenery"}, {"Pickups", "Pickup"}, {"Gear", "Gear"}, {"Shots", "Shot"}};
-constexpr int kAllies = 2, kBlocks = 0, kCrates = 1;
+constexpr int kAllies = 2, kOnline = 4, kBlocks = 0, kCrates = 1;
 constexpr PieceKind kBlockKinds[] = {PieceKind::Floor, PieceKind::Round, PieceKind::Block, PieceKind::Wall, PieceKind::Gate, PieceKind::Barricade, PieceKind::Falling, PieceKind::Fire};
 constexpr PieceKind kCrateKinds[] = {PieceKind::WoodenCrate, PieceKind::AmmoCrate, PieceKind::NanotechCrate, PieceKind::MetalCrate, PieceKind::ExplosiveCrate};
 constexpr const char* kPlanetKinds[] = {"Planets", "Ranger battles", "Vid-Comics"};
@@ -72,16 +72,21 @@ void add_class(std::vector<Item>& to, int oclass, int level) {
     if (levels.empty() || (level && !annihilation::has_class(oclass, level))) return;
     const int from = level ? level : usual_level(oclass, levels);
     const bool lives = creature(oclass) && alive(oclass);
-    const annihilation::Ally* const ally = annihilation::find_ally(oclass);
     const char* const ride = how_to_ride(oclass);
-    const std::string note = ride ? std::string(ride) + ". " + where(levels) : std::string(lives && only_stands(somebody(oclass, from)) ? "Has no AI" : ally && ally->fights ? "Ally" : class_kind(oclass)) + ". " + where(levels);
-    to.push_back(item_of(lives ? somebody(oclass, from) : object(oclass, from), note));
+    const auto note_of = [&](const Toy& toy) {
+        const char* const kind = lives && only_stands(toy) ? "Has no AI" : usual_ally(toy) ? "Ally" : class_kind(oclass);
+        return ride ? std::string(ride) + ". " + where(levels) : std::string(kind) + ". " + where(levels);
+    };
+    const Toy plain = lives ? somebody(oclass, from) : object(oclass, from);
+    const std::vector<annihilation::Look> looks = annihilation::looks_of(oclass);
+    // A Ranger of the multiplayer is of one team or another.
+    if (looks.empty() || looks.front().oclass == oclass || !lives) to.push_back(item_of(plain, note_of(plain)));
     if (!lives) return;
-    for (const annihilation::Look& look : annihilation::looks_of(oclass)) {
+    for (const annihilation::Look& look : looks) {
         if (look.oclass == oclass) continue;
         Toy toy = somebody(oclass, from);
         toy.look = look.oclass;
-        Item item = item_of(toy, note);
+        Item item = item_of(toy, note_of(toy));
         item.name += std::string(", ") + look.name;
         to.push_back(std::move(item));
     }
@@ -168,6 +173,7 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             if (ally.fights) add_class(all, ally.oclass, 0);
         for (const int oclass : annihilation::classes())
             if (const auto* ally = annihilation::find_ally(oclass); creature(oclass) && !(ally && ally->fights)) add_class(all, oclass, 0);
+        for (const int oclass : annihilation::online_classes()) add_class(all, oclass, 0);
     } else if (tab == Tab::Objects) {
         add_blocks(all, kBlockKinds, std::size(kBlockKinds));
         add_blocks(all, kCrateKinds, std::size(kCrateKinds));
@@ -306,12 +312,17 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     if (tab == Tab::Objects && category.which == kCrates) add_blocks(list, kCrateKinds, std::size(kCrateKinds));
     if (tab == Tab::Creatures && category.which == kAllies)
         for (const annihilation::Ally& ally : annihilation::allies()) add_class(list, ally.oclass, ally.level);
+    if (tab == Tab::Creatures && (category.which == kAllies || category.which == kOnline)) {
+        std::vector<Item> online;
+        for (const int oclass : annihilation::online_classes()) add_class(online, oclass, 0);
+        for (const Item& item : online)
+            if (category.which == kOnline || usual_ally(item.toy)) list.push_back(item);
+    }
     if (kind.kind[0])
         for (const Item& item : everything(tab)) {
-            const annihilation::Ally* const ally = annihilation::find_ally(item.toy.oclass);
             // A turret that is got on is as good as a vehicle.
             const bool same = std::strcmp(class_kind(item.toy.oclass), kind.kind) == 0 || (std::strcmp(kind.kind, "Vehicle") == 0 && rides(item.toy));
-            if (same && !(ally && ally->fights)) list.push_back(item);
+            if (same && !usual_ally(item.toy)) list.push_back(item);
         }
     return list;
 }

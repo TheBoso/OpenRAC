@@ -5,6 +5,8 @@ from any level. A mod for OpenRAC.
 
 - **Creatures**: every enemy, boss and Ranger in the game, with all their looks, as enemies, allies or
   neutral. Enemies fight allies, on any planet.
+- **Multiplayer creatures**: roller balls, shock droids and their spawners, squad battledrones and the three teams'
+  Rangers, on any planet.
 - **Followers**: allies that follow you, fight nearby enemies, and teleport to you when they are too far away
   or stuck. They come with you to the next planet, too.
 - **Objects**: characters, vehicles, machines and crates from every level, active or inactive.
@@ -70,6 +72,25 @@ On the **Utilities** tab, under **Vehicles**. They stay where you spawn them unt
 
 A left click fires as well. Each has its own health, which the game shows at the top.
 
+### Multiplayer creatures
+
+On the **Creatures** tab, under **Multiplayer**. They have the health, damage, speed and range they have in
+multiplayer. All sides, spawn settings and spawners work with them.
+
+| Creature | Default side | |
+|---|---|---|
+| Roller Ball | Enemy | Rolls at the nearest target and explodes. Explodes by itself after about five seconds |
+| Roller Ball Spawner | Enemy | Makes one roller ball at a time. Can be destroyed |
+| Shock Droid | Enemy | Patrols, charges and fires one bolt from close up, then retreats |
+| Shock Droid Spawner | Enemy | Walks around and makes up to six shock droids. Can be destroyed |
+| Squad Battledrone | Ally | Stand beside it and press **Triangle** to add it to your squad |
+| Ranger, Blue | Ally | |
+| Ranger, Red | Enemy | |
+| Ranger, Neutral | Enemy | Attacks everyone: you, your allies and the other enemies |
+
+A squad battledrone flies behind you, attacks enemies within 43 metres and comes with you to the next planet.
+Any number can join. To dismiss one, hold C, right click it and choose **Stop following me**.
+
 ### Spawners
 
 On the **Utilities** tab, under **Spawners**, choose what to spawn: a creature, an object or a crate. Click it to
@@ -108,6 +129,7 @@ freeze, duplicate, change side, bring to me, teleport to.
 
 - Some creatures have no AI: they are parts of something bigger, or need something only their own planet has.
   The menu says so.
+- Nothing from Qwark's Vid-Comics can be spawned: it only works in the Vid-Comics. Their scenery can.
 - Everything you spawned is removed when you leave the planet, except followers. When you die it is respawned.
   Save it as a scene to keep it.
 - The object limit is 300. Many large objects slow the game down.

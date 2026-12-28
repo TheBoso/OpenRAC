@@ -73,6 +73,15 @@ bool is_story(int oclass);
 // Of the Vid-Comics only for one that no other level has.
 std::vector<int> levels_with(int oclass);
 bool has_class(int oclass, int level);
+// The multiplayer's creatures (online.hpp), of the map that has them all: of no level of the campaign, and in none of the
+// lists below.
+inline constexpr int kOnlineLevel = 41;
+inline constexpr int kRollerBall = 0x109A, kSquadDrone = 0x109D, kTeamRanger = 0x109F, kTeamRangerTorso = 0x109E, kRollerBallSpawner = 0x19F6,
+                     kShockDroid = 0x1A1B, kShockDroidSpawner = 0x1A91;
+// The Rangers' teams, each a look of theirs.
+inline constexpr int kBlueTeam = 1, kRedTeam = 2, kGreyTeam = 3;
+bool is_online(int oclass);
+const std::vector<int>& online_classes();
 // Every class but the looks of others, and those of the Vid-Comics alone, which need their own hero and camera: the
 // enemies first, each kind by name.
 const std::vector<int>& classes();

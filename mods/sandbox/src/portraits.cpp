@@ -116,7 +116,7 @@ annihilation::Picture Portraits::draw(const std::string& of) {
         const int body = std::atoi(of.c_str() + 3);
         return body >= 0 && body < kHeroes ? figure_portrait(levels_, classes[body], levels[body], kWide, kHigh) : annihilation::Picture{};
     }
-    int oclass = 0, level = 0;
+    int oclass = 0, level = 0, palette = 0;
     if (of.rfind("arm", 0) == 0) {
         oclass = std::atoi(of.c_str() + 3);
         const std::vector<int> levels = annihilation::levels_with(oclass);
@@ -124,9 +124,13 @@ annihilation::Picture Portraits::draw(const std::string& of) {
     } else if (const auto toy = toy_of(of)) {
         if (!toy->lives && toy->piece.kind == PieceKind::Scenery) return scenery_.portrait(annihilation::scenery_of(toy->piece), kWide, kHigh);
         oclass = toy->lives ? toy->look ? toy->look : toy->oclass : annihilation::piece_class(toy->piece);
-        level = toy->lives ? annihilation::look_level(toy->look ? toy->look : toy->oclass, toy->level) : annihilation::piece_level(toy->piece);
+        if (annihilation::is_online(toy->oclass)) {
+            oclass = toy->oclass;
+            palette = std::max(0, toy->look - 1);   // its team
+        }
+        level = toy->lives ? annihilation::look_level(oclass, toy->level) : annihilation::piece_level(toy->piece);
     }
-    return oclass ? figure_portrait(levels_, oclass, level, kWide, kHigh) : annihilation::Picture{};
+    return oclass ? figure_portrait(levels_, oclass, level, kWide, kHigh, palette) : annihilation::Picture{};
 }
 
 }  // namespace sandbox

@@ -41,6 +41,7 @@ constexpr int kCrew = 4, kCrewClass = 0x16BD, kCrewLevel = 1, kNextOut = 40;
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
 constexpr int kEach = 3;                              // a tick, of a scene
 constexpr int kSleepsMost = 120;
+constexpr int kFoesEvery = 12;
 constexpr int kSettles = 45;    // ticks of play in a level, before anything is put in
 constexpr float kEyeInWall = 1.0f;
 constexpr float kPadBall = 0.9f;                      // of a spawner that has no pad
@@ -73,7 +74,7 @@ annihilation::Track::Store store_of(openrac::Mod& mod) {
 }  // namespace
 
 Toybox::Toybox(openrac::Mod& mod, annihilation::Scenery& scenery)
-    : mod_(mod), scenery_(scenery), blows_(mod), bosses_(mod), turncoats_(mod), track_(mod, scenery, store_of(mod)) {
+    : mod_(mod), scenery_(scenery), blows_(mod), bosses_(mod), turncoats_(mod), online_(mod, among_them()), track_(mod, scenery, store_of(mod)) {
     // Their places are the level's own.
     const Vec origin{};
     annihilation::Track::set_origin(&origin);
@@ -89,6 +90,11 @@ bool Toybox::dead(int slot) const { return slot < 0 || mod_.memory().read<std::u
 const Toybox::Thing* Toybox::find(int id) const {
     const auto at = std::find_if(things_.begin(), things_.end(), [id](const Thing& each) { return each.id == id; });
     return id < 0 || at == things_.end() ? nullptr : &*at;
+}
+
+const Toybox::Thing* Toybox::in_slot(int slot) const {
+    const auto at = std::find_if(things_.begin(), things_.end(), [slot](const Thing& each) { return each.stood.lives() && each.slot == slot; });
+    return slot < 0 || at == things_.end() ? nullptr : &*at;
 }
 
 bool Toybox::gone(const Thing& thing) const {
@@ -145,6 +151,7 @@ std::string Toybox::make(const Stood& stood, int group) {
 // As the arena does with those of other levels (annihilation-creator's arena.cpp).
 std::string Toybox::live(Thing& thing) {
     using annihilation::Bosses;
+    using annihilation::Online;
     using annihilation::Turncoats;
     const Toy& toy = thing.stood.toy;
     const How& how = thing.stood.how;
@@ -155,7 +162,7 @@ std::string Toybox::live(Thing& thing) {
     from.oclass = oclass;
     from.level = Bosses::home(oclass, toy.level);
     Vec at = thing.stood.at;
-    at.z += annihilation::hovers(oclass) + Bosses::height(oclass);
+    at.z += annihilation::hovers(oclass) + Bosses::height(oclass) + Online::height(oclass);
     if (Bosses::lands_crew(oclass)) at = at + Vec{std::cos(thing.stood.yaw) * -kShipOut, std::sin(thing.stood.yaw) * -kShipOut, kShipUp};
     const Vec& centre = thing.stood.at;
     const float middle[3] = {centre.x, centre.y, centre.z};
@@ -163,16 +170,19 @@ std::string Toybox::live(Thing& thing) {
     from.position[1] = at.y;
     from.position[2] = at.z;
     from.yaw = thing.stood.yaw;
-    const float scale = how.scale * Bosses::size(oclass);
+    const float scale = how.scale * Bosses::size(oclass) * Online::size(oclass);
     from.scale = scale == 1.0f ? 0.0f : scale;
     if (Turncoats::is(oclass)) from.flags = how.side == Side::Enemy ? OPENRAC_SPAWN_FROM_HOSTILE : 0u;
+    else if (Online::is(oclass) && how.side == Side::Enemy && !Online::against_all(toy.look)) from.flags = OPENRAC_SPAWN_FROM_HOSTILE;
     else if (ally && fights) from.flags = OPENRAC_SPAWN_FROM_FRIENDLY;
     if (how.side == Side::Calm) from.flags |= OPENRAC_SPAWN_FROM_NO_HERO;
     from.flags |= OPENRAC_SPAWN_FROM_ALONE;
     std::copy(middle, middle + 3, from.centre);
     std::copy(kReach, kReach + 3, from.extent);
-    from.look = toy.look;
-    from.look_level = annihilation::look_level(toy.look, toy.level);
+    if (!Online::is(oclass)) {
+        from.look = toy.look;
+        from.look_level = annihilation::look_level(toy.look, toy.level);
+    }
     const int slot = mod_.moby_spawn_from(from);
     if (slot < 0) return "This level has no room for " + annihilation::class_name(oclass) + ".";
     // A slot that comes round again is a new moby's.
@@ -190,6 +200,18 @@ std::string Toybox::live(Thing& thing) {
     }
     thing.health = how.health;
     blows_.set(slot, oclass, how.damage);
+    if (Online::is(oclass)) {
+        Online::Setup setup;
+        setup.flags = from.flags;
+        setup.look = toy.look;
+        setup.health = how.health;
+        setup.size = how.scale;
+        setup.calm = how.side == Side::Calm;
+        online_.add(slot, oclass, setup);
+        thing.health = 0;
+        thing.wake_in = 1;
+        return "";
+    }
     annihilation::prepare(mod_.memory(), moby(slot), oclass);
     if (Turncoats::is(oclass)) {
         Turncoats::Ground ground{};
@@ -272,6 +294,7 @@ void Toybox::kill(Thing& thing) {
     }
     annihilation::take_part(mod_, thing.slot, thing.stood.toy.oclass, thing.part);
     blows_.set(thing.slot, thing.stood.toy.oclass, 1.0f);
+    online_.remove(thing.slot);
     if (here) mod_.moby_kill(thing.slot);
     stopped_.erase(thing.slot);
 }
@@ -547,7 +570,7 @@ std::optional<Stood> Toybox::stood(const Pick& pick) const {
         // One that flies stands over where it was put.
         if (one.lives() && !annihilation::Bosses::flies(one.toy.oclass)) {
             one.at = place(pick);
-            one.at.z -= annihilation::hovers(one.toy.oclass);
+            one.at.z -= annihilation::hovers(one.toy.oclass) + annihilation::Online::height(one.toy.oclass);
             one.yaw = facing(pick);
         }
         // Where it was left.
@@ -720,6 +743,11 @@ void Toybox::heal() const { mod_.memory().write<std::int32_t>(kHealth, mod_.memo
 
 void Toybox::wake(Thing& thing) {
     const auto& memory = mod_.memory();
+    if (annihilation::Online::is(thing.stood.toy.oclass)) {
+        thing.wake_in = 0;
+        if (thing.stood.how.still) return freeze({thing.id, -1}, true);
+        return online_.start(thing.slot);
+    }
     // Not before the game has run it for the first time, in which it sets itself up: as a level begins that takes a while.
     if (memory.read<std::uint8_t>(moby(thing.slot) + kState) == 0 && thing.asleep < kSleepsMost) {
         ++thing.asleep;
@@ -765,13 +793,19 @@ void Toybox::run() {
     }
     bosses_.tick();
     turncoats_.tick();
+    if (ticks_ % kFoesEvery == 0 && (online_.any() || std::any_of(things_.begin(), things_.end(), follows))) look_for_foes();
     follow_hero();
+    run_online();
     const bool friends = std::any_of(things_.begin(), things_.end(), [](const Thing& t) { return t.stood.lives() && t.stood.how.side == Side::Friend; });
     const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
-    if (!add || !friends) return;
-    for (const Thing& thing : things_)
-        if (thing.stood.lives() && thing.fights && !gone(thing) && !annihilation::Turncoats::is(thing.stood.toy.oclass))
-            add(moby(thing.slot), thing.stood.how.side == Side::Friend ? kHerosSide : kEnemiesSide);
+    if (!add) return;
+    for (const Thing& thing : things_) {
+        if (!thing.stood.lives() || !thing.fights || gone(thing) || annihilation::Turncoats::is(thing.stood.toy.oclass)) continue;
+        // One that fights everybody has both sides after it.
+        const bool all = against_all(thing.stood);
+        if (friends) add(moby(thing.slot), thing.stood.how.side == Side::Friend ? kHerosSide : kEnemiesSide);
+        if (all) add(moby(thing.slot), kHerosSide);
+    }
 }
 
 void Toybox::tick() {
@@ -844,6 +878,7 @@ void Toybox::forget(To to) {
     bosses_.clear();
     blows_.clear();
     turncoats_.clear();
+    online_.clear();
     track_.clear();
 }
 

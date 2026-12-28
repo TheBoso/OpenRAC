@@ -106,6 +106,7 @@ struct State {
 
     std::string notice;
     int notice_ticks = 0;
+    sandbox::Toybox::Pick recruit;            // a battledrone that would join
 } state;
 
 void say(std::string text) {
@@ -328,6 +329,8 @@ void on_pad(int port, std::uint8_t* report, int size) {
         state.stick_y = way(report[3]);
     }
     const bool ours = state.mode != Mode::None;
+    // The game's own use of the button waits.
+    if (!ours && state.recruit) report[1] |= static_cast<std::uint8_t>(OPENRAC_PAD_TRIANGLE >> 8);
     if (ours || state.swallow || state.keep_from_game) {
         if (!ours && !state.keep_from_game && down == 0) state.swallow = false;
         clear(report, size, !(ours && state.menu->typing()));
@@ -473,6 +476,29 @@ void arrive() {
     state.shelf->set_level(play.level);
 }
 
+// A battledrone joins the squad as in the multiplayer: beside it, at the press of a button.
+void offer_squad(bool pressed) {
+    state.recruit = state.mode == Mode::None && !elsewhere() ? state.box->recruit() : sandbox::Toybox::Pick{};
+    if (state.recruit && pressed) {
+        say(state.box->enlist(state.recruit));
+        state.recruit = {};
+    }
+}
+
+// The button as OpenRAC has it for the player's pad or keyboard, before the words.
+void draw_offer(const openrac_overlay* overlay) {
+    constexpr float size = 0.9f, high = 26, gap = 10, y = kScreenHigh * 0.74f;
+    const char* const words = "Add to squad";
+    const float width = state.brush->width(), across = annihilation::kOverlayWide / width, down = annihilation::kOverlayHigh / kScreenHigh;
+    const float button = overlay->text_width(overlay->context, high * down, OPENRAC_UI_TRIANGLE) / across;
+    const float w = button + gap + state.brush->letters().measure(words, size, sandbox::Face::Narrow), x = (width - w) / 2;
+    sandbox::Slate slate;
+    slate.fill(x - 14, y - 5, w + 28, high + 10, 0x000000A0);
+    slate.text(x + button + gap, y + 2, size, sandbox::Face::Narrow, 0xFFFFFFFF, words);
+    state.brush->paint(overlay, slate, *state.portraits);
+    overlay->text(overlay->context, x * across, y * down, high * down, 0xFFFFFFFF, OPENRAC_UI_TRIANGLE);
+}
+
 void draw_notice() {
     if (state.notice_ticks <= 0) return;
     --state.notice_ticks;
@@ -503,6 +529,7 @@ void frame() {
     if (!playing()) {
         if (state.mode != Mode::None) set_mode(Mode::None);
         state.box->pause();
+        state.recruit = {};
         state.menu->take_noise();
         state.pressed = 0;
         share_mouse(input);
@@ -527,6 +554,7 @@ void frame() {
         read_pad();
     }
     const sandbox::Hands hands = state.pad ? pad_hands() : mouse_hands(input);
+    offer_squad((state.pressed & OPENRAC_PAD_TRIANGLE) != 0);
     state.pressed = 0;
     if (state.mode == Mode::Menu) {
         sandbox::Facts facts;
@@ -574,6 +602,7 @@ void frame() {
 void draw(void*, const openrac_overlay* overlay) {
     state.brush->look(overlay, eye());
     state.brush->paint(overlay, state.slate, *state.portraits);
+    if (state.recruit) draw_offer(overlay);
 }
 
 std::uint32_t button_named(const std::string& name) {

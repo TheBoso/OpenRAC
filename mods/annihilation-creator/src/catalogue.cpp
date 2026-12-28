@@ -19,6 +19,17 @@ const Moby kMobys[] = {
 #include "mobys_data.inc"
 };
 
+// Creatures of the multiplayer's maps, which no level of the campaign has. In order.
+constexpr std::uint64_t kHoven = 1ULL << kOnlineLevel;
+constexpr Moby kOnline[] = {
+    {kRollerBall, kHoven, 'E', "Roller Ball"},
+    {kSquadDrone, kHoven, 'E', "Squad Battledrone"},
+    {kTeamRanger, kHoven, 'E', "Ranger"},
+    {kRollerBallSpawner, kHoven, 'E', "Roller Ball Spawner"},
+    {kShockDroid, kHoven, 'E', "Shock Droid (Multiplayer)"},
+    {kShockDroidSpawner, kHoven, 'E', "Shock Droid Spawner"},
+};
+
 struct Health {
     int oclass, level, health;
 };
@@ -110,6 +121,7 @@ const std::vector<Ally> kAllies = {
 // The looks the game itself has for its enemies. A Tyhrranoid changes with the planet and the story, the
 // arena's fighters with the challenge.
 const std::vector<Look> kLooks = {
+    {kTeamRanger, kBlueTeam, "Blue"}, {kTeamRanger, kRedTeam, "Red"}, {kTeamRanger, kGreyTeam, "Neutral"},
     {0x16BD, 0x16BD, "Organic"}, {0x16BD, 0x1ED8, "Tiger"}, {0x16BD, 0x1BA0, "Robot"},
     {0x16E5, 0x16E5, "Organic"}, {0x16E5, 0x1F04, "Tiger"}, {0x16E5, 0x1BA2, "Robot"}, {0x16E5, 0x1F05, "Dark robot"},
     {0x1B39, 0x1B39, "Organic"}, {0x1B39, 0x1BA3, "Robot"}, {0x1B39, 0x1F07, "Dark robot"},
@@ -166,7 +178,7 @@ const std::vector<Weapon> kWeapons = {
 // What the game makes in two halves, each with its own class.
 constexpr struct {
     int legs, upper;
-} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}, {0x1625, 0x1610}, {0x1E02, 0x1610}, {0x1699, 0x169B}, {0x1DFF, 0x1E00}};
+} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}, {0x1625, 0x1610}, {0x1E02, 0x1610}, {0x1699, 0x169B}, {0x1DFF, 0x1E00}, {kTeamRanger, kTeamRangerTorso}};
 
 std::size_t kind_of(char kind) {
     std::size_t at = 0;
@@ -175,11 +187,11 @@ std::size_t kind_of(char kind) {
 }
 
 const Moby* find_moby(int oclass) {
-    const auto end = std::end(kMobys);
-    const auto at = std::lower_bound(std::begin(kMobys), end, oclass,
-                                     [](const Moby& moby, int wanted) { return moby.oclass < wanted; });
-    if (at == end || at->oclass != oclass || is_story(oclass)) return nullptr;
-    return at;
+    const auto before = [](const Moby& moby, int wanted) { return moby.oclass < wanted; };
+    const auto end = std::end(kMobys), at = std::lower_bound(std::begin(kMobys), end, oclass, before);
+    if (at != end && at->oclass == oclass) return is_story(oclass) ? nullptr : at;
+    const auto online = std::find_if(std::begin(kOnline), std::end(kOnline), [oclass](const Moby& moby) { return moby.oclass == oclass; });
+    return online == std::end(kOnline) ? nullptr : online;
 }
 
 }  // namespace
@@ -239,7 +251,21 @@ std::vector<int> levels_with(int oclass) {
     if (const Moby* moby = find_moby(oclass))
         for (int level : kLevels)
             if ((moby->levels >> level & 1) && is_comic(level) == only_comic(*moby)) levels.push_back(level);
+    if (is_online(oclass)) levels.push_back(kOnlineLevel);
     return levels;
+}
+
+bool is_online(int oclass) {
+    return std::any_of(std::begin(kOnline), std::end(kOnline), [oclass](const Moby& moby) { return moby.oclass == oclass; });
+}
+
+const std::vector<int>& online_classes() {
+    static const std::vector<int> all = [] {
+        std::vector<int> list;
+        for (const Moby& moby : kOnline) list.push_back(moby.oclass);
+        return list;
+    }();
+    return all;
 }
 
 bool has_class(int oclass, int level) {
@@ -330,6 +356,7 @@ const std::vector<int>& source_levels() {
 }
 
 const char* level_name(int level) {
+    if (level == kOnlineLevel) return "Multiplayer";
     return level > 0 && level < static_cast<int>(std::size(kLevelNames)) ? kLevelNames[level] : "";
 }
 

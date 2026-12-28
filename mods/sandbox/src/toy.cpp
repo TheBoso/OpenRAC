@@ -73,6 +73,12 @@ constexpr int kFigures[] = {
 
 }  // namespace
 
+bool usual_ally(const Toy& toy) {
+    if (!toy.lives) return false;
+    const annihilation::Ally* const ally = annihilation::find_ally(toy.oclass);
+    return (ally && ally->fights) || toy.oclass == annihilation::kSquadDrone || (toy.oclass == annihilation::kTeamRanger && toy.look == annihilation::kBlueTeam);
+}
+
 bool only_stands(const Toy& toy) { return toy.lives && std::find(std::begin(kFigures), std::end(kFigures), toy.oclass) != std::end(kFigures); }
 
 const char* how_to_ride(int oclass) {

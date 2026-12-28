@@ -13,6 +13,7 @@
 
 #include "blows.hpp"
 #include "bosses.hpp"
+#include "online.hpp"
 #include "toy.hpp"
 #include "track.hpp"
 #include "turncoats.hpp"
@@ -86,6 +87,9 @@ public:
     void freeze(const Pick& pick, bool on);
     // Whether a friend comes along with the hero from now on.
     void follow(const Pick& pick, bool on);
+    // A battledrone on the hero's side that he stands by, and that is not in his squad yet; and it joins that.
+    Pick recruit() const;
+    std::string enlist(const Pick& pick);
     // The hero beside it, facing it. False when there is no room.
     bool go_to(const Pick& pick) const;
 
@@ -149,6 +153,7 @@ private:
     int class_in(int slot) const;
     bool dead(int slot) const;
     const Thing* find(int id) const;
+    const Thing* in_slot(int slot) const;
     Thing* find(int id) { return const_cast<Thing*>(std::as_const(*this).find(id)); }
     bool gone(const Thing& thing) const;
     static bool follows(const Thing& thing);
@@ -169,6 +174,13 @@ private:
     void walk(Thing& thing, const openrac_pose& hero);
     bool come(Thing& thing, const openrac_pose* hero);
     void look_for_foes();
+    bool runs(const Thing& thing) const;
+    static bool against_all(const Stood& one);
+    // For the multiplayer's creatures (online.hpp).
+    annihilation::Online::World among_them();
+    annihilation::Online::Target nearest(int slot, const Vec& from, float reach) const;
+    int send(int slot, int oclass, const Vec& at, float yaw);
+    void run_online();
     std::optional<Vec> beside(const openrac_pose& hero, float room, int id) const;
     bool fetch(Thing& thing, const openrac_pose& hero);
     void go_on_fetching(Thing& thing);
@@ -193,6 +205,7 @@ private:
     annihilation::Blows blows_;
     annihilation::Bosses bosses_;
     annihilation::Turncoats turncoats_;
+    annihilation::Online online_;
     annihilation::Track track_;
     std::vector<Thing> things_;
     std::vector<Made> made_;
@@ -201,7 +214,12 @@ private:
     bool down_ = false;                 // the hero had no health left
     bool paused_ = false;               // the game showed something else until now
     int here_ = 0;                      // ticks of play in this level, as far as it matters
-    std::vector<Vec> foes_;             // where the enemies are
+    struct Foe {
+        int slot;
+        Vec at;
+        bool wild;                      // one of the level's own
+    };
+    std::vector<Foe> foes_;             // where the enemies are
     int waiting_group_ = 0;
     std::map<int, Stopped> stopped_;   // by slot
     std::vector<int> held_;

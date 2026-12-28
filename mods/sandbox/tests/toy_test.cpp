@@ -110,10 +110,29 @@ void files() {
     std::filesystem::remove_all(place, error);
 }
 
+// The multiplayer's creatures: whose side each is on, and that a team is kept with one.
+void teams() {
+    using namespace annihilation;
+    const auto one = [](int oclass, int look = 0) {
+        Toy toy = somebody(oclass, kOnlineLevel);
+        toy.look = look;
+        return toy;
+    };
+    CHECK(usual_ally(one(kSquadDrone)) && usual_ally(one(kTeamRanger, kBlueTeam)));
+    CHECK(!usual_ally(one(kTeamRanger, kRedTeam)) && !usual_ally(one(kTeamRanger, kGreyTeam)) && !usual_ally(one(kRollerBall)) && !usual_ally(one(kShockDroid)));
+    CHECK(is_online(kRollerBallSpawner) && is_online(kShockDroidSpawner) && !is_online(0x16BD));
+    CHECK(upper_of(kTeamRanger) == kTeamRangerTorso);
+    for (const int team : {kBlueTeam, kRedTeam, kGreyTeam}) {
+        const auto same = toy_of(code_of(one(kTeamRanger, team)));
+        CHECK(same && same->oclass == kTeamRanger && same->look == team && same->lives);
+    }
+}
+
 }  // namespace
 
 int main() {
     codes();
+    teams();
     scenes();
     files();
     return result("toy_test");

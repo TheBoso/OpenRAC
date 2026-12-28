@@ -25,6 +25,9 @@ enum class Shared {
     ItemGive,       // (item)
     TextGet,        // (number): the game's own words, in the player's language
     SoundPlay,      // (sound, moby or 0, ?)
+    ClassSound,     // (which of the class's, flags, moby, class)
+    SpherePush,     // (middle, flags, but this moby, radius)
+    Point,          // (moby, point, to): where one of its points is
     Count,
 };
 

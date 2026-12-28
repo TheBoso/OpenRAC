@@ -392,6 +392,38 @@ on an undo, leave them out of a save, and put only the spawner back after a deat
 Time begins when there is room for one, not when one was made: a full spawner whose time has long run out would answer
 each kill at once. Its pad is an object; its words over it can be pointed at, since what it made stands in front of the pad.
 
+### Creatures of the multiplayer
+
+What runs them in the multiplayer cannot be run in the campaign: a creature there is told what to do in messages
+between consoles, walks the map's own paths and looks for players, not for enemies. So only the looks are the
+game's. `annihilation-creator/src/online.cpp` is a small driver with the multiplayer's numbers, read from the
+decomp, and the mobys come with no update function of their own. That works because the game goes on animating
+such a moby, and because nearly all they need is a function that every level has:
+
+| It needs | It comes from |
+|---|---|
+| Moves | `moby_anim_blend`; the key, the sequence and whether it has ended are bytes of the moby |
+| Walls and floors | `coll_line` for ways and ground, `coll_sphere_push` to stay out of walls |
+| Hits | `damage_queue_get`: OpenRAC sorts them by side before that |
+| Shots | The campaign's Rangers' shot, and the bolt of the shock droids of Daxx, brought in with their own code |
+| Sounds | `class_sound_play` with the creature's class |
+| The upper half of a Ranger | A second moby, put on the first one's point 0 each tick, with a direction of its own |
+
+Some things to know. A line to somebody ends on that somebody: a hit within reach of the middle is a clear view.
+A bolt that is drawn as a curve needs some distance, so the droid stops before it fires. And what an explosion
+leaves behind asks for its maker, so a dead one stays for 40 ticks, unseen.
+
+A hit stays on a moby until its update has run. These have none, so one shot counted fifteen times until the driver
+took it off (byte 0xA8). And the rule that the same attacker does nothing for 8 frames after a hit is in
+`moby_hit_damage`, which each creature calls for itself: whoever drives one has to have it too. The multiplayer's
+teams do not hurt each other; here that is a look through the 64 hits each tick.
+
+The Rangers' teams are palettes of one class (byte 0x7E of the moby). OpenRAC read those for the level's own
+classes only, and does it for imported ones now.
+
+What teleports in is faded in by an effect that not every level has: the museum has none, and there it was never
+seen. Look for a function in each level before you count on it, and say what happens where it is missing.
+
 ## 13. Testing without a window
 
 The port can be driven from a script: [docs/port/GAME_MCP.md](../../docs/port/GAME_MCP.md). `--control` reads JSON

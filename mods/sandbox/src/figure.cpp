@@ -63,7 +63,8 @@ struct Turned {
 constexpr int kRatchet = 0;
 constexpr Turned kAtRest[] = {{53, {0.53f, 0, 0, 0.848f}}, {54, {0, 0, 0.26f, 0.966f}}, {73, {-0.53f, 0, 0, 0.848f}}, {74, {0, 0, -0.26f, 0.966f}}};
 
-// Where each joint of the skin has what hangs on it, at the first key of an animation; `root`: where its first one is.
+// Where each joint of the skin has what hangs on it, at the first key of an animation; `root`: where its hips are, the
+// first joint that more than one hangs on.
 std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec& root) {
     std::vector<Joint> joints;
     std::vector<int> parents;
@@ -123,7 +124,15 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec
     };
     for (std::size_t i = 0; i < joints.size(); ++i) place(i);
 
-    if (!placed.empty()) root = {placed[0][12], placed[0][13], placed[0][14]};
+    if (!placed.empty()) {
+        std::size_t hips = 0;
+        for (std::size_t i = 0; i < placed.size(); ++i) {
+            const json::Value* const children = nodes[hips].find("children");
+            if (!children || children->size() != 1 || annihilation::count_of((*children)[0]) >= placed.size()) break;
+            hips = annihilation::count_of((*children)[0]);
+        }
+        root = {placed[hips][12], placed[hips][13], placed[hips][14]};
+    }
     std::vector<Matrix> made;
     const json::Value& skin = annihilation::in(annihilation::in(glb.head, "skins"), std::size_t{0});
     std::size_t count = 0;
@@ -199,7 +208,21 @@ std::optional<Mesh> stand(const std::filesystem::path& file, bool at_rest, Vec& 
     return plain;
 }
 
-// The other half of one that is made in two stands on the first joint of its legs.
+constexpr float kTeamLegs = 2.3f;
+
+// Its pictures in another of its palettes, for those that have one there (the port's extractor names them so).
+void dye(Mesh& mesh, int oclass, int palette) {
+    if (palette <= 0) return;
+    for (Mesh::Part& part : mesh.parts) {
+        const std::string name = part.picture.filename().string(), start = "moby_";
+        if (name.rfind(start, 0) != 0) continue;
+        const auto other = part.picture.parent_path() / (start + "palette_" + std::to_string(oclass) + "_" + std::to_string(palette) + "_" + name.substr(start.size()));
+        std::error_code ignored;
+        if (std::filesystem::is_regular_file(other, ignored)) part.picture = other;
+    }
+}
+
+// The other half of one that is made in two stands on the hips of its legs.
 void join(Mesh& legs, const Mesh& upper, const Vec& at) {
     const auto corners = static_cast<std::uint32_t>(legs.corners.size());
     const std::size_t indices = legs.indices.size();
@@ -217,16 +240,25 @@ void join(Mesh& legs, const Mesh& upper, const Vec& at) {
 
 }  // namespace
 
-std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level) {
+std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette) {
     char name[48];
     std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
     try {
         Vec root;
         auto mesh = stand(levels / name, oclass == kRatchet, root);
+        if (mesh) dye(*mesh, oclass, palette);
         if (const int upper = mesh ? annihilation::upper_of(oclass) : 0) {
             std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, upper);
             Vec its;
-            if (const auto other = stand(levels / name, false, its)) join(*mesh, *other, root);
+            if (auto other = stand(levels / name, false, its)) {
+                // The two halves of the multiplayer's are not made in one measure: their classes' scales make up for it.
+                if (oclass == annihilation::kTeamRanger) {
+                    for (Vec& at : mesh->corners) at = at * kTeamLegs;
+                    root = root * kTeamLegs;
+                }
+                dye(*other, upper, palette);
+                join(*mesh, *other, root);
+            }
         }
         return mesh;
     } catch (const annihilation::Broken&) {
@@ -235,8 +267,8 @@ std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, i
     return std::nullopt;
 }
 
-annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height) {
-    const auto mesh = figure_of(levels, oclass, level);
+annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height, int palette) {
+    const auto mesh = figure_of(levels, oclass, level, palette);
     // The game's mobys look along their own x: from before them, and to their right.
     return mesh ? annihilation::portrait_of(*mesh, width, height, 2.6f) : annihilation::Picture{};
 }

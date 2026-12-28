@@ -359,6 +359,20 @@ enum {
 #define L1_TARGET_CLAIMS 0x0024F9E0u     /* who goes for whom */
 #define L1_PROJECTILE_CURVES 0x00250100u /* the flights of shots */
 #define L1_CLASS_COUNT 0x001E0000u       /* the classes with data */
+/* The eight lights a level's code can have on its world: each one's numbers, which pieces of the world
+ * it reaches (how many of each sort, and where their numbers are), and those numbers. */
+#define LIGHTS 8u
+#define L1_LIGHTS 0x001F1B40u
+#define LIGHT_SIZE 0x20u
+#define L1_LIGHT_REACHES 0x001F1C40u
+#define LIGHT_REACH_SIZE 0x30u
+#define LIGHT_REACH_NUMBERS 0x0Cu
+#define L1_LIGHT_NUMBERS 0x001F1DC0u
+#define LIGHT_NUMBERS_SIZE 0x400u
+/* And where the three sorts of pieces are: the shrubs, the terrain's and the ties. */
+#define L1_SHRUB_BOUNDS 0x001E0DC8u
+#define L1_TERRAIN 0x001E0E90u
+#define L1_TIE_BOUNDS 0x001E0ED4u
 #define L1_MODELLESS_COUNT 0x001E0004u   /* the classes with none */
 #define L1_CLASS_DATA 0x001FD180u        /* by slot: the class's data */
 #define L1_CLASS_UPDATES 0x001FD540u     /* its update */
@@ -421,6 +435,7 @@ enum {
 #define L1_GROUPS 0x0021DE20u
 #define L1_GROUP_LISTS 0x0021E260u
 #define L1_TARGETS 0x0021E860u
+#define TARGETS_SIZE 0x200u
 #define L1_GROUP_COUNT 0x001E0058u
 #define L1_CUBOIDS 0x001E0100u
 #define L1_CUBOID_COUNT 0x001E0104u
@@ -1581,6 +1596,19 @@ static void leave_particles(void) {
     }
 }
 
+/* The lights are the engine's, and each program has them in a place of its own: what they reach is
+ * named there again after a swap. */
+static void relink_lights(void) {
+    for (uint32_t k = 0; k < LIGHTS; ++k) {
+        const gaddr numbers =
+            OPENRAC_LDATA(1, L1_LIGHT_REACHES) + k * LIGHT_REACH_SIZE + LIGHT_REACH_NUMBERS;
+
+        if (GREF(uint32_t, numbers) != 0) {
+            GREF(uint32_t, numbers) = OPENRAC_LDATA(1, L1_LIGHT_NUMBERS) + k * LIGHT_NUMBERS_SIZE;
+        }
+    }
+}
+
 /* In the program running: each moby that blends from a kept pose names it at this program's address
  * (the poses are carried over, and each program has them at its own). */
 static void relink_poses(void) {
@@ -2086,6 +2114,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     set_sounds(level);
     enter_interfaces(level);
     relink_poses();
+    relink_lights();
     uint32_t draws[DRAW_LISTS];
 
     read_draw_counts(draws);
@@ -2102,6 +2131,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     s_running = -1;
     openrac_game_restore_overlay(loaded);
     relink_poses();
+    relink_lights();
     relink_arcs();
     return 1;
 }
@@ -3415,7 +3445,7 @@ static void carry_tables(void) {
      * (a moby it makes, of a class imported there and then), the hits waiting for a moby, the
      * layers of a moby's animation and the poses kept for its blends, the mobys that can be aimed
      * at, those that are dying, the grid an attack finds the hero by and a shot of the hero's the
-     * moby, what its effects are drawn from, and which particles are in use. */
+     * moby, what its effects are drawn from, which particles are in use, and its lights. */
     static const struct {
         gaddr address;
         uint32_t size;
@@ -3434,7 +3464,7 @@ static void carry_tables(void) {
         {L1_DAMAGE_QUEUE, 64u * 0x40u},
         {L1_ANIMATION_LAYERS, 0x400u + POSES * (POSE_SIZE + 16u)},
         {L1_POSE_OWNERS, POSES * 8u},
-        {L1_TARGETS, 0x200u},
+        {L1_TARGETS, TARGETS_SIZE},
         {L1_DEATHS, DEATHS * DEATH_SIZE},
         {L1_MOBY_GRID, MOBY_GRID_SIZE},
         {L1_TEXTURE_UPLOADS, 0x400u},
@@ -3442,6 +3472,12 @@ static void carry_tables(void) {
         {L1_BLOB_SHADOWS, 0x400u},
         {L1_PARTICLE_SPRITES, PARTICLE_TYPES * 4u},
         {L1_PARTICLES_USED, PARTICLES_USED_SIZE},
+        {L1_LIGHTS, LIGHTS * LIGHT_SIZE},
+        {L1_LIGHT_REACHES, LIGHTS * LIGHT_REACH_SIZE},
+        {L1_LIGHT_NUMBERS, LIGHTS * LIGHT_NUMBERS_SIZE},
+        {L1_SHRUB_BOUNDS, 4u},
+        {L1_TERRAIN, 4u},
+        {L1_TIE_BOUNDS, 4u},
         {L1_TARGET_CLAIMS, 0x200u},
         {L1_PROJECTILE_CURVES, 0x1000u},
     };

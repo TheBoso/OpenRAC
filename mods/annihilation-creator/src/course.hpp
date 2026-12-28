@@ -23,6 +23,8 @@ inline constexpr int kOrderMax = 60;         // letters of what the player is to
 inline constexpr int kNoticesMax = 100;      // units
 inline constexpr int kRoamsMax = 60;
 inline constexpr int kStopsMax = 5;          // where a dropship lets some down, after its own place
+inline constexpr int kMarksMax = 40;         // of one that comes again, or of a dropship's crew
+inline constexpr int kMarkMost = 4095;
 inline constexpr float kSceneryLeast = 0.1f, kSceneryMost = 5.0f;  // times its own size
 inline constexpr float kMotionMax = 60.0f;   // units, and seconds
 // How far a course goes from where it starts: the canyon's walls, its lava and its roof.
@@ -111,10 +113,15 @@ struct Placed {
     int objective = 0;    // it is not there before this one of the course's, from 1 on; 0 for one that is there from the start
     int times = 1;        // how often it comes, each time once the one before is gone; 0 for as long as its objective lasts
     std::vector<Spot> stops;  // of a dropship: where else it lets its crew down, one after another; the first is its spot
+    // Of one from a mission of the game's: the marks it comes at there, one each time it comes, or of a dropship one
+    // for each of its crew; and of a saucer those of whom it lets down on its way. They say how it goes about
+    // (marks.hpp), unless it is to do so freely.
+    std::vector<int> marks, drops;
+    bool freely = false;
 
     bool operator==(const Placed& o) const {
         return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams && teleports == o.teleports && objective == o.objective &&
-               times == o.times && stops == o.stops;
+               times == o.times && stops == o.stops && marks == o.marks && drops == o.drops && freely == o.freely;
     }
     // Whether it is there from the start: a dropship flies in.
     bool waits() const { return !teleports && objective == 0 && !brings_crew(group.oclass); }

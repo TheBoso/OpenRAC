@@ -7,6 +7,7 @@
 
 #include "check.hpp"
 #include "disc.hpp"
+#include "marks.hpp"
 #include "residents.hpp"
 
 using namespace annihilation;
@@ -199,6 +200,43 @@ void a_dropship() {
     CHECK(problem(challenge).empty() && parse_challenge(format_challenge(challenge)).course->placed == challenge.course->placed);
 }
 
+// Each knows the marks that it comes at, one after another, and what they say.
+void their_marks() {
+    Made level;
+    const int one = level.moby(0x19E6, {120, 100, 5}, {{0x00, 0}, {0x04, 0}, {0x10, 21}, {0x18, 22}, {0x80, 0x101}}), two = level.moby(0x19E6, {130, 100, 5}), three = level.moby(0x19E6, {140, 100, 5});
+    const auto spawner = [&level](int oclass, std::vector<int> at, int at_once, int more, std::vector<std::pair<int, std::int32_t>> own = {}) {
+        own.insert(own.begin(), {{0x00, oclass}, {0x04, level.group(std::move(at))}, {0x10, at_once}, {0x18, at_once}, {0x30, more}, {0x3C, 0}, {0x40, 0}, {0x44, 0}});
+        return level.moby(0x19E5, {}, own);
+    };
+    const int walkers = spawner(0x16E5, {one, two, three}, 2, 3);
+    // A saucer that lets two down, of three, and a dropship with two stops.
+    const int a = level.moby(0x19E6, {150, 100, 9}), b = level.moby(0x19E6, {150, 100, 9}), c = level.moby(0x19E6, {150, 100, 9});
+    const int saucer = level.moby(0x19E6, {150, 100, 19}, {{0x30, 0}, {0x4C, 2}});
+    const int saucers = spawner(0x18AD, {saucer}, 1, 0, {{0xD0, level.group({a, b, c})}});
+    const int pilot = level.moby(0x194C, {300, 300, 60}, {{0xC80, level.cuboid({120, 100, 25})}, {0xC84, level.cuboid({130, 100, 25})}});
+    const int brought = spawner(0x18A2, {}, 4, 0, {{0x6C, pilot}, {0xD0, level.group({a, b})}, {0xE4, c}});
+    level.moby(0x19E2, {}, {{0x18, level.moby(0x19E3, {}, {{0x0C, level.group({walkers, saucers, brought})}, {0x40, 1}})}});
+    const Bytes data = level.all();
+    const std::vector<Mission> list = missions_in(data, 4, {100, 100, 5});
+    CHECK(list.size() == 1 && list[0].course.placed.size() == 4);
+    if (list.empty() || list[0].course.placed.size() != 4) return;
+    const std::vector<Placed>& placed = list[0].course.placed;
+    using Numbers = std::vector<int>;
+    CHECK(placed[0].marks == (Numbers{one, three}) && placed[1].marks == Numbers{two});
+    CHECK(placed[2].marks == Numbers{saucer} && placed[2].drops == (Numbers{a, b}) && placed[0].drops.empty());
+    CHECK(placed[3].group.oclass == 0x1A90 && placed[3].stops.size() == 1 && placed[3].marks == (Numbers{a, b, c, c}));
+
+    const Marked says = read_mark(data, one, 0x16E5);
+    const auto told = [&says](std::uint32_t at) {
+        for (const Order& each : says.orders)
+            if (each.at == at) return each.value;
+        return -99;
+    };
+    CHECK(says.at.x == 120 && told(0x30C) == 21 && told(0x31C) == 22 && told(0x2E0) == 0 && told(0x2E4) == -99 && told(0x25D) == 0x101 && told(0x310) == -1);
+    CHECK(read_mark(data, pilot, 0x16E5).orders.empty() && read_mark(data, one, 0x0001).orders.empty() && read_mark(data, 9999, 0x16E5).orders.empty() && read_mark({}, one, 0x16E5).orders.empty());
+    CHECK(!says.rises && !read_mark(data, saucer, 0x18AD).rises);
+}
+
 // One that waits under the ground is where it comes up to, and one that hangs in the air stays there.
 void saucers() {
     Made level;
@@ -295,6 +333,7 @@ void packed_data() {
 int main() {
     a_mission();
     a_dropship();
+    their_marks();
     saucers();
     its_cover();
     broken_data();

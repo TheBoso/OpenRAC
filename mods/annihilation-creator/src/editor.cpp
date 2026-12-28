@@ -245,6 +245,9 @@ void Editor::pick(int oclass, int level, int look) {
         changed.leaves = on_thing_ && !in_crew_ && brings_crew(oclass);
         if (on_thing_ && !in_crew_) {
             thing_.placed.stops.clear();
+            thing_.placed.marks.clear();
+            thing_.placed.drops.clear();
+            thing_.placed.freely = false;
             if (brings_crew(oclass)) {
                 thing_.placed.notices = std::max(thing_.placed.notices, kShipNotices);
                 thing_.placed.roams = std::max(thing_.placed.roams, kShipRoams);

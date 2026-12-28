@@ -2,26 +2,21 @@
 
 #include <algorithm>
 #include <cmath>
-#include <cstring>
 #include <optional>
 
 #include "catalogue.hpp"
 #include "disc.hpp"
+#include "leveldata.hpp"
+#include "marks.hpp"
 #include "model.hpp"
 #include "residents.hpp"
 
 namespace annihilation {
 namespace {
 
-// Where a level's data has what (its gameplay file; the extractor's games.py and Wrench name the same).
-constexpr std::size_t kTexts = 0x10, kMobys = 0x4C, kGroups = 0x50, kVarsTable = 0x5C, kVars = 0x60, kCuboids = 0x68, kAreas = 0x98;
-constexpr std::size_t kMobySize = 0x88, kMobyClass = 0x28, kMobyAt = 0x40, kMobyTurn = 0x54, kMobyVars = 0x68;
-constexpr std::size_t kHead = 0x10, kCuboidSize = 0x80, kAreaSize = 0x30;
-
 constexpr int kTransport = 0x19E1, kTerminal = 0x19E2, kRound = 0x19E3, kSpawner = 0x19E5;
 constexpr int kSquadRanger = 0x1B78, kRanger = 0x1A92, kShip = 0x107E;
 constexpr int kPilot = 0x194C, kDropship = 0x1A90, kDropshipLevel = 4;  // the pilot is what a level has of a dropship
-constexpr int kNone = -1;
 constexpr std::size_t kObjectsMost = 60, kCratesMost = 110;
 // What a mission sets down with a spawner as if it was somebody: the walls that Rangers and Tyhrranoids fight
 // behind, a rocket, pipes, a bridge, something to ride. What the hero sits in at the start is not in the way.
@@ -47,10 +42,8 @@ constexpr std::size_t kNext = 0x00, kComes = 0x0C, kLasts = 0x34, kReaches = 0x3
 constexpr std::size_t kSpawns = 0x00, kPlaces = 0x04, kPlace = 0x08, kFirst = 0x10, kAtOnce = 0x18, kNextAfter = 0x20, kMore = 0x30, kToFall = 0x3C, kKeptAlive = 0x40, kMarked = 0x44,
                       kBroughtBy = 0x6C, kBroughtTo = 0xD0, kBroughtToOne = 0xE0;
 constexpr int kBrings = 4;
-// Of the mark that a saucer comes at (tyhrranoid_saucer_copy_settings): whether it waits there unseen and rises, and how far.
-constexpr int kSaucer = 0x18AD;
-constexpr std::size_t kRises = 0x30;
-constexpr float kRisesBy = 10.0f;
+// Of the mark that a saucer comes at: how many it lets down on its way.
+constexpr std::size_t kDrops = 0x4C;
 // Of a dropship's pilot (rider_carrier_next_waypoint): the blocks it flies to, one after another.
 constexpr std::size_t kStopsAt = 0xC80;
 // Of a block: its middle, and its turn round the vertical.
@@ -69,100 +62,6 @@ constexpr float kLookStep = 4.0f, kLookMost = 60.0f;  // round a start with no g
 constexpr int kLookWays = 16;
 constexpr int kMissionRoams = 60, kRangerRoams = 40;
 
-class Data {
-public:
-    explicit Data(const std::vector<std::uint8_t>& bytes) : bytes_(bytes) {}
-
-    std::int32_t number(std::size_t at) const {
-        if (at + 4 > bytes_.size()) throw Broken{};
-        std::int32_t value;
-        std::memcpy(&value, &bytes_[at], 4);
-        return value;
-    }
-    std::size_t place(std::size_t at) const {
-        const std::int32_t value = number(at);
-        if (value < 0) throw Broken{};
-        return static_cast<std::size_t>(value);
-    }
-    float real(std::size_t at) const {
-        const std::int32_t value = number(at);
-        float made;
-        std::memcpy(&made, &value, 4);
-        if (!std::isfinite(made)) throw Broken{};
-        return made;
-    }
-    Vec vec(std::size_t at) const { return {real(at), real(at + 4), real(at + 8)}; }
-
-    int mobys() const { return number(place(kMobys)); }
-    std::size_t moby(int index) const {
-        if (index < 0 || index >= mobys()) throw Broken{};
-        return place(kMobys) + kHead + static_cast<std::size_t>(index) * kMobySize;
-    }
-    int oclass(int index) const { return number(moby(index) + kMobyClass); }
-    // One of a moby's own variables; kNone past their end.
-    std::int32_t var(int index, std::size_t at) const {
-        const std::int32_t which = number(moby(index) + kMobyVars);
-        if (which < 0) return kNone;
-        const std::size_t row = place(kVarsTable) + static_cast<std::size_t>(which) * 8;
-        return at + 4 <= place(row + 4) ? number(place(kVars) + place(row) + at) : kNone;
-    }
-    float share(int index, std::size_t at) const {
-        const std::int32_t value = var(index, at);
-        float made;
-        std::memcpy(&made, &value, 4);
-        return made;
-    }
-    // The mobys of a group: the last has the highest bit of its number.
-    std::vector<int> group(int index) const {
-        const std::size_t table = place(kGroups), count = place(table);
-        if (index < 0 || static_cast<std::size_t>(index) >= count) return {};
-        const std::int32_t from = number(table + kHead + static_cast<std::size_t>(index) * 4);
-        std::vector<int> list;
-        if (from < 0) return list;
-        for (std::size_t at = table + kHead + (count * 4 + 15) / 16 * 16 + static_cast<std::size_t>(from);; at += 2) {
-            if (at + 2 > bytes_.size()) throw Broken{};
-            const int each = bytes_[at] | bytes_[at + 1] << 8;
-            list.push_back(each & 0x7FFF);
-            if (each & 0x8000) return list;
-        }
-    }
-    // The middle of an area, and how far it goes to its sides: of the ball that all of it is in, or of the
-    // first of its blocks. The others are there for whoever goes round that.
-    std::pair<Vec, float> area(int index) const {
-        const std::size_t table = place(kAreas) + 4;
-        if (index < 0 || index >= number(table)) throw Broken{};
-        const std::size_t at = table + 0x20 + static_cast<std::size_t>(index) * kAreaSize;
-        if (number(at + 0x10) >> 16 <= 0) return {vec(at), real(at + 12)};
-        const std::size_t block = cuboid(number(table + place(table + 8) + place(at + 0x20)));
-        const Vec one = vec(block), other = vec(block + 0x10);
-        return {vec(block + 0x30), std::max(std::hypot(one.x, one.y), std::hypot(other.x, other.y))};
-    }
-    std::size_t cuboid(int index) const {
-        const std::size_t table = place(kCuboids);
-        if (index < 0 || index >= number(table)) throw Broken{};
-        return table + kHead + static_cast<std::size_t>(index) * kCuboidSize;
-    }
-    // A text of the level's by its number: without its buttons and colours, and with no two spaces together.
-    std::string text(int number_of) const {
-        const std::size_t table = place(kTexts), count = place(table);
-        for (std::size_t i = 0; number_of > 0 && i < count; ++i) {
-            const std::size_t row = table + 8 + i * 16;
-            if (number(row + 4) != number_of) continue;
-            std::string made;
-            for (std::size_t at = table + 8 + place(row); at < bytes_.size() && bytes_[at] != 0; ++at) {
-                const char c = static_cast<char>(bytes_[at] < 32 || bytes_[at] > 126 ? ' ' : bytes_[at]);
-                if (c != ' ' || (!made.empty() && made.back() != ' ')) made += c;
-            }
-            while (!made.empty() && made.back() == ' ') made.pop_back();
-            return made;
-        }
-        return "";
-    }
-
-private:
-    const std::vector<std::uint8_t>& bytes_;
-};
-
 // No longer than `most`, and whole words.
 std::string cut(std::string text, std::size_t most) {
     if (text.size() <= most) return text;
@@ -175,6 +74,9 @@ std::string cut(std::string text, std::size_t most) {
 struct Squad {
     Placed one;
     std::vector<std::pair<Vec, float>> places;  // and the way each faces, in degrees; of a dropship where it stops
+    std::vector<int> marks;                     // which each of the places is,
+    std::vector<std::vector<int>> drops;        // of a saucer's, those of whom it lets down,
+    std::vector<std::vector<int>> brought;      // and of a dropship's stops, those of whom it lets out there
     int total = 0;                              // 0: without end
     int at_once = 1;
     int first = 0, delay = 0;                   // how many are there at once, and the seconds until the others are
@@ -293,10 +195,9 @@ private:
         std::vector<int> places = data_.group(data_.var(spawner, kPlaces));
         if (const int each = data_.var(spawner, kPlace); each >= 0) places.push_back(each);
         for (const int each : places) {
-            const std::size_t at = data_.moby(each);
-            const Vec where = data_.vec(at + kMobyAt);
+            const Vec where = data_.at(each);
             if (!wall && start_ && length(where - *start_) < (oclass == kShip ? kAboard : kSeated)) continue;
-            piece.spot = spot(where, turn_of(data_.real(at + kMobyTurn)) - piece_info(piece.kind).turn);
+            piece.spot = spot(where, turn_of(data_.turn(each)) - piece_info(piece.kind).turn);
             const bool there = std::any_of(course.pieces.begin(), course.pieces.end(), [&](const Piece& other) {
                 const float (&a)[3] = other.spot.at, (&b)[3] = piece.spot.at;
                 return piece_class(other) == oclass && (!wall || other.spot.turn == piece.spot.turn) && std::hypot(a[0] - b[0], a[1] - b[1]) < kTwice && std::fabs(a[2] - b[2]) < kTwice;
@@ -312,25 +213,37 @@ private:
         const Who who = who_is(oclass == kPilot ? kDropship : oclass);
         const bool ranger = oclass == kSquadRanger;
         if (oclass == kShip && start_)
-            for (const int each : data_.group(data_.var(spawner, kPlaces))) flown_ = flown_ || length(data_.vec(data_.moby(each) + kMobyAt) - *start_) < kAboard;
+            for (const int each : data_.group(data_.var(spawner, kPlaces))) flown_ = flown_ || length(data_.at(each) - *start_) < kAboard;
         if (!ranger && (!who.enemy || who.enemy->boss)) return;
         Squad squad;
         const auto from = [&](int moby) {
-            const std::size_t at = data_.moby(moby);
-            Vec place = data_.vec(at + kMobyAt);
-            if (oclass == kSaucer && data_.var(moby, kRises) > 0) place.z += kRisesBy;
-            squad.places.push_back({place, turn_of(data_.real(at + kMobyTurn))});
+            Vec place = data_.at(moby);
+            // One that waits under the ground is where it comes up to.
+            if (oclass == kSaucer && data_.var(moby, kWaitsUnder) > 0) place.z += kRisesBy;
+            squad.places.push_back({place, turn_of(data_.turn(moby))});
+            squad.marks.push_back(moby);
         };
         for (const int each : data_.group(data_.var(spawner, kPlaces))) from(each);
         if (const int each = data_.var(spawner, kPlace); each >= 0) from(each);
+        // Whom it lets down are no more than those: the places are theirs.
+        std::vector<int> brought[kBrings], all;
         for (std::size_t i = 0; i < kBrings; ++i) {
-            for (const int each : data_.group(data_.var(spawner, kBroughtTo + i * 4))) from(each);
-            if (const int each = data_.var(spawner, kBroughtToOne + i * 4); each >= 0) from(each);
+            brought[i] = data_.group(data_.var(spawner, kBroughtTo + i * 4));
+            if (const int each = data_.var(spawner, kBroughtToOne + i * 4); each >= 0) brought[i].push_back(each);
+            all.insert(all.end(), brought[i].begin(), brought[i].end());
         }
+        if (oclass != kSaucer || squad.places.empty())
+            for (const int each : all) from(each);
+        else
+            let_down(squad, all);
         if (flown) {
             squad.places.clear();
+            squad.marks.clear();
             for (std::size_t i = 0; i < kBrings; ++i)
-                if (const int block = data_.var(brings, kStopsAt + i * 4); block >= 0) squad.places.push_back({data_.vec(data_.cuboid(block) + kMiddle), turn_of(data_.real(data_.cuboid(block) + kTurnedBy))});
+                if (const int block = data_.var(brings, kStopsAt + i * 4); block >= 0) {
+                    squad.places.push_back({data_.vec(data_.cuboid(block) + kMiddle), turn_of(data_.real(data_.cuboid(block) + kTurnedBy))});
+                    squad.brought.push_back(brought[i]);
+                }
         }
         if (squad.places.empty()) return;
         const int first = std::max(0, data_.var(spawner, kFirst)), more = data_.var(spawner, kMore), fall = data_.var(spawner, kToFall);
@@ -352,6 +265,15 @@ private:
         one.roams = ranger ? kRangerRoams : kMissionRoams;
         if (flown || oclass == kPilot) board(squad, oclass == kPilot);
         squads_.push_back(std::move(squad));
+    }
+
+    // The marks of those each of the saucers lets down: one after another of the ones there are for that.
+    void let_down(Squad& squad, const std::vector<int>& all) const {
+        std::size_t next = 0;
+        for (const int saucer : squad.marks) {
+            squad.drops.emplace_back();
+            for (int i = std::min(data_.var(saucer, kDrops), kDropsMost); i > 0 && !all.empty(); --i) squad.drops.back().push_back(all[next++ % all.size()]);
+        }
     }
 
     // They come with a dropship, which leaves once they are out; `alone`: or it is what comes, and stays to fight.
@@ -402,6 +324,7 @@ private:
                 one.spot = spot(squad.places[0].first, squad.places[0].second);
                 for (std::size_t i = 1; i < squad.places.size(); ++i) one.stops.push_back(spot(squad.places[i].first, squad.places[i].second));
                 one.group.delay = squad.first > 0 ? 0 : squad.delay;
+                crew_marks(squad, one);
                 made.course.placed.push_back(one);
                 continue;
             }
@@ -413,9 +336,26 @@ private:
                 one.spot = spot({at.x + std::cos(way) * far, at.y + std::sin(way) * far, at.z}, turn);
                 one.group.delay = i < squad.first ? 0 : squad.delay;
                 one.times = squad.total == 0 ? 0 : std::min(kTimesMax, squad.total / count + (i < squad.total % count));
+                // Another of the places each time it comes.
+                for (int k = i; one.group.level == planet_ && has_marks(one.group.oclass) && static_cast<int>(one.marks.size()) < kMarksMax; k += count) {
+                    if (k >= places && k != i) break;
+                    one.marks.push_back(squad.marks[static_cast<std::size_t>(k % places)]);
+                    if (one.marks.size() == 1 && !squad.drops.empty()) one.drops = squad.drops[static_cast<std::size_t>(k % places)];
+                }
                 made.course.placed.push_back(one);
             }
         }
+    }
+
+    // Of each of its crew, in the order that they get out: as many at each of its stops (Arena::unload).
+    void crew_marks(const Squad& squad, Placed& ship) const {
+        if (ship.group.crew.empty() || ship.group.crew[0].level != planet_ || !has_marks(ship.group.crew[0].oclass)) return;
+        const std::size_t all = static_cast<std::size_t>(ship.group.crew[0].count), stops = squad.brought.size();
+        for (std::size_t stop = 0; stop < stops; ++stop)
+            for (std::size_t i = 0; i < all * (stop + 1) / stops - all * stop / stops; ++i) {
+                if (squad.brought[stop].empty()) return ship.marks.clear();
+                ship.marks.push_back(squad.brought[stop][i % squad.brought[stop].size()]);
+            }
     }
 
     const Data& data_;

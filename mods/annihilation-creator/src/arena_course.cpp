@@ -58,6 +58,8 @@ constexpr float kFootingDown = 30.0f;            // how far under the hero a flo
 constexpr float kStandsFrom = 110.0f, kFurther = 12.0f;
 constexpr float kRuns = 95.0f;                    // the game runs nobody who is much further from the camera
 constexpr int kStandATick = 3;
+constexpr int kBoards = 3;                       // ticks until one aboard a saucer has set itself up
+constexpr std::uint16_t kAsleep = 0x0002;        // in a moby's mode: its update does not run
 constexpr int kApart = 6, kAgain = 2 * 60;       // ticks between two who teleport in, and until one comes again
 constexpr float kReachMost = 36.0f;              // of anyone's own arena
 constexpr int kHelpTicks = 6 * 60;
@@ -75,7 +77,14 @@ void Arena::want_course(const std::function<void(const Group&)>& want) const {
     for (const Piece& piece : challenge_.course->pieces) bring(piece);
     bring(mark_of({}, true));
     if (!challenge_.course->checkpoints.empty()) bring(mark_of({}, false));
-    for (const Placed& each : challenge_.course->placed) want(each.group);
+    for (const Placed& each : challenge_.course->placed) {
+        want(each.group);
+        if (each.drops.empty()) continue;
+        Group one;
+        one.oclass = kDropped;
+        one.level = each.group.level;
+        want(one);
+    }
 }
 
 // What one that is placed takes for its arena.
@@ -251,7 +260,8 @@ void Arena::call_in(const openrac_pose& hero) {
         Coming& each = coming_[i];
         if (each.stands || !wanted(each)) continue;
         const float away = away_from_hero(each);
-        if (away > static_cast<float>(each.placed.notices)) continue;
+        // The game's missions wait for nobody.
+        if (away > static_cast<float>(each.placed.notices) && !mark_for(each.placed, 0)) continue;
         if (each.waited++ < each.placed.group.delay * 60 || away >= least) continue;
         least = away;
         next = static_cast<int>(i);
@@ -268,8 +278,14 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     Track::place(each.placed.spot, at);
     // Not where the hero is.
     if (float floor[3]; !each.stands && std::hypot(at[0] - hero.position[0], at[1] - hero.position[1]) < kInTheWay && std::fabs(at[2] - hero.position[2]) < kOver && beside(hero, index, floor)) std::copy(floor, floor + 3, at);
-    // Some of the game's missions have them wait under the ground, and rise.
-    if (const float over = hovers(each.placed.group.oclass); over > 0) at[2] = std::max(at[2], run_.footing.value_or(at[2]) + over);
+    const Marked* mark = mark_for(each.placed, each.came);
+    if (mark) {
+        // As far from its first mark as it was put.
+        const Vec on = mark->at - mark_for(each.placed, 0)->at;
+        at[0] += on.x, at[1] += on.y, at[2] += on.z - (mark->rises ? kRisesBy : 0.0f);
+    } else if (const float over = hovers(each.placed.group.oclass); over > 0) {
+        at[2] = std::max(at[2], run_.footing.value_or(at[2]) + over);
+    }
     if (make(each.placed.group, at, each.placed.ally, &each.placed) < 0) {
         each.pause = kTryAgain;
         if (++each.failed >= kTriesMost) each.left = 0;
@@ -281,7 +297,13 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     fighter.came = index;
     each.here = true;
     each.waited = 0;
+    ++each.came;
     if (each.left > 0) --each.left;
+    if (mark && follow(fighter, *mark)) {
+        fighter.appears = !mark->rises;
+        fighter.wake_in = kComesIn;
+        return take_aboard(fighter.slot, each.placed);
+    }
     if (each.stands) {
         fighter.notices = each.placed.notices;
         return hold(fighter);
@@ -293,6 +315,76 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     fighter.appears = true;
     fighter.wake_in = kComesIn;
     bosses_.start(fighter.slot);
+}
+
+// What one of the game's missions says of it, the `nth` time that it comes. Null for one that is to see to it itself,
+// and where the mission's planet is not there or this OpenRAC cannot do it.
+const Marked* Arena::mark_for(const Placed& placed, int nth) const {
+    const int planet = world_.planet();
+    if (!marks_ || planet == 0 || planet != challenge_.course->planet || !by_marks(placed, planet) || !has_marks(placed.group.oclass) || !mod_.has_moby_home()) return nullptr;
+    const Marked& mark = marks_->of(planet, placed.marks[static_cast<std::size_t>(nth) % placed.marks.size()], placed.group.oclass);
+    return mark.orders.empty() ? nullptr : &mark;
+}
+
+// One just made is told what its mark says, and has its level's own places for it.
+bool Arena::follow(Fighter& fighter, const Marked& mark) const {
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(fighter.slot), vars = memory.read<gaddr>(at + kVars);
+    constexpr float there[3] = {0, 0, 0};  // the planet is where it is at home
+    if (vars == 0 || !mod_.moby_home(fighter.slot, there)) return false;
+    for (const Order& each : mark.orders) {
+        if (each.size == 1) memory.write<std::int8_t>(vars + each.at, static_cast<std::int8_t>(each.value));
+        else if (each.size == 2) memory.write<std::int16_t>(vars + each.at, static_cast<std::int16_t>(each.value));
+        else memory.write<std::int32_t>(vars + each.at, each.value);
+    }
+    memory.write<std::uint8_t>(at + kUpdateFrom, 255);
+    fighter.marked = true;
+    fighter.roams = -1;
+    return true;
+}
+
+// Whom a saucer lets down as it flies over the hero comes with it, out of sight (tyhrranoid_saucer_load_passengers).
+void Arena::take_aboard(int saucer, const Placed& placed) {
+    const auto& memory = mod_.memory();
+    Group one;
+    one.oclass = kDropped;
+    one.level = placed.group.level;
+    one.required = false;
+    float at[3];
+    for (gaddr i = 0; i < 3; ++i) at[i] = memory.read<float>(moby(saucer) + kPosition + i * 4);
+    gaddr seat = memory.read<gaddr>(moby(saucer) + kVars) + kDropsAt;
+    for (const int each : placed.drops) {
+        const Marked& mark = marks_->of(one.level, each, kDropped);
+        if (mark.orders.empty() || fighters_.size() >= static_cast<std::size_t>(kPlacedAtOnce) || make(one, at, false, &placed) < 0) return;
+        Fighter& fighter = fighters_.back();
+        follow(fighter, mark);
+        const Order waits = waits_aboard();
+        memory.write<std::int16_t>(memory.read<gaddr>(moby(fighter.slot) + kVars) + waits.at, static_cast<std::int16_t>(waits.value));
+        fighter.aboard = saucer;
+        fighter.since = run_.ticks;
+        memory.write<std::int32_t>(seat, fighter.slot);
+        seat += 4;
+    }
+}
+
+// Those a saucer has let down fight on by themselves; with it go those it has not.
+void Arena::leave_aboard() {
+    const auto& memory = mod_.memory();
+    for (std::size_t i = 0; i < fighters_.size();) {
+        Fighter& each = fighters_[i];
+        const int saucer = each.aboard;
+        const gaddr mode = moby(each.slot) + kMode;
+        const std::uint16_t now = memory.read<std::uint16_t>(mode);
+        // It sleeps from then on, and the saucer wakes it as it lets it down.
+        if (saucer >= 0 && run_.ticks == each.since + kBoards) memory.write<std::uint16_t>(mode, now | kAsleep);
+        else if (saucer >= 0 && run_.ticks > each.since + kBoards && !(now & kAsleep)) each.aboard = -1;
+        if (each.aboard < 0 || std::any_of(fighters_.begin(), fighters_.end(), [saucer](const Fighter& f) { return f.slot == saucer && f.oclass == kSaucer; })) {
+            ++i;
+            continue;
+        }
+        mod_.moby_kill(each.slot);
+        fighters_.erase(fighters_.begin() + static_cast<std::ptrdiff_t>(i));
+    }
 }
 
 // The furthest of those who stand on the course goes, for one that is nearer: it is there again when the hero comes back.
@@ -381,6 +473,7 @@ void Arena::run_course() {
     carry_crews();
     carry_parts();
     wake_fighters();
+    leave_aboard();
     keep_to_places();
 
     const int doing = memory.read<std::int32_t>(kHeroState);
@@ -475,7 +568,7 @@ void Arena::wake_placed(const openrac_pose& hero) {
 void Arena::keep_to_places() {
     const auto& memory = mod_.memory();
     for (Fighter& fighter : fighters_) {
-        if (fighter.roams < 0 || fighter.notices >= 0 || Bosses::roams(fighter.oclass)) continue;
+        if (fighter.marked || fighter.roams < 0 || fighter.notices >= 0 || Bosses::roams(fighter.oclass)) continue;
         const gaddr at = moby(fighter.slot);
         const float x = memory.read<float>(at + kPosition) - fighter.ground.centre[0], y = memory.read<float>(at + kPosition + 4) - fighter.ground.centre[1];
         const float away = std::hypot(x, y), most = static_cast<float>(fighter.roams);

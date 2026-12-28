@@ -482,7 +482,9 @@ void find_missions() {
     if (!state.scenery->any() || !state.mod->has_game_data() || state.mod->game_data_dir("rac3", folder) <= 0) return;
     const auto disc = std::filesystem::u8path(folder) / "iso_data" / "rac3" / "disc.iso";
     std::error_code missing;
-    if (std::filesystem::exists(disc, missing)) state.missions = std::make_unique<annihilation::Missions>(disc);
+    if (!std::filesystem::exists(disc, missing)) return;
+    state.missions = std::make_unique<annihilation::Missions>(disc);
+    state.arena->set_disc(disc);
 }
 
 std::uint32_t button_named(const std::string& name) {
@@ -504,8 +506,8 @@ void load(openrac::Mod& mod) {
     state.prompt = mod.setting<bool>("prompt");
     state.library = std::make_unique<annihilation::Library>(std::filesystem::u8path(mod.data_dir()) / "challenges");
     state.scenery = std::make_unique<annihilation::Scenery>(std::filesystem::u8path(mod.levels_folder()), std::filesystem::u8path(mod.data_dir()));
-    find_missions();
     state.arena = std::make_unique<annihilation::Arena>(mod, *state.scenery);
+    find_missions();
     state.editor = std::make_unique<annihilation::Editor>(
         *state.library,
         annihilation::EditorHost{

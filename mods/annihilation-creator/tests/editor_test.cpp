@@ -601,6 +601,12 @@ void the_missions() {
     some[0].name = "The Bridge";
     some[0].flown = true;
     some[0].course.objectives.resize(2);
+    some[0].course.planet = 4;
+    some[0].course.placed.resize(1);
+    some[0].course.placed[0].group.oclass = 0x16E5;
+    some[0].course.placed[0].group.level = 4;
+    some[0].course.placed[0].marks = {3};
+    some[0].course.placed[0].spot.at[1] = 20;
     const std::vector<Mission> none;
     EditorHost host;
     host.missions = [&](int planet) -> const std::vector<Mission>& { return planet == Missions::planets()[1] ? some : none; };
@@ -622,6 +628,21 @@ void the_missions() {
     CHECK(editor.view().note.find("ship") != std::string::npos);
     editor.press(Key::Choose);
     CHECK(editor.view().title == "The Bridge" && editor.challenge().course && editor.challenge().course->objectives.size() == 2);
+
+    // It goes about as it does there, or freely; another in its place does as it likes.
+    CHECK(find("Build"));
+    editor.press(Key::Choose);
+    CHECK(editor.building());
+    editor.builder().go({{0, 20, 0}, 0});
+    editor.open();
+    CHECK(find("Change what is here"));
+    editor.press(Key::Choose);
+    const auto placed = [&]() -> const Placed& { return editor.challenge().course->placed[0]; };
+    CHECK(!find("Notices") && !find("Goes how far") && find("Goes about"));
+    editor.press(Key::Choose);
+    CHECK(placed().freely && find("Notices") && find("Goes about"));
+    editor.press(Key::Right);
+    CHECK(!placed().freely && placed().marks == std::vector<int>{3});
 }
 
 }  // namespace

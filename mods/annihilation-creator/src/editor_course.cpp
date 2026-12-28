@@ -5,6 +5,7 @@
 
 #include "catalogue.hpp"
 #include "editor.hpp"
+#include "marks.hpp"
 #include "residents.hpp"
 
 namespace annihilation {
@@ -378,9 +379,15 @@ std::vector<Editor::Row> Editor::thing_rows() {
         };
         list.push_back({"On your side", placed.ally ? "Yes" : "No", !boss, boss ? "A boss is nobody's ally." : "Whether it fights for the player or against them: any enemy can, and any friend.", side,
                         [side](int) { side(); }, {}, {}, placed.ally});
-        whole("Notices", &placed.notices, kNoticesMax, units(static_cast<float>(placed.notices)) + " away",
+        const bool marked = by_marks(placed, builder_.course().planet) && !brings_crew(placed.group.oclass);
+        if (placed.freely || by_marks(placed, builder_.course().planet)) {
+            const auto freely = [this] { thing_.placed.freely = !thing_.placed.freely; };
+            list.push_back({"Goes about", placed.freely ? "Freely" : "As in the mission", true,
+                            "As in the game's own mission: it takes the same paths, fights from the same places and sees as far. Or freely, straight at whom it fights.", freely, [freely](int) { freely(); }, {}, {}});
+        }
+        if (!marked) whole("Notices", &placed.notices, kNoticesMax, units(static_cast<float>(placed.notices)) + " away",
               "How near the player has to be before it does anything. A tile is four wide.");
-        whole("Goes about", &placed.roams, kRoamsMax, placed.roams ? units(static_cast<float>(placed.roams)) + " from there" : "Stays there",
+        if (!marked) whole("Goes how far", &placed.roams, kRoamsMax, placed.roams ? units(static_cast<float>(placed.roams)) + " from there" : "Stays there",
               "How far it may go from its place: there is lava round most floors.");
         add_coming(list);
         const auto flip = [this] { thing_.placed.teleports = !thing_.placed.teleports; };

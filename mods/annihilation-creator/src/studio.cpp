@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "exact.hpp"
+#include "marks.hpp"
 #include "studio_look.hpp"
 
 namespace annihilation {
@@ -865,7 +866,7 @@ void Studio::draw_course() {
         if (thing.what == Thing::What::Objective && thing.objective.goal == Objective::Goal::Reach) draw_circle(at_spot(thing.objective.spot) + Vec{0, 0, 0.1f}, static_cast<float>(thing.objective.within), 1.5f, look::kRoams);
         if (thing.what == Thing::What::Stop) draw_stops(builder().course().placed[static_cast<std::size_t>(thing.of)]);
         if (thing.what == Thing::What::Placed && brings_crew(thing.placed.group.oclass)) draw_stops(thing.placed);
-        if (thing.what == Thing::What::Placed && last) {
+        if (thing.what == Thing::What::Placed && last && (brings_crew(thing.placed.group.oclass) || !by_marks(thing.placed, builder().course().planet))) {
             // How near it notices the player, and how far it goes about.
             const Vec at = at_spot(thing.placed.spot) + Vec{0, 0, 0.1f};
             draw_circle(at, static_cast<float>(thing.placed.notices), 1.5f, look::kNotices);

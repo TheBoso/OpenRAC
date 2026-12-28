@@ -172,7 +172,14 @@ void Arena::let_out(Ship& ship, int came) {
     fighter.required = one.required;
     fighter.brought = ship.slot;
     fighter.came = came;
-    if (ship.placed) {
+    // The marks are of the crew, one by one.
+    if (ship.placed && !ship.placed->marks.empty() && one.level == challenge_.course->planet) {
+        Placed marked = *placed;
+        marked.group = one;
+        marked.marks = {ship.placed->marks[static_cast<std::size_t>(out) % ship.placed->marks.size()]};
+        if (const Marked* mark = mark_for(marked, 0)) follow(fighter, *mark);
+    }
+    if (ship.placed && !fighter.marked) {
         fighter.roams = ship.placed->roams;
         std::copy(to, to + 3, fighter.stood);
         fighter.stands = true;

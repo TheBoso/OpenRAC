@@ -7,6 +7,7 @@
 #include "catalogue.hpp"
 #include "exact.hpp"
 #include "json.hpp"
+#include "marks.hpp"
 
 namespace annihilation {
 namespace {
@@ -72,6 +73,17 @@ public:
         if (!whole || *whole < least || *whole > most)
             fail(at(key), "must be a whole number from " + std::to_string(least) + " to " + std::to_string(most));
         out = static_cast<int>(*whole);
+    }
+
+    void numbers(const char* key, std::vector<int>& out, int many, int least, int most) {
+        const json::Value* found = get(key);
+        if (!found) return;
+        if (!found->is_array() || static_cast<int>(found->elements().size()) > many) fail(at(key), "must be a list of " + std::to_string(many) + " numbers at most");
+        for (const json::Value& each : found->elements()) {
+            const auto whole = each.is_number() ? each.as_int64() : std::nullopt;
+            if (!whole || *whole < least || *whole > most) fail(at(key), "must have whole numbers from " + std::to_string(least) + " to " + std::to_string(most));
+            out.push_back(static_cast<int>(*whole));
+        }
     }
 
     template <std::size_t N>
@@ -473,6 +485,9 @@ Course read_course(const json::Value& value) {
                     read_spot(stop, one.stops.back(), bounds);
                     stop.done();
                 });
+            each.numbers("marks", one.marks, kMarksMax, 0, kMarkMost);
+            each.numbers("drops", one.drops, kDropsMost, 0, kMarkMost);
+            each.flag("freely", one.freely);
             each.done();
             course.placed.push_back(one);
         });
@@ -546,6 +561,15 @@ json::Value write_course(const Course& course) {
             for (const Spot& each : one.stops) stops.push_back(write_spot(each));
             made.set("stops", stops);
         }
+        const auto marks = [&made](const char* name, const std::vector<int>& list) {
+            if (list.empty()) return;
+            json::Value all = json::Value::array();
+            for (const int each : list) all.push_back(each);
+            made.set(name, all);
+        };
+        marks("marks", one.marks);
+        marks("drops", one.drops);
+        if (one.freely) made.set("freely", true);
         (one.ally ? allies : enemies).push_back(made);
     }
     json::Value made = json::Value::object();

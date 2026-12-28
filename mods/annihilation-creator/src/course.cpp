@@ -106,6 +106,13 @@ Course new_course() {
 }
 
 void move_to(Course& course, int planet) {
+    // What the marks of a planet's missions say is of that planet.
+    if (planet != course.planet)
+        for (Placed& each : course.placed) {
+            each.marks.clear();
+            each.drops.clear();
+            each.freely = false;
+        }
     course.planet = planet;
     const Bounds& bounds = bounds_of(planet);
     const auto keep = [&bounds](Spot& spot, float least = -1e9f) {

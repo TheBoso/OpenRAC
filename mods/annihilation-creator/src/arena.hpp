@@ -22,6 +22,7 @@
 #include "builder.hpp"
 #include "bosses.hpp"
 #include "challenge.hpp"
+#include "marks.hpp"
 #include "spectator.hpp"
 #include "track.hpp"
 #include "turncoats.hpp"
@@ -49,6 +50,8 @@ public:
     void stop_building();
     // The button that opens the editor, by its name: it ends a try too.
     void set_open_name(std::string name) { open_name_ = std::move(name); }
+    // The player's disc, for how the enemies of its missions go about.
+    void set_disc(std::filesystem::path disc) { marks_ = std::make_unique<Marks>(std::move(disc)); }
     // What is on the course that is built, and the room each takes in the level.
     std::vector<Solid> solids() const;
     // After each of the game's frames.
@@ -134,6 +137,9 @@ private:
         float stood[3] = {};  // where a floor was under it last
         bool stands = false;  // there was one
         int aloft = 0;        // ticks it has been well over it: one that flies
+        bool marked = false;  // it goes about as its mark says: nothing here sees to that
+        int aboard = -1;      // the slot of the saucer that is still to let it down,
+        int since = 0;        // and the tick of play it went aboard
     };
     static constexpr int kShipGone = -2;
     // A dropship, and whom it brings.
@@ -159,6 +165,7 @@ private:
         int pause = 0;        // ticks until it may come again
         int waited = 0;       // and how long it could have come already
         int failed = 0;       // how often there was no room for it
+        int came = 0;         // and how often it came
         bool stands = false;  // it is there from the start, as far as anybody can tell: it comes while the hero is far
     };
     static constexpr int kComesIn = 40;                    // ticks of the light one teleports in by
@@ -252,6 +259,10 @@ private:
     void wake_placed(const openrac_pose& hero);
     void keep_to_places();
     void keep_aloft(const Fighter& fighter) const;
+    const Marked* mark_for(const Placed& placed, int nth) const;
+    bool follow(Fighter& fighter, const Marked& mark) const;
+    void take_aboard(int saucer, const Placed& placed);
+    void leave_aboard();
     void keep_on_floor(Fighter& fighter);
     void stand_at(const Spot& spot);
     const Spot& last_spot() const;
@@ -296,6 +307,7 @@ private:
     Track track_;
     Workshop workshop_;
     World world_;
+    std::unique_ptr<Marks> marks_;        // null without the player's disc
     int unshown_ = -1;                    // a planet that could not be there, which the player knows
     Builder* builder_ = nullptr;          // while a course is built
     unsigned built_ = 0;                  // its changes that are shown

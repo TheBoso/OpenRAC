@@ -23,7 +23,7 @@ inline constexpr gaddr kHeroTeleport = 0x004F3E70;     // hero_teleport(position
 inline constexpr int kHeroIdle = 0;
 
 // A moby's fields.
-inline constexpr gaddr kState = 0x20, kPosition = 0x10, kVars = 0x68, kClass = 0xAA, kYaw = 0xF8, kRotation = 0xF0;
+inline constexpr gaddr kState = 0x20, kPosition = 0x10, kVars = 0x68, kClass = 0xAA, kYaw = 0xF8, kRotation = 0xF0, kUpdateFrom = 0x30;
 inline constexpr gaddr kUpdate = 0x64;                 // the function that runs it, 0 for none
 inline constexpr gaddr kHits = 0x98;                   // the shape it is hit by, 0 when nothing can touch it
 inline constexpr gaddr kMode = 0x34;                   // its flags

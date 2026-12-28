@@ -8,6 +8,7 @@
 
 #include "catalogue.hpp"
 #include "check.hpp"
+#include "marks.hpp"
 #include "residents.hpp"
 
 using namespace annihilation;
@@ -575,9 +576,27 @@ void a_dropship() {
     CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "crew": []}])")), "crew"));
 }
 
+// One of the game's own missions goes about as its marks there say.
+void those_of_a_mission() {
+    const Challenge read = parse_challenge(course_file(R"("planet": 4, "enemies": [{"class": "18AD", "level": 4, "at": [0, 8, 0], "marks": [12, 7], "drops": [3]}, {"class": "16E5", "level": 4, "at": [0, 8, 0], "marks": [0], "freely": true}])"));
+    const std::vector<Placed>& placed = read.course->placed;
+    CHECK(placed.size() == 2 && placed[0].marks == (std::vector<int>{12, 7}) && placed[0].drops == std::vector<int>{3} && !placed[0].freely && placed[1].freely);
+    CHECK(by_marks(placed[0], 4) && !by_marks(placed[0], 12) && !by_marks(placed[1], 4));
+    CHECK(parse_challenge(format_challenge(read)).course->placed == placed);
+    Course moved = *read.course;
+    move_to(moved, 4);
+    CHECK(moved.placed == placed);
+    move_to(moved, 12);
+    CHECK(moved.placed[0].marks.empty() && moved.placed[0].drops.empty() && !moved.placed[1].freely);
+    const auto with = [](const std::string& more) { return complaint(course_file(R"("enemies": [{"class": "18AD", "at": [0, 8, 0], )" + more + "}]")); };
+    CHECK(with(R"("marks": [])").empty() && mentions(with(R"("marks": 1)"), "marks") && mentions(with(R"("marks": [-1])"), "marks") && mentions(with(R"("marks": [1.5])"), "marks"));
+    CHECK(mentions(with(R"("drops": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11])"), "drops") && mentions(with(R"("freely": 1)"), "freely"));
+}
+
 }  // namespace
 
 int main() {
+    those_of_a_mission();
     a_dropship();
     what_there_is_to_do();
     numbers_as_written();

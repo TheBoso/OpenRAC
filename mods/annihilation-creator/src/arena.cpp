@@ -30,7 +30,7 @@ constexpr gaddr kClassChange = 0x004464A0;      // moby_class_change(moby, class
 
 // More of a moby's fields, and the controller's own.
 constexpr gaddr kRadius = 0x0C;                 // of the sphere round it, in 1024ths
-constexpr gaddr kUpdateFrom = 0x30, kDrawn = 0x31, kDrawFrom = 0x32, kParent = 0xB8;
+constexpr gaddr kDrawn = 0x31, kDrawFrom = 0x32, kParent = 0xB8;
 constexpr std::uint16_t kTakesHits = 0x20;      // its first variable is its damage record
 constexpr std::uint16_t kAttached = 0x06;      // what kAttach leaves it with: no update, and turned as the joint is
 constexpr int kHerosSide = 1, kEnemiesSide = 3; // of who can be looked for
@@ -983,7 +983,7 @@ void Arena::wake_fighters() {
         --fighter.wake_in;
         go_on_fading(fighter);
         if (fighter.wake_in == 0) {
-            if (!fighter.ally || fights_beside(fighter.oclass)) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
+            if (!fighter.marked && (!fighter.ally || fights_beside(fighter.oclass))) wake(mod_.memory(), moby(fighter.slot), fighter.oclass);
             if (!find_native(fighter.oclass, fighter.level) && !Bosses::flies(fighter.oclass)) let_over_rims(mod_.memory(), moby(fighter.slot));
             turncoats_.start(fighter.slot);
             // Those of the arena's own that are here did not come from its pools.
@@ -1027,10 +1027,10 @@ void Arena::count_fighters() {
                            const float up = memory.read<float>(at + kPosition + 8) - middle[2];
                            // One that goes far from its place has further to go.
                            const float far = static_cast<float>(std::max(0, fighter.roams)), down = std::max(kLostDown, far / 2);
-                           const bool out = !Bosses::lands_crew(fighter.oclass) && !(across < std::max(kLostAcross, far + kBeside) && up < kLostUp && up > -down);
+                           const bool out = fighter.marked ? memory.read<float>(at + kPosition + 8) < world_.lowest() : !Bosses::lands_crew(fighter.oclass) && !(across < std::max(kLostAcross, far + kBeside) && up < kLostUp && up > -down);
                            fighter.outside = out ? fighter.outside + 1 : 0;
                            // One that hides from everything would hold the round for ever.
-                           const bool in = fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0 && fighter.notices < 0;
+                           const bool in = !fighter.marked && fighter.machine < 0 && fighter.ride < 0 && fighter.leap.ticks == 0 && fighter.notices < 0;
                            fighter.untouchable = in && (!fighter.ally || (watched() && foes && fights_beside(fighter.oclass))) && memory.read<gaddr>(at + kHits) == 0 ? fighter.untouchable + 1 : 0;
                            if (fighter.outside < kLostTicks && fighter.untouchable < kUntouchableTicks) return false;
                            // As the arena does with its own strays: nobody could reach it.

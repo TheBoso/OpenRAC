@@ -34,6 +34,7 @@
  * Its sounds: its level's sound bank is loaded beside the loaded level's, and the class's sounds are
  * numbered in it as its level's loader does. The level's own list of sounds, which its code plays by
  * number, is in place of the loaded level's while that code runs. */
+
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -1999,8 +2000,17 @@ static void stand_back(const StoodIn* was, int from_hero) {
     }
 }
 
+/* The Hovership does not let its pilot off in these two levels: the disc has it carry him there. */
+#define HOVERSHIP 0x107E
+#define LEVEL_CURRENT 0x001D545Cu
+#define NO_WAY_OFF_A 11
+#define NO_WAY_OFF_B 20
+
 /* Runs `function`, the update of `moby`, with one of its enemies in the hero's place if it is to be. */
 static void run_update(gaddr function, gaddr moby) {
+    const int32_t current = GREF(int32_t, LEVEL_CURRENT);
+    const int held = GREF(int16_t, moby + MOBY_OCLASS) == HOVERSHIP && s_running >= 0
+                     && (current == NO_WAY_OFF_A || current == NO_WAY_OFF_B);
     StoodIn was;
     const int outer = s_stands_in, how = outer ? STANDS_NOT : needs_stand_in(moby);
     const int from_hero = how != STANDS_NOT && !sees_no_hero(moby);
@@ -2011,9 +2021,18 @@ static void run_update(gaddr function, gaddr moby) {
         s_stands_in = how == STANDS_IN;
     }
 
+    /* One brought in is in its own level, by the number it reads. */
+    if (held) {
+        GREF(int32_t, LEVEL_CURRENT) = s_running;
+    }
+
     s_updating = moby;
     openrac_guest_call_a0(function, moby);
     s_updating = updating;
+
+    if (held) {
+        GREF(int32_t, LEVEL_CURRENT) = current;
+    }
 
     if (how != STANDS_NOT) {
         s_stands_in = outer;
@@ -2340,6 +2359,76 @@ static void run_call(const Call* call) {
     }
 }
 
+/* The vehicles, whose code changes what the hero does: that sets his animation, whose poses and whose
+ * joints' springs each program has at places of its own. They go in with him and out again, by way of a
+ * copy in the port's memory. */
+#define HERO_PARTS 2
+#define HERO_STATE 0x001A71A4u
+#define HERO_RIDES 0x31u
+#define HERO_VEHICLE 0x001A65C0u
+#define CLASS_TURRET 0x1AD5
+#define L1_HEALTH_HUD 0x001D80A4u /* whether hud_health_show has a HUD to show it on */
+#define VEHICLE_HEALTH_SHOWN 30
+#define L1_HERO_POSES 0x00252880u
+#define L1_HERO_SPRINGS 0x002F4540u
+#define HERO_POSES_SIZE 0x73C0u
+#define HERO_SPRINGS_SIZE 0x1D90u
+#define HERO_VISITS (ARENA + 0x00070000u)
+#define HERO_RATCHET 0x001A57D8u
+#define HERO_BACK_CLANK 0x001A5ED4u
+#define HERO_HELD_ITEM 0x001A5DE0u
+#define MOBY_LAYERS 0x50u /* to MOBY_LAYERS_END: what its animation points at */
+#define MOBY_LAYERS_END 0x60u
+
+static int is_vehicle(int oclass) {
+    return oclass == 0x107E || oclass == 0x1A17 || oclass == 0x107C || oclass == CLASS_TURRET;
+}
+
+/* Where the program in memory has the two. */
+static void hero_parts(gaddr parts[HERO_PARTS]) {
+    parts[0] = OPENRAC_LDATA(1, L1_HERO_POSES);
+    parts[1] = OPENRAC_LDATA(1, L1_HERO_SPRINGS);
+}
+
+/* Moves the word at `at`, if it points into a part at `from`, on to the part at `to`. */
+static void move_part_word(gaddr at, const gaddr from[HERO_PARTS], const gaddr to[HERO_PARTS]) {
+    static const uint32_t k_sizes[HERO_PARTS] = {HERO_POSES_SIZE, HERO_SPRINGS_SIZE};
+    const uint32_t value = GREF(uint32_t, at);
+
+    for (int i = 0; i < HERO_PARTS; ++i) {
+        if (value >= from[i] && value - from[i] < k_sizes[i]) {
+            GREF(uint32_t, at) = value - from[i] + to[i];
+            return;
+        }
+    }
+}
+
+/* Copies the hero's parts, and has what points at them point at the new ones: the springs turn joints
+ * of the Clank on his back and of what he holds, too. */
+static void move_hero_parts(const gaddr from[HERO_PARTS], const gaddr to[HERO_PARTS]) {
+    static const gaddr k_mobys[] = {HERO_RATCHET, HERO_BACK_CLANK, HERO_HELD_ITEM};
+
+    memcpy(G(to[0]), G(from[0]), HERO_POSES_SIZE);
+    memcpy(G(to[1]), G(from[1]), HERO_SPRINGS_SIZE);
+
+    /* The springs are a list. */
+    for (uint32_t at = 0; at < HERO_SPRINGS_SIZE; at += 4u) {
+        move_part_word(to[1] + at, from, to);
+    }
+
+    for (size_t i = 0; i < sizeof k_mobys / sizeof k_mobys[0]; ++i) {
+        const gaddr moby = GREF(gaddr, k_mobys[i]);
+
+        for (uint32_t at = MOBY_LAYERS; moby != 0 && at < MOBY_LAYERS_END; at += 4u) {
+            move_part_word(moby + at, from, to);
+        }
+    }
+
+    for (uint32_t at = 0; at < POSES * 0x40u; at += 4u) {
+        move_part_word(OPENRAC_LDATA(1, L1_ANIMATION_LAYERS) + at, from, to);
+    }
+}
+
 /* Runs `count` calls of level `level`'s program, one after another, and comes back. Returns 0 when
  * the program cannot be swapped in. */
 static int run_foreign(int level, const Call* calls, int count) {
@@ -2356,11 +2445,42 @@ static int run_foreign(int level, const Call* calls, int count) {
     }
 
     /* One foreign program at a time: another's function inside it is left out. */
-    if (outer >= 0 || openrac_guest_foreign_enter(level, loaded) != 0) {
+    if (outer >= 0) {
+        return 0;
+    }
+
+    const gaddr aside[HERO_PARTS] = {HERO_VISITS, HERO_VISITS + 0x8000u};
+    gaddr here[HERO_PARTS], there[HERO_PARTS];
+    int vehicle = 0;
+    uint8_t has_hud = 0;
+
+    for (int k = 0; k < count; ++k) {
+        vehicle |= calls[k].moby && is_vehicle(GREF(int16_t, calls[k].argument + MOBY_OCLASS));
+    }
+
+    if (vehicle) {
+        hero_parts(here);
+        move_hero_parts(here, aside);
+    }
+
+    if (openrac_guest_foreign_enter(level, loaded) != 0) {
+        if (vehicle) {
+            move_hero_parts(aside, here);
+        }
+
         return 0;
     }
 
     openrac_game_restore_overlay(level);
+
+    if (vehicle) {
+        hero_parts(there);
+        move_hero_parts(aside, there);
+        /* Its HUD was never made: the level's own shows the vehicle's health. */
+        has_hud = GREF(uint8_t, OPENRAC_LDATA(1, L1_HEALTH_HUD));
+        GREF(uint8_t, OPENRAC_LDATA(1, L1_HEALTH_HUD)) = 0;
+    }
+
     s_running = level;
 
     const int first = ((s_entered_before >> level) & 1u) == 0;
@@ -2396,9 +2516,26 @@ static int run_foreign(int level, const Call* calls, int count) {
     leave_draws(draws);
     leave_deaths(deaths);
     leave_interfaces();
+
+    if (vehicle) {
+        move_hero_parts(there, aside);
+        GREF(uint8_t, OPENRAC_LDATA(1, L1_HEALTH_HUD)) = has_hud;
+    }
+
     openrac_guest_foreign_leave();
     s_running = -1;
     openrac_game_restore_overlay(loaded);
+
+    if (vehicle) {
+        move_hero_parts(aside, here);
+
+        /* As the damage code of the two that drive asks for each frame. */
+        if (GREF(uint32_t, HERO_STATE) == HERO_RIDES
+            && GREF(int16_t, GREF(gaddr, HERO_VEHICLE) + MOBY_OCLASS) != CLASS_TURRET) {
+            func_L01_0047B388(VEHICLE_HEALTH_SHOWN);
+        }
+    }
+
     relink_poses();
     relink_lights();
     relink_arcs();
@@ -3616,7 +3753,14 @@ static const struct {
     int oclass;
     uint32_t at;
 } k_waves[] = {
-    {0x16BD, 0x240u}, {0x1B39, 0x260u}, {0x16E5, 0x250u}, {0x18A2, 0x240u}, {0x18AD, 0x240u},
+    {0x16BD, 0x240u},
+    {0x1B39, 0x260u},
+    {0x16E5, 0x250u},
+    {0x18A2, 0x240u},
+    {0x18AD, 0x240u},
+    {0x107E, 0x080u},
+    {0x1A17, 0x1D0u},
+    {0x1AD5, 0x070u},
 };
 
 /* Writes class `f`'s settings for `moby` into the port's memory and returns their address, 0 for
@@ -4059,11 +4203,9 @@ int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
 #define GIANT_CLANK_DEAD 0x63u
 
 #define L1_HEALTH_SHOW 0x0047B388u /* hud_health_show(frames) */
-#define L1_HEALTH_HUD 0x001D80A4u  /* whether that has a HUD to show it on */
 #define HEALTH_SHOWN_FOR 360
 
 #define HERO_GIANT_HEALTH 0x001A6664u /* giant Clank's own */
-#define HERO_STATE 0x001A71A4u
 #define HERO_BODY_KIND 0x001A71C4u
 #define HERO_HEALTH 0x001A7430u
 #define HERO_UNTOUCHED 0x001A4DBCu /* frames until he can be hit again, and those after a hit */

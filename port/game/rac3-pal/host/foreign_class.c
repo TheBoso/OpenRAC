@@ -99,6 +99,12 @@ int func_L01_00443828__game(gaddr moby);
 /* hero_tick, the levels' copy (libraries.tsv, wrap): the hero's frame. */
 void func_L01_004E20E8(void);
 void func_L01_004E20E8__game(void);
+/* The same of the levels with one of their own (libraries.tsv, wrap): Marcadia, Aquatos, Tyhrranosis and
+ * the Aquatos base, and Florana. */
+void func_L04_004F21E8(void);
+void func_L04_004F21E8__game(void);
+void func_L02_004B8000(void);
+void func_L02_004B8000__game(void);
 
 /* moby_anim_frame, the levels' copy (libraries.tsv, wrap): a key of a moby's sequence, to `out`. */
 int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out);
@@ -152,6 +158,14 @@ int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
 
 void func_L01_004E20E8(void) {
     func_L01_004E20E8__game();
+}
+
+void func_L04_004F21E8(void) {
+    func_L04_004F21E8__game();
+}
+
+void func_L02_004B8000(void) {
+    func_L02_004B8000__game();
 }
 
 int func_L01_004DFCC8(gaddr moby, int sequence, int key, int out) {
@@ -4478,19 +4492,32 @@ int func_L01_00443828(gaddr moby) {
     return s_running >= 0 || s_foreign_count == 0 || is_record((gaddr)record) ? record : 0;
 }
 
-/* hero_tick */
-void func_L01_004E20E8(void) {
+/* The hero's frame, `own` the loaded level's. */
+static void hero_frame(void (*own)(void)) {
     body_check();
     scale_hit(GREF(gaddr, HERO_MOBY));
 
     if (s_body == 0 || s_running >= 0) {
-        func_L01_004E20E8__game();
+        own();
         return;
     }
 
     body_from_level();
     hero_foreign(BODY_TICK, 0, 0, 0);
     body_to_level();
+}
+
+/* hero_tick */
+void func_L01_004E20E8(void) {
+    hero_frame(func_L01_004E20E8__game);
+}
+
+void func_L04_004F21E8(void) {
+    hero_frame(func_L04_004F21E8__game);
+}
+
+void func_L02_004B8000(void) {
+    hero_frame(func_L02_004B8000__game);
 }
 
 /* The names of a row of eight stand-ins. */

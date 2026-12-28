@@ -15,8 +15,10 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 - **Courses**: build your own way through the lava canyon, from inside the game, out of the arena's
   floors, traps, walls and crates and any moby of any level. Enemies and allies of any planet wait where
   you put them. The arena's own eight courses can be copied and built on.
-- **Other planets' scenery**: any building, rock or plant of any level, and whole areas, ground and all,
-  to stand on and to build a level out of.
+- **Other planets**: a course can be on any of them, whole, with the enemies, crates and machines that
+  stand there; or take single things from one. Any building, rock or plant of any level, and whole areas, ground and all,
+  is there to stand on and to build a level out of.
+- **Music** of any level, for rounds and courses.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
   and its obstacles fixed, set round by round or at random.
 - Challenges are JSON files, and copy and paste as text.
@@ -58,6 +60,9 @@ keeps them there. A Ranger on your side is hurt as you are: his health does not 
 **Damage** is times what the game has, for all of an enemy's attacks, near and far: x2 hits twice as
 hard, and None never hurts. Ratchet loses whole points, so at x0.5 every other hit takes one.
 
+**Music**, among the rules, is any level's, by the planet and where on it it plays, or none. You hear it as
+you choose. "The arena's own" leaves it to the arena.
+
 **Hero: None** makes it a fight to watch. The allies and the enemies fight each other, and the last side
 standing wins the round; the allies who are left fight the next one too. Nobody can hurt a node turret on
 your side, so it helps, but cannot win alone. The camera goes round the
@@ -98,9 +103,10 @@ the canyon with an editor around it, made for a mouse and a keyboard:
   a search. Drag one in, or click it and then where it goes; a floor held down lays a row.
 - **On the right**, everything about what is selected: health, damage, look, size, where it is, how far it
   goes to and fro. Click a value and type, or drag it, or turn the wheel on it. With several selected, a
-  change is for all of them. With nothing selected, it is the course: hero, lives, time limit, weapon.
-- **At the top**, undo, duplicate, delete, the grid, the height things are put at, **Play here** and
-  **Play from the start**.
+  change is for all of them. With nothing selected, it is the course: place, hero, lives, time limit, weapon,
+  music.
+- **At the top**, undo, duplicate, delete, the grid, the height things are put at, the course's place,
+  **Play here** and **Play from the start**.
 
 What is there already is moved by dragging it, or by its arrows (one way only) and its ring (turn).
 
@@ -145,12 +151,28 @@ What a thing can have is the same with either:
 - A floor, block, wall, gate or object can go to and fro, and whoever stands on it goes along.
 - A falling floor has how long it holds; a fire floor how long it burns and rests.
 - An enemy has its health, damage, look and size, how near you have to be before it **notices** you, and
-  how far it **goes about** from its place.
+  how far it **goes about** from its place. **On your side** makes a friend of an enemy, and the other way.
+- With **Teleports in** it is not there until you are that near: it comes out of a blue light, as allies do in
+  the arena. Nobody of those does anything before, so a course can have 100 of them, and 30 who wait in sight.
 - An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
 
 A course has checkpoints, and lives if you want them. It is saved as you leave.
 
-### Other planets
+### On another planet
+
+The list in the middle of the top bar is the course's **place**: the lava canyon, or any planet of the
+campaign. All of the planet is there, to walk on, under its own sky, and the start is where its hero arrives.
+What is on the course already keeps its places round the start, and undo brings the canyon back.
+
+Nobody lives there yet. With nothing selected, the panel on the right brings in what the planet has near the
+middle of the picture: **its enemies** (10 at a time), **its crates** and **its objects** (40 at a time). They
+stand where they do on the planet, and are yours to change, move or remove. The enemies fight as they do
+anywhere; the planet's own story, doors that open and missions do not come along. Objects stand still.
+
+A few planets are bare at the start (Holostar with Clank is mostly machines: bring its objects), and what kills
+there kills here, such as the freezing pools of the Thran asteroids.
+
+### Pieces of other planets
 
 Two of the lists at the foot are of what the planets themselves are made of. Choose the planet above the
 pictures.
@@ -201,7 +223,7 @@ middle of the pad where it starts, in the game's units (a floor is 4 wide); `tur
   "format": "openrac-annihilation-challenge",
   "version": 2,
   "name": "Short Walk",
-  "rules": { "hero": "ratchet" },
+  "rules": { "hero": "ratchet", "music": { "planet": 4, "track": 2 } },
   "course": {
     "lives": 5,
     "start": { "at": [0, 0, 0] },
@@ -216,7 +238,7 @@ middle of the pad where it starts, in the game's units (a floor is 4 wide); `tur
       { "piece": "scenery", "level": 4, "structure": 6500, "at": [-6, 22, 0], "scale": 0.3, "solid": true },
       { "piece": "round floor", "at": [0, 30, 2] }
     ],
-    "enemies": [ { "class": "16BD", "at": [0, 32, 2], "turn": 180, "notices": 15, "roams": 2 } ]
+    "enemies": [ { "class": "16BD", "at": [0, 32, 2], "turn": 180, "notices": 15, "roams": 2, "teleports": true } ]
   }
 }
 ```
@@ -230,6 +252,7 @@ middle of the pad where it starts, in the game's units (a floor is 4 wide); `tur
 | `rules.turret` | `"rounds"`, `"always"`, `"never"` | `"rounds"` |
 | `rules.obstacles` | `"rounds"`, `"fixed"`, `"shuffle"`, `"off"` | `"rounds"` |
 | `rules.max_alive` | 1 to 24: other levels' enemies at once | 12 |
+| `rules.music` | `planet`, a level from 1 to 36, and `track`, which of its pieces from 1 on | the arena's own |
 | `items` | `"none"`, `"crates"`, `"special"` | `"none"` |
 | `obstacles.centre` | `"off"`, `"pedestal"`, `"turret"` | `"off"` |
 | `class` | the moby's class in hexadecimal | needed |
@@ -246,6 +269,7 @@ And in a course:
 
 | Member | Values | Left out |
 |---|---|---|
+| `planet` | the level the course is on, 1 to 36 | the canyon |
 | `lives` | 0 to 99, 0 for no end of them | 0 |
 | `piece` | `"floor"`, `"round floor"`, `"falling floor"`, `"fire floor"`, `"block"`, `"wall"`, `"gate"`, `"wooden crate"`, `"ammo crate"`, `"nanotech crate"`, `"metal crate"`, `"explosive crate"`, `"object"` | needed |
 | `at`, `turn` | three numbers; 0 to 359 | needed; 0 |
@@ -254,8 +278,10 @@ And in a course:
 | `burns`, `rests`, `late` | seconds, of a fire floor; `late` is how long before it first burns | 1; 1.5; 0 |
 | `class`, `level`, `scale`, `runs` | of an object; `runs` lets it do what it does | `runs` false |
 | `notices`, `roams` | of an enemy or ally: 0 to 60, and 0 to 30 units | 25; 6 |
+| `teleports` | of an enemy or ally: it comes once you are that near | false |
 
-At most 200 pieces (a round floor counts as two), 30 enemies and allies, and 10 checkpoints.
+At most 200 pieces (a round floor counts as two), 100 enemies and allies of whom 30 do not teleport in, and
+10 checkpoints.
 
 At most 100 rounds, 10 kinds of enemy and 4 of ally in a round. A name the mod does not know is an
 error that says where it is.

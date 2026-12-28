@@ -1,5 +1,5 @@
 // What the menu has on its pages: everybody and everything of the game by kind and by planet, the hero's weapons, the
-// planets themselves and the scenes that were saved. No game in here.
+// planets themselves, the scenes that were saved and who to be. No game in here.
 #pragma once
 
 #include <map>
@@ -14,16 +14,19 @@
 
 namespace sandbox {
 
-enum class Tab { Creatures, Objects, Scenery, Weapons, Planets, Saves, Count };
+enum class Tab { Creatures, Objects, Scenery, Weapons, Planets, Saves, Utility, Count };
 const char* tab_name(Tab tab);
+// Who the player can be, by OPENRAC_HERO_BODY_*.
+inline constexpr int kHeroes = 3;
+const char* hero_name(int body);
 
 struct Item {
-    enum class What { Toy, Arm, Arms, Planet, Scene, Save, Paste };
+    enum class What { Toy, Arm, Arms, Planet, Scene, Save, Paste, Hero };
     What what = What::Toy;
     std::string name, note;
     std::string code;          // of a favourite, and of its picture
     Toy toy;
-    int number = 0;            // of the weapon's in the list of them, the planet's or the scene's
+    int number = 0;            // of the weapon's in the list of them, the planet's, the scene's or the hero's body
 };
 
 struct Category {

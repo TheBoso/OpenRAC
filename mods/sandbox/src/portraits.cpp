@@ -7,6 +7,7 @@
 #include "catalogue.hpp"
 #include "figure.hpp"
 #include "scenery.hpp"
+#include "shelf.hpp"
 #include "toy.hpp"
 
 namespace sandbox {
@@ -108,6 +109,12 @@ annihilation::Picture Portraits::draw(const std::string& of) {
     if (of.rfind("lvl", 0) == 0) {
         const auto& areas = scenery_.areas(std::atoi(of.c_str() + 3));
         return areas.empty() ? annihilation::Picture{} : scenery_.portrait(areas.front().key, kWide, kHigh);
+    }
+    // Who the player can be: Ratchet is in every level, and the others are in one.
+    if (of.rfind("her", 0) == 0) {
+        constexpr int classes[kHeroes] = {0, 87, 637}, levels[kHeroes] = {1, 23, 23};
+        const int body = std::atoi(of.c_str() + 3);
+        return body >= 0 && body < kHeroes ? figure_portrait(levels_, classes[body], levels[body], kWide, kHigh) : annihilation::Picture{};
     }
     int oclass = 0, level = 0;
     if (of.rfind("arm", 0) == 0) {

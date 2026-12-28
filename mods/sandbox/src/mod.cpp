@@ -16,6 +16,7 @@
 #include "catalogue.hpp"
 #include "clipboard.hpp"
 #include "folder.hpp"
+#include "guise.hpp"
 #include "hand.hpp"
 #include "portraits.hpp"
 #include "scenery.hpp"
@@ -70,6 +71,7 @@ struct State {
     std::unique_ptr<sandbox::Portraits> portraits;
     std::unique_ptr<sandbox::Toybox> box;
     std::unique_ptr<sandbox::Armoury> armoury;
+    std::unique_ptr<sandbox::Guise> guise;
     std::unique_ptr<sandbox::SpawnMenu> menu;
     std::unique_ptr<sandbox::Hand> hand;
     const CreatorService* creator = nullptr;
@@ -273,6 +275,7 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
             show_scenes();
             return say(pasted.name + " is among your scenes now");
         }
+        case Do::Hero: return say(state.guise->wear(order.number));
         case Do::Favourites: return state.folder->set_favourites(state.shelf->favourites());
     }
 }
@@ -524,6 +527,7 @@ void frame() {
         sandbox::Facts facts;
         facts.level = state.level;
         facts.things = state.box->count();
+        facts.hero = state.guise->now();
         facts.has = [](const sandbox::Arm& arm) { return state.armoury->has(arm) ? state.armoury->level(arm) : 0; };
         state.menu->show_hints(state.pad, state.menu_name, state.undo_name);
         state.menu->tick(hands, facts, state.slate);
@@ -552,6 +556,7 @@ void frame() {
     world.slow = 1.0f / static_cast<float>(1 << wishes.slow);
     state.box->tick();
     state.armoury->tick(wishes.ammo);
+    state.guise->tick();
     state.portraits->prepare(state.slate);
     share_mouse(input);
 }
@@ -595,6 +600,7 @@ void load(openrac::Mod& mod) {
     state.portraits = std::make_unique<sandbox::Portraits>(mod, levels, own);
     state.box = std::make_unique<sandbox::Toybox>(mod, *state.scenery);
     state.armoury = std::make_unique<sandbox::Armoury>(mod);
+    state.guise = std::make_unique<sandbox::Guise>(mod);
     state.menu = std::make_unique<sandbox::SpawnMenu>(*state.shelf, state.brush->letters());
     state.hand = std::make_unique<sandbox::Hand>(*state.box, state.brush->letters());
     mod.on_overlay(&draw);
@@ -606,9 +612,10 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("sandbox", "0.1.0", load)
+OPENRAC_MOD_CPP("sandbox", "0.2.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);
+    if (state.guise) state.guise->leave();
     state.portraits.reset();
 }

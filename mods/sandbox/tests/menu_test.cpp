@@ -225,7 +225,26 @@ void by_pad() {
     CHECK(desk.hands.y < 66);
     desk.hands.page = -1;
     desk.tick();
-    CHECK(desk.menu.tab() == Tab::Saves);
+    CHECK(desk.menu.tab() == Tab::Utility);
+}
+
+void heroes() {
+    Desk desk;
+    CHECK(!desk.has("You"));
+    desk.click("Utility");
+    CHECK(desk.has("You") && desk.shelf.items(Tab::Utility, 0).size() == static_cast<std::size_t>(kHeroes));
+    for (int body = 0; body < kHeroes; ++body) {
+        const auto orders = desk.click(hero_name(body), body == 2);
+        CHECK(orders.size() == 1 && orders[0].what == Do::Hero && orders[0].number == body);
+    }
+    // They do not come out of the menu as things do.
+    desk.tick();
+    desk.find("Giant Clank", desk.hands.x, desk.hands.y);
+    desk.hands.left = desk.hands.left_down = true;
+    desk.tick();
+    desk.hands.x += 200;
+    desk.tick();
+    CHECK(!desk.menu.dragging());
 }
 
 void anything() {
@@ -252,6 +271,7 @@ void anything() {
             CHECK(how.scale >= kScaleLeast && how.scale <= kScaleMost && how.count >= 1 && how.count <= kCountMost && how.health >= 0 && how.health <= kHealthMost);
             if (order.what == Do::Put) CHECK(toy_of(order.item.code) && *toy_of(order.item.code) == order.item.toy);
             if (order.what == Do::Give || order.what == Do::Raise) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.arms().size());
+            if (order.what == Do::Hero) CHECK(order.number >= 0 && order.number < kHeroes);
             if (order.what == Do::Load || order.what == Do::Erase || order.what == Do::Copy) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.scenes().size());
         }
     }
@@ -266,6 +286,7 @@ int main() {
     more();
     settings();
     by_pad();
+    heroes();
     anything();
     return result("menu_test");
 }

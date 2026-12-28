@@ -177,6 +177,7 @@ void SpawnMenu::take_item(const Item& item, bool pointed) {
         case Item::What::Scene: order(Order::Do::Load, item, item.number); break;
         case Item::What::Save: order(Order::Do::Save); break;
         case Item::What::Paste: order(Order::Do::Paste); break;
+        case Item::What::Hero: order(Order::Do::Hero, item, item.number); break;
     }
 }
 
@@ -382,6 +383,7 @@ void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) 
     if (item.what == Item::What::Arm)
         if (const int level = facts_->has ? facts_->has(shelf_.arms()[static_cast<std::size_t>(item.number)]) : 0) mark = shelf_.arms()[static_cast<std::size_t>(item.number)].levels > 1 ? "V" + std::to_string(level) : "Yours";
     if (item.what == Item::What::Planet && item.number == facts_->level) mark = "Here";
+    if (item.what == Item::What::Hero && item.number == facts_->hero) mark = "You";
     if (!mark.empty()) slate_->text(x + 6, y + 5, kSmall, Face::Narrow, kCalm, mark);
     if (!here) return;
     if (pointed_ != item.code + item.name) {
@@ -643,8 +645,9 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
     const float grid = kEdgeX + kPad + side + kGap;
     draw_grid(grid, kTop + 14, middle - kPad - grid, kFoot - kTop - 28);
-    const std::string hint = pad_ ? "X: put it in    Square: more    L1 R1: pages    L2 R2: roll    Circle: pick things up    Triangle: close"
-                                  : "Click: put it in    Drag: put it there    Right click: more" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close");
+    const std::string hint = tab_ == Tab::Utility && wanted_.empty() ? pad_ ? "X: be the one    L1 R1: pages    Circle: pick things up    Triangle: close" : "Click: be the one" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
+                             : pad_ ? "X: put it in    Square: more    L1 R1: pages    L2 R2: roll    Circle: pick things up    Triangle: close"
+                                    : "Click: put it in    Drag: put it there    Right click: more" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close");
     slate.text(kEdgeX + 4, kFoot + 10, kSmall, Face::Narrow, kText, hint);
     if (const Noise noise = lines_.tick(hands, letters_, slate, zones_); noise != Noise::None) noise_ = noise;
 }

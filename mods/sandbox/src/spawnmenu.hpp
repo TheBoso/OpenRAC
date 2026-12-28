@@ -30,7 +30,7 @@ struct Hands {
 };
 
 struct Order {
-    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites };
+    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero };
     Do what;
     Item item;
     How how;
@@ -49,6 +49,7 @@ struct WorldWishes {
 struct Facts {
     int level = 0;
     std::size_t things = 0;
+    int hero = 0;                         // who the player is
     std::function<int(const Arm&)> has;   // a weapon's level, 0 for one the hero does not have
 };
 

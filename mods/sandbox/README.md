@@ -12,6 +12,7 @@ anything of any level. A mod for OpenRAC.
 - **Weapons**: any weapon or gadget, at any level.
 - **Planets**: jump to any of them.
 - **Saves**: what you put in, as a scene to put back later, or to share as text.
+- **Utility**: play as Clank or as giant Clank, on any planet.
 
 ## Install
 
@@ -40,6 +41,20 @@ tabs are at the top, the kinds and planets on the left. You can walk about while
 On the right is how new ones are to be: whose side they are on ("Usual" has Rangers as friends and the rest
 as enemies), their size, health and damage, and how many at once. Below it, the world: nothing hurts you,
 endless ammo, everybody stops, slow motion. At the bottom, undo and clearing up.
+
+### Playing as somebody else
+
+On the **Utility** tab, click **Clank** or **Giant Clank**, and you are him where you stand; click **Ratchet** to be
+yourself again. You stay who you are when you die and when you travel.
+
+| Who | What he can do |
+|---|---|
+| Ratchet | All you have |
+| Clank | His fists. He takes four hits, whatever hits him. No weapons |
+| Giant Clank | Square hits, Circle fires missiles, and Triangle a shot that you hold to charge. He takes twelve times what Ratchet does. No weapons |
+
+It has to wait while you swim, hang, ride or fall. Where the game itself has you as somebody else (Holostar Studios
+as Clank, the Vid-Comics) you stay that one.
 
 ### Following
 

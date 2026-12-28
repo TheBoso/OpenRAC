@@ -104,13 +104,22 @@ std::string size_note(const annihilation::SceneryItem& item) {
 }  // namespace
 
 const char* tab_name(Tab tab) {
-    constexpr const char* names[] = {"Creatures", "Objects", "Scenery", "Weapons", "Planets", "Saves"};
+    constexpr const char* names[] = {"Creatures", "Objects", "Scenery", "Weapons", "Planets", "Saves", "Utility"};
     return names[static_cast<std::size_t>(tab)];
+}
+
+const char* hero_name(int body) {
+    constexpr const char* names[] = {"Ratchet", "Clank", "Giant Clank"};
+    return body >= 0 && body < kHeroes ? names[body] : "?";
 }
 
 const std::vector<Category>& Shelf::categories(Tab tab) {
     std::vector<Category>& list = categories_[tab];
     if (!list.empty()) return list;
+    if (tab == Tab::Utility) {
+        list.push_back({"Play as", Sort::Kind, 0});
+        return list;
+    }
     if (tab != Tab::Scenery) list.push_back({"All", Sort::All, 0});
     if (tab != Tab::Saves) list.push_back({"Favourites", Sort::Favourites, 0});
     const auto kinds = [&list](const Kind* from, std::size_t count) {
@@ -186,6 +195,17 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             item.number = static_cast<int>(i);
             all.push_back(std::move(item));
         }
+    } else if (tab == Tab::Utility) {
+        constexpr const char* notes[kHeroes] = {"Play as Ratchet: yourself again, with all your weapons", "Play as Clank: his fists and no weapons, and he takes four hits, whatever hits him", "Play as giant Clank: fists, missiles on Circle and a charged shot on Triangle. He takes twelve times what Ratchet does"};
+        for (int body = 0; body < kHeroes; ++body) {
+            Item item;
+            item.what = Item::What::Hero;
+            item.name = hero_name(body);
+            item.note = notes[body];
+            item.code = "her" + std::to_string(body);
+            item.number = body;
+            all.push_back(std::move(item));
+        }
     }
     return all;
 }
@@ -208,7 +228,7 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
             if (category.sort == Sort::All || scenes_[static_cast<std::size_t>(item.number)].level == level_) list.push_back(item);
         return list;
     }
-    if (category.sort == Sort::All) return everything(tab);
+    if (category.sort == Sort::All || tab == Tab::Utility) return everything(tab);
     if (category.sort == Sort::Favourites) {
         if (tab == Tab::Scenery) {
             for (const std::string& code : favourites_)
@@ -274,7 +294,7 @@ std::vector<Item> Shelf::find(const std::string& text) {
     if (words.back().empty()) words.pop_back();
     std::vector<std::pair<int, Item>> found;
     if (words.empty()) return {};
-    for (const Tab tab : {Tab::Creatures, Tab::Objects, Tab::Weapons, Tab::Planets, Tab::Saves})
+    for (const Tab tab : {Tab::Creatures, Tab::Objects, Tab::Weapons, Tab::Planets, Tab::Saves, Tab::Utility})
         for (const Item& item : everything(tab)) {
             const std::string name = small(item.name), all = name + " " + (item.what == Item::What::Arm ? "" : small(item.note));
             if (!std::all_of(words.begin(), words.end(), [&all](const std::string& word) { return all.find(word) != std::string::npos; })) continue;

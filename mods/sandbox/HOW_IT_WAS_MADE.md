@@ -84,6 +84,7 @@ That is the menu, the pictures, the planets, the saves and solid props. **All of
 | `moby_spawn` | yes | yes | part | Makes a class **the level has**, driven by the mod, not alive by itself |
 | `moby_spawn_live` | no | yes | no | rac2's shots, run by the game |
 | `moby_copy` | part | yes | part | rac2: a second one of an enemy the level placed, alive |
+| `hero_body_set` | no | no | PAL | Leave "play as" out: [section 12](#12-travel-death-and-scenes) says what it took |
 | `collision_line` | yes | part | part | Where the pointer meets the ground. rac3 calls the game's own `coll_line` |
 
 A call can exist in the header and do nothing in your game. `hero_place` was used here for "Go to it" and answered
@@ -128,6 +129,7 @@ the list).
 | `toybox.*` | The heart: makes, runs and removes | The structure; every offset is per game |
 | `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
 | `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
+| `guise.*` | Who the player is, and being him again after a death or a trip | The structure; the hero's states are per game |
 | shared: `catalogue`, `mobys_data.inc`, `tools/gen_mobys.py`, `tools/names.txt` | What there is | The tool's idea; the names are per game |
 | shared: `shared.*`, `shared_data.inc`, `tools/gen_functions.py` | Where each level has the game's functions | The same idea |
 | shared: `scenery`, `model`, `pixels`, `area` | Reads extracted levels, finds buildings and rocks in them, draws them | As it is |
@@ -345,6 +347,22 @@ game's own callers. Read what it leaves behind.**
 - A scene file is codes, positions and settings. No slot, no address, nothing of the disc. Read it as if it came
   from an enemy: check each number, limit the count.
 
+### Playing as somebody else
+
+`hero_body_set` runs another level's hero code for the hero: the frame of the level that has Clank, on the hero of the
+level you are in. The mod's part is small (`guise.cpp`): ask for the body, remember it, and ask again after a death or a
+trip, since the body goes with the level.
+
+- **Say no in time.** Only while he stands or walks by himself. Changed on a ledge, in the water or let down by a ship, the
+  old state goes on in a body that has no such state. The mod reads the hero's state and has a range that is fine.
+- **Some levels have him as somebody else.** Leave those alone. The body byte that is not zero and not yours says so.
+- **There can be more than one copy of a frame.** Most levels share the text of `hero_tick`, but four share another
+  and Florana has its own. Where only the common one was taken over, the new body did not move. Try **every** level.
+- **Leaving is the hard part.** The code that gives Ratchet back runs in the body's program too: what you put in the way of
+  the body's states must let this one through, or he stands with his arms out and cannot walk.
+- **The body is also a thing in the world.** Its own level has a Clank who stands there, and the hero becomes him as he comes
+  near. A Clank put in by a mod did the same, with the data of a level that was not loaded: a crash.
+
 ## 13. Testing without a window
 
 The port can be driven from a script: [docs/port/GAME_MCP.md](../../docs/port/GAME_MCP.md). `--control` reads JSON
@@ -392,6 +410,9 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | Nothing can be picked | The eye is in a wall, a huge ball is in front, or the ground is asked too far |
 | Crash on quitting | The mod gave things back after the sound and front end were gone. Mods are unloaded first now |
 | An SDK call always says no | Your game does not have it: see `by-area.md` |
+| All creatures stand with their arms out in the pictures | An animation's turns were stored as 16 bit integers, and only floats were read |
+| Crash as you walk up to something | It is a trigger, and its code changes the hero |
+| A list that grows for ever, then a crash | A moby with a slot past the lists that the game empties each frame |
 | No room after 250 kinds | Real limit, per visit. Say so in the menu; do not crash |
 
 ## 15. Plans for the other games

@@ -22,6 +22,8 @@ constexpr gaddr kBall = 0x00, kScale = 0x2C, kDrawn = 0x31, kParent = 0xB8;
 constexpr std::uint16_t kUnseen = 0x01, kTakesHits = 0x20;
 constexpr gaddr kMostHealth = 4;                // of a damage record, what is left comes first
 constexpr gaddr kHeroMoby = 0x001A71A0;         // the hero's moby
+constexpr gaddr kRatchet = 0x001A57D8;          // and Ratchet's, which is there unseen while he is somebody else
+constexpr gaddr kBody = 0x001A71C4;             // whose body he has (OPENRAC_HERO_BODY_*)
 constexpr gaddr kHealth = 0x001A7430, kHerosMost = 0x00142668;  // and health
 constexpr int kHerosSide = 1, kEnemiesSide = 3; // of who can be looked for
 constexpr int kLevelOnly = 0x01;                // of the collision's flags
@@ -378,7 +380,7 @@ bool Toybox::ball_of(int slot, Vec& middle, float& radius) const {
 bool Toybox::wild(int slot) const {
     const auto& memory = mod_.memory();
     const gaddr at = moby(slot), hero = memory.read<gaddr>(kHeroMoby), parent = memory.read<gaddr>(at + kParent);
-    if (dead(slot) || at == hero || (parent && parent == hero)) return false;
+    if (dead(slot) || at == hero || at == memory.read<gaddr>(kRatchet) || (parent && parent == hero)) return false;
     if ((memory.read<std::uint16_t>(at + kMode) & kUnseen) || memory.read<std::uint8_t>(at + kDrawn) == 0) return false;
     // Gear is what somebody wears or holds, the hero's backpack too.
     const std::string kind = annihilation::class_kind(class_in(slot));
@@ -717,6 +719,8 @@ void Toybox::tick() {
     if (down_ && !down && std::any_of(things_.begin(), things_.end(), [this](const Thing& thing) { return gone(thing); })) forget(To::Same);
     down_ = down;
     blows_.spare_hero(world_.unhurt);
+    // Giant Clank feels his hits by himself: they are made good.
+    if (world_.unhurt && !down && mod_.memory().read<std::uint8_t>(kBody) == OPENRAC_HERO_BODY_GIANT_CLANK && mod_.memory().read<std::int32_t>(kHealth) < mod_.memory().read<std::int32_t>(kHerosMost)) heal();
     if (world_.slow != slowed_) {
         slowed_ = world_.slow;
         mod_.time_stretch(slowed_);

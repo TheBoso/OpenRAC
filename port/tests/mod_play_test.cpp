@@ -129,7 +129,7 @@ int filled(const openrac_api& api) {
     return n;
 }
 
-// fill_play_api sets its 73 members and fill_motion_api its 65 (counted in mod_play.cpp).
+// fill_play_api sets its 73 members and fill_motion_api its 67 (counted in mod_play.cpp).
 void test_the_fills_set_every_member() {
     openrac_api play_api{};
 
@@ -139,7 +139,7 @@ void test_the_fills_set_every_member() {
     openrac_api motion_api{};
 
     mods::fill_motion_api(motion_api, mods::Host{});
-    CHECK(filled(motion_api) == 65);
+    CHECK(filled(motion_api) == 67);
     CHECK(motion_api.hero_set_pose != nullptr && motion_api.moby_uid != nullptr);
 }
 

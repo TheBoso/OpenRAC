@@ -32,6 +32,8 @@ Cards at the top of the screen with a title, a second line, an icon and a bar (p
 
 A prop lit by its mesh's own vertex colours alone, as a level's ground and buildings are, for a mesh that has another level's light in it (prop_pose_baked, OPENRAC_PROP_BAKED).
 
+Annihilation Nation's own enemies fight in its arena too where no challenge is on, on Up Your Arsenal PAL (OPENRAC_SPAWN_FROM_ALONE).
+
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL (moby_spawn_from).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).

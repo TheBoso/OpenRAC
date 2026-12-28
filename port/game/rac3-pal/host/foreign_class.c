@@ -663,6 +663,8 @@ typedef struct {
 
 /* Whether the places of an imported moby are its own level's, and how far that level is moved. */
 static uint8_t s_settings_home[SETTINGS_SLOTS];
+static uint8_t s_settings_alone[SETTINGS_SLOTS];   /* OPENRAC_SPAWN_FROM_ALONE */
+static uint8_t s_settings_sent[SETTINGS_SLOTS]; /* an arena's enemy that was sent out of its pool */
 static uint8_t
     s_settings_no_record[SETTINGS_SLOTS]; /* no enemy for want of a record (check_record) */
 static float s_settings_moved[SETTINGS_SLOTS][3];
@@ -2008,7 +2010,12 @@ static void enter_arena(uint32_t place) {
 /* The update of one of the loaded level's own classes, made here: the places its settings name are
  * where the level has its own of that class. The arena is in their place while it runs, as for a class
  * of another level's, or the level's that the caller gave it (rac3_moby_home). Annihilation Nation's
- * own fight where its challenges have them, for the caller to run. */
+ * own fight where its challenges have them, for the caller to run, unless they are to be alone. */
+static gaddr pool_block(gaddr moby);
+static void stand_controller(gaddr moby, gaddr block);
+static void send_out(gaddr moby, gaddr block);
+static int back_in_pool(gaddr moby);
+
 static void native_update(gaddr moby) {
     const uint32_t place = settings_place(moby);
     const gaddr paths = OPENRAC_LDATA(1, L1_PATHS);
@@ -2020,7 +2027,8 @@ static void native_update(gaddr moby) {
 
     const int home = s_running < 0 && enter_home(place);
 
-    if (s_running >= 0 || (!home && openrac_game_loaded_overlay() == POOL_LEVEL)) {
+    if (s_running >= 0
+        || (!home && openrac_game_loaded_overlay() == POOL_LEVEL && !s_settings_alone[place])) {
         run_update(s_settings_update[place], moby);
         return;
     }
@@ -2043,13 +2051,27 @@ static void native_update(gaddr moby) {
     memcpy(G(paths), now.paths, sizeof was.paths);
     s_native_arena = !home;
 
+    const gaddr block = pool_block(moby);
+
+    if (block != 0) {
+        stand_controller(moby, block);
+    }
+
     run_update(s_settings_update[place], moby);
+
+    if (block != 0 && GREF(int8_t, moby + MOBY_STATE) >= 0) {
+        send_out(moby, block);
+    }
 
     s_native_arena = 0;
     memcpy(G(paths), was.paths, sizeof was.paths);
 
     for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
         GREF(uint32_t, OPENRAC_LDATA(1, k_place_words[i])) = was.words[i];
+    }
+
+    if (GREF(int8_t, moby + MOBY_STATE) >= 0 && back_in_pool(moby)) {
+        func_L01_00439300(moby);
     }
 }
 
@@ -2075,6 +2097,102 @@ static void enter_fight(gaddr moby) {
     }
 
     enter_arena(place);
+}
+
+/* Annihilation Nation's own enemies set themselves up and then wait out of sight, in a pool, for the
+ * challenge's controller to send them out; beaten, they go back there. A block among their settings
+ * (enemy_group_block) names the controller, and what sends one out. */
+#define IN_POOL 1 /* the state one waits in */
+
+enum {
+    BLOCK_CONTROLLER = 0x0,
+    BLOCK_SEND = 0x4,
+    /* A controller, among the settings of the enemy it is for: past what any of these has. */
+    CONTROLLER = 0x1000,
+    CONTROLLER_SETTINGS = CONTROLLER + MOBY_SIZE,
+    CONTROLLER_END = CONTROLLER_SETTINGS + 0x100,
+    CONTROLLER_RESTS = 8,     /* its state in which targets are sought everywhere */
+    CONTROLLER_GROUPS = 0x1C, /* its groups of enemies and of obstacles, by number */
+    CONTROLLER_GROUPS_END = 0x50,
+    CONTROLLER_LIMITS = 0x90, /* how many of each group may attack at once */
+    CONTROLLER_LIMITS_END = 0x9E
+};
+
+static const struct {
+    int oclass;
+    uint32_t block;
+} k_pooled[] = {
+    {0x1769, 0x240u},
+    {0x195E, 0x270u},
+    {0x19BD, 0x240u},
+    {0x19BE, 0x240u},
+    {0x19D2, 0x240u},
+    {0x1A18, 0x190u},
+    {0x1A1C, 0x190u},
+    {0x1A1F, 0x190u},
+    {0x1D88, 0x240u},
+    {0x1D89, 0x240u},
+    {0x1D8A, 0x240u},
+    {0x1D8B, 0x240u},
+    {0x1D8C, 0x270u},
+};
+
+static Foreign* moby_class(gaddr moby);
+
+/* Returns the block of `moby`, 0 for none, and for one that the caller runs. */
+static gaddr pool_block(gaddr moby) {
+    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
+    const int level = s_native_arena ? openrac_game_loaded_overlay() : s_running;
+
+    for (size_t k = 0; level == POOL_LEVEL && k < sizeof k_pooled / sizeof k_pooled[0]; ++k) {
+        const Foreign* f = k_pooled[k].oclass == oclass ? moby_class(moby) : NULL;
+
+        if (f != NULL && f->settings_size <= CONTROLLER && settings_place(moby) < SETTINGS_SLOTS) {
+            return GREF(gaddr, moby + MOBY_SETTINGS) + k_pooled[k].block;
+        }
+    }
+
+    return 0;
+}
+
+/* Before the update of one of those: a controller that no challenge is run by. It lets everybody
+ * attack, and stands where the enemy does: that keeps to the ring round the controller. */
+static void stand_controller(gaddr moby, gaddr block) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS), controller = settings + CONTROLLER;
+    const gaddr own = settings + CONTROLLER_SETTINGS;
+
+    if (GREF(gaddr, block + BLOCK_CONTROLLER) != controller) {
+        memset(G(controller), 0, CONTROLLER_END - CONTROLLER);
+        memset(G(own + CONTROLLER_GROUPS), 0xFF, CONTROLLER_GROUPS_END - CONTROLLER_GROUPS);
+        memset(G(own + CONTROLLER_LIMITS), 0xFF, CONTROLLER_LIMITS_END - CONTROLLER_LIMITS);
+        GREF(gaddr, controller + MOBY_SETTINGS) = own;
+        GREF(uint8_t, controller + MOBY_STATE) = CONTROLLER_RESTS;
+        GREF(gaddr, block + BLOCK_CONTROLLER) = controller;
+    }
+
+    memcpy(G(controller + MOBY_POS), G(moby + MOBY_POS), 16);
+}
+
+/* After it: one that has set itself up is sent out. */
+static void send_out(gaddr moby, gaddr block) {
+    const uint32_t place = settings_place(moby);
+    const gaddr send = GREF(gaddr, block + BLOCK_SEND);
+
+    if (GREF(uint8_t, moby + MOBY_STATE) != IN_POOL || s_settings_sent[place] || send == 0) {
+        return;
+    }
+
+    const float scale = GREF(float, moby + MOBY_SCALE);
+
+    /* The gear it is given (a gladiator's) is its own. */
+    const gaddr updating = s_updating;
+
+    s_updating = moby;
+    openrac_guest_call_a0(send, moby);
+    s_updating = updating;
+    /* It takes its class's. */
+    GREF(float, moby + MOBY_SCALE) = scale;
+    s_settings_sent[place] = 1;
 }
 
 /* Whether `record` is where a damage record may be: none yet, or one in the game's memory or among the
@@ -2112,6 +2230,14 @@ static void check_record(gaddr moby) {
     }
 }
 
+/* Whether `moby` is one that was sent out and has gone back: nobody sends it again. */
+static int back_in_pool(gaddr moby) {
+    const uint32_t place = settings_place(moby);
+
+    return place < SETTINGS_SLOTS && s_settings_sent[place]
+           && GREF(uint8_t, moby + MOBY_STATE) == IN_POOL;
+}
+
 /* Runs one of the calls of a swap, in the foreign program. */
 static void run_call(const Call* call) {
     s_made_count = 0;
@@ -2125,8 +2251,20 @@ static void run_call(const Call* call) {
     }
 
     if (call->moby) {
+        const gaddr block = pool_block(call->argument);
+
         enter_fight(call->argument);
+
+        if (block != 0) {
+            stand_controller(call->argument, block);
+        }
+
         run_update(call->function, call->argument);
+
+        if (block != 0 && GREF(int8_t, call->argument + MOBY_STATE) >= 0) {
+            send_out(call->argument, block);
+        }
+
         check_record(call->argument);
     } else {
         openrac_guest_call_a0(call->function, call->argument);
@@ -3017,6 +3155,12 @@ static void foreign_update(gaddr moby) {
         return;
     }
 
+    for (int k = 0; k < count; ++k) {
+        if (GREF(int8_t, calls[k].argument + MOBY_STATE) >= 0 && back_in_pool(calls[k].argument)) {
+            func_L01_00439300(calls[k].argument);
+        }
+    }
+
     /* The game comes to the others next, and is to leave them. */
     for (int k = 1; k < count; ++k) {
         const gaddr at = calls[k].argument;
@@ -3460,7 +3604,9 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_no_hero[place] = 0;
     s_settings_update[place] = 0;
     s_settings_home[place] = 0;
+    s_settings_sent[place] = 0;
     s_settings_no_record[place] = 0;
+    s_settings_alone[place] = 0;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
      * none: they are empty, for the caller to fill. */
@@ -3663,6 +3809,7 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     s_sides_taken |= friendly || hostile;
     s_settings_side[place] = hostile ? SIDE_ENEMIES : friendly ? SIDE_HEROS : SIDE_OWN;
     s_settings_no_hero[place] = (uint8_t)no_hero;
+    s_settings_alone[place] = (spawn->flags & OPENRAC_GAME_SPAWN_FROM_ALONE) != 0;
 
     /* The game runs its own classes itself: in the place given here, for this one. */
     if (f->native && GREF(uint32_t, moby + MOBY_UPDATE) != 0) {

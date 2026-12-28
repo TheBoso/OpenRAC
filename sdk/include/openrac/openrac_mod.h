@@ -995,12 +995,15 @@ typedef struct openrac_spawn_live {
 /* openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in
  * all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret)
  * looks for the hero here, as enemies do; an enemy fights the other enemies here, as one the
- * Infector has turned does, for good; and an enemy that is not on the hero's side fights those who
- * are and never the hero, for a fight the hero only watches. Since 1.43. */
+ * Infector has turned does, for good; an enemy that is not on the hero's side fights those who
+ * are and never the hero, for a fight the hero only watches; and one of Annihilation Nation's own
+ * needs no challenge there to send it out, as it needs none elsewhere (without this the mod runs it
+ * there). Since 1.43. */
 #define OPENRAC_SPAWN_FROM_PREPARE 0x1u
 #define OPENRAC_SPAWN_FROM_HOSTILE 0x2u
 #define OPENRAC_SPAWN_FROM_FRIENDLY 0x4u
 #define OPENRAC_SPAWN_FROM_NO_HERO 0x8u
+#define OPENRAC_SPAWN_FROM_ALONE 0x10u
 
 /* A moby of another level's (openrac_api.moby_spawn_from): its class and that level, where it
  * stands, the way it faces (radians about the up axis) and its size (times its own; 0 or less its

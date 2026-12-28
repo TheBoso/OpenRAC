@@ -1499,6 +1499,18 @@ public:
         return has_moby_home() && m_api->moby_home(m_handle, slot, moved) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL answers it).
+    bool has_moby_maker() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, moby_maker) + sizeof(void*);
+    }
+
+    // Since 1.43: the slot of the moby made by moby_spawn_from() whose code made the one in `slot`,
+    // -1 for none.
+    int moby_maker(int slot) const {
+        return has_moby_maker() ? m_api->moby_maker(m_handle, slot) : -1;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

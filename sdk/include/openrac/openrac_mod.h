@@ -3930,6 +3930,15 @@ typedef struct openrac_api {
      * shape is the player's choice. A window narrower than 4:3 keeps the bars over and under it.
      * Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level in play. Since 1.43. */
     int (*picture_fill)(openrac_mod* mod, int enabled);
+
+    /* moby_maker: the slot of the moby that made the one in `slot`: the code of a moby of another
+     * level's (moby_spawn_from) did, in its update. Its shots, the links of its chain, the troops it
+     * let out. A mod that takes such a moby away with moby_kill takes these with it, which its own
+     * code does only when it dies. The maker may be gone by now, and its slot another's: note them
+     * while it lives. Returns -1 when nobody of those did, and in a game that cannot tell. From the
+     * mod's tick callbacks. Since 1.43. */
+    int (*moby_maker)(openrac_mod* mod, int slot);
+
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

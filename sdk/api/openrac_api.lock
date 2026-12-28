@@ -257,3 +257,4 @@
 255	level_block	2024	openrac_gaddr (*)(openrac_mod *, uint32_t)
 256	moby_home	2032	int (*)(openrac_mod *, int, const float *)
 257	picture_fill	2040	int (*)(openrac_mod *, int)
+258	moby_maker	2048	int (*)(openrac_mod *, int)

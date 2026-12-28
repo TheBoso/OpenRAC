@@ -1041,6 +1041,8 @@ into the port: nothing of it crosses the boundary.
 - `mod.has_moby_home()` (1.43, Up Your Arsenal PAL) and `mod.moby_home(slot, moved)`: a moby just made
   by `moby_spawn_from` has its own level's volumes, zones and paths, `moved` from where that level has
   them, instead of the box it was given. For a fight of another level's on that level's own ground.
+- `mod.has_moby_maker()` (1.43, Up Your Arsenal PAL) and `mod.moby_maker(slot)`: which moby made by
+  `moby_spawn_from` made the one in `slot`, so that a mod takes its shots and parts away with it.
 - `mod.has_picture_fill()` (1.43) and `mod.picture_fill(on)`: the picture is as wide as the window,
   whatever shape the player set for it, for a mod that has tools of its own over it. Give it back
   when they close; the level's end does too.

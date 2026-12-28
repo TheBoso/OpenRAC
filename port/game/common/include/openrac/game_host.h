@@ -1290,6 +1290,9 @@ typedef struct openrac_game_play {
      * `moved` from where that level has them (openrac_api.moby_home): 0 when it has, -1 for no such
      * moby or places that cannot be had. NULL for a game without it. */
     int32_t (*moby_home)(int32_t slot, const float moved[3]);
+    /* The slot of the moby of another level's whose code made the moby in `slot`
+     * (openrac_api.moby_maker), -1 for none. NULL for a game without it. */
+    int32_t (*moby_maker)(int32_t slot);
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */
     void (*camera_ear)(const float position[3]);

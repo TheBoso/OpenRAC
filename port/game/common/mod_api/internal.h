@@ -1038,6 +1038,7 @@ int api_hero_body_set(openrac_mod* mod, int body);
 
 int api_moby_damage_set(openrac_mod* mod, int slot, float times);
 int api_moby_home(openrac_mod* mod, int slot, const float moved[3]);
+int api_moby_maker(openrac_mod* mod, int slot);
 
 int api_camera_ear(openrac_mod* mod, const float position[3]);
 int api_picture_fill(openrac_mod* mod, int enabled);

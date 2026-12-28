@@ -318,6 +318,20 @@ void test_moby_home(openrac_game_play& play) {
     CHECK(api_moby_home(&mod, 3, nowhere) == OPENRAC_HOOK_UNKNOWN && slot == -1);
 }
 
+// Who made a moby (moby_maker, 1.43).
+void test_moby_maker(openrac_game_play& play) {
+    using mods::detail::api_moby_maker;
+    openrac_mod mod;
+
+    // A game without it.
+    CHECK(api_moby_maker(&mod, 3) == -1);
+    play.moby_maker = [](std::int32_t slot) {
+        return slot == 3 ? 12 : -1;
+    };
+    CHECK(api_moby_maker(&mod, 3) == 12 && api_moby_maker(&mod, 4) == -1);
+    CHECK(api_moby_maker(nullptr, 3) == -1 && api_moby_maker(&mod, -1) == -1);
+}
+
 // Where the level is heard from (camera_ear, 1.43): for the mod that holds the camera only.
 void test_camera_ear(openrac_game_play& play) {
     using mods::detail::api_camera_ear;
@@ -510,6 +524,7 @@ int main() {
     test_hero_body(play);
     test_moby_damage(play);
     test_moby_home(play);
+    test_moby_maker(play);
     test_camera_ear(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);

@@ -121,6 +121,7 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn); /* foreign_c
 int32_t rac3_hero_body(int32_t body);                               /* foreign_class.c */
 int32_t rac3_moby_damage(int32_t slot, float times);                /* foreign_class.c */
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);         /* foreign_class.c */
+int32_t rac3_moby_maker(int32_t slot);                              /* foreign_class.c */
 
 /* Returns the game's phase and writes the level played or loading to `level` (may be NULL), -1 for
  * none. */
@@ -571,6 +572,7 @@ static openrac_game_play play = {
     .hero_body = rac3_hero_body,
     .moby_damage = rac3_moby_damage,
     .moby_home = rac3_moby_home,
+    .moby_maker = rac3_moby_maker,
 };
 
 /* The mods' play table, from entry.c's constructor and again from crt0: the mods load before crt0

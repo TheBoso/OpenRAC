@@ -3348,6 +3348,24 @@ int main() {
         }
     }
 
+    // Interface 1.43: who made a moby, nobody where the port lacks the call.
+    {
+        api.moby_maker = [](openrac_mod*, int slot) {
+            return static_cast<int>(slot == 7 ? 3 : -1);
+        };
+        CHECK(mod.has_moby_maker() && mod.moby_maker(7) == 3 && mod.moby_maker(8) == -1);
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_maker));
+            }
+            CHECK(!mod.has_moby_maker() && mod.moby_maker(7) == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

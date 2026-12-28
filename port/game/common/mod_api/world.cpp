@@ -707,6 +707,13 @@ int api_moby_home(openrac_mod* mod, int slot, const float moved[3]) {
     return g_play->moby_home(slot, moved) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
+// openrac_api.moby_maker. Since 1.43.
+int api_moby_maker(openrac_mod* mod, int slot) {
+    return mod != nullptr && slot >= 0 && g_play != nullptr && g_play->moby_maker != nullptr
+               ? g_play->moby_maker(slot)
+               : -1;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

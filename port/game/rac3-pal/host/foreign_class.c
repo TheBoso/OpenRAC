@@ -111,6 +111,7 @@ int func_L23_004E3428__game(int state, int animate);
 int32_t rac3_hero_body(int32_t body);
 int32_t rac3_moby_damage(int32_t slot, float times);
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);
+int32_t rac3_moby_maker(int32_t slot);
 
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
@@ -134,6 +135,11 @@ int32_t rac3_moby_damage(int32_t slot, float times) {
 int32_t rac3_moby_home(int32_t slot, const float moved[3]) {
     (void)slot;
     (void)moved;
+    return -1;
+}
+
+int32_t rac3_moby_maker(int32_t slot) {
+    (void)slot;
     return -1;
 }
 
@@ -3910,6 +3916,19 @@ int32_t rac3_moby_home(int32_t slot, const float moved[3]) {
     }
 
     return 0;
+}
+
+/* openrac_game_play's moby_maker. */
+int32_t rac3_moby_maker(int32_t slot) {
+    const gaddr first = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS));
+
+    if (slot < 0 || slot >= MOBYS_NOTED || s_loads != rac3_program_loads()
+        || GREF(uint8_t, first + (gaddr)slot * MOBY_SIZE + MOBY_STATE) >= STATE_DEAD
+        || s_moby_maker[slot] < first) {
+        return -1;
+    }
+
+    return (int32_t)((s_moby_maker[slot] - first) / MOBY_SIZE);
 }
 
 /* ---- The hero in another body ---- */

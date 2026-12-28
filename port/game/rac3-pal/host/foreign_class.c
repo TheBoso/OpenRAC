@@ -218,6 +218,8 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define CLASS_SLOTS 240u
 #define MODELLESS_SLOTS 128u
 #define NO_SLOT 0xFFu
+/* Annihilation Nation, whose own enemies wait in a pool for its challenges. */
+#define POOL_LEVEL 7
 /* The levels by number; what is read of one takes some 9 MB. */
 #define LEVELS 64
 
@@ -229,7 +231,7 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define UPDATE_DONE (LATER_BASE + LATER_MAX * 16u) /* the update of a moby run already this frame */
 #define DRAW_DONE (UPDATE_DONE + 16u)              /* a draw callback run already */
 #define HERO_CALL (UPDATE_DONE + 32u)              /* the hero's frame in another body */
-#define NATIVE_UPDATE (UPDATE_DONE + 48u)          /* a loaded level's own class, with no hero */
+#define NATIVE_UPDATE (UPDATE_DONE + 48u)          /* a loaded level's own class, made here */
 
 /* The classes' data: some 200 KB each, so for as many as the level has slots for. Then the port's
  * memory, by use: the live mobys' settings, then the arena. */
@@ -587,7 +589,7 @@ enum { SIDE_OWN, SIDE_ENEMIES, SIDE_HEROS };
 static uint8_t s_settings_side[SETTINGS_SLOTS];
 static int s_sides_taken; /* whether any was, in the program loaded */
 /* Whether the hero is nobody to it (OPENRAC_SPAWN_FROM_NO_HERO), and the update of one of the loaded
- * level's own classes, which NATIVE_UPDATE runs. */
+ * level's own classes, which NATIVE_UPDATE runs: 0 for one whose code runs in its own program. */
 static uint8_t s_settings_no_hero[SETTINGS_SLOTS];
 static uint32_t s_settings_update[SETTINGS_SLOTS];
 /* Of one on the hero's: whether its own code knows how to be. Of one with no hero: whether it looks for
@@ -673,6 +675,8 @@ static struct {
 /* Whether the program that runs has those now, and the levels whose program was left with their paths
  * (all but the first RUN_WORDS stay in it). */
 static int s_at_home;
+/* The arena is in place of the loaded level's places, for one of its own classes. */
+static int s_native_arena;
 static uint64_t s_left_at_home;
 /* An interface row of the loaded level with no lookup (plain_interface). */
 static uint8_t s_plain_interface;
@@ -1336,9 +1340,8 @@ static void set_words(const Places* places, int all) {
     }
 }
 
-/* In the program of level `level`, just entered or with its own level's places in: the arena as its
- * places. `first`: it was never entered before. */
-static void set_arena(int level, int first) {
+/* The arena as the engine has a level's places. */
+static Places arena_places(void) {
     Places places = {
         {ARENA_AT(volumes), VOLUMES, ARENA_AT(volumes), VOLUMES, ARENA_AT(volumes), VOLUMES, PATHS,
          ARENA_AT(zone_count)},
@@ -1348,6 +1351,14 @@ static void set_arena(int level, int first) {
     for (uint32_t i = 0; i < PATHS; ++i) {
         places.paths[i] = ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring);
     }
+
+    return places;
+}
+
+/* In the program of level `level`, just entered or with its own level's places in: the arena as its
+ * places. `first`: it was never entered before. */
+static void set_arena(int level, int first) {
+    const Places places = arena_places();
 
     set_words(&places, first || ((s_left_at_home >> level) & 1u) != 0);
     s_left_at_home &= ~((uint64_t)1 << level);
@@ -1986,32 +1997,55 @@ static int enter_home(uint32_t place) {
     return level != NULL && *level != 0 && build_home(*level - 1, s_settings_moved[place]);
 }
 
-/* The update of one of the loaded level's own classes to whom the hero is nobody, or whose places are
- * another level's: those are in place of the loaded level's while it runs. */
+/* The arena is built for the moby whose settings are in `place`, where another's stands. */
+static void enter_arena(uint32_t place) {
+    if (place < SETTINGS_SLOTS
+        && memcmp(&s_settings_fights[place], &s_built, sizeof s_built) != 0) {
+        build_arena(s_settings_fights[place].centre, s_settings_fights[place].extent);
+    }
+}
+
+/* The update of one of the loaded level's own classes, made here: the places its settings name are
+ * where the level has its own of that class. The arena is in their place while it runs, as for a class
+ * of another level's, or the level's that the caller gave it (rac3_moby_home). Annihilation Nation's
+ * own fight where its challenges have them, for the caller to run. */
 static void native_update(gaddr moby) {
     const uint32_t place = settings_place(moby);
     const gaddr paths = OPENRAC_LDATA(1, L1_PATHS);
-    Places was;
+    Places was, now;
 
     if (place == SETTINGS_SLOTS || s_settings_update[place] == 0) {
         return;
     }
 
-    if (s_running >= 0 || !enter_home(place)) {
+    const int home = s_running < 0 && enter_home(place);
+
+    if (s_running >= 0 || (!home && openrac_game_loaded_overlay() == POOL_LEVEL)) {
         run_update(s_settings_update[place], moby);
         return;
+    }
+
+    if (home) {
+        now = s_home.places;
+    } else {
+        enter_arena(place);
+        now = arena_places();
     }
 
     for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
         const gaddr at = OPENRAC_LDATA(1, k_place_words[i]);
 
         was.words[i] = GREF(uint32_t, at);
-        GREF(uint32_t, at) = s_home.places.words[i];
+        GREF(uint32_t, at) = now.words[i];
     }
 
     memcpy(was.paths, G(paths), sizeof was.paths);
-    memcpy(G(paths), s_home.places.paths, sizeof was.paths);
+    memcpy(G(paths), now.paths, sizeof was.paths);
+    s_native_arena = !home;
+
     run_update(s_settings_update[place], moby);
+
+    s_native_arena = 0;
     memcpy(G(paths), was.paths, sizeof was.paths);
 
     for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
@@ -2040,10 +2074,7 @@ static void enter_fight(gaddr moby) {
         set_arena(s_running, 0);
     }
 
-    if (place < SETTINGS_SLOTS
-        && memcmp(&s_settings_fights[place], &s_built, sizeof s_built) != 0) {
-        build_arena(s_settings_fights[place].centre, s_settings_fights[place].extent);
-    }
+    enter_arena(place);
 }
 
 /* Whether `record` is where a damage record may be: none yet, or one in the game's memory or among the
@@ -3080,17 +3111,20 @@ int func_L01_00456C98(
     unsigned char no_bonus
 ) {
     /* A range of 0 looks for nobody. */
-    if (s_running >= 0 && !s_at_home && (zone != -1 || radius > 0.0f)) {
+    if ((s_running >= 0 ? !s_at_home : s_native_arena) && (zone != -1 || radius > 0.0f)) {
         zone = -1;
         radius = radius > s_sight ? radius : s_sight;
         height = height > s_sight ? height : s_sight;
     }
 
     const uint32_t own = settings_place(seeker);
-    /* The loaded level's own classes only where the hero is nobody to them. */
-    const uint32_t place = s_running >= 0 || (own < SETTINGS_SLOTS && s_settings_no_hero[own])
-                               ? own
-                               : SETTINGS_SLOTS;
+    /* The loaded level's own classes only where the hero is nobody to them, or a friend. */
+    const uint32_t place =
+        s_running >= 0
+                || (own < SETTINGS_SLOTS
+                    && (s_settings_no_hero[own] || s_settings_side[own] == SIDE_HEROS))
+            ? own
+            : SETTINGS_SLOTS;
 
     /* A friend of the hero's at home looks for the enemies' side: here it is asked to be on it, and
      * looks for whom enemies do. */
@@ -3630,8 +3664,8 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     s_settings_side[place] = hostile ? SIDE_ENEMIES : friendly ? SIDE_HEROS : SIDE_OWN;
     s_settings_no_hero[place] = (uint8_t)no_hero;
 
-    /* The game runs its own classes itself: with somebody in the hero's place, for this one. */
-    if (no_hero && f->native && GREF(uint32_t, moby + MOBY_UPDATE) != 0) {
+    /* The game runs its own classes itself: in the place given here, for this one. */
+    if (f->native && GREF(uint32_t, moby + MOBY_UPDATE) != 0) {
         s_settings_update[place] = GREF(uint32_t, moby + MOBY_UPDATE);
         GREF(uint32_t, moby + MOBY_UPDATE) = NATIVE_UPDATE;
     }

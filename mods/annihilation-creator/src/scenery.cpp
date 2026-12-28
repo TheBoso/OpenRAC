@@ -376,10 +376,16 @@ const std::vector<Shell>& Scenery::shells(const SceneryKey& key) {
 Picture Scenery::portrait(const SceneryKey& key, int width, int height) {
     const auto mesh = this->mesh(key);
     if (!mesh) return {};
-    // Where it looks from: an area as on a map, but not from straight above. And what is to its right and up there.
     const bool area = key.sort == ScenerySort::Area;
-    const float kYaw = area ? 1.5707964f : 2.2f, kPitch = area ? -0.95f : -0.42f;
-    const Vec ahead{std::cos(kYaw) * std::cos(kPitch), std::sin(kYaw) * std::cos(kPitch), std::sin(kPitch)}, right{std::sin(kYaw), -std::cos(kYaw), 0}, up = cross(right, ahead);
+    return portrait_of(*mesh, width, height, area ? 1.5707964f : 2.2f, area);
+}
+
+Picture portrait_of(const Mesh& from, int width, int height, float yaw, bool above) {
+    const Mesh* const mesh = &from;
+    if (mesh->indices.empty()) return {};
+    // On a map it is not from straight above. And what is to its right and up there.
+    const float pitch = above ? -0.95f : -0.42f;
+    const Vec ahead{std::cos(yaw) * std::cos(pitch), std::sin(yaw) * std::cos(pitch), std::sin(pitch)}, right{std::sin(yaw), -std::cos(yaw), 0}, up = cross(right, ahead);
     const Vec light = ahead * -0.6f + right * -0.5f + up * 0.6f;
     float least[2] = {1e9f, 1e9f}, most[2] = {-1e9f, -1e9f};
     std::vector<Vec> seen;  // across, down and away

@@ -40,6 +40,10 @@ struct SceneryItem {
 struct Mesh;
 class Level;
 
+// What a mesh looks like from over its right shoulder, or for one that is `above` as on a map; nothing is behind it.
+// `yaw`: the way it is looked at from, in radians.
+Picture portrait_of(const Mesh& mesh, int width, int height, float yaw = 2.2f, bool above = false);
+
 inline constexpr float kAreaSide = 32.0f;  // units
 
 // One area beside another.

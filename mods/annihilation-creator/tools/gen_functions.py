@@ -64,6 +64,8 @@ SHARED = [
     ("RecordMotion", "func_003C4DA8", "moby_record_motion"),
     ("ParticleFree", "func_003CD250", "particle_free"),
     ("FadeStart", "func_L01_00409598", "teleport_fade_start"),
+    ("ItemGive", "func_L01_00419188", "item_give"),
+    ("TextGet", "func_00381FF0", "text_get"),
 ]
 
 

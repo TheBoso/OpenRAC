@@ -22,6 +22,8 @@ enum class Shared {
     RecordMotion,   // (record, movement, old angles, new angles)
     ParticleFree,   // (particle)
     FadeStart,      // (moby, place, turn, goes, then six numbers)
+    ItemGive,       // (item)
+    TextGet,        // (number): the game's own words, in the player's language
     Count,
 };
 

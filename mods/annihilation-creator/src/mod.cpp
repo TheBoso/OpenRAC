@@ -493,6 +493,14 @@ void find_missions() {
     state.arena->set_disc(disc);
 }
 
+// For other mods with keys of their own: 1 while the keyboard, the mouse and the camera are the editor's.
+struct ScreenService {
+    std::uint32_t size;
+    int (*busy)();
+};
+int has_screen() { return state.editor->is_open() || state.arena->building() || state.arena->watching() ? 1 : 0; }
+const ScreenService kScreenService{sizeof(ScreenService), &has_screen};
+
 std::uint32_t button_named(const std::string& name) {
     if (name == "l3") return OPENRAC_PAD_L3;
     if (name == "r3") return OPENRAC_PAD_R3;
@@ -547,6 +555,7 @@ void load(openrac::Mod& mod) {
     state.records.follow(mod);
     state.screen = std::make_unique<annihilation::Screen>(mod);
     if (!mod.has_guest_block()) throw openrac::Error("this OpenRAC cannot show the editor");
+    mod.provide("annihilation-creator/screen", 1, kScreenService);
     mod.on_overlay(&draw_panels);
     mod.on_pad(&on_pad);
     mod.on_tick_boundary([](auto) { frame(); });

@@ -418,7 +418,7 @@ void frame() {
     if (state.editor->building() && !state.arena->builds()) state.editor->stop_building();
     if (const auto result = state.arena->take_result()) {
         if (result->won) state.records.add_win(*state.mod, state.arena->challenge());
-        if (state.from_editor && state.arena->challenge().course) {
+        if (state.from_editor && state.arena->challenge().course && !result->refused) {
             state.reopen = true;
             state.reopen_says = result->text;
         } else if (state.from_editor && can_open()) {

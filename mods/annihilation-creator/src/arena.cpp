@@ -1190,7 +1190,11 @@ void Arena::begin() {
     machines_ = {};
     memory.write<std::uint8_t>(memory.read<gaddr>(terminal() + kVars) + kSelected, challenge_.course ? kBorrowedCourse : kBorrowedLine);
     // The menu starts what is under its cursor, and puts itself away: its button is pressed for it.
-    if (!from_menu_) start(terminal());
+    if (!from_menu_) {
+        start(terminal());
+        // The menu leaves the screen dark, which is how long a course waits for ours to be put there.
+        if (challenge_.course) memory.write<float>(kFade, 1.0f);
+    }
     phase_ = Phase::Start;
     ticks_ = 0;
     mod_.info("challenge \"" + challenge_.name + "\" started");
@@ -1207,7 +1211,9 @@ void Arena::refuse(std::string why) {
     leave_body();
     restore_tables();
     phase_ = Phase::Idle;
+    builder_ = nullptr;
     result_ = {std::move(why), false};
+    result_.refused = true;
     result_ready_ = true;
 }
 
@@ -1357,6 +1363,8 @@ void Arena::tick() {
     // Nothing moves under the pause menu. The terminal's is up before the start and at the end.
     const bool menu = in_menu();
     lend_weapon(play.phase != OPENRAC_PLAY_MENU || menu);
+    // Something else was played, and is over: the menu is not to wait for us.
+    if (menu && !from_menu_ && phase_ == Phase::Start) return refuse("The arena did not start.");
     if (play.phase != OPENRAC_PLAY_PLAYING && !(menu && (from_menu_ || phase_ == Phase::Leave))) return;
     ++ticks_;
 

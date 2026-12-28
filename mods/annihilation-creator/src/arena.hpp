@@ -75,6 +75,7 @@ public:
         bool won = false;
         bool shown = false;  // the arena's own panel has said it
         bool seen = false;   // over the fight, for one that is watched: only the menu says it again
+        bool refused = false;  // it never started
     };
     std::optional<Result> take_result();
     const Challenge& challenge() const { return challenge_; }

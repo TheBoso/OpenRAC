@@ -89,7 +89,10 @@ gaddr Arena::course_controller() const {
     return moby(mod_.memory().read<std::int32_t>(mod_.memory().read<gaddr>(terminal() + kVars) + kCourseSlot));
 }
 
-bool Arena::course_is_starting() const { return state_of(course_controller()) == kCourseFading; }
+bool Arena::course_is_starting() const {
+    const int state = state_of(course_controller());
+    return state == kCourseFading || state == kCourseRunning;
+}
 
 // The arena's marks stand where its own courses have their floors.
 void Arena::hide_placers(bool hidden) const {

@@ -92,6 +92,10 @@ gaddr func_L01_00447490__game(gaddr moby, int mask, int keep);
 int func_L01_0041A120(gaddr queue, int scene);
 int func_L01_0041A120__game(gaddr queue, int scene);
 
+/* moby_damage_record, the levels' copy (libraries.tsv, wrap). */
+int func_L01_00443828(gaddr moby);
+int func_L01_00443828__game(gaddr moby);
+
 /* hero_tick, the levels' copy (libraries.tsv, wrap): the hero's frame. */
 void func_L01_004E20E8(void);
 void func_L01_004E20E8__game(void);
@@ -182,6 +186,10 @@ gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
 
 int func_L01_0041A120(gaddr queue, int scene) {
     return func_L01_0041A120__game(queue, scene);
+}
+
+int func_L01_00443828(gaddr moby) {
+    return func_L01_00443828__game(moby);
 }
 
 int rac3_foreign_effect_image(int n, openrac_game_ui_image* out) {
@@ -653,6 +661,8 @@ typedef struct {
 
 /* Whether the places of an imported moby are its own level's, and how far that level is moved. */
 static uint8_t s_settings_home[SETTINGS_SLOTS];
+static uint8_t
+    s_settings_no_record[SETTINGS_SLOTS]; /* no enemy for want of a record (check_record) */
 static float s_settings_moved[SETTINGS_SLOTS][3];
 /* The level whose own places are at HOME: 1 + its number, 0 for none, and how far it is moved. */
 static struct {
@@ -2036,6 +2046,41 @@ static void enter_fight(gaddr moby) {
     }
 }
 
+/* Whether `record` is where a damage record may be: none yet, or one in the game's memory or among the
+ * settings. */
+static int is_record(gaddr record) {
+    return (record & 3u) == 0
+           && (record == 0 || (record >= 0x00100000u && record < GUEST_RAM_SIZE)
+               || record - SETTINGS < ARENA - SETTINGS);
+}
+
+/* An enemy's settings begin with the address of the record of its health, and what every level's code
+ * knows an enemy by says that it has one (moby_damage_record). Some levels' (the Vid-Comics') have
+ * something else there, which their own level's code never asks for. The one loaded does: to it such
+ * a moby is no enemy, unless its first updates have it one. */
+static void check_record(gaddr moby) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    const uint32_t place = settings_place(moby);
+
+    if (settings == 0) {
+        return;
+    }
+
+    const gaddr record = GREF(gaddr, settings);
+    const int good = is_record(record);
+
+    if (!good && (GREF(uint16_t, moby + MOBY_MODE) & MODE_ENEMY) != 0) {
+        GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_ENEMY;
+
+        if (place < SETTINGS_SLOTS) {
+            s_settings_no_record[place] = 1;
+        }
+    } else if (good && record != 0 && place < SETTINGS_SLOTS && s_settings_no_record[place]) {
+        GREF(uint16_t, moby + MOBY_MODE) |= MODE_ENEMY;
+        s_settings_no_record[place] = 0;
+    }
+}
+
 /* Runs one of the calls of a swap, in the foreign program. */
 static void run_call(const Call* call) {
     s_made_count = 0;
@@ -2051,6 +2096,7 @@ static void run_call(const Call* call) {
     if (call->moby) {
         enter_fight(call->argument);
         run_update(call->function, call->argument);
+        check_record(call->argument);
     } else {
         openrac_guest_call_a0(call->function, call->argument);
     }
@@ -2064,6 +2110,7 @@ static void run_call(const Call* call) {
 
     for (int k = 0; k < s_made_count; ++k) {
         leave_update(s_made[k]);
+        check_record(s_made[k]);
         note_arc(s_made[k]);
         /* No placed moby of the loaded level's, whatever number its maker gave it: that is a row of
          * the level's saved kills, and moby_killed shows the bolts by the loaded program's HUD. */
@@ -3379,6 +3426,7 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_no_hero[place] = 0;
     s_settings_update[place] = 0;
     s_settings_home[place] = 0;
+    s_settings_no_record[place] = 0;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
      * none: they are empty, for the caller to fill. */
@@ -3618,6 +3666,7 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
 
     GREF(uint16_t, moby + MOBY_DRAW_DISTANCE) = (uint16_t)draw;
     GREF(uint8_t, moby + MOBY_UPDATE_DISTANCE) = (uint8_t)update;
+    check_record(moby);
     GREF(uint8_t, moby + MOBY_GROUP) = 0xFF;
     GREF(uint8_t, moby + MOBY_MISSION) = 0xFF;
     GREF(uint8_t, moby + MOBY_MISSION_PART) = NOT_RECORDED;
@@ -4140,6 +4189,15 @@ int func_L23_004E3428(int state, int animate) {
     }
 
     return changed;
+}
+
+/* moby_damage_record, the levels' copy: an imported enemy's settings may begin with something else than
+ * the address of its record (check_record), which only its own level's code knows. To the level loaded
+ * it has none. */
+int func_L01_00443828(gaddr moby) {
+    const int record = func_L01_00443828__game(moby);
+
+    return s_running >= 0 || s_foreign_count == 0 || is_record((gaddr)record) ? record : 0;
 }
 
 /* hero_tick */

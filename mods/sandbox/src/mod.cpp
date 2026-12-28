@@ -1,0 +1,614 @@
+// Sandbox: a spawn menu for any level (spawnmenu.cpp), a hand to move things about (hand.cpp) and what they do in the
+// game (toybox.cpp). This file joins them to OpenRAC: the keys, the pad, the frame and what the menu asks for.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <exception>
+#include <filesystem>
+#include <memory>
+#include <openrac/mod.hpp>
+#include <optional>
+#include <string>
+#include <tuple>
+
+#include "armoury.hpp"
+#include "brush.hpp"
+#include "catalogue.hpp"
+#include "clipboard.hpp"
+#include "folder.hpp"
+#include "hand.hpp"
+#include "portraits.hpp"
+#include "scenery.hpp"
+#include "shared.hpp"
+#include "shelf.hpp"
+#include "slate.hpp"
+#include "spawnmenu.hpp"
+#include "toybox.hpp"
+
+namespace {
+
+using annihilation::kScreenHigh;
+using annihilation::Vec;
+using sandbox::Noise;
+using sandbox::Order;
+
+constexpr int kTap = 11;                         // ticks a key is down, for the menu to stay when it is up
+constexpr int kRepeatAfter = 20, kRepeatEach = 4;
+constexpr int kNoticeTicks = 4 * 60, kFades = 30;
+constexpr int kPadAfter = 10;                    // ticks without the keyboard and mouse, for a button to be the pad's
+constexpr int kPlainPlay = 30;
+constexpr int kSettles = 45;                     // ticks of play, before a scene is put into a level
+constexpr float kStickSpeed = 15.0f;
+constexpr float kLooks = 45.0f, kPoints = 120.0f, kAhead = 7.0f, kTooNear = 3.0f;
+constexpr int kBolts = 100000;
+
+// HID usages (openrac/keys.h).
+constexpr int kKeyA = 0x04, kKeyOne = 0x1E, kKeyEnter = 0x28, kKeyEscape = 0x29, kKeyBackspace = 0x2A, kKeySpace = 0x2C, kKeyMinus = 0x2D,
+              kKeyQuote = 0x34, kKeyComma = 0x36, kKeyPeriod = 0x37, kKeySlash = 0x38, kKeyCtrl = 0xE0, kKeyShift = 0xE1, kKeyRightCtrl = 0xE4, kKeyRightShift = 0xE5;
+
+// Annihilation Creator's, while it has the screen (its mod.cpp).
+struct CreatorService {
+    std::uint32_t size;
+    int (*busy)();
+};
+
+// A key that is held for as long as something is to be there, or tapped to have it stay.
+struct Tap {
+    int key = 0;
+    int ticks = 0;
+    bool ours = false;      // what is there came with this press
+};
+
+enum class Mode { None, Menu, Hand };
+
+struct State {
+    openrac::Mod* mod = nullptr;
+    std::unique_ptr<annihilation::Scenery> scenery;
+    std::unique_ptr<sandbox::Folder> folder;
+    std::unique_ptr<sandbox::Shelf> shelf;
+    std::unique_ptr<sandbox::Brush> brush;
+    std::unique_ptr<sandbox::Portraits> portraits;
+    std::unique_ptr<sandbox::Toybox> box;
+    std::unique_ptr<sandbox::Armoury> armoury;
+    std::unique_ptr<sandbox::SpawnMenu> menu;
+    std::unique_ptr<sandbox::Hand> hand;
+    const CreatorService* creator = nullptr;
+    sandbox::Slate slate;
+
+    Mode mode = Mode::None;
+    Tap menu_key, hand_key;
+    int search_key = 0, undo_key = 0;
+    std::string menu_name, undo_name;
+    std::uint32_t menu_pad = 0;
+
+    // The pad, as its last report had it.
+    std::uint32_t held = 0, pressed = 0;      // and since the last tick
+    int held_for = 0;
+    float stick_x = 0, stick_y = 0;
+    float x = 640, y = 360;                   // its pointer
+    bool pad = false;                         // who has it
+    int quiet = 0;                            // ticks since the keyboard and mouse did something
+    bool swallow = false;                     // until every button is up
+    bool keep_from_game = false;              // a key that is ours is down
+    int backspace = 0;
+
+    bool mouse_free = false, mouse_looks = true;
+    int plain_play = 0;
+
+    std::uint32_t loads = 0;
+    int level = -1;
+    int played = 0;                           // ticks in this level
+    bool travelled = false;
+    std::optional<sandbox::Scene> to_come;    // once its level is there
+    bool arms_known = false, planets_known = false;
+
+    std::string notice;
+    int notice_ticks = 0;
+} state;
+
+void say(std::string text) {
+    if (text.empty()) return;
+    state.notice = std::move(text);
+    state.notice_ticks = kNoticeTicks;
+}
+
+void play_noise(Noise noise) {
+    if (noise == Noise::None) return;
+    using annihilation::Shared;
+    if (const auto sound = annihilation::shared<void (*)(int, int, int)>(*state.mod, Shared::SoundPlay)) sound(noise == Noise::Move ? 3 : noise == Noise::Choose ? 4 : 5, 0, 0);
+}
+
+bool playing() { return state.mod->play_status().phase == OPENRAC_PLAY_PLAYING; }
+// The creator has the keys and the camera while something is built there, or its pages are open.
+bool elsewhere() { return state.creator && state.creator->busy && state.creator->busy(); }
+
+void set_mode(Mode mode, bool search = false) {
+    if (state.mode == Mode::Hand && mode != Mode::Hand) state.hand->leave();
+    if (state.mode == Mode::Menu && mode != Mode::Menu) state.menu->close();
+    if (mode == Mode::Menu) {
+        state.menu->open(search);
+        if (!state.planets_known) {
+            state.planets_known = true;
+            std::vector<std::string> planets;
+            for (const sandbox::Item& each : state.shelf->items(sandbox::Tab::Planets, 0)) planets.push_back(each.code);
+            state.portraits->ahead(std::move(planets));
+        }
+    }
+    if (mode == Mode::Hand && state.mode != Mode::Hand) play_noise(Noise::Move);
+    if (mode != Mode::None && state.mode == Mode::None) {
+        state.x = state.brush->width() / 2;
+        state.y = kScreenHigh / 2;
+        state.pressed = 0;
+    }
+    if (mode == Mode::None) state.swallow = true;
+    state.mode = mode;
+}
+
+// ---- where to -------------------------------------------------------------------------------------------------
+
+Vec hero() {
+    openrac_pose pose{};
+    pose.size = sizeof pose;
+    if (!state.mod->hero_pose(pose)) return {};
+    return {pose.position[0], pose.position[1], pose.position[2]};
+}
+
+annihilation::Eye eye() {
+    annihilation::Eye eye;
+    openrac_camera camera{};
+    if (!state.mod->camera_view(camera)) return eye;
+    eye.at = {camera.eye[0], camera.eye[1], camera.eye[2]};
+    eye.yaw = std::atan2(camera.forward[1], camera.forward[0]);
+    eye.pitch = std::asin(std::clamp(camera.forward[2], -1.0f, 1.0f));
+    eye.wide = state.brush->wide();
+    eye.high = state.brush->high();
+    return eye;
+}
+
+// Under the pointer, or else where the player looks: in front of the hero.
+std::optional<Vec> spot(const sandbox::Hands* pointed) {
+    const annihilation::Eye from = eye();
+    const Vec at = hero();
+    if (pointed) return state.box->aim(from.through(pointed->x, pointed->y, pointed->width), kPoints);
+    const Vec ahead{std::cos(from.yaw), std::sin(from.yaw), 0};
+    const auto aimed = state.box->aim({from.at, from.ahead()}, length(at - from.at) + kLooks);
+    if (aimed && dot(*aimed - at, ahead) > kTooNear && std::fabs(aimed->z - at.z) < kLooks) return aimed;
+    for (const float far : {kAhead, kAhead / 2})
+        if (const auto floor = state.box->ground(at + ahead * far, 4.0f, 30.0f)) return floor;
+    return state.box->ground(at, 1.0f, 60.0f);
+}
+
+void put(const Order& order, const sandbox::Hands& hands) {
+    const auto at = spot(order.pointed ? &hands : nullptr);
+    if (!at) return say("There is no ground there.");
+    const Vec to = hero() - *at;
+    say(state.box->put(order.item.toy, order.how, *at, std::atan2(to.y, to.x)));
+}
+
+// ---- what the menu asks for -----------------------------------------------------------------------------------
+
+void travel(int level) {
+    const int result = state.mod->play_travel(level);
+    if (result != OPENRAC_HOOK_OK) return say("There is no way there now.");
+    state.travelled = true;
+    set_mode(Mode::None);
+}
+
+void load_scene(sandbox::Scene scene) {
+    const std::size_t count = scene.things.size();
+    if (scene.level == state.level) {
+        state.box->remove(sandbox::Toybox::Which::All);
+        state.box->queue(std::move(scene.things));
+        return say(scene.name + ": " + std::to_string(count) + (count == 1 ? " thing" : " things"));
+    }
+    const int level = scene.level;
+    state.to_come = std::move(scene);
+    travel(level);
+    if (!state.travelled) state.to_come.reset();
+}
+
+void show_scenes() { state.shelf->set_scenes(state.folder->scenes()); }
+
+void save_scene() {
+    sandbox::Scene scene;
+    scene.level = state.level;
+    scene.things = state.box->all();
+    if (scene.things.empty()) return say("There is nothing of yours here yet.");
+    scene.name = state.folder->new_name(annihilation::level_name(state.level));
+    state.folder->save(scene);
+    show_scenes();
+    say("Saved as " + scene.name);
+}
+
+void removed(int count) { say(count == 0 ? "There is nothing of yours." : std::to_string(count) + (count == 1 ? " thing is gone" : " things are gone")); }
+
+void undo() {
+    const std::string what = state.box->undo();
+    say(what.empty() ? "There is nothing to undo." : what + " undone");
+    play_noise(what.empty() ? Noise::Back : Noise::Choose);
+}
+
+void carry_out(const Order& order, const sandbox::Hands& hands) {
+    using Do = Order::Do;
+    using Which = sandbox::Toybox::Which;
+    const auto arm = [&]() -> const sandbox::Arm& { return state.shelf->arms().at(static_cast<std::size_t>(order.item.number)); };
+    const auto scene = [&]() -> const sandbox::Saved& { return state.shelf->scenes().at(static_cast<std::size_t>(order.item.number)); };
+    switch (order.what) {
+        case Do::Put: return put(order, hands);
+        case Do::Give:
+            state.armoury->give(arm());
+            return say(arm().name);
+        case Do::Raise:
+            state.armoury->raise(arm(), order.number);
+            return say(arm().name + ", level " + std::to_string(order.number));
+        case Do::Arms:
+            for (const sandbox::Arm& each : state.shelf->arms())
+                if (!state.armoury->has(each)) state.armoury->give(each);
+            state.armoury->fill();
+            return say("All weapons and gadgets are yours");
+        case Do::Travel: return travel(order.number);
+        case Do::Undo: return undo();
+        case Do::RemoveLives: return removed(state.box->remove(Which::Lives));
+        case Do::RemovePieces: return removed(state.box->remove(Which::Pieces));
+        case Do::RemoveAll: return removed(state.box->remove(Which::All));
+        case Do::Heal: return state.box->heal();
+        case Do::Bolts:
+            state.mod->bolts(kBolts);
+            return say(std::to_string(kBolts) + " bolts");
+        case Do::Save: return save_scene();
+        case Do::Load: return load_scene(state.folder->read(scene()));
+        case Do::Erase: {
+            const std::string name = scene().name;
+            const bool gone = state.folder->erase(scene());
+            show_scenes();
+            return say(gone ? name + " is gone" : name + " cannot be thrown away");
+        }
+        case Do::Copy:
+            return say(state.mod->clipboard_set(sandbox::scene_text(state.folder->read(scene()))) ? scene().name + " is on the clipboard: paste it to whoever is to have it" : "The clipboard cannot be used.");
+        case Do::Paste: {
+            const std::string text = annihilation::clipboard_text();
+            if (text.empty()) return say("The clipboard has no text.");
+            const sandbox::Scene pasted = sandbox::read_scene(text);
+            state.folder->save(pasted);
+            show_scenes();
+            return say(pasted.name + " is among your scenes now");
+        }
+        case Do::Favourites: return state.folder->set_favourites(state.shelf->favourites());
+    }
+}
+
+// ---- hands ---------------------------------------------------------------------------------------------------
+
+char letter(int usage, bool shift) {
+    if (usage >= kKeyA && usage < kKeyA + 26) return static_cast<char>((shift ? 'A' : 'a') + usage - kKeyA);
+    if (usage >= kKeyOne && usage < kKeyOne + 10) return "1234567890"[usage - kKeyOne];
+    switch (usage) {
+        case kKeySpace: return ' ';
+        case kKeyMinus: return '-';
+        case kKeyQuote: return '\'';
+        case kKeyComma: return ',';
+        case kKeyPeriod: return '.';
+        case kKeySlash: return '/';
+        case kKeyBackspace: return '\b';
+        default: return 0;
+    }
+}
+
+void clear(std::uint8_t* report, int size, bool walks) {
+    report[0] = report[1] = 0xFF;
+    for (int i = 2; i < size; ++i)
+        if (!walks || (i != 4 && i != 5)) report[i] = i < 6 ? 0x80 : 0;
+}
+
+void on_pad(int port, std::uint8_t* report, int size) {
+    if (port != 0 || size < 2) return;
+    const std::uint32_t down = static_cast<std::uint16_t>(~(report[0] | report[1] << 8));
+    const std::uint32_t pressed = down & ~state.held;
+    state.held_for = down == state.held ? state.held_for + 1 : 0;
+    state.held = down;
+    if (!playing()) {
+        state.swallow = false;
+        return;
+    }
+    state.pressed |= pressed;
+    if (size >= 4) {
+        const auto way = [](std::uint8_t at) {
+            const float off = (static_cast<float>(at) - 128.0f) / 127.0f, size_of = std::fabs(off);
+            return size_of < 0.2f ? 0.0f : std::copysign((size_of - 0.2f) / 0.8f, off);
+        };
+        state.stick_x = way(report[2]);
+        state.stick_y = way(report[3]);
+    }
+    const bool ours = state.mode != Mode::None;
+    if (ours || state.swallow || state.keep_from_game) {
+        if (!ours && !state.keep_from_game && down == 0) state.swallow = false;
+        clear(report, size, !(ours && state.menu->typing()));
+    }
+}
+
+sandbox::Hands mouse_hands(const openrac::Input& input) {
+    sandbox::Hands hands;
+    hands.width = state.brush->width();
+    // The pointer is given on the 4:3 middle of the picture.
+    const float middle = std::min(hands.width, kScreenHigh * 4 / 3);
+    hands.x = hands.width / 2 + (input.pointer_x() - 0.5f) * middle;
+    hands.y = input.pointer_y() * kScreenHigh;
+    if (!input.focused() || input.overlay()) return hands;
+    const openrac_input& raw = input.raw();
+    hands.left = (raw.mouse_held & OPENRAC_MOUSE_LEFT) != 0;
+    hands.right = (raw.mouse_held & OPENRAC_MOUSE_RIGHT) != 0;
+    hands.left_down = (raw.mouse_pressed & OPENRAC_MOUSE_LEFT) != 0;
+    hands.right_down = (raw.mouse_pressed & OPENRAC_MOUSE_RIGHT) != 0;
+    // A click that was over within the tick.
+    hands.left = hands.left || hands.left_down;
+    hands.wheel = raw.wheel_y;
+    hands.shift = input.held(kKeyShift) || input.held(kKeyRightShift);
+    hands.ctrl = input.held(kKeyCtrl) || input.held(kKeyRightCtrl);
+    hands.enter = input.pressed(kKeyEnter);
+    hands.escape = input.pressed(kKeyEscape);
+    for (int usage = kKeyA; usage <= kKeySlash; ++usage)
+        if (const char c = input.pressed(usage) ? letter(usage, hands.shift) : 0) hands.typed += c;
+    state.backspace = input.held(kKeyBackspace) ? state.backspace + 1 : 0;
+    if (state.backspace > kRepeatAfter && state.backspace % kRepeatEach == 0) hands.typed += '\b';
+    return hands;
+}
+
+sandbox::Hands pad_hands() {
+    sandbox::Hands hands;
+    hands.width = state.brush->width();
+    const bool again = state.held_for >= kRepeatAfter && (state.held_for - kRepeatAfter) % kRepeatEach == 0;
+    const std::uint32_t steps = state.pressed | (again ? state.held : 0u);
+    const auto has = [](std::uint32_t buttons, std::uint32_t which) { return (buttons & which) != 0; };
+    if (state.mode == Mode::Menu) {
+        hands.step_x = has(steps, OPENRAC_PAD_RIGHT) - has(steps, OPENRAC_PAD_LEFT);
+        hands.step_y = has(steps, OPENRAC_PAD_DOWN) - has(steps, OPENRAC_PAD_UP);
+        if (hands.step_x || hands.step_y) std::tie(state.x, state.y) = state.menu->next(state.x, state.y, hands.step_x, hands.step_y);
+        hands.page = has(state.pressed, OPENRAC_PAD_R1) - has(state.pressed, OPENRAC_PAD_L1);
+    }
+    const float far = std::hypot(state.stick_x, state.stick_y);
+    state.x = std::clamp(state.x + state.stick_x * far * kStickSpeed, 0.0f, hands.width - 1);
+    state.y = std::clamp(state.y + state.stick_y * far * kStickSpeed, 0.0f, kScreenHigh - 1);
+    hands.x = state.x;
+    hands.y = state.y;
+    hands.wheel = (has(state.held, OPENRAC_PAD_L2) ? 0.2f : 0.0f) - (has(state.held, OPENRAC_PAD_R2) ? 0.2f : 0.0f);
+    hands.left = has(state.held, OPENRAC_PAD_CROSS);
+    hands.left_down = has(state.pressed, OPENRAC_PAD_CROSS);
+    hands.right_down = has(state.pressed, OPENRAC_PAD_SQUARE);
+    hands.escape = has(state.pressed, OPENRAC_PAD_TRIANGLE);
+    return hands;
+}
+
+// Held, it is there until the key is up; tapped, until the next tap.
+void follow(Tap& tap, Mode mode, const openrac::Input& input) {
+    if (!tap.key) return;
+    if (input.pressed(tap.key)) {
+        tap.ticks = 0;
+        tap.ours = state.mode != mode;
+        if (tap.ours) set_mode(mode);
+        else set_mode(Mode::None);
+        state.pad = false;
+        return;
+    }
+    if (input.held(tap.key)) {
+        ++tap.ticks;
+        return;
+    }
+    // What is being done is not cut off.
+    if (tap.ours && tap.ticks > kTap && state.mode == mode && !(mode == Mode::Menu ? state.menu->typing() || state.menu->dragging() : state.hand->busy())) set_mode(Mode::None);
+    if (tap.ticks <= kTap || state.mode != mode) tap.ours = false;
+}
+
+void read_keys(const openrac::Input& input) {
+    state.keep_from_game = false;
+    if (!input.focused()) ++state.quiet;
+    if (!input.focused() || input.overlay()) return;
+    const openrac_input& raw = input.raw();
+    bool used = raw.mouse_held || raw.mouse_pressed || raw.wheel_y != 0 || std::fabs(raw.mouse_dx) + std::fabs(raw.mouse_dy) > 2;
+    for (int usage = kKeyA; usage < OPENRAC_KEY_COUNT && !used; ++usage) used = input.held(usage) || input.pressed(usage);
+    state.quiet = used ? 0 : state.quiet + 1;
+    if (used) state.pad = false;
+    for (const int key : {state.menu_key.key, state.hand_key.key, state.search_key, state.undo_key})
+        if (key && input.held(key)) state.keep_from_game = true;
+    const bool typing = state.mode == Mode::Menu && state.menu->typing();
+    if (!typing) {
+        follow(state.menu_key, Mode::Menu, input);
+        follow(state.hand_key, Mode::Hand, input);
+        if (state.undo_key && input.pressed(state.undo_key)) undo();
+    }
+    if (state.search_key && input.pressed(state.search_key)) {
+        state.menu_key.ours = false;
+        set_mode(Mode::Menu, true);
+    }
+}
+
+void read_pad() {
+    if (state.quiet > kPadAfter && (state.held || state.stick_x != 0 || state.stick_y != 0)) state.pad = true;
+    if (!state.pad) return;
+    if (state.menu_pad && (state.pressed & state.menu_pad)) {
+        set_mode(state.mode == Mode::None ? Mode::Menu : Mode::None);
+        state.pressed = 0;
+    } else if (state.mode == Mode::Menu && (state.pressed & OPENRAC_PAD_CIRCLE)) {
+        set_mode(Mode::Hand);
+        state.pressed = 0;
+    }
+}
+
+// The game has the mouse in play, to look round with; while there is something to point at it is free.
+void share_mouse(const openrac::Input& input) {
+    const bool free = state.mode != Mode::None && !state.pad;
+    if (free) {
+        state.mod->capture_mouse(false);
+        state.plain_play = 0;
+    } else if (state.mouse_free) {
+        if (playing()) state.mod->capture_mouse(state.mouse_looks);
+    } else if (playing() && input.focused() && !input.overlay() && ++state.plain_play > kPlainPlay) {
+        state.mouse_looks = input.captured();
+    }
+    state.mouse_free = free;
+}
+
+// ---- the frame -------------------------------------------------------------------------------------------------
+
+// Another level, or the same again.
+void arrive() {
+    const auto play = state.mod->play_status();
+    if (play.loads == state.loads) return;
+    const bool again = play.level == state.level && !state.travelled;
+    state.loads = play.loads;
+    state.level = play.level;
+    state.travelled = false;
+    state.played = 0;
+    set_mode(Mode::None);
+    const auto& levels = annihilation::campaign_levels();
+    using To = sandbox::Toybox::To;
+    state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
+    state.shelf->set_level(play.level);
+}
+
+void draw_notice() {
+    if (state.notice_ticks <= 0) return;
+    --state.notice_ticks;
+    const auto alpha = static_cast<std::uint32_t>(std::min(1.0f, static_cast<float>(state.notice_ticks) / kFades) * 255.0f);
+    const float size = 0.8f, width = state.brush->width();
+    const std::string text = state.brush->letters().fit(state.notice, width - 80, size, sandbox::Face::Narrow);
+    const float w = state.brush->letters().measure(text, size, sandbox::Face::Narrow);
+    const bool menu = state.mode == Mode::Menu && !state.menu->dragging();
+    const float x = (width - w) / 2, y = menu ? 6.0f : kScreenHigh * 0.8f;
+    state.slate.fill(x - 14, y - 3, w + 28, 26, alpha * 2 / 3);
+    state.slate.text(x, y, size, sandbox::Face::Narrow, 0xFFFFFF00 | alpha, text);
+}
+
+void draw_pointer() {
+    const float x = state.x, y = state.y;
+    for (const bool shadow : {true, false}) {
+        const float off = shadow ? 1.5f : 0.0f;
+        const std::uint32_t colour = shadow ? 0x000000C0 : 0xFFFFFFFF;
+        state.slate.quad(x + off, y + off, x + off, y + off, x + off, y + 22 + off, x + 16 + off, y + 15 + off, colour);
+    }
+}
+
+void frame() {
+    state.slate.clear();
+    if (!state.mod->has_input()) return;
+    const auto input = state.mod->input();
+    arrive();
+    if (!playing()) {
+        if (state.mode != Mode::None) set_mode(Mode::None);
+        state.box->pause();
+        state.menu->take_noise();
+        state.pressed = 0;
+        share_mouse(input);
+        return;
+    }
+    ++state.played;
+    state.brush->learn();
+    if (!state.arms_known && state.played > kPlainPlay) {
+        state.arms_known = true;
+        state.shelf->set_arms(state.armoury->all());
+    }
+    if (state.to_come && state.level == state.to_come->level && state.played > kSettles) {
+        sandbox::Scene scene = std::move(*state.to_come);
+        state.to_come.reset();
+        load_scene(std::move(scene));
+    }
+    if (elsewhere()) {
+        if (state.mode != Mode::None) set_mode(Mode::None);
+        state.keep_from_game = state.swallow = false;
+    } else {
+        read_keys(input);
+        read_pad();
+    }
+    const sandbox::Hands hands = state.pad ? pad_hands() : mouse_hands(input);
+    state.pressed = 0;
+    if (state.mode == Mode::Menu) {
+        sandbox::Facts facts;
+        facts.level = state.level;
+        facts.things = state.box->count();
+        facts.has = [](const sandbox::Arm& arm) { return state.armoury->has(arm) ? state.armoury->level(arm) : 0; };
+        state.menu->show_hints(state.pad, state.menu_name, state.undo_name);
+        state.menu->tick(hands, facts, state.slate);
+        for (const Order& order : state.menu->take_orders()) {
+            try {
+                carry_out(order, hands);
+            } catch (const std::exception& wrong) {
+                say(wrong.what());
+            }
+        }
+        if (state.mode == Mode::Menu && !state.menu->is_open()) set_mode(Mode::None);
+    } else if (state.mode == Mode::Hand) {
+        const bool busy = state.hand->busy();
+        state.hand->tick(hands, eye(), hero(), state.pad, state.slate);
+        say(state.hand->take_note());
+        play_noise(state.hand->take_noise());
+        if (hands.escape && !busy) set_mode(Mode::None);
+    }
+    play_noise(state.menu->take_noise());
+    if (state.mode != Mode::None && state.pad) draw_pointer();
+    draw_notice();
+    const sandbox::WorldWishes& wishes = state.menu->world();
+    sandbox::Toybox::World& world = state.box->world();
+    world.unhurt = wishes.unhurt;
+    world.frozen = wishes.frozen;
+    world.slow = 1.0f / static_cast<float>(1 << wishes.slow);
+    state.box->tick();
+    state.armoury->tick(wishes.ammo);
+    state.portraits->prepare(state.slate);
+    share_mouse(input);
+}
+
+void draw(void*, const openrac_overlay* overlay) {
+    state.brush->look(overlay, eye());
+    state.brush->paint(overlay, state.slate, *state.portraits);
+}
+
+std::uint32_t button_named(const std::string& name) {
+    if (name == "l3") return OPENRAC_PAD_L3;
+    if (name == "r3") return OPENRAC_PAD_R3;
+    if (name == "select") return OPENRAC_PAD_SELECT;
+    return 0;
+}
+
+void load(openrac::Mod& mod) {
+    if (mod.game() != "rac3" || mod.version() != "pal") throw openrac::Error("this mod is for the PAL disc of Ratchet & Clank: Up Your Arsenal");
+    state.mod = &mod;
+    const auto key = [&mod](const char* name) { return openrac::bind_from_name(mod.setting<std::string>(name)); };
+    state.menu_key.key = key("menu_key");
+    state.hand_key.key = key("grab_key");
+    state.search_key = key("search_key");
+    state.undo_key = key("undo_key");
+    // "KeyQ" is Q to the player.
+    const auto name = [&mod](const char* of) {
+        const std::string text = mod.setting<std::string>(of);
+        return text.rfind("Key", 0) == 0 ? text.substr(3) : text;
+    };
+    state.menu_name = name("menu_key");
+    state.undo_name = name("undo_key");
+    state.menu_pad = button_named(mod.setting<std::string>("menu_pad"));
+    const auto levels = std::filesystem::u8path(mod.levels_folder()), own = std::filesystem::u8path(mod.data_dir());
+    state.brush = std::make_unique<sandbox::Brush>(mod);
+    if (!state.brush->works()) throw openrac::Error("this OpenRAC cannot show the menu");
+    state.scenery = std::make_unique<annihilation::Scenery>(levels, own);
+    state.folder = std::make_unique<sandbox::Folder>(own);
+    state.shelf = std::make_unique<sandbox::Shelf>(state.scenery->any() ? state.scenery.get() : nullptr);
+    state.shelf->set_favourites(state.folder->favourites());
+    show_scenes();
+    state.portraits = std::make_unique<sandbox::Portraits>(mod, levels, own);
+    state.box = std::make_unique<sandbox::Toybox>(mod, *state.scenery);
+    state.armoury = std::make_unique<sandbox::Armoury>(mod);
+    state.menu = std::make_unique<sandbox::SpawnMenu>(*state.shelf, state.brush->letters());
+    state.hand = std::make_unique<sandbox::Hand>(*state.box, state.brush->letters());
+    mod.on_overlay(&draw);
+    mod.on_pad(&on_pad);
+    mod.on_tick_boundary([](auto) { frame(); });
+    if (mod.has_services()) mod.on_mods_loaded([] { state.creator = state.mod->service<CreatorService>("annihilation-creator/screen"); });
+    mod.info("scenes are in " + mod.data_dir());
+}
+
+}  // namespace
+
+OPENRAC_MOD_CPP("sandbox", "0.1.0", load)
+
+extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
+    if (state.box) state.box->remove(sandbox::Toybox::Which::All);
+    state.portraits.reset();
+}

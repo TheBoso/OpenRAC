@@ -1,0 +1,191 @@
+// The toys in the running game: made where they are put, run as their own code has it, picked up, turned, stopped
+// and taken away again, and what the player can do with the world around them. The level's own mobys can be picked
+// up too. The addresses' names are the decomp's.
+#pragma once
+
+#include <map>
+#include <openrac/mod.hpp>
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "blows.hpp"
+#include "bosses.hpp"
+#include "toy.hpp"
+#include "track.hpp"
+#include "turncoats.hpp"
+
+namespace sandbox {
+
+using annihilation::Ray;
+
+class Toybox {
+public:
+    Toybox(openrac::Mod& mod, annihilation::Scenery& scenery);
+
+    // Somebody or something that is there: one of the toys by its number, or else a moby of the level's own.
+    struct Pick {
+        int id = -1, slot = -1;
+        explicit operator bool() const { return id >= 0 || slot >= 0; }
+        bool operator==(const Pick& o) const { return id == o.id && slot == o.slot; }
+        bool operator!=(const Pick& o) const { return !(*this == o); }
+    };
+
+    // Puts so many of a toy there, and says why it cannot, or "".
+    std::string put(const Toy& toy, const How& how, const Vec& at, float yaw);
+    // What is undone, or "" when there is nothing.
+    std::string undo();
+    enum class Which { All, Lives, Pieces };
+    int remove(Which which);
+    void remove(const Pick& pick);
+
+    std::size_t count() const { return things_.size(); }
+    std::vector<Stood> all() const;
+    // All of a scene's things, a few with each tick.
+    void queue(std::vector<Stood> things);
+    bool busy() const { return !waiting_.empty(); }
+
+    // The ground a ray meets: where one could stand.
+    std::optional<Vec> aim(const Ray& ray, float most) const;
+    std::optional<Vec> ground(const Vec& at, float up, float down) const;
+    // The first of them on a ray.
+    Pick pick(const Ray& ray, float most) const;
+    bool there(const Pick& pick) const;
+    std::string name(const Pick& pick) const;
+    // The ball it is in.
+    bool ball(const Pick& pick, Vec& middle, float& radius) const;
+    Vec place(const Pick& pick) const;
+    float facing(const Pick& pick) const;
+    std::optional<Stood> stood(const Pick& pick) const;    // what one would be made as again
+
+    // In hand it does not run.
+    void take(const Pick& pick);
+    void let_go();
+    bool move(const Pick& pick, const Vec& to);
+    bool turn(const Pick& pick, float to);
+    // It is made again where it stands, as this: the pick is the new one's.
+    Pick change(const Pick& pick, const How& how);
+    Pick resize(const Pick& pick, float times);
+    bool frozen(const Pick& pick) const;
+    void freeze(const Pick& pick, bool on);
+    // Whether a friend comes along with the hero from now on.
+    void follow(const Pick& pick, bool on);
+    // The hero beside it, facing it. False when there is no room.
+    bool go_to(const Pick& pick) const;
+
+    struct World {
+        bool unhurt = false, frozen = false;
+        float slow = 1;
+    };
+    World& world() { return world_; }
+    void heal() const;
+
+    // Before each of the game's frames in play, and in its scenes.
+    void tick();
+    void pause() { paused_ = true; }
+    // The level they were in is gone, and so are they. In the same one again they come back, and in another
+    // the friends that follow the hero do.
+    enum class To { Same, Other, Nowhere };
+    void forget(To to);
+
+private:
+    struct Thing {
+        int id = 0, group = 0;
+        Stood stood;                // where it was put
+        int piece = -1;             // the track's number for it, or else who lives:
+        int slot = -1, part = -1;
+        int wake_in = 0;            // ticks until it is up; below 0, until one that only stands there is stopped
+        int asleep = 0;                 // ticks it was not run by the game yet
+        int health = 0;
+        bool fights = false;        // for one of the sides
+        int crew = 0, pause = 0;    // of a dropship: who is still aboard
+        // Of a friend that follows the hero:
+        bool comes = false;         // on the way now
+        Vec was;                    // where it was a while ago, and for how long it has been
+        int since = 0, stuck = 0;
+        int fetched = 0;            // ticks since it began to fade, 0: it does not
+        bool arrives = false;       // it came to this level with the hero, and is not seen yet
+        struct Half {
+            int slot;
+            std::uint8_t opacity;
+            std::uint16_t mode;
+            openrac::gaddr hits;
+            Vec to;
+        };
+        std::vector<Half> halves;   // what fades, as it was
+    };
+    // What one of them made by itself: its shots, the links of its chain, those it lets out.
+    struct Made {
+        int slot, oclass, id, group;
+    };
+    // One that does not run now, and what ran it.
+    struct Stopped {
+        int oclass;
+        openrac::gaddr update;
+        bool itself, everybody, held;
+        bool any() const { return itself || everybody || held; }
+    };
+
+    openrac::gaddr moby(int slot) const;
+    int class_in(int slot) const;
+    bool dead(int slot) const;
+    const Thing* find(int id) const;
+    Thing* find(int id) { return const_cast<Thing*>(std::as_const(*this).find(id)); }
+    bool gone(const Thing& thing) const;
+    static bool follows(const Thing& thing);
+    std::string make(const Stood& stood, int group);
+    std::string live(Thing& thing);
+    int upper(int slot) const;
+    void kill(Thing& thing);
+    void drop(std::size_t index);
+    void note_made();
+    template <class Fn>
+    void kill_made(Fn&& which);
+    std::vector<int> slots(const Pick& pick) const;
+    void set_health(int slot, int health) const;
+    void wake(Thing& thing);
+    void land_crew(std::size_t index);
+    void follow_hero();
+    void walk(Thing& thing, const openrac_pose& hero);
+    bool come(Thing& thing, const openrac_pose* hero);
+    void look_for_foes();
+    std::optional<Vec> beside(const openrac_pose& hero, float room, int id) const;
+    bool fetch(Thing& thing, const openrac_pose& hero);
+    void go_on_fetching(Thing& thing);
+    void drop_fade(const Thing& thing);
+    void bring_along();
+    void run();
+    // Looks for ground as if what is in hand were not there: it would find the thing itself.
+    bool line(const Vec& from, const Vec& to, int flags, Vec& hit) const;
+    template <class Fn>
+    void stop(int slot, Fn&& why);
+    void hold_everybody();
+    bool wild(int slot) const;
+    bool ball_of(int slot, Vec& middle, float& radius) const;
+
+    openrac::Mod& mod_;
+    annihilation::Scenery& scenery_;
+    annihilation::Blows blows_;
+    annihilation::Bosses bosses_;
+    annihilation::Turncoats turncoats_;
+    annihilation::Track track_;
+    std::vector<Thing> things_;
+    std::vector<Made> made_;
+    std::vector<Stood> waiting_;
+    std::vector<Stood> along_;          // who came with the hero from another level, and is not made yet
+    bool down_ = false;                 // the hero had no health left
+    bool paused_ = false;               // the game showed something else until now
+    int here_ = 0;                      // ticks of play in this level, as far as it matters
+    std::vector<Vec> foes_;             // where the enemies are
+    int waiting_group_ = 0;
+    std::map<int, Stopped> stopped_;   // by slot
+    std::vector<int> held_;
+    World world_;
+    bool were_frozen_ = false;
+    float slowed_ = 1;
+    int last_id_ = -1, last_group_ = 0;
+    unsigned ticks_ = 0;
+};
+
+}  // namespace sandbox

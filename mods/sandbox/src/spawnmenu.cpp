@@ -1,0 +1,683 @@
+#include "spawnmenu.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+
+#include "catalogue.hpp"
+
+namespace sandbox {
+namespace {
+
+// The game's colours, as its own pages use them.
+constexpr std::uint32_t kText = 0xFFCC66FF, kDim = 0xC89A52FF, kBright = 0xFFFFFFFF, kEdge = 0xDE9922C0, kThin = 0xDE992260, kOver = 0xDE992270, kOn = 0xDE9922B0,
+                        kBack = 0x00000070, kWell = 0x00000058, kFriend = 0x4CB0FFFF, kEnemy = 0xFF6A4CFF, kCalm = 0x8CE08CFF;
+constexpr float kCorner = 14.0f;
+
+constexpr float kEdgeX = 24.0f, kTop = 66.0f, kFoot = 672.0f, kGap = 12.0f;
+constexpr float kSettingsWide = 292.0f, kSideWide = 196.0f, kPad = 12.0f;
+constexpr float kNarrow = 1100.0f, kSettingsNarrow = 244.0f, kSideNarrow = 166.0f;   // on a picture no wider than that
+constexpr float kTileWide = 98.0f, kTileHigh = 118.0f, kTileGap = 8.0f, kPictureHigh = 84.0f;
+constexpr float kLineHigh = 24.0f;
+constexpr float kPlain = 0.72f, kSmall = 0.62f, kTitle = 0.62f, kLeast = 0.5f;     // sizes of letters
+constexpr float kDragsFrom = 9.0f;
+constexpr int kTipAfter = 14, kSureFor = 180;
+constexpr float kBarWide = 8.0f;
+
+constexpr float kHealths[] = {0, 1, 5, 10, 25, 50, 100, 200, 400, 800, 1500, 3000, 9999};
+constexpr float kDamages[] = {0, 0.25f, 0.5f, 1, 2, 3, 5, 10, 25, 100};
+
+std::string number_text(double value) {
+    char text[32];
+    std::snprintf(text, sizeof text, value < 9.95 ? "%.2f" : "%.0f", value);
+    std::string out = text;
+    while (out.find('.') != std::string::npos && (out.back() == '0' || out.back() == '.')) {
+        const bool dot = out.back() == '.';
+        out.pop_back();
+        if (dot) break;
+    }
+    return out;
+}
+
+template <std::size_t N>
+std::size_t nearest(const float (&list)[N], float value) {
+    std::size_t best = 0;
+    for (std::size_t i = 1; i < N; ++i)
+        if (std::fabs(list[i] - value) < std::fabs(list[best] - value)) best = i;
+    return best;
+}
+
+bool inside(const Hands& hands, float x, float y, float w, float h) { return hands.x >= x && hands.x < x + w && hands.y >= y && hands.y < y + h; }
+
+}  // namespace
+
+void draw_panel(Slate& slate, float x, float y, float w, float h, float strong) {
+    const auto with = [strong](std::uint32_t colour, int alpha) { return (colour & 0xFFFFFF00) | static_cast<std::uint32_t>(std::clamp(static_cast<int>(static_cast<float>(alpha) * strong), 0, 255)); };
+    const float c = std::min({kCorner, w / 3, h / 3}), r = x + w, b = y + h;
+    const std::uint32_t top = with(0x5A2E0800, 205), under = with(0x2A150400, 215), edge = with(0xDE992200, 190);
+    // The upper left and the lower right corner are off.
+    slate.quad(x + c, y, r, y, x, y + c, r, y + c, top);
+    slate.fade(x, y + c, w, h - 2 * c, top, under);
+    slate.quad(x, b - c, r, b - c, x, b, r - c, b, under);
+    slate.fill(x + c, y, w - c, 2, edge);
+    slate.fill(r - 2, y + 2, 2, h - c - 2, edge);
+    slate.fill(x, b - 2, w - c, 2, edge);
+    slate.fill(x, y + c, 2, h - c - 2, edge);
+    slate.quad(x + c, y, x + c + 2.4f, y + 1.4f, x, y + c, x + 1.4f, y + c + 2.4f, edge);
+    slate.quad(r - 1.4f, b - c - 2.4f, r, b - c, r - c - 2.4f, b - 1.4f, r - c, b, edge);
+}
+
+// ---- lines at the pointer ----------------------------------------------------------------------------------
+
+Noise Lines::tick(const Hands& hands, const Letters& letters, Slate& slate, std::vector<Zone>& zones) {
+    if (lines_.empty()) return Noise::None;
+    float wide = letters.measure(title_, kSmall, Face::Wide);
+    for (const Line& line : lines_) wide = std::max(wide, letters.measure(line.text, kPlain, Face::Narrow));
+    const float w = std::clamp(wide + 32.0f, 170.0f, 420.0f), h = 40.0f + kLineHigh * static_cast<float>(lines_.size());
+    const float x = std::clamp(x_, 4.0f, std::max(4.0f, hands.width - w - 4.0f)), y = std::clamp(y_, 4.0f, std::max(4.0f, annihilation::kScreenHigh - h - 4.0f));
+    // Twice over: nothing under them is to be read.
+    slate.fill(x + 6, y + 6, w - 12, h - 12, 0x1A0C02E0);
+    draw_panel(slate, x, y, w, h);
+    slate.text(x + 16, y + 9, kSmall, Face::Wide, kText, letters.fit(title_, w - 28, kSmall, Face::Wide));
+    const bool fresh = std::exchange(fresh_, false);
+    int chosen = -1;
+    for (std::size_t i = 0; i < lines_.size(); ++i) {
+        const float at = y + 32 + kLineHigh * static_cast<float>(i);
+        zones.push_back({x + 6, at, w - 12, kLineHigh});
+        const bool here = inside(hands, x + 6, at, w - 12, kLineHigh);
+        if (here) slate.fill(x + 6, at, w - 12, kLineHigh, kOver);
+        slate.text(x + 16, at + 4, kPlain, Face::Narrow, here ? kBright : kText, lines_[i].text);
+        if (here && hands.left_down && !fresh) chosen = static_cast<int>(i);
+    }
+    if (chosen >= 0) {
+        const Line line = lines_[static_cast<std::size_t>(chosen)];
+        if (!line.stays) close();
+        line.take();
+        return Noise::Choose;
+    }
+    if (hands.escape || ((hands.left_down || hands.right_down) && !fresh && !inside(hands, x, y, w, h))) {
+        close();
+        return Noise::Back;
+    }
+    return Noise::None;
+}
+
+// ---- the menu ----------------------------------------------------------------------------------------------
+
+void SpawnMenu::open(bool search) {
+    if (!open_) noise_ = Noise::Choose;
+    open_ = true;
+    typing_ = search;
+    if (search) wanted_.clear();
+}
+
+void SpawnMenu::close() {
+    if (open_) noise_ = Noise::Back;
+    open_ = typing_ = pressed_ = dragging_ = false;
+    grip_.clear();
+    lines_.close();
+}
+
+void SpawnMenu::set_tab(Tab tab) {
+    tab_ = tab;
+    wanted_.clear();
+    typing_ = false;
+}
+
+// Until one is chosen, all of them; scenery is by planet only, and the one the player is on comes first.
+std::size_t SpawnMenu::category() const {
+    if (const auto known = category_.find(tab_); known != category_.end()) return known->second;
+    if (tab_ != Tab::Scenery) return 0;
+    const std::vector<Category>& all = shelf_.categories(tab_);
+    for (std::size_t i = 0; i < all.size(); ++i)
+        if (all[i].sort == Category::Sort::Planet && all[i].which == facts_->level) return i;
+    return 0;
+}
+
+void SpawnMenu::set_category(std::size_t category) {
+    category_[tab_] = category;
+    rolls_["grid"] = {};
+    wanted_.clear();
+    typing_ = false;
+}
+
+bool SpawnMenu::over(float x, float y, float w, float h) const { return !lines_.on() && !dragging_ && inside(*hands_, x, y, w, h); }
+
+bool SpawnMenu::hot(float x, float y, float w, float h) {
+    if (!lines_.on()) zones_.push_back({x, y, w, h});
+    return over(x, y, w, h) && grip_.empty();
+}
+
+How SpawnMenu::how(const Item& item) const {
+    How how = how_;
+    const annihilation::Ally* const ally = usual_ && item.toy.lives ? annihilation::find_ally(item.toy.oclass) : nullptr;
+    if (usual_) how.side = ally && ally->fights ? Side::Friend : Side::Enemy;
+    return how;
+}
+
+void SpawnMenu::order(Order::Do what, Item item, int number) {
+    Order out;
+    out.what = what;
+    out.how = how(item);
+    out.item = std::move(item);
+    out.number = number;
+    orders_.push_back(std::move(out));
+}
+
+void SpawnMenu::take_item(const Item& item, bool pointed) {
+    noise_ = Noise::Choose;
+    switch (item.what) {
+        case Item::What::Toy:
+            order(Order::Do::Put, item);
+            orders_.back().pointed = pointed;
+            break;
+        case Item::What::Arm: order(Order::Do::Give, item, item.number); break;
+        case Item::What::Arms: order(Order::Do::Arms); break;
+        case Item::What::Planet: order(Order::Do::Travel, item, item.number); break;
+        case Item::What::Scene: order(Order::Do::Load, item, item.number); break;
+        case Item::What::Save: order(Order::Do::Save); break;
+        case Item::What::Paste: order(Order::Do::Paste); break;
+    }
+}
+
+// What else can be done with one: right click.
+void SpawnMenu::ask_item(const Item& item) {
+    std::vector<Lines::Line> lines;
+    const auto put = [this, item](const How& how) {
+        order(Order::Do::Put, item);
+        orders_.back().how = how;
+    };
+    const auto with = [&](std::string text, const std::function<void(How&)>& change) {
+        How how = this->how(item);
+        change(how);
+        lines.push_back({std::move(text), [put, how] { put(how); }});
+    };
+    if (item.what == Item::What::Toy && only_stands(item.toy)) {
+        with("Put it there", [](How&) {});
+        with("Twice as big", [](How& how) { how.scale = std::min(kScaleMost, how.scale * 2); });
+        with("Half as big", [](How& how) { how.scale = std::max(kScaleLeast, how.scale / 2); });
+    } else if (item.what == Item::What::Toy && item.toy.lives) {
+        with("As an enemy", [](How& how) { how.side = Side::Enemy; how.still = false; });
+        if (!annihilation::sides_with_nobody(item.toy.oclass)) {
+            with("As a friend", [](How& how) { how.side = Side::Friend; how.still = how.follow = false; });
+            with("As a friend who follows me", [](How& how) { how.side = Side::Friend; how.still = false; how.follow = true; });
+        }
+        with("One that leaves me alone", [](How& how) { how.side = Side::Calm; how.still = false; });
+        with("As a statue", [](How& how) { how.still = true; });
+        with("Ten of them", [](How& how) { how.count = 10; });
+    } else if (item.what == Item::What::Toy) {
+        if (item.toy.piece.kind == PieceKind::Object) {
+            with("Standing still", [](How& how) { how.runs = false; });
+            with("Doing what it does at home", [](How& how) { how.runs = true; });
+        } else {
+            with("Put it there", [](How&) {});
+        }
+        if (item.toy.piece.kind == PieceKind::Scenery) with("To walk through", [](How& how) { how.solid = false; });
+        with("Twice as big", [](How& how) { how.scale = std::min(kScaleMost, how.scale * 2); });
+        with("Half as big", [](How& how) { how.scale = std::max(kScaleLeast, how.scale / 2); });
+    } else if (item.what == Item::What::Arm) {
+        const Arm& arm = shelf_.arms()[static_cast<std::size_t>(item.number)];
+        lines.push_back({"Take it", [this, item] { order(Order::Do::Give, item, item.number); }});
+        for (int level = 1; arm.levels > 1 && level <= arm.levels; ++level)
+            lines.push_back({"Level " + std::to_string(level), [this, item, level] { order(Order::Do::Raise, item, level); }});
+    } else if (item.what == Item::What::Planet) {
+        lines.push_back({"Go there", [this, item] { order(Order::Do::Travel, item, item.number); }});
+    } else if (item.what == Item::What::Scene) {
+        lines.push_back({"Put it back", [this, item] { order(Order::Do::Load, item, item.number); }});
+        lines.push_back({"Copy it, to share", [this, item] { order(Order::Do::Copy, item, item.number); }});
+        lines.push_back({"Throw it away", [this, item] { order(Order::Do::Erase, item, item.number); }});
+    } else {
+        return take_item(item, false);
+    }
+    if (item.what != Item::What::Scene) lines.push_back({shelf_.favourite(item) ? "Remove from favourites" : "Add to favourites", [this, item] {
+                                                             shelf_.toggle(item);
+                                                             order(Order::Do::Favourites);
+                                                         }});
+    noise_ = Noise::Move;
+    lines_.open(hands_->x, hands_->y, item.name, std::move(lines));
+}
+
+void SpawnMenu::text_box(float x, float y, float w) {
+    const bool here = hot(x, y, w, 28);
+    slate_->fill(x, y, w, 28, kBack);
+    for (const float line : {y, y + 27}) slate_->fill(x, line, w, 1, typing_ || here ? kEdge : kThin);
+    if (here && hands_->left_down) {
+        typing_ = true;
+        noise_ = Noise::Move;
+    } else if (hands_->left_down && !here) {
+        typing_ = false;
+    }
+    const bool clear = !wanted_.empty();
+    if (wanted_.empty() && !typing_) slate_->text(x + 9, y + 6, kPlain, Face::Narrow, kDim, letters_.measure("Search everything", kPlain, Face::Narrow) > w - 18 ? "Search all" : "Search everything");
+    else {
+        std::string shown = wanted_;
+        while (letters_.measure(shown, kPlain, Face::Narrow) > w - 40) shown.erase(shown.begin());
+        slate_->text(x + 9, y + 6, kPlain, Face::Narrow, kBright, shown);
+        if (typing_ && ++blink_ / 24 % 2 == 0) slate_->fill(x + 11 + letters_.measure(shown, kPlain, Face::Narrow), y + 5, 2, 18, kBright);
+    }
+    if (!clear) return;
+    const bool off = hot(x + w - 26, y, 26, 28);
+    slate_->text(x + w - 18, y + 6, kPlain, Face::Narrow, off ? kBright : kDim, "x");
+    if (off && hands_->left_down) {
+        wanted_.clear();
+        noise_ = Noise::Back;
+    }
+}
+
+void SpawnMenu::draw_tabs() {
+    float x = kEdgeX;
+    for (int i = 0; i < static_cast<int>(Tab::Count); ++i) {
+        const Tab tab = static_cast<Tab>(i);
+        const std::string name = tab_name(tab);
+        const float w = letters_.measure(name, kTitle, Face::Wide) + 30.0f, y = kTop - 34.0f, h = 32.0f;
+        const bool on = tab == tab_ && wanted_.empty(), here = hot(x, y, w, h);
+        const std::uint32_t colour = on ? 0xB76514E0 : here ? 0x8A4C0ED0 : 0x3A1D06C8;
+        slate_->quad(x + 10, y, x + w, y, x, y + 10, x + w, y + 10, colour);
+        slate_->fill(x, y + 10, w, h - 10, colour);
+        slate_->fill(x + 10, y, w - 10, 2, on ? kEdge : kThin);
+        slate_->text(x + 15, y + 8, kTitle, Face::Wide, on || here ? kBright : kText, name);
+        if (here && hands_->left_down) {
+            set_tab(tab);
+            noise_ = Noise::Move;
+        }
+        x += w + 4;
+    }
+}
+
+// How far a list is rolled, and its bar: `to` is where it goes, `at` where it is by now.
+float SpawnMenu::scroll_bar(const char* id, float x, float y, float h, float whole, float& to, float& at) {
+    const float most = std::max(0.0f, whole - h);
+    if (most > 0) {
+        const float size = std::max(28.0f, h * h / whole), way = h - size;
+        const float bar = y + way * std::clamp(at / most, 0.0f, 1.0f);
+        const bool here = over(x - 4, y, kBarWide + 8, h) && grip_.empty();
+        if (here && hands_->left_down) {
+            grip_ = id;
+            grip_from_ = hands_->y >= bar && hands_->y < bar + size ? hands_->y - bar : size / 2;
+        }
+        if (grip_ == id) at = to = std::clamp((hands_->y - grip_from_ - y) / way, 0.0f, 1.0f) * most;
+        slate_->fill(x, y, kBarWide, h, kWell);
+        slate_->fill(x + 1, y + way * std::clamp(at / most, 0.0f, 1.0f), kBarWide - 2, size, grip_ == id || here ? kText : kOn);
+    }
+    to = std::clamp(to, 0.0f, most);
+    at += (to - at) * 0.35f;
+    if (std::fabs(to - at) < 0.5f) at = to;
+    return at;
+}
+
+void SpawnMenu::draw_side(float x, float y, float w, float h) {
+    text_box(x, y, w);
+    y += 38;
+    h -= 38;
+    const std::vector<Category>& all = shelf_.categories(tab_);
+    Roll& roll = rolls_[std::string("side") + tab_name(tab_)];
+    if (over(x, y, w, h)) roll.to -= hands_->wheel * kLineHigh * 3;
+    const float at = scroll_bar("side", x + w - kBarWide, y, h, kLineHigh * static_cast<float>(all.size()), roll.to, roll.at);
+    slate_->within(y, y + h);
+    const std::size_t chosen = category();
+    for (std::size_t i = 0; i < all.size(); ++i) {
+        const float line = y - at + kLineHigh * static_cast<float>(i);
+        if (line + kLineHigh <= y || line >= y + h) continue;
+        const float wide = w - kBarWide - 6;
+        if (all[i].sort == Category::Sort::Heading) {
+            slate_->text(x + 4, line + 6, kSmall * 0.9f, Face::Wide, kDim, all[i].name);
+            slate_->fill(x, line + kLineHigh - 2, wide, 1, kThin);
+            continue;
+        }
+        const bool whole = line >= y - 1 && line + kLineHigh <= y + h + 1;
+        const bool here = whole && hot(x, line, wide, kLineHigh - 1), on = i == chosen && wanted_.empty();
+        if (on || here) slate_->fill(x, line, wide, kLineHigh - 1, on ? kOn : kOver);
+        slate_->text(x + (all[i].sort == Category::Sort::Planet && tab_ != Tab::Saves ? 14.0f : 6.0f), line + 4, kPlain, Face::Narrow, on || here ? kBright : all[i].which == facts_->level && all[i].sort == Category::Sort::Planet ? kCalm : kText,
+                     letters_.fit(all[i].name, wide - 16, kPlain, Face::Narrow));
+        if (here && hands_->left_down) {
+            set_category(i);
+            noise_ = Noise::Move;
+        }
+    }
+    slate_->anywhere();
+}
+
+void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) {
+    const bool whole = y >= grid_.y - 1 && y + h <= grid_.y + grid_.h + 1;
+    const bool seen = y + h > grid_.y && y < grid_.y + grid_.h;
+    if (!seen) return;
+    if (whole && !lines_.on()) zones_.push_back({x, y, w, h});
+    const bool here = over(x, y, w, h) && over(grid_.x, grid_.y, grid_.w, grid_.h) && grip_.empty();
+    slate_->fill(x, y, w, h, here ? 0xB7651490 : kWell);
+    for (const float line : {y, y + h - 1}) slate_->fill(x, line, w, 1, here ? kEdge : kThin);
+    for (const float line : {x, x + w - 1}) slate_->fill(line, y, 1, h, here ? kEdge : kThin);
+    if (item.what == Item::What::Save || item.what == Item::What::Paste || item.what == Item::What::Arms) {
+        // A cross, and a sheet.
+        const float mx = x + w / 2, my = y + kPictureHigh / 2 + 4;
+        if (item.what != Item::What::Paste) {
+            slate_->fill(mx - 20, my - 4, 40, 8, kText);
+            slate_->fill(mx - 4, my - 20, 8, 40, kText);
+        } else {
+            slate_->fill(mx - 16, my - 21, 32, 42, kText);
+            for (int i = 0; i < 4; ++i) slate_->fill(mx - 11, my - 13 + static_cast<float>(i) * 8, i == 3 ? 12.0f : 22.0f, 3, 0x5A2E08FF);
+        }
+    } else {
+        slate_->icon(x + 4, y + 3, w - 8, kPictureHigh, item.code);
+    }
+    // Its name, on two lines where it takes them.
+    std::string first = item.name, second;
+    if (letters_.measure(first, kSmall, Face::Narrow) > w - 8)
+        for (std::size_t cut = first.size(); cut-- > 1;)
+            if (first[cut] == ' ' && letters_.measure(first.substr(0, cut), kSmall, Face::Narrow) <= w - 8) {
+                second = first.substr(cut + 1);
+                first.resize(cut);
+                break;
+            }
+    const float line = y + kPictureHigh + (second.empty() ? 11.0f : 3.0f);
+    int row = 0;
+    for (std::string* each : {&first, &second}) {
+        *each = letters_.fit(*each, w - 6, kSmall, Face::Narrow);
+        slate_->text(x + (w - letters_.measure(*each, kSmall, Face::Narrow)) / 2, line + 14.0f * static_cast<float>(row++), kSmall, Face::Narrow, here ? kBright : kText, *each);
+    }
+    if (shelf_.favourite(item)) {
+        const float mx = x + w - 11, my = y + 11;
+        slate_->quad(mx, my - 6, mx + 6, my, mx - 6, my, mx, my + 6, kText);
+    }
+    std::string mark;
+    if (item.what == Item::What::Arm)
+        if (const int level = facts_->has ? facts_->has(shelf_.arms()[static_cast<std::size_t>(item.number)]) : 0) mark = shelf_.arms()[static_cast<std::size_t>(item.number)].levels > 1 ? "V" + std::to_string(level) : "Yours";
+    if (item.what == Item::What::Planet && item.number == facts_->level) mark = "Here";
+    if (!mark.empty()) slate_->text(x + 6, y + 5, kSmall, Face::Narrow, kCalm, mark);
+    if (!here) return;
+    if (pointed_ != item.code + item.name) {
+        pointed_ = item.code + item.name;
+        pointed_ticks_ = 0;
+    }
+    ++pointed_ticks_;
+    if (hands_->left_down) {
+        held_ = item;
+        pressed_ = true;
+        pressed_x_ = hands_->x;
+        pressed_y_ = hands_->y;
+    } else if (hands_->right_down) {
+        ask_item(item);
+    }
+}
+
+void SpawnMenu::draw_grid(float x, float y, float w, float h) {
+    if (wanted_ != searched_) {
+        searched_ = wanted_;
+        found_ = shelf_.find(wanted_);
+        rolls_["grid"] = {};
+    }
+    const bool search = !wanted_.empty();
+    const std::vector<Item>& all = search ? found_ : shelf_.items(tab_, category());
+    const std::string count = std::to_string(all.size());
+    const std::string title = search ? count + (all.size() == 1 ? " result for \"" : " results for \"") + wanted_ + "\"" : shelf_.categories(tab_)[category()].name;
+    slate_->text(x, y + 4, kTitle, Face::Wide, kText, letters_.fit(title, w - 80, kTitle, Face::Wide));
+    if (!search) slate_->text(x + w - letters_.measure(count, kPlain, Face::Narrow) - 4, y + 6, kPlain, Face::Narrow, kDim, count);
+    y += 30;
+    h -= 30;
+    const int across = std::max(1, static_cast<int>((w - kBarWide - 4 + kTileGap) / (kTileWide + kTileGap)));
+    // What is left over goes to all of them.
+    const float tile = (w - kBarWide - 6 - kTileGap * static_cast<float>(across - 1)) / static_cast<float>(across);
+    const int rows = (static_cast<int>(all.size()) + across - 1) / across;
+    grid_ = {x, y, w, h};
+    row_ = kTileHigh + kTileGap;
+    Roll& roll = rolls_["grid"];
+    if (over(x, y, w, h)) roll.to -= hands_->wheel * row_;
+    const float at = scroll_bar("grid", x + w - kBarWide, y, h, row_ * static_cast<float>(rows) - kTileGap, roll.to, roll.at);
+    if (all.empty()) {
+        const char* why = search ? "There is nothing called that." : shelf_.categories(tab_)[category()].sort == Category::Sort::Favourites ? "Right click something to have it here." : "There is nothing here.";
+        slate_->text(x + 6, y + 14, kPlain, Face::Narrow, kDim, why);
+        return;
+    }
+    slate_->within(y, y + h);
+    const Item* tip = nullptr;
+    const std::string before = pointed_;
+    const int ticks = pointed_ticks_;
+    const int first = std::max(0, static_cast<int>(at / row_));
+    for (int i = first * across; i < static_cast<int>(all.size()) && i < (first + static_cast<int>(h / row_) + 2) * across; ++i) {
+        const Item& item = all[static_cast<std::size_t>(i)];
+        draw_tile(item, x + static_cast<float>(i % across) * (tile + kTileGap), y - at + static_cast<float>(i / across) * row_, tile, kTileHigh);
+        if (pointed_ == item.code + item.name && pointed_ticks_ > kTipAfter) tip = &item;
+    }
+    slate_->anywhere();
+    if (before == pointed_ && ticks == pointed_ticks_) pointed_.clear();
+    else if (tip && !pressed_ && !lines_.on()) draw_tip(*tip);
+}
+
+void SpawnMenu::draw_tip(const Item& item) {
+    if (item.note.empty()) return;
+    // Lines of so much.
+    constexpr float most = 320.0f;
+    std::vector<std::string> lines(1);
+    std::string word;
+    for (const char c : item.note + " ") {
+        if (c != ' ') {
+            word += c;
+            continue;
+        }
+        if (!lines.back().empty() && letters_.measure(lines.back() + " " + word, kSmall, Face::Narrow) > most) lines.emplace_back();
+        lines.back() += (lines.back().empty() ? "" : " ") + word;
+        word.clear();
+    }
+    if (lines.size() > 7) lines.resize(7);
+    float wide = letters_.measure(item.name, kPlain, Face::Narrow);
+    for (const std::string& line : lines) wide = std::max(wide, letters_.measure(line, kSmall, Face::Narrow));
+    const float w = wide + 24, h = 34.0f + 16.0f * static_cast<float>(lines.size());
+    const float x = std::min(hands_->x + 18, hands_->width - w - 6), y = hands_->y + 24 + h > annihilation::kScreenHigh ? hands_->y - h - 10 : hands_->y + 24;
+    slate_->fill(x, y, w, h, 0x1A0C02F0);
+    for (const float line : {y, y + h - 1}) slate_->fill(x, line, w, 1, kEdge);
+    slate_->text(x + 12, y + 7, kPlain, Face::Narrow, kBright, item.name);
+    for (std::size_t i = 0; i < lines.size(); ++i) slate_->text(x + 12, y + 27 + 16.0f * static_cast<float>(i), kSmall, Face::Narrow, kText, lines[i]);
+}
+
+// ---- to the right ------------------------------------------------------------------------------------------
+
+void SpawnMenu::heading(float x, float& y, float w, const char* text) {
+    slate_->text(x, y, kTitle, Face::Wide, kText, text);
+    slate_->fill(x, y + 19, w, 1, kThin);
+    y += 26;
+}
+
+bool SpawnMenu::button(float x, float y, float w, const std::string& text, bool on) {
+    const bool here = hot(x, y, w, 26);
+    slate_->fill(x, y, w, 26, on ? kOn : here ? kOver : kBack);
+    for (const float line : {y, y + 25}) slate_->fill(x, line, w, 1, on || here ? kEdge : kThin);
+    // Smaller where it would not fit.
+    const float size = std::clamp(kPlain * (w - 8) / std::max(1.0f, letters_.measure(text, kPlain, Face::Narrow)), kLeast, kPlain);
+    const std::string shown = letters_.fit(text, w - 4, size, Face::Narrow);
+    slate_->text(x + (w - letters_.measure(shown, size, Face::Narrow)) / 2, y + 5 + (kPlain - size) * 10, size, Face::Narrow, on || here ? kBright : kText, shown);
+    if (!here || !hands_->left_down) return false;
+    noise_ = Noise::Choose;
+    return true;
+}
+
+bool SpawnMenu::tick_box(float x, float& y, float w, const char* text, bool& value) {
+    const bool here = hot(x, y, w, 23);
+    if (here) slate_->fill(x, y, w, 23, 0xDE992230);
+    slate_->fill(x + 3, y + 4, 15, 15, kBack);
+    for (const float line : {y + 4, y + 18}) slate_->fill(x + 3, line, 15, 1, kEdge);
+    for (const float line : {x + 3, x + 17}) slate_->fill(line, y + 4, 1, 15, kEdge);
+    if (value) slate_->fill(x + 6, y + 7, 9, 9, kText);
+    slate_->text(x + 27, y + 4, kPlain, Face::Narrow, here || value ? kBright : kText, text);
+    y += 24;
+    if (!here || !hands_->left_down) return false;
+    value = !value;
+    noise_ = Noise::Move;
+    return true;
+}
+
+bool SpawnMenu::slider(const char* id, float x, float& y, float w, const char* text, const std::string& shown, float& part) {
+    const bool here = hot(x, y, w, 34);
+    slate_->text(x + 3, y + 1, kPlain, Face::Narrow, here || grip_ == id ? kBright : kText, text);
+    slate_->text(x + w - 3 - letters_.measure(shown, kPlain, Face::Narrow), y + 1, kPlain, Face::Narrow, kBright, shown);
+    slate_->fill(x + 3, y + 25, w - 6, 4, kBack);
+    slate_->fill(x + 3, y + 25, (w - 6) * std::clamp(part, 0.0f, 1.0f), 4, kOn);
+    slate_->fill(x + (w - 14) * std::clamp(part, 0.0f, 1.0f) + 2, y + 20, 10, 14, here || grip_ == id ? kBright : kText);
+    y += 39;
+    if (here && hands_->left_down) grip_ = id;
+    if (grip_ == id) {
+        const float to = std::clamp((hands_->x - x - 7) / (w - 14), 0.0f, 1.0f);
+        const bool moved = std::fabs(to - part) > 0.0001f;
+        part = to;
+        return moved;
+    }
+    return false;
+}
+
+void SpawnMenu::draw_settings(float x, float y, float w, float h) {
+    (void)h;
+    x += kPad;
+    y += 14;
+    w -= 2 * kPad;
+    heading(x, y, w, "New ones");
+    const float quarter = (w - 12) / 4;
+    constexpr const char* sides[] = {"Usual", "Enemy", "Friend", "Calm"};
+    for (int i = 0; i < 4; ++i)
+        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, sides[i], i == 0 ? usual_ : !usual_ && static_cast<int>(how_.side) == i - 1)) {
+            usual_ = i == 0;
+            if (i) how_.side = static_cast<Side>(i - 1);
+        }
+    y += 32;
+    // Twice as much for each step to the right, and a little hold in the middle.
+    const float least = std::log(kScaleLeast), most = std::log(kScaleMost);
+    float part = (std::log(how_.scale) - least) / (most - least);
+    if (slider("size", x, y, w, "Size", number_text(how_.scale) + " x", part)) {
+        how_.scale = std::fabs(part - 0.5f) < 0.02f ? 1.0f : std::exp(least + (most - least) * part);
+        how_.scale = std::round(how_.scale * 20) / 20;
+        how_.scale = std::clamp(how_.scale, kScaleLeast, kScaleMost);
+    }
+    part = static_cast<float>(nearest(kHealths, static_cast<float>(how_.health))) / static_cast<float>(std::size(kHealths) - 1);
+    if (slider("health", x, y, w, "Health", how_.health ? std::to_string(how_.health) : "Its own", part))
+        how_.health = static_cast<int>(kHealths[static_cast<std::size_t>(std::lround(part * static_cast<float>(std::size(kHealths) - 1)))]);
+    part = static_cast<float>(nearest(kDamages, how_.damage)) / static_cast<float>(std::size(kDamages) - 1);
+    if (slider("damage", x, y, w, "Damage", how_.damage == 0 ? "None" : number_text(how_.damage) + " x", part))
+        how_.damage = kDamages[static_cast<std::size_t>(std::lround(part * static_cast<float>(std::size(kDamages) - 1)))];
+    part = static_cast<float>(how_.count - 1) / static_cast<float>(kCountMost - 1);
+    if (slider("count", x, y, w, "How many", std::to_string(how_.count), part)) how_.count = 1 + static_cast<int>(std::lround(part * static_cast<float>(kCountMost - 1)));
+    tick_box(x, y, w, "They stand still", how_.still);
+    tick_box(x, y, w, "Friends follow me", how_.follow);
+    tick_box(x, y, w, "Objects at work", how_.runs);
+    tick_box(x, y, w, "Solid scenery", how_.solid);
+    y += 8;
+    heading(x, y, w, "World");
+    tick_box(x, y, w, "Nothing hurts me", world_.unhurt);
+    tick_box(x, y, w, "Endless ammo", world_.ammo);
+    tick_box(x, y, w, "Freeze everybody", world_.frozen);
+    constexpr const char* speeds[] = {"1", "1/2", "1/4", "1/8"};
+    slate_->text(x + 3, y + 3, kPlain, Face::Narrow, kText, "Speed");
+    y += 22;
+    for (int i = 0; i < 4; ++i)
+        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, speeds[i], world_.slow == i)) world_.slow = i;
+    y += 30;
+    const float half = (w - 4) / 2;
+    if (button(x, y, half, "Full health")) order(Order::Do::Heal);
+    if (button(x + half + 4, y, half, "Bolts")) order(Order::Do::Bolts);
+    y += 34;
+    char text[48];
+    std::snprintf(text, sizeof text, "Here: %zu", facts_->things);
+    heading(x, y, w, text);
+    if (button(x, y, half, pad_ || undo_key_.empty() ? "Undo" : "Undo (" + undo_key_ + ")")) order(Order::Do::Undo);
+    if (button(x + half + 4, y, half, sure_ > 0 ? "Sure?" : "Remove all", sure_ > 0)) {
+        if (sure_ > 0) order(Order::Do::RemoveAll);
+        sure_ = sure_ > 0 ? 0 : kSureFor;
+    }
+    y += 30;
+    if (button(x, y, half, "No creatures")) order(Order::Do::RemoveLives);
+    if (button(x + half + 4, y, half, "No pieces")) order(Order::Do::RemovePieces);
+}
+
+void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
+    zones_.clear();
+    if (!open_) return;
+    hands_ = &hands;
+    facts_ = &facts;
+    slate_ = &slate;
+    if (sure_ > 0) --sure_;
+    if (!hands.left) grip_.clear();
+    if (typing_) {
+        for (const char c : hands.typed) {
+            if (c == '\b') {
+                if (!wanted_.empty()) wanted_.pop_back();
+            } else if (wanted_.size() < 40) {
+                wanted_ += c;
+            }
+        }
+        if (hands.enter) {
+            typing_ = false;
+            if (!wanted_.empty())
+                if (const std::vector<Item> found = shelf_.find(wanted_); !found.empty()) take_item(found.front(), false);
+        }
+    }
+    if (hands.escape && !lines_.on()) {
+        if (typing_ || !wanted_.empty()) {
+            typing_ = false;
+            wanted_.clear();
+            noise_ = Noise::Back;
+        } else {
+            return close();
+        }
+    }
+    if (hands.page) {
+        const int count = static_cast<int>(Tab::Count);
+        set_tab(static_cast<Tab>((static_cast<int>(tab_) + hands.page + count) % count));
+        lines_.close();
+        noise_ = Noise::Move;
+    }
+    // A tile that is pulled goes along, and the menu makes way for the world.
+    if (pressed_ && !dragging_ && held_.what == Item::What::Toy && std::hypot(hands.x - pressed_x_, hands.y - pressed_y_) > kDragsFrom) dragging_ = true;
+    if (pressed_ && !hands.left) {
+        take_item(held_, dragging_);
+        pressed_ = dragging_ = false;
+    }
+    if (dragging_) {
+        slate.icon(hands.x - 52, hands.y - 100, 104, kPictureHigh, held_.code, 0xFFFFFFC0);
+        const std::string text = held_.name + ": let go to put it there";
+        slate.text((hands.width - letters_.measure(text, kPlain, Face::Narrow)) / 2, kFoot + 12, kPlain, Face::Narrow, kText, text);
+        return;
+    }
+    const bool narrow = hands.width < kNarrow;
+    const float settings = narrow ? kSettingsNarrow : kSettingsWide, side = narrow ? kSideNarrow : kSideWide;
+    const float right = hands.width - kEdgeX, middle = right - settings - kGap;
+    draw_tabs();
+    draw_panel(slate, kEdgeX, kTop, middle - kEdgeX, kFoot - kTop);
+    draw_panel(slate, middle + kGap, kTop, settings, kFoot - kTop);
+    draw_side(kEdgeX + kPad, kTop + 16, side, kFoot - kTop - 30);
+    draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
+    const float grid = kEdgeX + kPad + side + kGap;
+    draw_grid(grid, kTop + 14, middle - kPad - grid, kFoot - kTop - 28);
+    const std::string hint = pad_ ? "X: put it in    Square: more    L1 R1: pages    L2 R2: roll    Circle: pick things up    Triangle: close"
+                                  : "Click: put it in    Drag: put it there    Right click: more" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close");
+    slate.text(kEdgeX + 4, kFoot + 10, kSmall, Face::Narrow, kText, hint);
+    if (const Noise noise = lines_.tick(hands, letters_, slate, zones_); noise != Noise::None) noise_ = noise;
+}
+
+// The nearest one that way, and what is straight ahead before what is aside.
+std::pair<float, float> SpawnMenu::next(float x, float y, int step_x, int step_y) {
+    const Zone* best = nullptr;
+    float least = 1.0e9f;
+    const auto in_grid = [this](float at_x, float at_y) { return at_x >= grid_.x && at_x < grid_.x + grid_.w && at_y >= grid_.y && at_y < grid_.y + grid_.h; };
+    // Down and up go through the tiles and not off to what is beside them.
+    const bool tiles = in_grid(x, y) && step_y && !lines_.on();
+    for (const Zone& zone : zones_) {
+        if (tiles && zone.y + zone.h > grid_.y && !in_grid(zone.x + 1, zone.y + 2)) continue;
+        const float dx = zone.x + zone.w / 2 - x, dy = zone.y + zone.h / 2 - y;
+        const float ahead = dx * static_cast<float>(step_x) + dy * static_cast<float>(step_y), aside = std::fabs(step_x ? dy : dx);
+        if (ahead < 6 || (x >= zone.x && x < zone.x + zone.w && y >= zone.y && y < zone.y + zone.h)) continue;
+        // A wide one is ahead wherever it is met.
+        const float off = std::max(0.0f, aside - (step_x ? zone.h : zone.w) / 2);
+        const float far = ahead + off * 3 + aside * 0.2f;
+        if (far < least) {
+            least = far;
+            best = &zone;
+        }
+    }
+    if (tiles && (!best || best->y < grid_.y - 1)) {
+        // More of them that way: the list rolls instead.
+        Roll& roll = rolls_["grid"];
+        const float before = roll.to;
+        roll.to += static_cast<float>(step_y) * row_;
+        if (step_y > 0 || before > 0) return {x, y};
+    }
+    if (!best) return {x, y};
+    return {best->x + std::min(best->w / 2, 60.0f), best->y + best->h / 2};
+}
+
+}  // namespace sandbox

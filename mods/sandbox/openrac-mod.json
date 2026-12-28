@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "id": "sandbox",
+  "name": "Sandbox",
+  "version": "0.1.0",
+  "author": "TheBoso",
+  "description": "A spawn menu for any planet: put in anybody and anything of any level, as enemies, as friends or to build with, pick them up and move them about, take any weapon, jump to any planet, and save what you made to share it.",
+  "license": "MIT",
+  "homepage": "https://github.com/TheBoso/OpenRAC",
+  "api": "1.43",
+  "games": { "rac3": ["pal"] },
+  "hooks": ["rac3.player.take_damage"],
+  "settings": [
+    { "key": "menu_key", "name": "Spawn menu", "type": "keybind", "default": "KeyQ", "binds": 1,
+      "description": "Hold it to have the menu while it is down, or tap it to leave it open." },
+    { "key": "search_key", "name": "Search", "type": "keybind", "default": "F1", "binds": 1,
+      "description": "Opens the menu to type what you are looking for." },
+    { "key": "grab_key", "name": "Pick up", "type": "keybind", "default": "KeyC", "binds": 1,
+      "description": "Hold it to point at what is there: drag it, turn it with the wheel, or press the right button for all that can be done with it." },
+    { "key": "undo_key", "name": "Undo", "type": "keybind", "default": "KeyZ", "binds": 1,
+      "description": "Takes back what was put in last." },
+    { "key": "menu_pad", "name": "Spawn menu (pad)", "type": "choice", "default": "l3",
+      "choices": [
+        { "value": "l3", "name": "L3" }, { "value": "r3", "name": "R3" }, { "value": "select", "name": "Select" },
+        { "value": "none", "name": "None" }
+      ],
+      "description": "The pad's button that opens and closes the menu." }
+  ]
+}

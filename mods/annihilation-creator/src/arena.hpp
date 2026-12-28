@@ -129,10 +129,7 @@ private:
         int ride = -1;      // the slot of what it rides in,
         int seat = 0;       // the joint of that it sits on,
         openrac::gaddr hits = 0;  // and the shape it is hit by, which it has not there
-        int brought = -1;   // the slot of the dropship that let it down
-        int unloaded = 0;   // of a dropship: how many of its crew are out,
-        int loads = 0;      // how many crews it has brought,
-        int pause = 0;      // and ticks until the next one's turn
+        int brought = -1;   // the slot of the dropship that let it down, or kShipGone
         bool pooled = false;  // one of the arena's own on its own: it does not die but waits to be used again
         Turncoats::Ground ground{};  // where it fights
         int notices = -1;   // on a course: how near the hero wakes it, -1 once it is awake,
@@ -142,14 +139,33 @@ private:
         bool stands = false;  // there was one
         int aloft = 0;        // ticks it has been well over it: one that flies
     };
+    static constexpr int kShipGone = -2;
+    // A dropship, and whom it brings.
+    struct Ship {
+        int slot = -1;
+        bool ally = false, required = false, leaves = false;
+        std::vector<Group> crew;       // one by one
+        int loads = 0;                 // how often it brings them, and has
+        int done = 0;
+        int out = 0;                   // of this load
+        int pause = 0;                 // ticks since the last came out, or fell
+        float size = 1;
+        // Of a course: as it was put there, where it lets some down, and which of those is next.
+        std::optional<Placed> placed;
+        std::vector<Bosses::Stop> stops;
+        int stop = 0;
+    };
     // On a course: one who is not there from the start, or comes more than once.
     struct Coming {
         Placed placed;
         int left;             // how often it still comes, below 0 without end
         bool here = false;
         int pause = 0;        // ticks until it may come again
+        int waited = 0;       // and how long it could have come already
         int failed = 0;       // how often there was no room for it
     };
+    static constexpr int kComesIn = 40;                    // ticks of the light one teleports in by
+    static constexpr int kTriesMost = 10, kTryAgain = 60;  // for one there was no room for
     // One of the six machines at the arena's edge that roll in, open and let the enemies out.
     struct Machine {
         bool ours = false;             // it runs for our enemies now, not for the arena's own
@@ -209,7 +225,14 @@ private:
     void drop(const Group& group, bool ally = false);
     void board(int ship, bool required, bool ally);
     void carry_crews();
+    Vec land_in_arena(float x, float y) const;
+    // ---- the dropships (arena_ships.cpp)
+    void man(int slot, const Group& group, const Placed* placed);
+    void fly_in(int index);
+    int aboard(const Ship& ship) const;
     void unload_dropships();
+    void unload(Ship& ship, Fighter& self);
+    void let_out(Ship& ship, int came);
     void send_out(Fighter& fighter);
     void wake_fighters();
     void keep_inside();
@@ -317,6 +340,7 @@ private:
     std::vector<Waiting> waiting_;
     std::vector<Waiting> allies_;  // of the hero's, who have not come yet
     std::vector<Fighter> fighters_;
+    std::vector<Ship> ships_;
     std::vector<Coming> coming_;      // of a course
     std::array<Machine, 6> machines_;
     // The looks, health and damage of the arena's own fighters: those the round still owes, by class; who is in the

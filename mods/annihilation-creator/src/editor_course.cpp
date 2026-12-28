@@ -155,9 +155,11 @@ void Editor::did() {
     else changed_ = true;
 }
 
-void Editor::replace(const Found& found) {
-    if (!on_thing_) return;
+void Editor::replace(const Found& found, bool crew) {
+    if (!on_thing_ || (crew && ship().crew.empty())) return;
+    in_crew_ = crew;
     pick(found.oclass, found.level, found.look);
+    in_crew_ = false;
     commit_thing();
 }
 
@@ -366,6 +368,7 @@ std::vector<Editor::Row> Editor::thing_rows() {
     };
     if (thing_.what == Thing::What::Placed) {
         list = group_rows();
+        add_ship(list);
         Placed& placed = thing_.placed;
         const bool boss = class_kind(placed.group.oclass) == std::string("Boss");
         const auto side = [this] {
@@ -381,7 +384,7 @@ std::vector<Editor::Row> Editor::thing_rows() {
               "How far it may go from its place: there is lava round most floors.");
         add_coming(list);
         const auto flip = [this] { thing_.placed.teleports = !thing_.placed.teleports; };
-        if (placed.objective == 0) list.push_back({"Teleports in", placed.teleports ? "Yes" : "No", true,
+        if (placed.objective == 0 && !brings_crew(placed.group.oclass)) list.push_back({"Teleports in", placed.teleports ? "Yes" : "No", true,
                         "It is not there until the player is that near, and then comes out of a light. A course can have more of those.", flip,
                         [flip](int) { flip(); }, {}, {}});
     } else if (thing_.what == Thing::What::Objective) {
@@ -404,6 +407,8 @@ std::vector<Editor::Row> Editor::thing_rows() {
             char scale[16];
             std::snprintf(scale, sizeof scale, "x%.2f", static_cast<double>(piece.scale));
             amount("Size", &piece.scale, 0.05f, 0.25f, 4.0f, scale, "Times its own.");
+            amount("Tilt", &piece.tilt, 5, -180, 180, plain_number(piece.tilt) + " degrees", "Laid back, or below 0 forward.");
+            amount("Lean", &piece.lean, 5, -180, 180, plain_number(piece.lean) + " degrees", "Over to a side.");
             const auto flip = [this] { thing_.piece.runs = !thing_.piece.runs; };
             list.push_back({"Does what it does", piece.runs ? "Yes" : "No", true,
                             "No: it only stands there, or goes where you send it. Yes: as in its own level, which not everything can here.", flip,
@@ -486,6 +491,149 @@ std::vector<Editor::Row> Editor::thing_rows() {
     return list;
 }
 
+// ---- a dropship: whom it brings, how often and where
+
+void Editor::add_crew() {
+    std::vector<Group>& crew = ship().crew;
+    int all = 0;
+    for (const Group& each : crew) all += each.count;
+    if (static_cast<int>(crew.size()) >= kCrewKindsMax || all >= kCrewMax) {
+        message_ = "A dropship brings at most " + std::to_string(kCrewKindsMax) + " kinds, and " + std::to_string(kCrewMax) + " in all.";
+        builder_.say(message_);
+        return;
+    }
+    Group made;
+    if (ally_) {
+        made.oclass = allies()[0].oclass;
+        made.level = allies()[0].level;
+    }
+    made.required = false;
+    crew.push_back(made);
+    crew_ = static_cast<int>(crew.size()) - 1;
+    changed_ = true;
+    if (beside_) return;
+    in_crew_ = true;
+    go(Page::Group);
+    open_list();
+}
+
+void Editor::take_crew(int index) {
+    std::vector<Group>& crew = ship().crew;
+    // The last one stays: one that brings nobody is told so.
+    if (crew.size() == 1) ship().loads = 0;
+    else crew.erase(crew.begin() + index);
+    changed_ = true;
+}
+
+void Editor::add_ship(std::vector<Row>& list) {
+    Group& here = ship();
+    if (in_crew_ || !brings_crew(here.oclass)) return;
+    if (here.crew.empty()) here.crew = crew_of(here);
+    crew_ = std::clamp(crew_, 0, static_cast<int>(here.crew.size()) - 1);
+    list.push_back({"Brings some", here.loads == 0 ? "Never" : here.loads == 1 ? "Once" : std::to_string(here.loads) + " times", true,
+                    "How often it lets its crew down: again once they are all beaten. Never: it only fights.", {},
+                    [this](int by) {
+                        ship().loads = std::clamp(ship().loads + by, 0, kLoadsMax);
+                        changed_ = true;
+                    },
+                    {}, {}, false,
+                    [this](float value) {
+                        ship().loads = std::clamp(static_cast<int>(value), 0, kLoadsMax);
+                        changed_ = true;
+                    },
+                    std::to_string(here.loads)});
+    const auto flip = [this] {
+        ship().leaves = !ship().leaves;
+        changed_ = true;
+    };
+    list.push_back({"Then leaves", here.leaves ? "Yes" : "No", true, "Yes: it flies away once the last of them are out, and nobody waits for it to be shot down. No: it stays and fights.", flip,
+                    [flip](int) { flip(); }, {}, {}});
+    const int kinds = static_cast<int>(here.crew.size());
+    if (here.loads > 0 && beside_) {
+        // One kind at a time, and what a kind has as a group of its own.
+        Row which;
+        which.label = "Crew";
+        which.note = "Whom it brings, from any planet. Choose one to change it, or another kind to come as well.";
+        for (const Group& each : here.crew) which.options.push_back(std::to_string(each.count) + " " + group_name(each));
+        which.value = which.options[static_cast<std::size_t>(crew_)];
+        which.options.push_back("Another kind...");
+        which.option = crew_;
+        which.adds = which.crew = true;
+        which.pick = [this, kinds](int i) {
+            if (i < kinds) crew_ = i;
+            else {
+                beside_ = true;
+                add_crew();
+                beside_ = false;
+            }
+        };
+        list.push_back(std::move(which));
+        in_crew_ = true;
+        std::vector<Row> rows = group_rows();
+        in_crew_ = false;
+        const auto in = [this](auto does) {
+            return [this, does](auto... with) {
+                in_crew_ = true;
+                does(with...);
+                in_crew_ = false;
+            };
+        };
+        for (Row& row : rows) {
+            std::string label = row.label;
+            if (row.picks) label = "who";
+            else if (label == "How many") label = "count";
+            else label[0] = static_cast<char>(label[0] - 'A' + 'a');
+            row.label = "Crew " + label;
+            row.crew = true;
+            if (row.choose) row.choose = in(row.choose);
+            if (row.step) row.step = in(row.step);
+            if (row.write) row.write = in(row.write);
+            list.push_back(std::move(row));
+        }
+        list.push_back({"This kind", "Take it out", true, "It does not come any more.", [this] { take_crew(crew_); }, {}, {}, {}});
+    } else if (here.loads > 0) {
+        for (int i = 0; i < kinds; ++i) {
+            const Group& each = here.crew[static_cast<std::size_t>(i)];
+            Row row;
+            row.label = "- " + group_name(each);
+            row.value = "x" + std::to_string(each.count);
+            row.friendly = ally_;
+            row.note = std::string("It brings these. From ") + level_name(each.level) + ".";
+            row.choose = [this, i] {
+                crew_ = i;
+                in_crew_ = true;
+                go(Page::Group);
+            };
+            row.step = [this, i](int by) {
+                crew_ = i;
+                in_crew_ = true;
+                group().count = std::clamp(group().count + by, 1, most(group()));
+                in_crew_ = false;
+                changed_ = true;
+            };
+            row.remove = [this, i] { take_crew(i); };
+            list.push_back(std::move(row));
+        }
+        list.push_back({"Another for its crew", "", true, "From any planet: a dropship can bring several kinds.", [this] { add_crew(); }, {}, {}, {}});
+    }
+    if (!on_thing_ || here.loads == 0) return;
+    const int stops = static_cast<int>(thing_.placed.stops.size());
+    list.push_back({"Drop-off points", beside_ ? std::to_string(stops + 1) + ": add another" : std::to_string(stops + 1), static_cast<bool>(which_) && stops < kStopsMax,
+                    which_ ? "Where it stops, one after another, with a share of its crew for each. The first is its own place. Choose this for one more, and move that where you want it."
+                           : "The first is its own place: put it down, then it can have more.",
+                    [this, beside = beside_] {
+                        const bool added = builder_.add_stop(which_.index);
+                        thing_ = builder_.at(which_);
+                        if (beside || !added) return;
+                        // Straight to the cursor, with it in hand.
+                        builder_.act();
+                        on_thing_ = false;
+                        stack_.pop_back();
+                        open_ = false;
+                    },
+                    {}, {}, {}});
+}
+
 // When somebody comes, and how often.
 void Editor::add_coming(std::vector<Row>& list) {
     Placed& placed = thing_.placed;
@@ -512,6 +660,11 @@ void Editor::add_coming(std::vector<Row>& list) {
     list.push_back({"Comes", often, true, "Each time once the one before is gone. Below one: without end, and then nobody waits for it to be defeated.", {},
                     [this](int by) { thing_.placed.times = std::clamp(thing_.placed.times + by, 0, kTimesMax); }, {}, {}, false,
                     [this](float number) { thing_.placed.times = std::clamp(static_cast<int>(number), 0, kTimesMax); }, std::to_string(placed.times)});
+    if (placed.waits()) return;
+    const int delay = placed.group.delay;
+    list.push_back({"Comes after", delay ? std::to_string(delay) + (delay == 1 ? " second" : " seconds") : "At once", true, "How long it is until it comes, from when it could: with its objective, or as the player is near.", {},
+                    [this](int by) { thing_.placed.group.delay = std::clamp(thing_.placed.group.delay + by, 0, kDelayMax); }, {}, {}, false,
+                    [this](float number) { thing_.placed.group.delay = std::clamp(static_cast<int>(number), 0, kDelayMax); }, std::to_string(delay)});
 }
 
 std::vector<Editor::Row> Editor::objective_rows() {

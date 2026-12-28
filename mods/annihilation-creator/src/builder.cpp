@@ -12,6 +12,7 @@ constexpr float kUpStep = 0.5f;
 constexpr float kNearAcross = 0.9f, kNearUp = 0.9f;  // of a thing's place, for the cursor to be at it
 constexpr std::size_t kUndoMost = 60;
 constexpr int kTurnStep = 15;
+constexpr float kNextStop = 12.0f;           // from one place where a dropship stops to a new one
 
 bool stands(PieceKind kind) {
     switch (kind) {
@@ -37,6 +38,7 @@ std::string thing_name(const Thing& thing) {
         case Thing::What::Start: return "Start";
         case Thing::What::Finish: return "Finish";
         case Thing::What::Objective: return order_of(thing.objective);
+        case Thing::What::Stop: return "Drop-off point";
     }
     return "";
 }
@@ -149,8 +151,47 @@ Thing Builder::at(const Which& which) const {
         case Thing::What::Start: thing.mark = course_->start; break;
         case Thing::What::Finish: thing.mark = course_->finish; break;
         case Thing::What::Objective: thing.objective = course_->objectives[index]; break;
+        case Thing::What::Stop: {
+            const auto [placed, stop] = stop_at(which.index);
+            thing.of = placed;
+            thing.mark = course_->placed[static_cast<std::size_t>(placed)].stops[static_cast<std::size_t>(stop)];
+            break;
+        }
     }
     return thing;
+}
+
+std::pair<int, int> Builder::stop_at(int index) const {
+    for (std::size_t i = 0; i < course_->placed.size(); ++i) {
+        const int count = static_cast<int>(course_->placed[i].stops.size());
+        if (index < count) return {static_cast<int>(i), index};
+        index -= count;
+    }
+    return {0, 0};
+}
+
+int Builder::stop_index(int placed, int stop) const {
+    for (int i = 0; i < placed; ++i) stop += static_cast<int>(course_->placed[static_cast<std::size_t>(i)].stops.size());
+    return stop;
+}
+
+bool Builder::add_stop(int placed) {
+    const Placed& ship = course_->placed[static_cast<std::size_t>(placed)];
+    Thing stop;
+    stop.what = Thing::What::Stop;
+    stop.of = placed;
+    stop.mark = ship.stops.empty() ? ship.spot : ship.stops.back();
+    stop.mark.at[1] = std::min(stop.mark.at[1] + kNextStop, bounds().most[1]);
+    keep();
+    if (!put(stop)) {
+        undo_.pop_back();
+        return false;
+    }
+    chosen_ = {{Thing::What::Stop, stop_index(placed, static_cast<int>(ship.stops.size()) - 1)}};
+    go(stop.mark);
+    note_ = "Drop-off point placed";
+    ++changes_;
+    return true;
 }
 
 std::vector<Which> Builder::all() const {
@@ -163,6 +204,7 @@ std::vector<Which> Builder::all() const {
     add(Thing::What::Objective, course_->objectives.size());
     add(Thing::What::Checkpoint, course_->checkpoints.size());
     add(Thing::What::Placed, course_->placed.size());
+    add(Thing::What::Stop, static_cast<std::size_t>(stops()));
     for (const bool floors : {false, true})
         for (std::size_t i = 0; i < course_->pieces.size(); ++i)
             if (stands(course_->pieces[i].kind) != floors) list.push_back({Thing::What::Piece, static_cast<int>(i)});
@@ -205,6 +247,7 @@ bool Builder::act() {
         const Thing thing = at(there);
         keep();
         // The start and the finish are always somewhere, and an objective has its place among them: they stay until they are put down.
+        if (there.what == Thing::What::Stop) carried_ = stop_at(there.index).second;
         if (there.what == Thing::What::Objective) carried_ = there.index;
         else take_off(there);
         before_ = hand_;
@@ -230,7 +273,7 @@ bool Builder::act() {
 bool Builder::put(const Thing& thing) {
     const auto full = [this](std::size_t count, int most, const char* what) {
         if (static_cast<int>(count) < most) return false;
-        note_ = "A course has at most " + std::to_string(most) + " " + what + ".";
+        note_ = "There can be at most " + std::to_string(most) + " " + what + ".";
         return true;
     };
     switch (thing.what) {
@@ -256,6 +299,16 @@ bool Builder::put(const Thing& thing) {
             if (full(course_->objectives.size(), kObjectivesMax, "objectives")) return false;
             course_->objectives.push_back(thing.objective);
             return true;
+        case Thing::What::Stop: {
+            if (thing.of >= static_cast<int>(course_->placed.size()) || !brings_crew(course_->placed[static_cast<std::size_t>(thing.of)].group.oclass)) {
+                note_ = "Its dropship is gone.";
+                return false;
+            }
+            auto& list = course_->placed[static_cast<std::size_t>(thing.of)].stops;
+            if (full(list.size(), kStopsMax, "drop-off points for a dropship, after its own place")) return false;
+            list.insert(list.begin() + (carrying_ ? std::min(carried_, static_cast<int>(list.size())) : static_cast<int>(list.size())), thing.mark);
+            return true;
+        }
     }
     return false;
 }
@@ -357,7 +410,18 @@ void Builder::go_back(std::vector<State>& from, std::vector<State>& to) {
 // Off the course, and what is chosen is the same things still.
 void Builder::take_off(const Which& which) {
     if (which.what == Thing::What::Piece) take_out(course_->pieces, which.index);
-    else if (which.what == Thing::What::Placed) take_out(course_->placed, which.index);
+    else if (which.what == Thing::What::Stop) {
+        const auto [placed, stop] = stop_at(which.index);
+        take_out(course_->placed[static_cast<std::size_t>(placed)].stops, stop);
+    } else if (which.what == Thing::What::Placed) {
+        // Its stops go with it.
+        const int from = stop_index(which.index, 0), to = stop_index(which.index + 1, 0);
+        chosen_.erase(std::remove_if(chosen_.begin(), chosen_.end(), [&](const Which& each) { return each.what == Thing::What::Stop && each.index >= from && each.index < to; }), chosen_.end());
+        for (Which& each : chosen_)
+            if (each.what == Thing::What::Stop && each.index >= to) each.index -= to - from;
+        if (hand_.what == Thing::What::Stop && hand_.of > which.index) --hand_.of;
+        take_out(course_->placed, which.index);
+    }
     else if (which.what == Thing::What::Checkpoint) take_out(course_->checkpoints, which.index);
     else if (which.what == Thing::What::Objective) move_objective(*course_, which.index, -1);
     else return;
@@ -372,6 +436,7 @@ Which Builder::last(Thing::What what) const {
         case Thing::What::Placed: return {what, static_cast<int>(course_->placed.size()) - 1};
         case Thing::What::Checkpoint: return {what, static_cast<int>(course_->checkpoints.size()) - 1};
         case Thing::What::Objective: return {what, static_cast<int>(course_->objectives.size()) - 1};
+        case Thing::What::Stop: return {what, stops() - 1};
         default: return {what, 0};
     }
 }
@@ -410,7 +475,7 @@ bool Builder::put_down() {
         if (!carrying_) undo_.pop_back();
         return false;
     }
-    chosen_ = {last(thing.what)};
+    chosen_ = {thing.what == Thing::What::Stop ? Which{thing.what, stop_index(thing.of, static_cast<int>(course_->placed[static_cast<std::size_t>(thing.of)].stops.size()) - 1)} : last(thing.what)};
     note_ = thing_name(thing) + " placed";
     if (carrying_) hand_ = before_;
     carrying_ = false;
@@ -422,11 +487,18 @@ bool Builder::put_down(const std::vector<Thing>& things) {
     if (things.empty() || carrying_) return false;
     keep();
     chosen_.clear();
+    std::vector<int> stopped;
     for (const Thing& thing : things) {
         // There is one start and one finish.
         if (single(thing.what)) continue;
         if (!put(thing)) break;
-        chosen_.push_back(last(thing.what));
+        // A stop is somewhere among the others: those chosen after it are further on then.
+        if (thing.what != Thing::What::Stop) chosen_.push_back(last(thing.what));
+        else stopped.push_back(thing.of);
+    }
+    for (std::size_t i = 0; i < stopped.size(); ++i) {
+        const auto after = std::count(stopped.begin() + static_cast<std::ptrdiff_t>(i) + 1, stopped.end(), stopped[i]);
+        chosen_.push_back({Thing::What::Stop, stop_index(stopped[i] + 1, 0) - 1 - static_cast<int>(after)});
     }
     if (chosen_.empty()) {
         go_back(undo_, redo_);
@@ -445,8 +517,11 @@ bool Builder::remove_chosen() {
     if (gone.empty()) return remove(chosen_.back());
     const std::string name = gone.size() == 1 ? thing_name(at(gone[0])) : std::to_string(gone.size()) + " things";
     keep();
-    // From the ends of the lists, so that the places of the others still hold.
-    std::sort(gone.begin(), gone.end(), [](const Which& a, const Which& b) { return a.index > b.index; });
+    // From the ends of the lists, so that the places of the others still hold; and the stops before the ships they are of.
+    std::sort(gone.begin(), gone.end(), [](const Which& a, const Which& b) {
+        const bool stop = a.what == Thing::What::Stop, other = b.what == Thing::What::Stop;
+        return stop != other ? stop : a.index > b.index;
+    });
     for (const Which& each : gone) take_off(each);
     note_ = name + " taken away";
     return true;
@@ -474,6 +549,11 @@ void Builder::set(const Which& which, const Thing& thing) {
         case Thing::What::Start: course.start = thing.mark; break;
         case Thing::What::Finish: course.finish = thing.mark; break;
         case Thing::What::Objective: course.objectives[index] = thing.objective; break;
+        case Thing::What::Stop: {
+            const auto [placed, stop] = stop_at(which.index);
+            course.placed[static_cast<std::size_t>(placed)].stops[static_cast<std::size_t>(stop)] = thing.mark;
+            break;
+        }
     }
 }
 
@@ -490,6 +570,7 @@ void Builder::reorder(int index, int to) {
 }
 
 std::string Builder::name_of(const Which& which) const {
+    if (which.what == Thing::What::Stop) return thing_name(at(which)) + " " + std::to_string(stop_at(which.index).second + 2);
     return (which.what == Thing::What::Objective ? std::to_string(which.index + 1) + ". " : "") + thing_name(at(which));
 }
 

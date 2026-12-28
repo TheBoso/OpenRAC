@@ -31,6 +31,9 @@ constexpr int kReady = 1;                        // the state of a tile that wai
 constexpr gaddr kMoves = 8, kMotion = 0x30, kMotionFlags = 0x6C, kKey = 0x70, kController = 0x74, kFlames = 0x130;
 constexpr int kFlameCount = 9;
 constexpr std::uint32_t kVarsSize = 0x200;
+constexpr gaddr kWave = 0x150;  // of a barricade's: which mission it is of
+constexpr gaddr kParts = 0x7C;  // which of its parts a moby has: those that break off
+constexpr std::uint32_t kWallParts = 0x3FF;
 constexpr std::size_t kMadeMax = kPiecesMax + kPlacedMax + kCheckpointsMax + 3;  // the marks as well, and what is in hand
 constexpr int kAnyKey = 1;
 constexpr std::uint32_t kCarries = 0x10;          // as the arena's sliding blocks have it
@@ -278,6 +281,17 @@ void Track::complete(Made& made) const {
     memory.write<std::uint16_t>(at + kDrawFrom, kSeenFrom);
 }
 
+// On its side, if it is to lie: the game turns a moby round its front, its right and then the vertical.
+void Track::lay(const Made& made) const {
+    if (made.piece.kind != PieceKind::Object || (made.piece.tilt == 0 && made.piece.lean == 0)) return;
+    const auto& memory = mod_.memory();
+    for (const int slot : {made.slot, made.upper}) {
+        if (slot < 0) continue;
+        memory.write<float>(moby(slot) + kRotation, made.piece.tilt * kDegree);
+        memory.write<float>(moby(slot) + kRotation + 4, made.piece.lean * kDegree);
+    }
+}
+
 void Track::kill(Made& made) {
     if (has_upper(made)) mod_.moby_kill(made.upper);
     if (made.prop >= 0) mod_.prop_remove(made.prop);
@@ -316,13 +330,20 @@ bool Track::make(const Piece& piece, bool still) {
         }
         if (piece.moving()) memory.write<std::uint32_t>(made.vars + kMotionFlags, memory.read<std::uint32_t>(made.vars + kMotionFlags) | kCarries);
         if (!works) memory.write<gaddr>(at + kUpdate, 0);
-    } else if (piece_info(piece.kind).level == kArenaLevel && !move_vars(at, made.room, true)) {
+    } else if ((piece_info(piece.kind).level == kArenaLevel || piece.kind == PieceKind::Barricade) && !move_vars(at, made.room, true)) {
         mod_.moby_kill(slot);
         return false;
+    }
+    if (piece.kind == PieceKind::Barricade) {
+        // Its level keeps it out of sight until a mission of its own wants it, and it is a frame alone until it runs.
+        memory.write<std::uint32_t>(at + kParts, kWallParts);
+        memory.write<std::int32_t>(memory.read<gaddr>(at + kVars) + kWave, 0);
+        memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>(memory.read<std::uint16_t>(at + kMode) & ~kUnseen));
     }
     set_going(made);
     made.opacity = memory.read<std::uint8_t>(at + kOpacity);
     if (still || (object && !piece.runs)) complete(made);
+    lay(made);
     made_.push_back(made);
     if (const auto bounds = mod_.function_at<void (*)(gaddr)>(kUpdateBounds)) bounds(at);
     join(made);

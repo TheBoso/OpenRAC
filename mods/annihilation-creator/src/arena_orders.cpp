@@ -80,7 +80,8 @@ void Arena::call_after(const openrac_pose& hero) {
     const auto& memory = mod_.memory();
     const float here[3] = {hero.position[0], hero.position[1], hero.position[2]};
     for (auto fighter = fighters_.begin(); fighter != fighters_.end(); ++fighter) {
-        if (!fighter->ally || fighter->came < 0) continue;
+        // A dropship brings its own.
+        if (!fighter->ally || fighter->came < 0 || fighter->brought != -1 || Bosses::lands_crew(fighter->oclass)) continue;
         Coming& each = coming_[static_cast<std::size_t>(fighter->came)];
         const gaddr place = moby(fighter->slot) + kPosition;
         const float at[3] = {memory.read<float>(place), memory.read<float>(place + 4), memory.read<float>(place + 8)};
@@ -104,8 +105,10 @@ void Arena::call_after(const openrac_pose& hero) {
 
 int Arena::left_to_defeat() const {
     int left = static_cast<int>(std::count_if(fighters_.begin(), fighters_.end(), [](const Fighter& each) { return each.required; }));
+    // One that leaves only counts for those aboard.
+    for (const Ship& ship : ships_) left += aboard(ship) - (ship.leaves && aboard(ship) > 0 ? 1 : 0);
     for (const Coming& each : coming_)
-        if (each.placed.counts() && each.left > 0 && each.placed.objective <= run_.objective + 1) left += each.left;
+        if (each.placed.counts() && each.left > 0 && each.placed.objective <= run_.objective + 1) left += each.left * heads_of(each.placed.group);
     return left;
 }
 

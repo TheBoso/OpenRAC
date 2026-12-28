@@ -29,6 +29,7 @@ constexpr float kLookFrom = 1.1f;               // of how big it is
 constexpr float kHandle = 84.0f;                // how long a handle is on the picture
 constexpr float kRingPart = 0.72f;
 constexpr int kRing = 3, kAround = 40;
+constexpr float kCrewRoom = 6.0f;               // round where a dropship lets its crew down
 
 Vec axis_of(int i) { return {i == 0 ? 1.0f : 0.0f, i == 1 ? 1.0f : 0.0f, i == 2 ? 1.0f : 0.0f}; }
 
@@ -59,7 +60,8 @@ Box box_of(const Thing& thing) {
             size[0] = size[1] = 1.8f * thing.placed.group.scale;
             size[2] = 2.6f * thing.placed.group.scale;
             break;
-        case Thing::What::Checkpoint: size[0] = size[1] = 2.6f; break;
+        case Thing::What::Checkpoint:
+        case Thing::What::Stop: size[0] = size[1] = 2.6f; break;
         case Thing::What::Start: size[2] = 0.5f; break;
         case Thing::What::Finish:
         case Thing::What::Objective: size[0] = size[1] = 3.0f; break;
@@ -367,12 +369,20 @@ void Studio::look_at_chosen() {
     std::vector<Which> about = builder().chosen();
     if (about.empty()) about = builder().all();
     Vec least{1e9f, 1e9f, 1e9f}, most{-1e9f, -1e9f, -1e9f};
+    const auto take_in = [&](const Vec& at, float wide) {
+        least = {std::min(least.x, at.x - wide), std::min(least.y, at.y - wide), std::min(least.z, at.z)};
+        most = {std::max(most.x, at.x + wide), std::max(most.y, at.y + wide), std::max(most.z, at.z)};
+    };
     for (const Which& each : about) {
+        // A dropship is bigger than its place, and it goes to the others.
+        const Thing thing = builder().at(each);
+        if (thing.what == Thing::What::Placed && brings_crew(thing.placed.group.oclass)) {
+            take_in(at_spot(thing.placed.spot), kCrewRoom);
+            for (const Spot& stop : thing.placed.stops) take_in(at_spot(stop), kCrewRoom);
+        }
         const Box room = room_of(each);
         for (int i = 0; i < 8; ++i) {
-            const Vec at = room.corner(i);
-            least = {std::min(least.x, at.x), std::min(least.y, at.y), std::min(least.z, at.z)};
-            most = {std::max(most.x, at.x), std::max(most.y, at.y), std::max(most.z, at.z)};
+            take_in(room.corner(i), 0);
         }
     }
     // To where it is in the middle of what the panels leave.
@@ -810,6 +820,19 @@ void Studio::draw_handles() {
     if (bright >= 0) tip_ = tips[bright];
 }
 
+// From where a dropship stops first to the next, and how much room its crew takes there.
+void Studio::draw_stops(const Placed& ship) {
+    const Vec up{0, 0, 0.1f};
+    Vec before = at_spot(ship.spot) + up;
+    draw_circle(before, kCrewRoom, 1.5f, look::kWay);
+    for (const Spot& each : ship.stops) {
+        const Vec now = at_spot(each) + up;
+        canvas_.world(before, now, 2.0f, look::kWay);
+        draw_circle(now, kCrewRoom, 1.5f, look::kWay);
+        before = now;
+    }
+}
+
 void Studio::draw_course() {
     const std::vector<Which>& chosen = builder().chosen();
     if (placing_ && in_view_) draw_grid(at_spot(builder().cursor()));
@@ -828,6 +851,8 @@ void Studio::draw_course() {
             draw_box(there, 1.2f, look::kWay);
         }
         if (thing.what == Thing::What::Objective && thing.objective.goal == Objective::Goal::Reach) draw_circle(at_spot(thing.objective.spot) + Vec{0, 0, 0.1f}, static_cast<float>(thing.objective.within), 1.5f, look::kRoams);
+        if (thing.what == Thing::What::Stop) draw_stops(builder().course().placed[static_cast<std::size_t>(thing.of)]);
+        if (thing.what == Thing::What::Placed && brings_crew(thing.placed.group.oclass)) draw_stops(thing.placed);
         if (thing.what == Thing::What::Placed && last) {
             // How near it notices the player, and how far it goes about.
             const Vec at = at_spot(thing.placed.spot) + Vec{0, 0, 0.1f};

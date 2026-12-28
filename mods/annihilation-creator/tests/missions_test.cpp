@@ -2,10 +2,12 @@
 // is to be done. And the disc's packing of such data.
 #include "missions.hpp"
 
+#include <algorithm>
 #include <cstring>
 
 #include "check.hpp"
 #include "disc.hpp"
+#include "residents.hpp"
 
 using namespace annihilation;
 
@@ -46,10 +48,12 @@ struct Made {
         put(mobys, to + 0x68, own.empty() ? -1 : static_cast<std::int32_t>(table.size() / 8));
         if (!own.empty()) {
             const std::size_t from = vars.size();
-            for (std::size_t i = 0; i < 0x100; i += 4) put(vars, from + i, -1);
+            int size = 0x100;
+            for (const auto& each : own) size = std::max(size, each.first + 4);
+            for (int i = 0; i < size; i += 4) put(vars, from + static_cast<std::size_t>(i), -1);
             for (const auto& [where, value] : own) put(vars, from + static_cast<std::size_t>(where), value);
             put(table, table.size(), static_cast<std::int32_t>(from));
-            put(table, table.size(), 0x100);
+            put(table, table.size(), size);
         }
         return count++;
     }
@@ -57,10 +61,11 @@ struct Made {
         lists.push_back(std::move(list));
         return static_cast<int>(lists.size()) - 1;
     }
-    int cuboid(const Vec& at) {
+    int cuboid(const Vec& at, float turned = 0) {
         const std::size_t to = 16 + static_cast<std::size_t>(blocks) * 0x80;
         cuboids.resize(to + 0x80);
         put(cuboids, to + 0x30, at);
+        put(cuboids, to + 0x78, turned);
         return blocks++;
     }
     int area(const Vec& at, float reach) {
@@ -167,6 +172,57 @@ void a_mission() {
     CHECK(format_challenge(again) == format_challenge(challenge));
 }
 
+// Those a dropship brings, and one that is there to fight.
+void a_dropship() {
+    Made level;
+    const int pilot = level.moby(0x194C, {300, 300, 60}, {{0xC80, level.cuboid({120, 100, 25})}, {0xC84, level.cuboid({130, 100, 25}, 3.1415927f)}});
+    const int brought = level.spawner(kEnemy, {{120, 100, 5}, {120, 110, 5}}, 0, 2, 4, {{0x6C, pilot}, {0x20, 5 * 60}});
+    // The ship that brings the hero: its ramp is where they start, with their back to it.
+    level.moby(0x19E1, {}, {{0x28, level.cuboid({115, 90, 6}, 1.5707964f)}});
+    const int alone = level.spawner(0x194C, {}, 0, 1, 1, {{0x6C, level.moby(0x194C, {}, {{0xC80, level.cuboid({140, 90, 30})}})}});
+    const int round = level.moby(0x19E3, {}, {{0x0C, level.group({brought, alone})}, {0x40, 1}});
+    level.moby(0x19E2, {}, {{0x18, round}});
+    const std::vector<Mission> list = missions_in(level.all(), 4, {100, 100, 5});
+    CHECK(list.size() == 1 && list[0].course.placed.size() == 2 && list[0].enemies == 5);
+    if (list.empty() || list[0].course.placed.size() != 2) return;
+    Course course = list[0].course;
+    const Placed &one = course.placed[0], &other = course.placed[1];
+    CHECK(one.group.oclass == 0x1A90 && one.group.leaves && one.group.loads == 1 && one.times == 2 && one.counts());
+    CHECK(one.group.crew.size() == 1 && one.group.crew[0].count == 2 && one.group.crew[0].oclass == who_is(kEnemy).enemy->oclass);
+    CHECK(one.spot.at[0] == 20 && one.stops.size() == 1 && one.stops[0].at[0] == 30);
+    CHECK(one.spot.turn == 270 && one.stops[0].turn == 90 && one.group.delay == 5 && one.group.crew[0].delay == 0 && other.group.delay == 0);
+    CHECK(course.start.at[0] == 15 && course.start.at[1] == -10 && course.start.turn == 180);
+    CHECK(other.group.oclass == 0x1A90 && !other.group.leaves && other.group.loads == 0 && other.times == 1 && other.counts());
+    set_down(course, {100, 100, 5}, [](float, float) { return std::vector<float>{4}; });
+    CHECK(one.spot.at[2] == -1 && one.stops[0].at[2] == -1);
+    const Challenge challenge = challenge_of(list[0], 4);
+    CHECK(problem(challenge).empty() && parse_challenge(format_challenge(challenge)).course->placed == challenge.course->placed);
+}
+
+// What it sets down that is nobody: the walls they fight behind, as they are turned, and once each.
+void its_cover() {
+    Made level;
+    const int post = level.moby(0x19E6, {120, 100, 5}), other = level.moby(0x19E6, {120, 100, 5});
+    put(level.mobys, 16 + static_cast<std::size_t>(other) * 0x88 + 0x54, 1.5707964f);
+    const std::vector<std::pair<int, std::int32_t>> walls{{0x00, 0x1BAE}, {0x04, level.group({post, other})}, {0x10, 2}};
+    const int some = level.spawner(kEnemy, {{120, 100, 5}}, 1, 1, 0), nothing = level.spawner(0x0001, {{110, 100, 5}}, 1, 1, 0);
+    const int turret = level.spawner(0x1AD5, {{100, 101, 5}, {130, 100, 5}}, 2, 2, 0);
+    const int round = level.moby(0x19E3, {}, {{0x0C, level.group({level.moby(0x19E5, {}, walls), level.moby(0x19E5, {}, walls), some, nothing, turret})}, {0x40, 1}});
+    level.moby(0x19E2, {}, {{0x10, level.cuboid({100, 100, 5})}, {0x18, round}});
+    const std::vector<Mission> list = missions_in(level.all(), 4, {100, 100, 5});
+    CHECK(list.size() == 1 && list[0].course.placed.size() == 1);
+    if (list.empty()) return;
+    // The turret at the start is the hero's seat.
+    const std::vector<Piece>& pieces = list[0].course.pieces;
+    CHECK(pieces.size() == 3);
+    if (pieces.size() != 3) return;
+    CHECK(pieces[0].kind == PieceKind::Barricade && pieces[0].spot.at[0] == 20 && pieces[0].spot.turn == 225 && piece_level(pieces[0]) == 4);
+    CHECK(pieces[1].kind == PieceKind::Barricade && pieces[1].spot.at[0] == 20 && pieces[1].spot.turn == 315);
+    CHECK(pieces[2].kind == PieceKind::Object && pieces[2].oclass == 0x1AD5 && pieces[2].spot.at[0] == 30 && !pieces[2].runs);
+    const Challenge challenge = challenge_of(list[0], 4);
+    CHECK(problem(challenge).empty() && parse_challenge(format_challenge(challenge)).course->pieces == pieces);
+}
+
 // Whatever is cut short or not there makes no mission, and no crash.
 void broken_data() {
     Made level;
@@ -226,6 +282,8 @@ void packed_data() {
 
 int main() {
     a_mission();
+    a_dropship();
+    its_cover();
     broken_data();
     on_the_ground();
     packed_data();

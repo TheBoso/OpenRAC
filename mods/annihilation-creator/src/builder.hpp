@@ -4,6 +4,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "course.hpp"
@@ -12,12 +13,13 @@ namespace annihilation {
 
 // Any of what a course has. Its place and turn are its own.
 struct Thing {
-    enum class What { Piece, Placed, Checkpoint, Start, Finish, Objective };
+    enum class What { Piece, Placed, Checkpoint, Start, Finish, Objective, Stop };
     What what = What::Piece;
     Piece piece;
     Placed placed;
     annihilation::Objective objective;
-    Spot mark;              // of the other three
+    Spot mark;              // of the others
+    int of = 0;             // of a stop, where a dropship lets some down after its own place: which of those placed that is
     Spot& spot() { return what == What::Piece ? piece.spot : what == What::Placed ? placed.spot : what == What::Objective ? objective.spot : mark; }
     const Spot& spot() const { return const_cast<Thing*>(this)->spot(); }
     // Whether it is something to stand on.
@@ -25,14 +27,15 @@ struct Thing {
     // How low it may be.
     float lowest(const Bounds& bounds) const { return what == What::Piece && piece.kind == PieceKind::Scenery ? bounds.lowest : bounds.least[2]; }
     bool operator==(const Thing& o) const {
-        return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : what == What::Objective ? objective == o.objective : mark == o.mark);
+        return what == o.what && (what == What::Piece ? piece == o.piece : what == What::Placed ? placed == o.placed : what == What::Objective ? objective == o.objective : mark == o.mark && of == o.of);
     }
 };
 std::string thing_name(const Thing& thing);
 // Whether there is always one, and only one.
 inline bool single(Thing::What what) { return what == Thing::What::Start || what == Thing::What::Finish; }
 
-// Which of the course's things: the index is of its list, and 0 for the start and the finish.
+// Which of the course's things: the index is of its list, and 0 for the start and the finish. The stops are one
+// list, of the first dropship and then of the next.
 struct Which {
     Thing::What what = Thing::What::Piece;
     int index = -1;         // -1 for nothing
@@ -89,6 +92,9 @@ public:
     // The cursor goes along with what it is at.
     void set(const Which& which, const Thing& thing);
     void put_mark(Thing::What what);
+    // One more place for the dropship at `placed` to let some down, a way on from its last: that one is chosen, and the
+    // cursor is there. False when it has as many as it can.
+    bool add_stop(int placed);
     // The objective at `index` is done at another place in their order.
     void reorder(int index, int to);
     // What a list of them says: an objective with its number.
@@ -125,6 +131,10 @@ private:
     };
 
     bool put(const Thing& thing);
+    // Which dropship a stop is of, and which of its own it is; and back.
+    std::pair<int, int> stop_at(int index) const;
+    int stop_index(int placed, int stop) const;
+    int stops() const { return stop_index(static_cast<int>(course_->placed.size()), 0); }
     Which last(Thing::What what) const;
     void take_off(const Which& which);
     void go_back(std::vector<State>& from, std::vector<State>& to);

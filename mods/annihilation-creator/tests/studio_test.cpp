@@ -463,6 +463,13 @@ void the_bar() {
 
 void anything() {
     Desk desk("anything");
+    // A dropship as well, whose stops are things of their own.
+    Placed ship;
+    ship.group.oclass = 0x1A90;
+    ship.spot = {{0, 12, 0}, 0};
+    ship.stops = {{{6, 12, 0}, 0}, {{-6, 12, 0}, 0}};
+    desk.builder().change().placed.push_back(ship);
+    desk.builder().done();
     std::mt19937 random(7);
     const auto below = [&](int most) { return static_cast<int>(random() % static_cast<unsigned>(most)); };
     const int keys[] = {key::kDelete, key::kR, key::kG, key::kEscape, key::kOne, key::kOne + 3, key::kUp, key::kLeft, key::kPageUp, key::kPageDown, key::kEnter, key::kH, key::kTab, key::kF};

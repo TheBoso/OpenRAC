@@ -383,6 +383,7 @@ void what_there_is_to_do() {
     challenge.course->objectives.clear();
     CHECK(!problem(challenge).empty());
     CHECK(!complaint(course_file(R"("pieces": [], "objectives": [{"goal": "dance", "at": [0, 8, 0]}])")).empty());
+    CHECK(!complaint(course_file(R"("pieces": [{"piece": "barricade", "level": 7, "at": [0, 8, 0]}])")).empty());
 }
 
 void the_courses() {
@@ -399,6 +400,14 @@ void the_courses() {
     course.pieces.back().level = 3;
     course.pieces.back().scale = 1.5f;
     course.pieces.back().move[2] = -4;
+    course.pieces.back().tilt = 117;
+    course.pieces.back().lean = -20;
+    Piece wall;
+    wall.kind = PieceKind::Barricade;
+    CHECK(piece_level(wall) == 4);
+    wall.level = 18;
+    CHECK(piece_level(wall) == 18);
+    course.pieces.insert(course.pieces.begin(), wall);
     CHECK(course_problem(course).empty() && piece_name(course.pieces.back()) == class_name(0x19CD));
     Placed enemy, ally;
     enemy.group.oclass = 0x16BD;
@@ -417,7 +426,12 @@ void the_courses() {
     course.placed = {enemy, ally};
 
     const std::string text = format_challenge(challenge);
-    CHECK(mentions(text, "\"version\": 2") && !mentions(text, "\"rounds\": ["));
+    CHECK(mentions(text, "\"version\": 3") && !mentions(text, "\"rounds\": ["));
+    // Without what is new, the version before reads it.
+    Challenge plain = challenge;
+    plain.course->pieces.erase(plain.course->pieces.begin());
+    plain.course->pieces.back().tilt = plain.course->pieces.back().lean = 0;
+    CHECK(mentions(format_challenge(plain), "\"version\": 2"));
     const Challenge read = parse_challenge(text);
     CHECK(read.course && format_challenge(read) == text);
     const Course& got = *read.course;
@@ -463,9 +477,71 @@ void numbers_as_written() {
     CHECK(back.course->pieces == challenge.course->pieces);
 }
 
+// Whom a dropship brings, how often and where.
+void a_dropship() {
+    Challenge challenge = new_challenge();
+    Group ship;
+    ship.oclass = 0x1A90;
+    challenge.rounds[0].groups = {ship};
+    // The usual ones are not told, so that the versions before read it.
+    CHECK(mentions(format_challenge(challenge), "\"version\": 1") && !mentions(format_challenge(challenge), "crew"));
+    CHECK(crew_one_by_one(ship).size() == 5 && heads_of(ship) == 16);
+    challenge.rounds[0].groups[0].crew = crew_of(ship);
+    CHECK(mentions(format_challenge(challenge), "\"version\": 1"));
+
+    Group rangers;
+    rangers.oclass = 0x1A92;
+    rangers.count = 3;
+    rangers.required = false;
+    Group mecha;
+    mecha.oclass = 0x18A2;
+    mecha.health = 77;
+    mecha.required = false;
+    ship.crew = {rangers, mecha};
+    ship.loads = 2;
+    ship.leaves = true;
+    // One of each kind in turn.
+    const std::vector<Group> all = crew_one_by_one(ship);
+    CHECK(all.size() == 4 && all[0].oclass == 0x1A92 && all[1].oclass == 0x18A2 && all[2].oclass == 0x1A92 && all[3].count == 1);
+    CHECK(heads_of(ship) == 8);
+    challenge.rounds[0].groups = {ship};
+    const std::string text = format_challenge(challenge);
+    CHECK(mentions(text, "\"version\": 3"));
+    CHECK(parse_challenge(text).rounds[0].groups[0] == ship && format_challenge(parse_challenge(text)) == text);
+
+    Challenge course = new_course_challenge();
+    Placed placed;
+    placed.group = ship;
+    placed.stops = {{{1, 9, 0}, 0}, {{3, 12, 0}, 90}};
+    course.course->placed = {placed};
+    CHECK(!placed.waits());
+    const Challenge back = parse_challenge(format_challenge(course));
+    CHECK(back.course->placed.size() == 1 && back.course->placed[0] == placed);
+    // One that comes some time after.
+    Placed late;
+    late.group.oclass = 0x18A2;
+    late.group.required = false;
+    late.teleports = true;
+    course.course->placed = {late};
+    CHECK(mentions(format_challenge(course), "\"version\": 2") && !mentions(format_challenge(course), "delay"));
+    course.course->placed[0].group.delay = 7;
+    CHECK(mentions(format_challenge(course), "\"version\": 3") && parse_challenge(format_challenge(course)).course->placed == course.course->placed);
+
+    const auto brings = [](const std::string& crew) { return complaint(course_file(R"("enemies": [{"class": "1A90", "at": [0, 8, 0], "crew": [)" + crew + "]}]")); };
+    CHECK(brings(R"({"class": "16BD", "count": 2})").empty() && brings("").empty());
+    CHECK(mentions(brings(R"({"class": "1A90", "count": 2})"), "cannot come with"));
+    CHECK(mentions(brings(R"({"class": "1A0A", "count": 1})"), "cannot come with"));
+    CHECK(mentions(brings(R"({"class": "16BD", "count": 21})"), "count"));
+    CHECK(mentions(brings(R"({"class": "16BD", "count": 15}, {"class": "16E4", "count": 6})"), "in all"));
+    CHECK(mentions(brings(R"({"class": "16BD", "count": 1, "delay": 3})"), "delay"));
+    CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "stops": []}])")), "stops"));
+    CHECK(mentions(complaint(course_file(R"("enemies": [{"class": "16BD", "at": [0, 8, 0], "crew": []}])")), "crew"));
+}
+
 }  // namespace
 
 int main() {
+    a_dropship();
     what_there_is_to_do();
     numbers_as_written();
     the_catalogue();

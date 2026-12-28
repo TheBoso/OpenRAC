@@ -344,8 +344,8 @@
 1910 M Hinged Cover
 1911 C Ranger Upper Half (Phoenix)
 191D M Light Cube (Veldin)
-191F M Hatch Grate (Round)
-1920 M Hatch Grate (Square)
+191F S Ranger Ship
+1920 S Ranger Ship Ramp
 1921 P Ground Mark A
 1923 P Ground Mark B
 1925 P Ground Mark C
@@ -850,7 +850,7 @@
 1DE7 M Bolt Toll Booth
 1DED C Courtney Gears (Scene)
 1DEE C Doctor Nefarious (Hologram)
-1DF2 S Orange Floor Plate
+1DF2 S Ranger Ship Ramp Lights
 1DF3 V Studio Trailer
 1DF4 S Asteroid Ramp
 1DF5 M Rising Block B

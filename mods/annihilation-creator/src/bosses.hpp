@@ -8,6 +8,8 @@
 #include <random>
 #include <vector>
 
+#include "geometry.hpp"
+
 namespace annihilation {
 
 class Bosses {
@@ -31,6 +33,8 @@ public:
     static float size(int oclass);
     // The Tyhrranoids' dropship: it flies in, lets a crew down and fights. Its pilot is a moby of its own.
     static bool lands_crew(int oclass);
+    // How high over the ground one of that size hangs when it does.
+    static float hangs(float size);
     static constexpr int kPilot = 0x194C, kPilotLevel = 1;
     // Where it is first, `angle` round the arena.
     static void comes_from(float angle, const float (&centre)[3], float (&place)[3]);
@@ -43,10 +47,18 @@ public:
     // It has arrived, and runs from the next tick.
     void start(int slot);
     void tick();
-    // Whether the dropship in `slot` hangs still with its hatch open. It does until it is told that all are
-    // out, and comes back for more when it is told to.
+    // Of a dropship away from the arena: the places on the ground where it lets some down, one after another, which
+    // way it faces there, and its size. Without any it does near the middle.
+    struct Stop {
+        Vec at;
+        float yaw;
+    };
+    void send(int slot, std::vector<Stop> stops, float size);
+    // Whether the dropship in `slot` hangs still with its hatch open. It does until it is told what is next, and
+    // comes back for more when it is told to.
     bool unloading(int slot) const;
-    void unloaded(int slot);
+    enum class Next { Stop, Fight, Leave };
+    void unloaded(int slot, Next next);
     void unload_again(int slot);
     // The arena has removed them: what was made for them goes too.
     void remove();
@@ -69,9 +81,12 @@ private:
         float angle = 0;           // round the arena, of one that flies about
         std::vector<int> marks;    // the unseen mobys it flies between
         int pilot = -1;            // the moby that flies the dropship,
-        enum { Boarding, Coming, Unloading, Fighting } flight = Boarding;
-        float at[3] = {}, yaw = 0, to[2] = {};  // where that has it, and where it lets its crew down
+        enum { Boarding, Coming, Unloading, Fighting, Leaving } flight = Boarding;
+        float at[3] = {}, yaw = 0, to[3] = {};  // where that has it, and where it goes
         float speed = 0;
+        std::vector<Stop> stops;   // the places it was given,
+        std::size_t stop = 0;      // and which is next
+        float big = 1;             // against its size in the arena
     };
 
     openrac::gaddr moby(int slot) const;

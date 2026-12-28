@@ -92,6 +92,7 @@ private:
     bool fill(const Piece& round);
     // Rangers are legs that bring their upper half with them once they are awake.
     void complete(Made& made) const;
+    void lay(const Made& made) const;
     bool has_upper(const Made& made) const;
     void join(const Made& made) const;
     void fade(const Made& made, std::uint8_t opacity) const;

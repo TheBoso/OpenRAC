@@ -24,6 +24,8 @@ const PieceInfo kPieces[] = {
     {"nanotech crate", "Nanotech crate", "Health.", 0x1F5, kArenaLevel, {1, 1, 1}, 0.0f, 0, false},
     {"metal crate", "Metal crate", "Does not break by hand.", 0x1F6, 19, {1, 1, 1}, 0.0f, 0, false},
     {"explosive crate", "Explosive crate", "Counts down, and goes off.", 0x1F9, 4, {1, 1, 1}, 0.0f, 0, false},
+    // A quarter of a ring round its place: the moby's own front is at one end of it.
+    {"barricade", "Barricade", "Cover for whoever stands at its place. It breaks. Two at one place, a quarter turn apart, are what the Rangers have.", 0x1BAE, 4, {4.3f, 4.3f, 1}, 0.0f, 45, false},
     // A tile nobody sees has its place.
     {"scenery", "Scenery", "A building, a rock, a plant or a whole area of any planet.", 0x197F, kArenaLevel, {4, 4, 4}, 0.0f, 0, true},
 };
@@ -37,7 +39,10 @@ const PieceInfo& piece_info(PieceKind kind) { return kPieces[static_cast<std::si
 
 int piece_class(const Piece& piece) { return piece.kind == PieceKind::Object ? piece.oclass : piece_info(piece.kind).oclass; }
 
-int piece_level(const Piece& piece) { return piece.kind == PieceKind::Object ? piece.level : piece_info(piece.kind).level; }
+int piece_level(const Piece& piece) {
+    const bool own = piece.kind == PieceKind::Object || (piece.kind == PieceKind::Barricade && piece.level != 0);
+    return own ? piece.level : piece_info(piece.kind).level;
+}
 
 std::string piece_name(const Piece& piece) {
     if (piece.kind == PieceKind::Scenery) return (piece.sort == ScenerySort::Structure ? "Structure " : piece.sort == ScenerySort::Detail ? "Detail " : "Area ") + std::to_string(piece.oclass);
@@ -110,7 +115,10 @@ void move_to(Course& course, int planet) {
     keep(course.finish);
     for (Spot& each : course.checkpoints) keep(each);
     for (Piece& each : course.pieces) keep(each.spot, each.kind == PieceKind::Scenery ? bounds.lowest : -1e9f);
-    for (Placed& each : course.placed) keep(each.spot);
+    for (Placed& each : course.placed) {
+        keep(each.spot);
+        for (Spot& stop : each.stops) keep(stop);
+    }
     for (Objective& each : course.objectives) keep(each.spot);
 }
 
@@ -137,7 +145,7 @@ std::string course_problem(const Course& course) {
     const auto runs = [](const Piece& piece) {
         return piece.kind == PieceKind::MetalCrate || piece.kind == PieceKind::ExplosiveCrate || (piece.kind == PieceKind::Object && piece.runs);
     };
-    const auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports && placed.objective == 0; });
+    const auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return placed.waits(); });
     if (waiting > kPlacedAtOnce) return "At most " + std::to_string(kPlacedAtOnce) + " enemies and allies can wait on it: have the others teleport in.";
     const auto running = std::count_if(course.pieces.begin(), course.pieces.end(), runs) + 2 * std::min<std::ptrdiff_t>(kPlacedAtOnce, static_cast<std::ptrdiff_t>(course.placed.size()));
     if (running > kRunningMost) return "There are too many metal and explosive crates, objects that run and enemies: take some out.";

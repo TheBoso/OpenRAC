@@ -16,7 +16,8 @@
 namespace annihilation {
 
 // A challenge is written as the first version that can say it: 1 for rounds, 2 for a course, which the mod
-// reads since 0.6, and 3 for one with objectives.
+// reads since 0.6, and 3 for one with objectives,
+// barricades or something on its side.
 inline constexpr int kFormatVersion = 3;
 inline constexpr const char* kFormatName = "openrac-annihilation-challenge";
 

@@ -18,7 +18,7 @@ Make your own Annihilation Nation challenges, in the game: a mod for OpenRAC's U
 - **Other planets**: a course can be on any of them, whole, with the enemies, crates and machines that
   stand there; or take single things from one. Any building, rock or plant of any level, and whole areas, ground and all,
   is there to stand on and to build a level out of.
-- **Ranger missions**: 24 of the game's own missions with the Rangers, on their planets, to play again and to
+- **Ranger missions**: 23 of the game's own missions with the Rangers, on their planets, to play again and to
   change; and **objectives** to make missions of your own: go there, defeat them all, hold out.
 - **Music** of any level, for rounds and courses.
 - Time limit, no damage, draining health, one weapon or a roulette, the arena's machine gun turret,
@@ -93,6 +93,21 @@ A search looks through every moby of the campaign. Those that are not "Tried her
 tried: many do nothing, some cannot be hit, and some may stop the game. Say no to "Must be defeated" for
 scenery.
 
+### Dropships
+
+A **Tyhrranoid Dropship**, enemy or ally, brings a crew, and you say who is in it:
+
+- **Crew**: up to 6 kinds from any planet and 20 in all, each kind with its own number, health, damage, look and size. As it
+  comes it has the crew the game gives it.
+- **Brings some**: how often. The next ones come 12 seconds after the last of the crew are beaten. Never: the
+  ship only fights.
+- **Then leaves**: it flies away once the last of them are out, and nobody waits for it to be shot down.
+- **Comes after**: how long it is until it comes.
+
+Shot down early, it takes whoever is still aboard with it. On a course it also has **drop-off points**: it goes
+from its place to one after another and lets a share of its crew down at each. **Add another** puts one down
+to be moved and turned like anything else, and circles show the way it takes.
+
 ## Courses
 
 A course is a challenge with a way to go in place of rounds: from the pad in the canyon to a finish. In the
@@ -103,7 +118,7 @@ the canyon with an editor around it, made for a mouse and a keyboard:
 - **On the left**, all that is on the course. Click a line to select it.
 - **At the foot**, what can be put there: the pieces, and enemies, allies and objects of any planet with
   a search. Drag one in, or click it and then where it goes; a floor held down lays a row.
-- **On the right**, everything about what is selected: health, damage, look, size, where it is, how far it
+- **On the right**, everything about what is selected: health, damage, look, size, tilt, where it is, how far it
   goes to and fro. Click a value and type, or drag it, or turn the wheel on it. With several selected, a
   change is for all of them. With nothing selected, it is the course: place, hero, lives, time limit, weapon,
   music.
@@ -184,17 +199,19 @@ where you finished the last objective.
 
 **Ranger missions** in the editor's list has those of Veldin, Marcadia, Rilgar, Aridia, Kerwan and Tyhrranosis,
 read from your own disc: who came, where, how many and when, what had to be done, and the Rangers with you.
+Dropships come as they do there, with the same crews to the same places, the Rangers' own ship stands behind the
+start, and the barricades they fight behind, the crates and the objects near the way are there.
 Choose one to play it, or build on it as on any other course. What the game has only there is left out:
 
-- Whoever comes by dropship on the planet teleports in where it let them down.
-- Turrets to repair, crank or fire are not there. Such a part is to hold out, or to defeat who is there.
+- Turrets, cranks and vehicles only stand there. Such a part is to hold out, or to defeat who is there.
 - Five are flown in the Hovership in the game. Here they are on foot, and the editor says which.
 - What the characters say, and the scenes between.
 
 ### On another planet
 
 The list in the middle of the top bar is the course's **place**: the lava canyon, or any planet of the
-campaign. All of the planet is there, to walk on, under its own sky, and the start is where its hero arrives.
+campaign. All of the planet is there, to walk on, under its own sky and in its own light, and the start is where its hero
+arrives.
 What is on the course already keeps its places round the start, and undo brings the canyon back.
 
 Nobody lives there yet. With nothing selected, the panel on the right brings in what the planet has near the
@@ -248,7 +265,8 @@ there, and it is in the list.
 }
 ```
 
-A course has `"version": 2`, or 3 with objectives, and a `course` in place of the `rounds`. Places are right, ahead and up from the
+A challenge with a dropship's `crew`, `loads`, `leaves` or `stops` has `"version": 3`. A course has 2, or 3 with
+objectives, barricades, `tilt` or `lean`, and a `course` in place of the `rounds`. Places are right, ahead and up from the
 middle of the pad where it starts, in the game's units (a floor is 4 wide); `turn` is in degrees to the left.
 
 ```json
@@ -296,6 +314,9 @@ middle of the pad where it starts, in the game's units (a floor is 4 wide); `tur
 | `health` | 1 to 30000, `"Default"` as the game has it on that level | `"Default"` |
 | `damage` | 0 to 20, times what its attacks do | 1 |
 | `look` | a look's name as in the editor, `"Default"` as the game has it | `"Default"` |
+| `crew` | of a dropship (`1A90`): a list of whom it brings, each with `class`, `level`, `count`, `scale`, `health`, `damage`, `look` | the game's |
+| `loads` | of a dropship: how often it brings them, 0 to 20 | 3 |
+| `leaves` | of a dropship: whether it flies away after that | false |
 | `required` | whether the round waits for them (enemies only) | true for the tried enemies |
 
 And in a course:
@@ -304,15 +325,19 @@ And in a course:
 |---|---|---|
 | `planet` | the level the course is on, 1 to 36 | the canyon |
 | `lives` | 0 to 99, 0 for no end of them | 0 |
-| `piece` | `"floor"`, `"round floor"`, `"falling floor"`, `"fire floor"`, `"block"`, `"wall"`, `"gate"`, `"wooden crate"`, `"ammo crate"`, `"nanotech crate"`, `"metal crate"`, `"explosive crate"`, `"object"` | needed |
+| `piece` | `"floor"`, `"round floor"`, `"falling floor"`, `"fire floor"`, `"block"`, `"wall"`, `"gate"`, `"wooden crate"`, `"ammo crate"`, `"nanotech crate"`, `"metal crate"`, `"explosive crate"`, `"barricade"`, `"object"` | needed |
 | `at`, `turn` | three numbers; 0 to 359 | needed; 0 |
 | `move`, `takes`, `waits` | how far to and fro; seconds one way, and at either end | stands still; 3; 1 |
 | `holds` | seconds, of a falling floor | 1 |
 | `burns`, `rests`, `late` | seconds, of a fire floor; `late` is how long before it first burns | 1; 1.5; 0 |
 | `class`, `level`, `scale`, `runs` | of an object; `runs` lets it do what it does | `runs` false |
+| `tilt`, `lean` | of an object: whole degrees it is laid back and over to a side, -180 to 180 | 0; 0 |
+| `level` | of a barricade: whose walls it has, 4, 12, 18 or 26 | 4 |
 | `notices`, `roams` | of an enemy or ally: 0 to 100, and 0 to 60 units | 25; 6 |
 | `teleports` | of an enemy or ally: it comes once you are that near | false |
 | `objective` | of an enemy or ally: which objective it comes with, from 1 on; 0 for the start | 0 |
+| `stops` | of a dropship: up to 5 more places, each with `at` and `turn`, where it lets some down | none |
+| `delay` | of an enemy or ally: 0 to 60 seconds until it comes | 0 |
 | `times` | of an enemy or ally: how often it comes, 0 to 99, 0 without end | 1 |
 | `objectives` | a list, each with `goal` (`"reach"`, `"defeat"`, `"hold"`) and `at` | none |
 | `order` | of an objective: what the player reads, up to 60 letters | what the goal is called |

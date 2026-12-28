@@ -511,6 +511,84 @@ void the_objectives() {
     CHECK(!desk.find("Teleports in") && desk.find("Comes"));
     editor.press(Key::Left);
     CHECK(course.placed[0].times == 0 && desk.line().value == "As long as that lasts");
+    CHECK(desk.find("Comes after") && desk.line().value == "At once");
+    editor.press(Key::Right);
+    CHECK(course.placed[0].group.delay == 1 && desk.line().value == "1 second");
+}
+
+// A dropship's own page: whom it brings, and where to.
+void a_dropship() {
+    Desk desk("dropship");
+    Editor& editor = desk.editor;
+    CHECK(desk.choose("New course") && desk.choose("Build"));
+    Builder& builder = editor.builder();
+    const Course& course = *editor.challenge().course;
+    builder.go({{0, 8, 0}, 0});
+    editor.open();
+    CHECK(desk.choose("Put in an enemy") && desk.choose(class_name(0x1A90)));
+    CHECK(!editor.is_open() && builder.act() && course.placed.size() == 1);
+    CHECK(course.placed[0].group.loads == 1 && course.placed[0].group.leaves);
+    editor.open();
+    CHECK(desk.choose("Change what is here") && !desk.find("Teleports in") && desk.find("Then leaves"));
+    editor.press(Key::Right);
+    CHECK(!course.placed[0].group.leaves);
+    CHECK(desk.find("- One-Eyed Tyhrranoid") && desk.line().value == "x4");
+    editor.press(Key::More);
+    CHECK(course.placed[0].group.crew[1].count == 14);
+    editor.press(Key::More);
+    CHECK(course.placed[0].group.crew[1].count == kCrewMax - 1);
+    // It is full then.
+    CHECK(desk.choose("Another for its crew") && editor.view().title != "The dropship's crew" && course.placed[0].group.crew.size() == 2);
+    CHECK(desk.find("- One-Eyed Tyhrranoid"));
+    editor.press(Key::Less);
+    CHECK(desk.choose("Another for its crew") && desk.choose("Three-Eyed Tyhrranoid"));
+    CHECK(editor.view().title == "The dropship's crew" && !desk.find("Must be defeated") && !desk.find("Comes after") && desk.find("Health"));
+    editor.press(Key::Right);
+    CHECK(course.placed[0].group.crew.size() == 3 && course.placed[0].group.crew[2].health != 0 && course.placed[0].group.health == 0);
+    // A boss does not fit in.
+    CHECK(desk.choose("Enemy") && desk.choose("Scorpio") && !editor.view().note.empty() && course.placed[0].group.crew[2].oclass != 0x1A0A);
+    editor.press(Key::Back);
+    editor.press(Key::Back);
+    CHECK(desk.find("- Two-Eyed Tyhrranoid"));
+    editor.press(Key::Remove);
+    CHECK(course.placed[0].group.crew.size() == 2);
+    // One more place, in hand at once.
+    CHECK(desk.choose("Drop-off points") && !editor.is_open() && builder.carrying() && builder.hand().what == Thing::What::Stop);
+    builder.go({{20, 20, 0}, 0});
+    CHECK(builder.act() && course.placed[0].stops.size() == 1 && course.placed[0].stops[0].at[0] == 20);
+    editor.open();
+    CHECK(desk.choose("Change what is here") && editor.view().title == "Drop-off point 2");
+    while (editor.is_open()) editor.press(Key::Back);
+
+    // Beside the course: one kind of the crew at a time, by the names of its lines.
+    const Which ship{Thing::What::Placed, 0};
+    const auto use = [&](const std::string& label, const std::function<void(const Editor::Row&)>& does) {
+        for (const Editor::Row& row : editor.about(ship))
+            if (row.label == label) {
+                does(row);
+                editor.did();
+                return true;
+            }
+        return false;
+    };
+    CHECK(use("Crew", [](const Editor::Row& row) { CHECK(row.options.size() == 3); row.pick(1); }));
+    CHECK(use("Crew damage", [](const Editor::Row& row) { row.write(3); }));
+    CHECK(course.placed[0].group.crew[1].damage == 3 && course.placed[0].group.damage == 1 && course.placed[0].group.crew[0].damage == 1);
+    CHECK(use("Crew", [](const Editor::Row& row) { row.pick(2); }) && course.placed[0].group.crew.size() == 3);
+    Found found;
+    found.oclass = 0x1A92;
+    found.level = 4;
+    editor.about(ship);
+    editor.replace(found, true);
+    CHECK(course.placed[0].group.oclass == 0x1A90 && course.placed[0].group.crew[2].oclass == 0x1A92);
+    CHECK(use("This kind", [](const Editor::Row& row) { row.choose(); }) && course.placed[0].group.crew.size() == 2);
+    CHECK(use("Drop-off points", [](const Editor::Row& row) { row.choose(); }) && course.placed[0].stops.size() == 2);
+    CHECK(use("Brings some", [](const Editor::Row& row) { row.write(0); }) && !use("Crew", [](const Editor::Row&) {}));
+    // Another in its place has none of it.
+    found.oclass = 0x16BD;
+    editor.about(ship);
+    editor.replace(found);
+    CHECK(course.placed[0].stops.empty() && course.placed[0].group.crew.empty() && problem(editor.challenge()).empty());
 }
 
 // Those of the game, one planet after another.
@@ -546,6 +624,7 @@ void the_missions() {
 }  // namespace
 
 int main() {
+    a_dropship();
     the_objectives();
     the_missions();
     a_challenge_from_nothing();

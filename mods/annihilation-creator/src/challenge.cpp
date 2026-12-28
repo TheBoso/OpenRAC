@@ -24,6 +24,8 @@ const char* const kCentre[] = {"off", "pedestal", "turret"};
 const char* const kTurret[] = {"rounds", "always", "never"};
 const char* const kHeroes[] = {"ratchet", "clank", "giant clank", "none"};
 constexpr const char* kOwnLook = "Default";
+constexpr int kDropship = 0x1A90, kGunship = 0x19B1;  // they bring others,
+constexpr int kUsualCrewLevel = 1;                    // and these are of that level
 
 [[noreturn]] void fail(const std::string& where, const std::string& what) {
     throw ChallengeError(where.empty() ? what : where + ": " + what);
@@ -150,16 +152,18 @@ Group read_moby(Reader& reader, bool ally = false) {
     return group;
 }
 
+// Some of a round, one that is placed on a course, or some that a dropship brings.
+enum class Of { Round, Course, Ship };
+
 // `ally`: on the hero's side, where nobody has to be defeated.
-Group read_group(Reader& reader, bool ally, bool placed = false) {
+Group read_group(Reader& reader, bool ally, Of of = Of::Round) {
     Group group = read_moby(reader, ally);
     // One that is placed is one, and wakes when the hero is near.
-    if (!placed) {
-        reader.number("count", group.count, 1, ally ? kAllyCountMax : kCountMax, true);
-        reader.number("delay", group.delay, 0, kDelayMax);
-    }
-    group.required = find_enemy(group.oclass) != nullptr && !ally && !placed;
-    if (!ally) reader.flag("required", group.required);
+    if (of != Of::Course) reader.number("count", group.count, 1, of == Of::Ship ? kCrewMax : ally ? kAllyCountMax : kCountMax, true);
+    if (of != Of::Ship) reader.number("delay", group.delay, 0, kDelayMax);
+    // The crew has to be defeated when the ship has.
+    group.required = find_enemy(group.oclass) != nullptr && !ally && of == Of::Round;
+    if (!ally && of != Of::Ship) reader.flag("required", group.required);
     if (const json::Value* damage = reader.get("damage")) {
         if (!damage->is_number() || !(damage->as_double() >= 0.0 && damage->as_double() <= static_cast<double>(kDamageMax)))
             fail(reader.at("damage"), "must be a number from 0 to " + std::to_string(static_cast<int>(kDamageMax)));
@@ -178,6 +182,22 @@ Group read_group(Reader& reader, bool ally, bool placed = false) {
             list += std::string(", \"") + each.name + "\"";
         }
         if (group.look == 0) fail(reader.at("look"), "must be one of " + list + " for a " + class_name(group.oclass));
+    }
+    if (of == Of::Ship && !rides_along(group.oclass)) fail(reader.at("class"), "a " + class_name(group.oclass) + " cannot come with a dropship");
+    if (!brings_crew(group.oclass)) return group;
+    reader.number("loads", group.loads, 0, kLoadsMax);
+    reader.flag("leaves", group.leaves);
+    if (const json::Value* list = reader.get("crew")) {
+        if (!list->is_array()) fail(reader.at("crew"), "must be a list");
+        if (list->size() > static_cast<std::size_t>(kCrewKindsMax)) fail(reader.at("crew"), "has more than " + std::to_string(kCrewKindsMax) + " kinds");
+        int all = 0;
+        for (std::size_t i = 0; i < list->size(); ++i) {
+            Reader each((*list)[i], reader.at("crew") + "[" + std::to_string(i) + "]");
+            group.crew.push_back(read_group(each, ally, Of::Ship));
+            each.done();
+            all += group.crew.back().count;
+        }
+        if (all > kCrewMax) fail(reader.at("crew"), "has more than " + std::to_string(kCrewMax) + " in all");
     }
     return group;
 }
@@ -258,17 +278,18 @@ json::Value object(std::initializer_list<std::pair<const char*, json::Value>> me
 // Two decimals, which is all the editor steps by.
 double rounded(float value) { return std::round(static_cast<double>(value) * 100.0) / 100.0; }
 
-json::Value write_group(const Group& group, bool ally, bool placed = false) {
+// Whether it says more of a dropship than the first versions could.
+bool tells_crew(const Group& group) { return brings_crew(group.oclass) && ((!group.crew.empty() && !(group.crew == crew_of({}))) || group.loads != kLoads || group.leaves); }
+
+json::Value write_group(const Group& group, bool ally, Of of = Of::Round) {
     const Look* look = find_look(group.oclass, group.look);
     json::Value made = object({
         {"class", class_number(group.oclass)},
         {"name", class_name(group.oclass)},
         {"level", group.level},
     });
-    if (!placed) {
-        made.set("count", group.count);
-        made.set("delay", group.delay);
-    }
+    if (of != Of::Course) made.set("count", group.count);
+    if (of == Of::Round) made.set("delay", group.delay);
     made.set("scale", rounded(group.scale));
     made.set("damage", rounded(group.damage));
     made.set("look", look ? look->name : kOwnLook);
@@ -278,7 +299,14 @@ json::Value write_group(const Group& group, bool ally, bool placed = false) {
         else
             made.set("health", kOwnLook);
     }
-    if (!ally) made.set("required", group.required);
+    if (!ally && of != Of::Ship) made.set("required", group.required);
+    if (tells_crew(group)) {
+        json::Value crew = json::Value::array();
+        for (const Group& each : group.crew) crew.push_back(write_group(each, ally, Of::Ship));
+        made.set("loads", group.loads);
+        made.set("leaves", group.leaves);
+        if (!group.crew.empty()) made.set("crew", crew);
+    }
     return made;
 }
 
@@ -342,6 +370,15 @@ Piece read_piece(Reader& reader, const Bounds& bounds) {
         piece.level = group.level;
         piece.scale = group.scale;
         reader.flag("runs", piece.runs);
+        for (const auto& [key, to] : {std::pair{"tilt", &piece.tilt}, std::pair{"lean", &piece.lean}}) {
+            int degrees = 0;
+            reader.number(key, degrees, -180, 180);
+            *to = static_cast<float>(degrees);
+        }
+    }
+    if (piece.kind == PieceKind::Barricade) {
+        reader.number("level", piece.level, 1, 36);
+        if (piece.level != 0 && !has_class(piece_class(piece), piece.level)) fail(reader.at("level"), "has no barricades: levels 4, 12, 18 and 26 do");
     }
     if (piece.kind == PieceKind::Scenery) {
         // Each sort has numbers of its own.
@@ -419,13 +456,19 @@ Course read_course(const json::Value& value) {
         each_of(reader, ally ? "allies" : "enemies", kPlacedMax, [&](Reader& each) {
             Placed one;
             one.ally = ally;
-            one.group = read_group(each, ally, true);
+            one.group = read_group(each, ally, Of::Course);
             read_spot(each, one.spot, bounds);
             each.number("notices", one.notices, 0, kNoticesMax);
             each.number("roams", one.roams, 0, kRoamsMax);
             each.flag("teleports", one.teleports);
             each.number("objective", one.objective, 0, static_cast<int>(course.objectives.size()));
             each.number("times", one.times, 0, kTimesMax);
+            if (brings_crew(one.group.oclass))
+                each_of(each, "stops", kStopsMax, [&](Reader& stop) {
+                    one.stops.emplace_back();
+                    read_spot(stop, one.stops.back(), bounds);
+                    stop.done();
+                });
             each.done();
             course.placed.push_back(one);
         });
@@ -459,7 +502,10 @@ json::Value write_course(const Course& course) {
             made.set("level", piece.level);
             made.set("scale", rounded(piece.scale));
             made.set("runs", piece.runs);
+            if (piece.tilt != 0) made.set("tilt", static_cast<int>(std::lround(piece.tilt)));
+            if (piece.lean != 0) made.set("lean", static_cast<int>(std::lround(piece.lean)));
         }
+        if (piece.kind == PieceKind::Barricade && piece.level != 0) made.set("level", piece.level);
         if (piece.kind == PieceKind::Scenery) {
             made.set("level", piece.level);
             made.set(kScenerySorts[static_cast<int>(piece.sort)], piece.oclass);
@@ -483,13 +529,19 @@ json::Value write_course(const Course& course) {
         pieces.push_back(made);
     }
     for (const Placed& one : course.placed) {
-        json::Value made = write_group(one.group, one.ally, true);
+        json::Value made = write_group(one.group, one.ally, Of::Course);
         write_spot(made, one.spot);
         made.set("notices", one.notices);
         made.set("roams", one.roams);
         if (one.teleports) made.set("teleports", true);
         if (one.objective) made.set("objective", one.objective);
         if (one.times != 1) made.set("times", one.times);
+        if (one.group.delay) made.set("delay", one.group.delay);
+        if (!one.stops.empty()) {
+            json::Value stops = json::Value::array();
+            for (const Spot& each : one.stops) stops.push_back(write_spot(each));
+            made.set("stops", stops);
+        }
         (one.ally ? allies : enemies).push_back(made);
     }
     json::Value made = json::Value::object();
@@ -619,6 +671,15 @@ Challenge parse_challenge(std::string_view text) {
     return challenge;
 }
 
+// The first version that can say all of it.
+static int version_of(const Challenge& challenge) {
+    const auto tells = [](const std::vector<Group>& groups) { return std::any_of(groups.begin(), groups.end(), tells_crew); };
+    if (!challenge.course) return std::any_of(challenge.rounds.begin(), challenge.rounds.end(), [&](const Round& round) { return tells(round.groups) || tells(round.allies); }) ? kFormatVersion : 1;
+    const Course& course = *challenge.course;
+    if (std::any_of(course.pieces.begin(), course.pieces.end(), [](const Piece& piece) { return piece.kind == PieceKind::Barricade || piece.tilt != 0 || piece.lean != 0; })) return kFormatVersion;
+    return !course.objectives.empty() || std::any_of(course.placed.begin(), course.placed.end(), [](const Placed& one) { return tells_crew(one.group) || !one.stops.empty() || one.times != 1 || one.group.delay != 0; }) ? kFormatVersion : 2;
+}
+
 std::string format_challenge(const Challenge& challenge) {
     const Exact exact;
     const Rules& rules = challenge.rules;
@@ -649,7 +710,7 @@ std::string format_challenge(const Challenge& challenge) {
     if (rules.music.planet != 0) held.set("music", object({{"planet", rules.music.planet}, {"track", rules.music.track}}));
     json::Value made = object({
                           {"format", kFormatName},
-                          {"version", !challenge.course ? 1 : challenge.course->objectives.empty() ? 2 : kFormatVersion},
+                          {"version", version_of(challenge)},
                           {"name", challenge.name},
                           {"author", challenge.author},
                           {"description", challenge.description},
@@ -696,6 +757,43 @@ Obstacles obstacles_for(const Challenge& challenge, int index, const std::functi
 std::string group_name(const Group& group) {
     const Look* look = find_look(group.oclass, group.look);
     return look ? std::string(look->name) + " " + class_name(group.oclass) : class_name(group.oclass);
+}
+
+bool brings_crew(int oclass) { return oclass == kDropship; }
+
+bool rides_along(int oclass) { return !sides_with_nobody(oclass) && !brings_crew(oclass) && oclass != kGunship; }
+
+std::vector<Group> crew_of(const Group& ship) {
+    if (!ship.crew.empty()) return ship.crew;
+    std::vector<Group> usual(2);
+    usual[0].oclass = 0x16E4;
+    usual[1].oclass = 0x16BD;
+    usual[1].count = 4;
+    for (Group& each : usual) {
+        each.level = kUsualCrewLevel;
+        each.required = false;
+    }
+    return usual;
+}
+
+std::vector<Group> crew_one_by_one(const Group& ship) {
+    std::vector<Group> kinds = crew_of(ship), list;
+    for (bool more = true; more;) {
+        more = false;
+        for (Group& kind : kinds) {
+            if (kind.count <= 0) continue;
+            --kind.count;
+            more = true;
+            list.push_back(kind);
+            list.back().count = 1;
+        }
+    }
+    return list;
+}
+
+int heads_of(const Group& group) {
+    if (!brings_crew(group.oclass)) return 1;
+    return static_cast<int>(crew_one_by_one(group).size()) * group.loads + (group.leaves ? 0 : 1);
 }
 
 int enemy_count(const Round& round) {

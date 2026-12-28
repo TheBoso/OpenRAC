@@ -31,7 +31,7 @@ constexpr float kLarge = 20, kSmallest = 6;
 
 // What there is to put down, in the order of the kinds and with the marks after them.
 constexpr PieceKind kKinds[] = {PieceKind::Floor, PieceKind::Round, PieceKind::Falling, PieceKind::Fire, PieceKind::Block, PieceKind::Wall, PieceKind::Gate,
-                                PieceKind::WoodenCrate, PieceKind::AmmoCrate, PieceKind::NanotechCrate, PieceKind::MetalCrate, PieceKind::ExplosiveCrate};
+                                PieceKind::Barricade, PieceKind::WoodenCrate, PieceKind::AmmoCrate, PieceKind::NanotechCrate, PieceKind::MetalCrate, PieceKind::ExplosiveCrate};
 constexpr int kKindCount = static_cast<int>(std::size(kKinds)), kTileCount = kKindCount + 4;
 
 Thing tile_thing(int tile) {
@@ -62,7 +62,7 @@ std::string number(float value) {
 }
 
 int part_of(const Which& which, const Thing& thing) {
-    if (which.what == Thing::What::Placed) return 1;
+    if (which.what == Thing::What::Placed || which.what == Thing::What::Stop) return 1;
     if (which.what != Thing::What::Piece) return 0;
     return thing.floor() ? 4 : thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery ? 3 : 2;
 }
@@ -234,6 +234,7 @@ void Studio::draw_icon(const Thing& thing, float x, float y, float size) {
         case Thing::What::Finish: return flag(kStrongOver);
         case Thing::What::Checkpoint: return flag(0x4FE0D0FF);
         case Thing::What::Objective: return flag(0xF0503CFF);
+        case Thing::What::Stop: return flag(kEnemy);
         case Thing::What::Piece: break;
     }
     switch (thing.piece.kind) {
@@ -260,6 +261,9 @@ void Studio::draw_icon(const Thing& thing, float x, float y, float size) {
         case PieceKind::Block: return block(2, 7, 3.5f, 0x93A6C9FF);
         case PieceKind::Wall: return block(5, 1.2f, 9, 0x93A6C9FF);
         case PieceKind::Gate: return block(6.5f, 1.2f, 6, 0xC9A45CFF);
+        case PieceKind::Barricade:
+            block(1.5f, 5, 4, 0x7C8C62FF, -1);
+            return block(5, 1.5f, 4, 0x95A878FF, 3);
         case PieceKind::WoodenCrate: return block(4, 4, 8, 0xB98A4EFF);
         case PieceKind::AmmoCrate: return block(4, 4, 8, 0x6FAE5CFF);
         case PieceKind::NanotechCrate: return block(4, 4, 8, 0x5AA9F0FF);
@@ -451,6 +455,21 @@ void Studio::end_field(bool keep) {
     builder().done();
 }
 
+Thing Studio::asked_about() {
+    return placing_ || builder().chosen().empty() ? builder().hand() : builder().at(builder().chosen().back());
+}
+
+// Another in the place of what is chosen, or of one of its crew, from the panel below.
+void Studio::ask_which(bool crew) {
+    const Thing thing = asked_about();
+    const bool piece = thing.what == Thing::What::Piece;
+    if (piece && thing.piece.kind == PieceKind::Scenery) tab_ = thing.piece.sort == ScenerySort::Area ? Tab::Areas : Tab::Scenery;
+    else tab_ = thing.what != Thing::What::Placed ? Tab::Objects : thing.placed.ally ? Tab::Allies : Tab::Enemies;
+    replacing_ = true;
+    replaces_crew_ = crew;
+    tiles_first_ = 0;
+}
+
 void Studio::draw_row(const Row& row, float x, float y, float w) {
     const float label_w = 108, at = x + label_w, wide = w - label_w, h = kRow - 3;
     const bool here = over(x, y, w, h) && !popup_.open && doing_ == Doing::Nothing;
@@ -497,16 +516,13 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
         return;
     }
     if (row.picks) {
-        canvas_.fill(at, y, wide, h, replacing_ ? kStrong : on_field ? kButtonOver : kButton);
+        const bool now = replacing_ && replaces_crew_ == row.crew;
+        canvas_.fill(at, y, wide, h, now ? kStrong : on_field ? kButtonOver : kButton);
         canvas_.frame(at, y, wide, h, kEdge);
-        canvas_.text(at + 6, y + 3, kSmall, replacing_ ? kOnStrong : colour, fit(row.value, kSmall, wide - 12));
+        canvas_.text(at + 6, y + 3, kSmall, now ? kOnStrong : colour, fit(row.value, kSmall, wide - 12));
         if (on_field && click(at, y, wide, h) && !by_pad_) {
-            // Another in its place, from the panel below.
-            const Which which = placing_ || builder().chosen().empty() ? Which{} : builder().chosen().back();
-            const Thing thing = which ? builder().at(which) : builder().hand();
-            tab_ = thing.what == Thing::What::Piece && thing.piece.kind == PieceKind::Scenery ? (thing.piece.sort == ScenerySort::Area ? Tab::Areas : Tab::Scenery) : thing.what != Thing::What::Placed ? Tab::Objects : thing.placed.ally ? Tab::Allies : Tab::Enemies;
-            replacing_ = !replacing_;
-            tiles_first_ = 0;
+            ask_which(row.crew);
+            replacing_ = !now;
         }
         return;
     }
@@ -550,10 +566,14 @@ void Studio::draw_row(const Row& row, float x, float y, float w) {
     if (!row.options.empty() && row.enabled) {
         if (draw_filter(at, y, wide, row.value, row.note))
             open_popup(at, y + h + 2, wide, row.options, row.option, [this, label = row.label](int i) {
-                use_row(label, [i](const Row& each) {
+                std::size_t kinds = 0;
+                use_row(label, [i, &kinds](const Row& each) {
+                    if (each.adds) kinds = each.options.size() - 1;
                     if (each.pick) each.pick(i);
                 });
                 builder().done();
+                // One more of them, and which is the next thing to say.
+                if (kinds > 0 && !by_pad_ && asked_about().placed.group.crew.size() > kinds) ask_which(true);
             });
         return;
     }
@@ -642,7 +662,7 @@ void Studio::take_found(const Found& found) {
         replacing_ = false;
         if (placing_) {
             editor_.about(Which{});
-            editor_.replace(found);
+            editor_.replace(found, replaces_crew_);
             return;
         }
         const std::vector<Which> chosen = builder().chosen();
@@ -653,7 +673,7 @@ void Studio::take_found(const Found& found) {
             if (thing.what != last.what || (thing.what == Thing::What::Placed && thing.placed.ally != last.placed.ally)) continue;
             if (thing.what == Thing::What::Piece && thing.piece.kind != PieceKind::Object) continue;
             editor_.about(each);
-            editor_.replace(found);
+            editor_.replace(found, replaces_crew_);
         }
         builder().done();
         return;

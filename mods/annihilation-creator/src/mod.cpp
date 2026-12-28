@@ -466,8 +466,7 @@ void frame() {
 
 const std::vector<annihilation::Mission>& missions_of(int planet) {
     static const std::vector<annihilation::Mission> none;
-    const auto level = state.scenery->whole(planet);
-    return level ? state.missions->of(planet, *level) : none;
+    return state.scenery->whole(planet) ? state.missions->of(planet, *state.scenery) : none;
 }
 
 // They are on the disc the game runs from.

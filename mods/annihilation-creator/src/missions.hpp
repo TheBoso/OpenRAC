@@ -23,6 +23,7 @@ struct Mission {
     Course course;        // from `arrival`
     int enemies = 0;      // that have to be defeated
     bool flown = false;   // the game gives the hero a ship for it
+    bool landed = false;  // it starts before the ramp of the Rangers' ship
 };
 
 // Those of a level that somebody comes in, from its data (disc.hpp), in the order they are played.
@@ -36,7 +37,7 @@ public:
     // The planets that have some.
     static const std::vector<int>& planets();
     // From where the hero comes in on it; what is to be reached stands on its ground.
-    const std::vector<Mission>& of(int planet, Level& level);
+    const std::vector<Mission>& of(int planet, Scenery& scenery);
 
 private:
     std::filesystem::path disc_;
@@ -45,6 +46,9 @@ private:
 
 // The start and the places to reach are on the nearest ground under them.
 void set_down(Course& course, const Vec& arrival, const std::function<std::vector<float>(float, float)>& floors);
+
+// The crates and the other things its planet has where it is played.
+void furnish(Course& course, const std::vector<Resident>& residents);
 
 // The challenge that a mission is.
 Challenge challenge_of(const Mission& mission, int planet);

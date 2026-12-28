@@ -16,7 +16,7 @@ constexpr int kGunship = 0x19B1, kDropship = 0x1A90, kDaxxShip = 0x1A13, kKlunk 
 constexpr gaddr kMobys = 0x001DF41C, kMobySize = 0x100;
 constexpr gaddr kExplosion = 0x0032D2A8;    // explosion_spawn
 constexpr gaddr kBlend = 0x00445280;        // moby_anim_blend(moby, sequence, keyframe, ticks)
-constexpr gaddr kState = 0x20, kOclass = 0xAA, kPosition = 0x10, kVars = 0x68, kMode = 0x34, kUpdate = 0x64, kHits = 0x98,
+constexpr gaddr kState = 0x20, kOclass = 0xAA, kPosition = 0x10, kUpdateFrom = 0x30, kVars = 0x68, kMode = 0x34, kUpdate = 0x64, kHits = 0x98,
                 kPrevious = 0x94, kSubstate = 0x95, kTimer = 0x96, kEntered = 0xBE;
 constexpr std::uint16_t kHidden = 0x41;     // not drawn, not hit
 
@@ -48,8 +48,13 @@ constexpr float kHullHealth = 100.0f;
 constexpr float kComesFrom = 34.0f, kComesUp = 16.0f;   // out of the middle and over the floor, to begin with
 constexpr float kUnloadOut = 9.0f, kUnloadUp = 3.6f, kFightOut = 13.0f, kFightUp = 4.6f;
 constexpr float kHullSize = 0.5f;           // at home it is as big as a third of the arena
+constexpr float kHangs = 9.0f;               // over the ground where it lets them down, away from the arena
+constexpr float kCruises = 10.0f, kLandsFrom = 14.0f;    // higher than where it lets them down, until it is so near
+constexpr float kLeavesOut = 80.0f, kLeavesUp = 34.0f;
+constexpr int kLeavesTicks = 9 * 60;
 constexpr float kApart = 8.0f, kGivesWay = 0.05f;   // two of them, and how fast one makes room for another
 constexpr float kFastest = 0.30f, kGathers = 0.006f, kTurns = 0.03f;
+constexpr float kFastestSent = 0.45f, kGathersSent = 0.012f, kSlows = 0.025f, kSlowsSent = 0.04f;  // of one that comes from further away
 
 // orbit_boss_update's: three mobys of its fight, and the state after its last explosion, which marks the
 // level as done and saves.
@@ -100,6 +105,8 @@ bool Bosses::flies(int oclass) { return oclass == kGunship || oclass == kDropshi
 float Bosses::size(int oclass) { return oclass == kDropship ? kHullSize : 1.0f; }
 
 bool Bosses::lands_crew(int oclass) { return oclass == kDropship; }
+
+float Bosses::hangs(float size) { return kHangs * size; }
 
 void Bosses::comes_from(float angle, const float (&centre)[3], float (&place)[3]) {
     place[0] = centre[0] + std::cos(angle) * kComesFrom;
@@ -179,6 +186,8 @@ void Bosses::add(int slot, int oclass, bool ally, const float (&centre)[3], cons
         if (flight == 0) {
             mod_.warn("the dropship has no pilot");
         } else {
+            // Both run however far from the hero they start.
+            for (const gaddr each : {at, moby(boss.pilot)}) memory.write<std::uint8_t>(each + kUpdateFrom, 255);
             for (gaddr stop = kStops; stop < kStopsEnd; stop += 4) memory.write<std::int32_t>(flight + stop, -1);
             for (const gaddr none : kNoPilotPaths) memory.write<std::int32_t>(flight + none, -1);
             // Below 0 it measures no path as it is set up. With 0 it goes with its hull, and tells nobody.
@@ -276,7 +285,7 @@ void Bosses::take_off(Boss& boss, const float (&centre)[3]) {
                                                                           (memory.read<std::uint16_t>(shape + 0x44) & 0x1000)));
     memory.write<gaddr>(hull + kHits, memory.read<gaddr>(shape + 0x10));
     memory.write<std::uint8_t>(shape + 0x46, 5);
-    memory.write<std::uint8_t>(hull + 0x30, 255);
+    memory.write<std::uint8_t>(hull + kUpdateFrom, 255);
     memory.write<std::uint8_t>(hull + 0x31, 1);
     memory.write<std::uint16_t>(hull + 0x32, memory.read<std::uint16_t>(pilot + 0x32));
     set_state(hull, kManned, 255);
@@ -315,6 +324,14 @@ void Bosses::choose_landing(Boss& boss, const float (&centre)[3]) const {
         return &other != &boss && other.oclass == kDropship && (other.flight == Boss::Coming || other.flight == Boss::Unloading) &&
                std::hypot(other.to[0] - boss.to[0], other.to[1] - boss.to[1]) < kApart;
     };
+    boss.to[2] = centre[2] + kUnloadUp;
+    if (!boss.stops.empty()) {
+        const Vec& stop = boss.stops[boss.stop].at;
+        boss.to[0] = stop.x;
+        boss.to[1] = stop.y;
+        boss.to[2] = stop.z + hangs(boss.big * kHullSize);
+        return;
+    }
     for (int turn = 0; turn < 7; ++turn, bearing += 0.9f) {
         boss.to[0] = centre[0] + std::cos(bearing) * kUnloadOut;
         boss.to[1] = centre[1] + std::sin(bearing) * kUnloadOut;
@@ -341,20 +358,23 @@ bool Bosses::dropship(Boss& boss, const float (&centre)[3]) {
     memory.write<std::int32_t>(flight + kStay, kForGood);
 
     // Where to.
-    float to[3] = {boss.to[0], boss.to[1], centre[2] + kUnloadUp};
+    float to[3] = {boss.to[0], boss.to[1], boss.to[2]};
+    const float across = std::hypot(to[0] - boss.at[0], to[1] - boss.at[1]);
+    if (boss.flight == Boss::Coming && !boss.stops.empty()) to[2] += kCruises * std::clamp((across - kLandsFrom) / kLandsFrom, 0.0f, 1.0f);
+    if (boss.flight == Boss::Leaving && ++boss.wait > kLeavesTicks) return false;
     if (boss.flight == Boss::Fighting) {
         const float x = boss.at[0] - centre[0], y = boss.at[1] - centre[1];
         if (++boss.wait % kShipTurns == 0 && random_() % 2) boss.last = -boss.last;
         const float ahead = std::atan2(y, x) + static_cast<float>(boss.last) * 0.35f;
         to[0] = centre[0] + std::cos(ahead) * kFightOut;
         to[1] = centre[1] + std::sin(ahead) * kFightOut;
-        to[2] = centre[2] + kFightUp;
+        to[2] = centre[2] + kFightUp * boss.big;
     }
     const float way[3] = {to[0] - boss.at[0], to[1] - boss.at[1], to[2] - boss.at[2]};
     const float far = std::sqrt(way[0] * way[0] + way[1] * way[1] + way[2] * way[2]);
     // It gathers speed, and loses it before it is there. In the fight it only drifts.
-    const float most = boss.flight == Boss::Fighting ? kFightOut * kShipRate * 1.6f : std::min(kFastest, far * 0.025f);
-    boss.speed = std::min(boss.speed + kGathers, most);
+    const float most = boss.flight == Boss::Fighting ? kFightOut * kShipRate * 1.6f : std::min(boss.stops.empty() ? kFastest : kFastestSent, far * (boss.stops.empty() ? kSlows : kSlowsSent));
+    boss.speed = std::min(boss.speed + (boss.stops.empty() ? kGathers : kGathersSent), most);
     if (far > 0.01f)
         for (int i = 0; i < 3; ++i) boss.at[i] += way[i] / far * std::min(boss.speed, far);
     for (const Boss& other : all_) {
@@ -363,16 +383,23 @@ bool Bosses::dropship(Boss& boss, const float (&centre)[3]) {
         boss.at[0] += x / between * kGivesWay;
         boss.at[1] += y / between * kGivesWay;
     }
+    if (boss.flight == Boss::Leaving && far < 2.0f) return false;
     if (boss.flight == Boss::Coming && far < 0.4f) {
         boss.flight = Boss::Unloading;
         memory.write<std::int32_t>(flight + kHatch, kHatchOpens);
     }
 
     // It faces who it fires at, turns to who it is after when it cannot fire, and to the middle when that
-    // is nobody.
+    // is nobody. One that has a way to go faces that, and where it lets them down it faces as it was told.
     float look[2] = {centre[0], centre[1]};
     const gaddr after = memory.read<gaddr>(flight + kAfter);
-    if (memory.read<std::int16_t>(flight + kHasTarget) == 1) {
+    if (boss.flight == Boss::Leaving || (boss.flight == Boss::Coming && !boss.stops.empty() && across > kLandsFrom)) {
+        look[0] = to[0];
+        look[1] = to[1];
+    } else if (boss.flight != Boss::Fighting && !boss.stops.empty()) {
+        look[0] = boss.at[0] + std::cos(boss.stops[boss.stop].yaw) * kLandsFrom;
+        look[1] = boss.at[1] + std::sin(boss.stops[boss.stop].yaw) * kLandsFrom;
+    } else if (memory.read<std::int16_t>(flight + kHasTarget) == 1) {
         for (gaddr i = 0; i < 2; ++i) look[i] = memory.read<float>(flight + kTarget + i * 4);
     } else if (after >= moby(0) && memory.read<std::uint8_t>(after + kState) < 0x80) {
         for (gaddr i = 0; i < 2; ++i) look[i] = memory.read<float>(after + kPosition + i * 4);
@@ -394,11 +421,32 @@ bool Bosses::unloading(int slot) const {
     });
 }
 
-void Bosses::unloaded(int slot) {
+void Bosses::send(int slot, std::vector<Stop> stops, float size) {
+    for (Boss& boss : all_) {
+        if (boss.slot != slot) continue;
+        boss.stops = std::move(stops);
+        boss.big = size / kHullSize;
+    }
+}
+
+void Bosses::unloaded(int slot, Next next) {
     for (Boss& boss : all_) {
         if (boss.slot != slot || boss.flight != Boss::Unloading) continue;
-        boss.flight = Boss::Fighting;
         boss.speed = 0;
+        if (next == Next::Stop && boss.stop + 1 < boss.stops.size()) {
+            ++boss.stop;
+            boss.flight = Boss::Coming;
+            choose_landing(boss, boss.centre);
+        } else if (next == Next::Leave) {
+            // On the way it faces, over whatever is there.
+            boss.flight = Boss::Leaving;
+            boss.wait = 0;
+            boss.to[0] = boss.at[0] + std::cos(boss.yaw) * kLeavesOut;
+            boss.to[1] = boss.at[1] + std::sin(boss.yaw) * kLeavesOut;
+            boss.to[2] = boss.at[2] + kLeavesUp;
+        } else {
+            boss.flight = Boss::Fighting;
+        }
         mod_.memory().write<std::int32_t>(mod_.memory().read<gaddr>(moby(boss.pilot) + kVars) + kHatch, kHatchShuts);
     }
 }
@@ -407,6 +455,7 @@ void Bosses::unload_again(int slot) {
     for (Boss& boss : all_) {
         if (boss.slot != slot || boss.flight != Boss::Fighting) continue;
         boss.flight = Boss::Coming;
+        boss.stop = 0;
         choose_landing(boss, boss.centre);
     }
 }

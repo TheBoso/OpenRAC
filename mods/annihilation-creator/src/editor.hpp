@@ -113,10 +113,12 @@ public:
         std::string* text = nullptr;
         int most = 0;
         bool picks = false;              // from the list of them
+        bool crew = false;               // one that comes with a dropship
         // Or what there is to choose from, and which it is now.
         std::vector<std::string> options = {};
         int option = 0;
         std::function<void(int)> pick = {};
+        bool adds = false;               // the last of them is one more, which is chosen from the list of them
     };
     // The lines about one thing of the course, about what is in hand for none, or about the course itself.
     // They hold until the next call; after what one of them does, did().
@@ -127,7 +129,7 @@ public:
     void did();
     // One that was found: in hand, or in the place of what about() was asked for.
     void take(Search::For what, const Found& found);
-    void replace(const Found& found);
+    void replace(const Found& found, bool crew = false);
     void take(const SceneryKey& key);
     void replace(const SceneryKey& key);
     Scenery* scenery() const { return host_.scenery; }
@@ -160,6 +162,9 @@ private:
     std::vector<Row> rounds_rows();
     std::vector<Row> round_rows();
     std::vector<Row> group_rows();
+    void add_ship(std::vector<Row>& list);
+    void add_crew();
+    void take_crew(int index);
     std::vector<Row> pick_rows();
     std::vector<Row> text_rows();
     std::vector<Row> confirm_rows();
@@ -200,9 +205,8 @@ private:
     bool unsaved() const { return changed_ || (challenge_.course && builder_.changes() != saved_); }
     // Of the side the page is about.
     std::vector<Group>& side() { return ally_ ? round().allies : round().groups; }
-    Group& group() {
-        return !on_thing_ ? side()[static_cast<std::size_t>(group_)] : thing_.what == Thing::What::Placed ? thing_.placed.group : object_;
-    }
+    Group& ship() { return !on_thing_ ? side()[static_cast<std::size_t>(group_)] : thing_.what == Thing::What::Placed ? thing_.placed.group : object_; }
+    Group& group() { return in_crew_ && crew_ < static_cast<int>(ship().crew.size()) ? ship().crew[static_cast<std::size_t>(crew_)] : ship(); }
     int most(const Group& group);
 
     Library& library_;
@@ -219,6 +223,8 @@ private:
     int round_ = 0;
     int group_ = 0;
     bool ally_ = false;         // whether group_ is one of the round's allies
+    bool in_crew_ = false;      // the lines are about one kind of a dropship's crew,
+    int crew_ = 0;              // which is this one
     Search search_;             // the list to choose from,
     std::optional<Search> searched_;    // and what found_ answers
     std::vector<Found> found_;

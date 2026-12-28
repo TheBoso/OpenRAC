@@ -21,6 +21,7 @@ inline constexpr int kHoldMost = 600;        // seconds
 inline constexpr int kOrderMax = 60;         // letters of what the player is told to do
 inline constexpr int kNoticesMax = 100;      // units
 inline constexpr int kRoamsMax = 60;
+inline constexpr int kStopsMax = 5;          // where a dropship lets some down, after its own place
 inline constexpr float kSceneryLeast = 0.1f, kSceneryMost = 5.0f;  // times its own size
 inline constexpr float kMotionMax = 60.0f;   // units, and seconds
 // How far a course goes from where it starts: the canyon's walls, its lava and its roof.
@@ -42,7 +43,7 @@ struct Spot {
 };
 
 enum class PieceKind {
-    Floor, Round, Falling, Fire, Block, Wall, Gate, Object, WoodenCrate, AmmoCrate, NanotechCrate, MetalCrate, ExplosiveCrate, Scenery, Count,
+    Floor, Round, Falling, Fire, Block, Wall, Gate, Object, WoodenCrate, AmmoCrate, NanotechCrate, MetalCrate, ExplosiveCrate, Barricade, Scenery, Count,
 };
 
 // What a level's scenery is of: a building or a rock, a tie as the level files call it; a plant or another
@@ -65,10 +66,12 @@ const PieceInfo& piece_info(PieceKind kind);
 struct Piece {
     PieceKind kind = PieceKind::Floor;
     Spot spot;
-    // Of an object, any moby of any level: which, and how big. It stands still unless it `runs`. Of scenery,
+    // Of an object, any moby of any level: which, and how big. It stands still unless it `runs`. Of a
+    // barricade the level only, for that planet's own; 0 for Marcadia's. Of scenery,
     // any level's as well (scenery.hpp): its number there, and whether anybody can stand on it.
     int oclass = 0, level = 0;
     float scale = 1.0f;
+    float tilt = 0, lean = 0;  // and in degrees, how far it is laid back round its right, and over round its front
     bool runs = false;
     ScenerySort sort = ScenerySort::Structure;
     bool solid = true;
@@ -83,7 +86,7 @@ struct Piece {
     bool moving() const { return move[0] != 0 || move[1] != 0 || move[2] != 0; }
 
     bool operator==(const Piece& o) const {
-        return kind == o.kind && spot == o.spot && oclass == o.oclass && level == o.level && scale == o.scale && runs == o.runs && sort == o.sort &&
+        return kind == o.kind && spot == o.spot && oclass == o.oclass && level == o.level && scale == o.scale && tilt == o.tilt && lean == o.lean && runs == o.runs && sort == o.sort &&
                solid == o.solid && look == o.look &&
                holds == o.holds && burns == o.burns && rests == o.rests && late == o.late && move[0] == o.move[0] && move[1] == o.move[1] &&
                move[2] == o.move[2] && takes == o.takes && waits == o.waits;
@@ -106,11 +109,14 @@ struct Placed {
     bool teleports = false;  // it is not there until then, and comes out of a light
     int objective = 0;    // it is not there before this one of the course's, from 1 on; 0 for one that is there from the start
     int times = 1;        // how often it comes, each time once the one before is gone; 0 for as long as its objective lasts
+    std::vector<Spot> stops;  // of a dropship: where else it lets its crew down, one after another; the first is its spot
 
     bool operator==(const Placed& o) const {
         return group == o.group && ally == o.ally && spot == o.spot && notices == o.notices && roams == o.roams && teleports == o.teleports && objective == o.objective &&
-               times == o.times;
+               times == o.times && stops == o.stops;
     }
+    // Whether it is there from the start: a dropship flies in.
+    bool waits() const { return !teleports && objective == 0 && !brings_crew(group.oclass); }
     // Whether an objective waits for its end: not when there is none.
     bool counts() const { return !ally && group.required && times > 0; }
 };

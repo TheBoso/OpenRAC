@@ -49,9 +49,7 @@ constexpr float kDarkRate = 0.04f;               // a tick
 constexpr float kDrainRate = 0.006f;             // the arena's own
 constexpr int kNoteTicks = 2 * 60;
 constexpr int kRiseTicks = 30;
-constexpr int kComesIn = 40;                     // ticks of the light one teleports in by,
-constexpr int kApart = 6, kAgain = 2 * 60;       // between two of them, and until one comes again
-constexpr int kTriesMost = 10, kTryAgain = 60;   // for one there was no room for
+constexpr int kApart = 6, kAgain = 2 * 60;       // ticks between two who teleport in, and until one comes again
 constexpr float kReachMost = 36.0f;              // of anyone's own arena
 constexpr int kHelpTicks = 6 * 60;
 constexpr int kGoodLines[] = {0x4F, 0x50, 0x67, 0x68, 0x69};  // the announcer's, at a course's end
@@ -178,7 +176,7 @@ void Arena::begin_course() {
 void Arena::place_fighters() {
     coming_.clear();
     for (const Placed& each : challenge_.course->placed) {
-        const bool later = each.teleports || each.objective > 0;
+        const bool later = !each.waits();
         const int again = each.times > 0 ? each.times - 1 : -1;
         if (later) {
             coming_.push_back({each, each.times > 0 ? each.times : -1});
@@ -212,7 +210,7 @@ void Arena::call_in(const openrac_pose& hero) {
         if (each.pause > 0) --each.pause;
         if (!each.here || std::any_of(fighters_.begin(), fighters_.end(), [i](const Fighter& f) { return f.came == static_cast<int>(i); })) continue;
         each.here = false;
-        each.pause = kAgain;
+        each.pause = each.placed.group.delay > 0 ? 0 : kAgain;
     }
     if (run_.gap > 0) {
         --run_.gap;
@@ -221,12 +219,13 @@ void Arena::call_in(const openrac_pose& hero) {
     int next = -1;
     float least = 1e9f;
     for (std::size_t i = 0; i < coming_.size(); ++i) {
-        const Coming& each = coming_[i];
+        Coming& each = coming_[i];
         if (!wanted(each)) continue;
         float at[3];
         Track::place(each.placed.spot, at);
         const float away = length(Vec{hero.position[0] - at[0], hero.position[1] - at[1], hero.position[2] - at[2]});
-        if (away > static_cast<float>(each.placed.notices) || away >= least) continue;
+        if (away > static_cast<float>(each.placed.notices)) continue;
+        if (each.waited++ < each.placed.group.delay * 60 || away >= least) continue;
         least = away;
         next = static_cast<int>(i);
     }
@@ -237,6 +236,7 @@ void Arena::call_in(const openrac_pose& hero) {
 
 void Arena::bring_in(int index, const openrac_pose& hero) {
     Coming& each = coming_[static_cast<std::size_t>(index)];
+    if (Bosses::lands_crew(each.placed.group.oclass)) return fly_in(index);
     float at[3];
     Track::place(each.placed.spot, at);
     // Not where the hero is.
@@ -258,6 +258,7 @@ void Arena::bring_in(int index, const openrac_pose& hero) {
     fighter.wake_in = kComesIn;
     bosses_.start(fighter.slot);
     each.here = true;
+    each.waited = 0;
     if (each.left > 0) --each.left;
 }
 
@@ -313,6 +314,7 @@ void Arena::run_course() {
     wake_placed(hero);
     call_in(hero);
     bosses_.tick();
+    unload_dropships();
     turncoats_.tick();
     choose_sides();
     run_leaps();

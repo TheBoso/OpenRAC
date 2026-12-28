@@ -24,7 +24,9 @@ Piece figure(const Placed& placed) {
     piece.spot = placed.spot;
     piece.oclass = placed.group.oclass;
     piece.level = Bosses::home(placed.group.oclass, placed.group.level);
-    piece.scale = placed.group.scale * Bosses::size(placed.group.oclass);
+    piece.scale = placed.group.scale;
+    // As it hangs there to let its crew down.
+    if (Bosses::lands_crew(placed.group.oclass)) piece.spot.at[2] += Bosses::hangs(placed.group.scale);
     piece.look = placed.group.look;
     return piece;
 }
@@ -41,7 +43,7 @@ Piece shape_of(const Thing& thing) {
             button.level = kArenaLevel;
             return button;
         }
-        default: return mark_of(thing.spot(), thing.what != Thing::What::Checkpoint);
+        default: return mark_of(thing.spot(), thing.what != Thing::What::Checkpoint && thing.what != Thing::What::Stop);
     }
 }
 
@@ -153,7 +155,7 @@ std::vector<Solid> Arena::solids() const {
             list.push_back(solid);
             continue;
         }
-        const bool shaped = thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object;
+        const bool shaped = thing.what != Thing::What::Piece || thing.piece.kind == PieceKind::Object || thing.piece.kind == PieceKind::Barricade;
         const auto at = shaped && current ? std::find(shown_.begin(), shown_.end(), which) : shown_.end();
         const bool placed = thing.what == Thing::What::Placed, boss = placed && class_kind(thing.placed.group.oclass) == std::string("Boss"), fighter = placed && !boss;
         float middle[3]{}, radius = 0;

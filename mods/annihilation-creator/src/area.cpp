@@ -138,6 +138,8 @@ void Level::read_stands() {
             for (int i = 0; i < 3; ++i) made.colour |= static_cast<std::uint32_t>(std::clamp(colour[i], 0.0f, 255.0f)) << (8 * i);
         made.at = {matrix[12], matrix[13], matrix[14]};
         made.turn = turned(turns[2] * 57.29578f - 90.0f);
+        made.tilt = std::remainder(std::round(turns[0] * 57.29578f), 360.0f);
+        made.lean = std::remainder(std::round(turns[1] * 57.29578f), 360.0f);
         if (residents_.empty()) arrival_ = made.at;
         residents_.push_back(made);
         at += 8;

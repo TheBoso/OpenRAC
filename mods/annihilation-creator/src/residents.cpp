@@ -1,6 +1,7 @@
 #include "residents.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 #include "catalogue.hpp"
@@ -20,7 +21,9 @@ const PieceKind* crate_of(int oclass) {
 
 float apart(const Vec& a, const float (&b)[3]) { return length(a - Vec{b[0], b[1], b[2]}); }
 
-Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
+// `own`: the size of the first of its class there, which is the one that others are made like.
+Thing thing_of(const Resident& resident, int planet, ResidentSort sort, float own) {
+    const float scale = std::clamp(own > 0 ? std::round(resident.scale / own * 100.0f) / 100.0f : resident.scale, kObjectLeast, kObjectMost);
     Thing made;
     Spot spot;
     spot.at[0] = resident.at.x;
@@ -34,7 +37,7 @@ Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
         made.placed.group.level = has_class(is.enemy->oclass, planet) ? planet : is.enemy->level;
         made.placed.group.look = is.look;
         made.placed.group.required = false;
-        made.placed.group.scale = std::clamp(resident.scale, kObjectLeast, kObjectMost);
+        made.placed.group.scale = made.placed.group.level == planet ? scale : std::clamp(resident.scale, kObjectLeast, kObjectMost);
         made.placed.spot = spot;
         return made;
     }
@@ -46,7 +49,9 @@ Thing thing_of(const Resident& resident, int planet, ResidentSort sort) {
     made.piece.kind = PieceKind::Object;
     made.piece.oclass = resident.oclass;
     made.piece.level = planet;
-    made.piece.scale = resident.scale;
+    made.piece.scale = scale;
+    made.piece.tilt = resident.tilt;
+    made.piece.lean = resident.lean;
     return made;
 }
 
@@ -77,10 +82,11 @@ std::vector<Thing> residents_near(const std::vector<Resident>& all, const Course
         if (const float far = length(each.at - place); far < kResidentsFrom && resident_sort(each, course.planet) == sort) near.push_back({far, &each});
     std::stable_sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Thing> list;
-    auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return !placed.teleports; });
+    auto waiting = std::count_if(course.placed.begin(), course.placed.end(), [](const Placed& placed) { return placed.waits(); });
     for (const auto& each : near) {
         if (static_cast<int>(list.size()) >= std::min(room, residents_at_once(sort))) break;
-        Thing thing = thing_of(*each.second, course.planet, sort);
+        const auto first = std::find_if(all.begin(), all.end(), [&](const Resident& o) { return o.oclass == each.second->oclass; });
+        Thing thing = thing_of(*each.second, course.planet, sort, first->scale);
         const Vec at = each.second->at;
         const bool here = enemies ? std::any_of(course.placed.begin(), course.placed.end(), [&](const Placed& o) { return o.group.oclass == thing.placed.group.oclass && apart(at, o.spot.at) < kSame; })
                                   : std::any_of(course.pieces.begin(), course.pieces.end(), [&](const Piece& o) { return piece_class(o) == piece_class(thing.piece) && apart(at, o.spot.at) < kSame; });

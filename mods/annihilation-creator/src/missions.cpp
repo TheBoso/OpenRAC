@@ -18,20 +18,40 @@ constexpr std::size_t kTexts = 0x10, kMobys = 0x4C, kGroups = 0x50, kVarsTable =
 constexpr std::size_t kMobySize = 0x88, kMobyClass = 0x28, kMobyAt = 0x40, kMobyTurn = 0x54, kMobyVars = 0x68;
 constexpr std::size_t kHead = 0x10, kCuboidSize = 0x80, kAreaSize = 0x30;
 
-constexpr int kTerminal = 0x19E2, kRound = 0x19E3, kSpawner = 0x19E5;
+constexpr int kTransport = 0x19E1, kTerminal = 0x19E2, kRound = 0x19E3, kSpawner = 0x19E5;
 constexpr int kSquadRanger = 0x1B78, kRanger = 0x1A92, kShip = 0x107E;
+constexpr int kPilot = 0x194C, kDropship = 0x1A90, kDropshipLevel = 4;  // the pilot is what a level has of a dropship
 constexpr int kNone = -1;
+constexpr std::size_t kObjectsMost = 60, kCratesMost = 110;
+// What a mission sets down with a spawner as if it was somebody: the walls that Rangers and Tyhrranoids fight
+// behind, a rocket, pipes, a bridge, something to ride. What the hero sits in at the start is not in the way.
+constexpr int kBarricade = 0x1BAE, kRocket = 0x1E6F;
+constexpr float kSeated = 4.0f, kTwice = 0.5f;
 
+// Of the ship the Rangers bring the hero with: the block before its ramp, which faces the ship. A mission without a
+// start of its own begins there.
+constexpr std::size_t kRamp = 0x28;
+// The ship itself: a moby that is not seen, so far behind that block and over it when it has landed. What is seen
+// are the mobys of its door and its ramp and some of the level's buildings, all of which wait somewhere else.
+constexpr int kRangerShip = 0x1ADD, kShipDoor = 0x191F, kShipRamp = 0x1920;
+// Its door is up and its ramp down then: how far they are turned over, and the ramp from where it was shut.
+constexpr float kDoorUp = 117.0f, kRampDown = 116.0f, kRampOut = 3.0f, kRampUnder = 1.46f;
+constexpr float kShipBehind = 24.5f, kShipOver = 2.67f, kShipPartsNear = 20.0f, kShipHullNear = 1.0f;
 // Of a mission's own variables.
 constexpr std::size_t kStartsAt = 0x10, kFirstRound = 0x18, kName = 0x1C, kBriefing = 0x24;
 // Of a round's: the next, who comes, and what ends it (challenge_round_succeeded).
 constexpr std::size_t kNext = 0x00, kComes = 0x0C, kLasts = 0x34, kReaches = 0x3C, kDefeats = 0x40, kMarks = 0x44, kSets = 0x48, kSetsAll = 0x4C, kShare = 0x58, kKills = 0x5C, kMarkShare = 0x60, kMarkCount = 0x64, kNobodyLeft = 0x68;
 // Of a spawner's (enemy_spawner_init): the class, its places as a group and one more, how many at once at first,
-// how many there are at most, how many come after them (below 0: without end), how many have to fall,
-// whether they are to be kept alive, and what the places are when something brings them.
-constexpr std::size_t kSpawns = 0x00, kPlaces = 0x04, kPlace = 0x08, kFirst = 0x10, kAtOnce = 0x18, kMore = 0x30, kToFall = 0x3C, kKeptAlive = 0x40, kMarked = 0x44,
-                      kBroughtTo = 0xD0, kBroughtToOne = 0xE0;
+// how many there are at most, the ticks until the next come, how many come after them (below 0: without end), how many have to fall,
+// whether they are to be kept alive, who brings them, and what the places are then.
+constexpr std::size_t kSpawns = 0x00, kPlaces = 0x04, kPlace = 0x08, kFirst = 0x10, kAtOnce = 0x18, kNextAfter = 0x20, kMore = 0x30, kToFall = 0x3C, kKeptAlive = 0x40, kMarked = 0x44,
+                      kBroughtBy = 0x6C, kBroughtTo = 0xD0, kBroughtToOne = 0xE0;
 constexpr int kBrings = 4;
+// Of a dropship's pilot (rider_carrier_next_waypoint): the blocks it flies to, one after another.
+constexpr std::size_t kStopsAt = 0xC80;
+// Of a block: its middle, and its turn round the vertical.
+constexpr std::size_t kMiddle = 0x30, kTurnedBy = 0x78;
+constexpr float kDegrees = 57.29578f;
 
 constexpr int kShortest = 8;              // seconds: less is a pause for what is said,
 constexpr int kAWhile = 30;               // and as long as this against those without end
@@ -41,6 +61,8 @@ constexpr int kSidesMost = 90;            // whom a mission may place, of kPlace
 constexpr int kEach = 8;                  // of one spawner at once
 constexpr float kBeside = 2.0f;           // units between two of the same place
 constexpr float kStepUp = 1.5f, kFallsMost = 40.0f;  // units from a place to the ground of it
+constexpr float kLookStep = 4.0f, kLookMost = 60.0f;  // round a start with no ground
+constexpr int kLookWays = 16;
 constexpr int kMissionRoams = 60, kRangerRoams = 40;
 
 class Data {
@@ -148,9 +170,11 @@ std::string cut(std::string text, std::size_t most) {
 // Some who come together: at first as the disc has them.
 struct Squad {
     Placed one;
-    std::vector<std::pair<Vec, float>> places;  // and the way each faces, in degrees
+    std::vector<std::pair<Vec, float>> places;  // and the way each faces, in degrees; of a dropship where it stops
     int total = 0;                              // 0: without end
     int at_once = 1;
+    int first = 0, delay = 0;                   // how many are there at once, and the seconds until the others are
+    bool ship = false;                          // it is a dropship that brings them
 };
 
 class Maker {
@@ -165,13 +189,18 @@ public:
         made.name = cut(made.name, kNameMax);
         made.about = cut(data_.text(data_.var(terminal, kBriefing)), kTextMax);
         made.course.planet = planet_;
-        if (const int from = data_.var(terminal, kStartsAt); from >= 0) start_ = data_.vec(data_.cuboid(from) + 0x30);
-        for (int round = data_.var(terminal, kFirstRound), i = 0; round >= 0 && i < 64 && data_.oclass(round) == kRound; round = data_.var(round, kNext), ++i) add(made.course, round);
+        if (const int from = data_.var(terminal, kStartsAt); from >= 0) starts_at(from, false);
+        for (int i = 0; i < data_.mobys() && !start_; ++i)
+            if (data_.oclass(i) == kTransport && data_.var(i, kRamp) > 0) {
+                starts_at(data_.var(i, kRamp), true);
+                made.landed = true;
+            }
+        for (int round = data_.var(terminal, kFirstRound), i = 0; round >= 0 && i < 64 && data_.oclass(round) == kRound; round = data_.var(round, kNext), ++i) add(made.course, round, i == 0);
         // Whom nothing waits for any more.
         if (foes_with(comes_with_)) push(made.course, Objective::Goal::Defeat, {});
         if (std::none_of(squads_.begin(), squads_.end(), [](const Squad& squad) { return !squad.one.ally; }) || made.course.objectives.empty()) return {};
         place(made);
-        made.course.start = spot(start_ ? *start_ : first_place());
+        made.course.start = spot(start_ ? *start_ : first_place(), start_turn_);
         made.flown = flown_;
         return made;
     }
@@ -184,6 +213,14 @@ private:
         for (int i = 0; i < 3; ++i) made.at[i] = std::round(each[i] * 100.0f) / 100.0f;
         made.turn = turned(turn);
         return made;
+    }
+
+    static float turn_of(float radians) { return radians * kDegrees - 90.0f; }
+
+    void starts_at(int block, bool ramp) {
+        const std::size_t at = data_.cuboid(block);
+        start_ = data_.vec(at + kMiddle);
+        start_turn_ = turn_of(data_.real(at + kTurnedBy)) + (ramp ? 180.0f : 0.0f);
     }
 
     bool foes_with(int objective) const {
@@ -209,9 +246,13 @@ private:
         ++comes_with_;
     }
 
-    void add(Course& course, int round) {
+    void add(Course& course, int round, bool first) {
         for (const int each : data_.group(data_.var(round, kComes)))
-            if (data_.oclass(each) == kSpawner) add_squad(each);
+            if (data_.oclass(each) == kSpawner) {
+                add_squad(each);
+                // What only comes later would be there from the start.
+                if (first) add_things(course, each);
+            }
         const int lasts = data_.var(round, kLasts), area = data_.var(round, kReaches);
         Objective made;
         if (area >= 0) {
@@ -235,9 +276,36 @@ private:
         push(course, Objective::Goal::Hold, made);
     }
 
+    void add_things(Course& course, int spawner) {
+        const int oclass = data_.var(spawner, kSpawns) & 0xFFFF;
+        const std::string_view kind = class_kind(oclass);
+        const bool wall = oclass == kBarricade;
+        if (!wall && oclass != kRocket && kind != "Scenery" && kind != "Machine" && kind != "Vehicle") return;
+        Piece piece;
+        piece.kind = wall ? PieceKind::Barricade : PieceKind::Object;
+        piece.oclass = wall ? 0 : oclass;
+        piece.level = planet_;
+        if (!has_class(oclass, planet_)) return;
+        std::vector<int> places = data_.group(data_.var(spawner, kPlaces));
+        if (const int each = data_.var(spawner, kPlace); each >= 0) places.push_back(each);
+        for (const int each : places) {
+            const std::size_t at = data_.moby(each);
+            const Vec where = data_.vec(at + kMobyAt);
+            if (!wall && start_ && length(where - *start_) < (oclass == kShip ? kAboard : kSeated)) continue;
+            piece.spot = spot(where, turn_of(data_.real(at + kMobyTurn)) - piece_info(piece.kind).turn);
+            const bool there = std::any_of(course.pieces.begin(), course.pieces.end(), [&](const Piece& other) {
+                const float (&a)[3] = other.spot.at, (&b)[3] = piece.spot.at;
+                return piece_class(other) == oclass && (!wall || other.spot.turn == piece.spot.turn) && std::hypot(a[0] - b[0], a[1] - b[1]) < kTwice && std::fabs(a[2] - b[2]) < kTwice;
+            });
+            if (!there && course.pieces.size() < static_cast<std::size_t>(kPiecesMax)) course.pieces.push_back(piece);
+        }
+    }
+
     void add_squad(int spawner) {
         const int oclass = data_.var(spawner, kSpawns) & 0xFFFF;
-        const Who who = who_is(oclass);
+        const int brings = data_.var(spawner, kBroughtBy);
+        const bool flown = brings >= 0 && brings < data_.mobys() && data_.oclass(brings) == kPilot;
+        const Who who = who_is(oclass == kPilot ? kDropship : oclass);
         const bool ranger = oclass == kSquadRanger;
         if (oclass == kShip && start_)
             for (const int each : data_.group(data_.var(spawner, kPlaces))) flown_ = flown_ || length(data_.vec(data_.moby(each) + kMobyAt) - *start_) < kAboard;
@@ -245,7 +313,7 @@ private:
         Squad squad;
         const auto from = [&](int moby) {
             const std::size_t at = data_.moby(moby);
-            squad.places.push_back({data_.vec(at + kMobyAt), data_.real(at + kMobyTurn) * 57.29578f - 90.0f});
+            squad.places.push_back({data_.vec(at + kMobyAt), turn_of(data_.real(at + kMobyTurn))});
         };
         for (const int each : data_.group(data_.var(spawner, kPlaces))) from(each);
         if (const int each = data_.var(spawner, kPlace); each >= 0) from(each);
@@ -253,11 +321,18 @@ private:
             for (const int each : data_.group(data_.var(spawner, kBroughtTo + i * 4))) from(each);
             if (const int each = data_.var(spawner, kBroughtToOne + i * 4); each >= 0) from(each);
         }
+        if (flown) {
+            squad.places.clear();
+            for (std::size_t i = 0; i < kBrings; ++i)
+                if (const int block = data_.var(brings, kStopsAt + i * 4); block >= 0) squad.places.push_back({data_.vec(data_.cuboid(block) + kMiddle), turn_of(data_.real(data_.cuboid(block) + kTurnedBy))});
+        }
         if (squad.places.empty()) return;
         const int first = std::max(0, data_.var(spawner, kFirst)), more = data_.var(spawner, kMore), fall = data_.var(spawner, kToFall);
         squad.total = more >= 0 ? first + more : std::max(0, fall);
         if (more >= 0 && squad.total == 0) return;
         squad.at_once = std::clamp(std::max(first, data_.var(spawner, kAtOnce)), 1, kEach);
+        squad.first = first;
+        squad.delay = std::clamp(static_cast<int>(std::lround(static_cast<float>(std::max(0, data_.var(spawner, kNextAfter))) / 60.0f)), 0, kDelayMax);
         Placed& one = squad.one;
         one.group.oclass = ranger ? kRanger : who.enemy->oclass;
         one.group.level = ranger ? find_enemy(kRanger)->level : has_class(who.enemy->oclass, planet_) ? planet_ : who.enemy->level;
@@ -269,7 +344,28 @@ private:
         one.objective = comes_with_;
         one.notices = kNoticesMax;
         one.roams = ranger ? kRangerRoams : kMissionRoams;
+        if (flown || oclass == kPilot) board(squad, oclass == kPilot);
         squads_.push_back(std::move(squad));
+    }
+
+    // They come with a dropship, which leaves once they are out; `alone`: or it is what comes, and stays to fight.
+    static void board(Squad& squad, bool alone) {
+        Group ship;
+        ship.oclass = kDropship;
+        ship.level = kDropshipLevel;
+        ship.required = squad.one.group.required;
+        ship.loads = alone ? 0 : 1;
+        ship.leaves = !alone;
+        if (!alone) {
+            ship.crew.push_back(squad.one.group);
+            ship.crew[0].count = squad.at_once;
+            ship.crew[0].required = false;
+            squad.one.times = squad.total > 0 ? (squad.total + squad.at_once - 1) / squad.at_once : 0;
+        }
+        squad.one.group = ship;
+        squad.one.teleports = false;
+        squad.at_once = 1;
+        squad.ship = true;
     }
 
     Vec first_place() const {
@@ -295,12 +391,21 @@ private:
             const int count = wide(squad, most), places = static_cast<int>(squad.places.size());
             if (squad.one.counts()) made.enemies += squad.total;
             if (static_cast<int>(made.course.placed.size()) + count > kPlacedMax) return;
+            if (squad.ship) {
+                Placed one = squad.one;
+                one.spot = spot(squad.places[0].first, squad.places[0].second);
+                for (std::size_t i = 1; i < squad.places.size(); ++i) one.stops.push_back(spot(squad.places[i].first, squad.places[i].second));
+                one.group.delay = squad.first > 0 ? 0 : squad.delay;
+                made.course.placed.push_back(one);
+                continue;
+            }
             for (int i = 0; i < count; ++i) {
                 const auto& [at, turn] = squad.places[static_cast<std::size_t>(i % places)];
                 Placed one = squad.one;
                 // More of them than places: round it.
                 const float way = static_cast<float>(i) * 2.4f, far = i < places ? 0.0f : kBeside;
                 one.spot = spot({at.x + std::cos(way) * far, at.y + std::sin(way) * far, at.z}, turn);
+                one.group.delay = i < squad.first ? 0 : squad.delay;
                 one.times = squad.total == 0 ? 0 : std::min(kTimesMax, squad.total / count + (i < squad.total % count));
                 made.course.placed.push_back(one);
             }
@@ -311,6 +416,7 @@ private:
     int planet_;
     Vec arrival_;
     std::optional<Vec> start_;
+    float start_turn_ = 0;
     bool flown_ = false;
     std::vector<Squad> squads_;
     int comes_with_ = 1;
@@ -341,24 +447,114 @@ const std::vector<int>& Missions::planets() {
 }
 
 void set_down(Course& course, const Vec& arrival, const std::function<std::vector<float>(float, float)>& floors) {
+    // Whether there is any.
     const auto put = [&](Spot& spot) {
         const float now = spot.at[2] + arrival.z;
         std::optional<float> under;
         for (const float height : floors(spot.at[0] + arrival.x, spot.at[1] + arrival.y))
             if (height < now + kStepUp && height > now - kFallsMost && (!under || height > *under)) under = height;
         if (under) spot.at[2] = std::round((*under - arrival.z) * 100.0f) / 100.0f;
+        return under.has_value();
     };
-    put(course.start);
+    // Some begin in a ship, high over nothing: then it is the nearest place with a ground, or where the first of them come.
+    bool stands = put(course.start);
+    for (float out = kLookStep; out <= kLookMost && !stands; out += kLookStep)
+        for (int i = 0; i < kLookWays && !stands; ++i) {
+            const float way = static_cast<float>(i) * 2 * kPi / kLookWays;
+            Spot other = course.start;
+            other.at[0] = std::round(other.at[0] + std::cos(way) * out);
+            other.at[1] = std::round(other.at[1] + std::sin(way) * out);
+            if ((stands = put(other))) course.start = other;
+        }
+    for (std::size_t i = 0; i < course.placed.size() && !stands; ++i) {
+        Spot other = course.placed[i].spot;
+        if ((stands = put(other))) course.start = other;
+    }
     for (Objective& each : course.objectives)
         if (each.goal == Objective::Goal::Reach) put(each.spot);
+    // A dropship stops over where it lets its crew down.
+    for (Placed& each : course.placed) {
+        if (!brings_crew(each.group.oclass)) continue;
+        put(each.spot);
+        for (Spot& stop : each.stops) put(stop);
+    }
 }
 
-const std::vector<Mission>& Missions::of(int planet, Level& level) {
+namespace {
+
+// The Rangers' ship behind the hero, with its ramp down: it is brought from where it waits.
+void land(Course& course, int planet, Level& level, Scenery& scenery) {
+    const std::vector<Resident>& all = scenery.residents(planet);
+    const auto first = [&all](int oclass) { return std::find_if(all.begin(), all.end(), [oclass](const Resident& each) { return each.oclass == oclass; }); };
+    const auto ship = first(kRangerShip), door = first(kShipDoor);
+    if (ship == all.end() || door == all.end()) return;
+    const float way = (course.start.turn - 90.0f) / kDegrees, spin = way - std::atan2(ship->at.y - door->at.y, ship->at.x - door->at.x);
+    const auto spun = [](const Vec& v, float by) { return Vec{v.x * std::cos(by) - v.y * std::sin(by), v.x * std::sin(by) + v.y * std::cos(by), v.z}; };
+    const auto put = [&](Piece piece, const Vec& from, float turn) {
+        const Vec at = Vec{course.start.at[0], course.start.at[1], course.start.at[2]} + Vec{std::cos(way) * kShipBehind, std::sin(way) * kShipBehind, kShipOver} + spun(from, spin);
+        const float each[3] = {at.x, at.y, at.z};
+        for (int i = 0; i < 3; ++i) piece.spot.at[i] = std::round(each[i] * 100.0f) / 100.0f;
+        piece.spot.turn = std::round(turned(turn + spin * kDegrees));
+        piece.level = planet;
+        course.pieces.push_back(piece);
+    };
+    for (const Resident& each : all) {
+        if ((each.oclass != kShipDoor && each.oclass != kShipRamp) || length(each.at - ship->at) > kShipPartsNear) continue;
+        Piece piece;
+        piece.kind = PieceKind::Object;
+        piece.oclass = each.oclass;
+        piece.scale = each.scale / first(each.oclass)->scale;
+        const bool ramp = each.oclass == kShipRamp;
+        piece.tilt = ramp ? kRampDown : kDoorUp;
+        Vec at = each.at - ship->at;
+        const float away = std::hypot(at.x, at.y), out = ramp && away > 0 ? 1.0f + kRampOut / away : 1.0f;
+        put(piece, {at.x * out, at.y * out, at.z - (ramp ? kRampUnder : 0.0f)}, each.turn);
+    }
+    for (const Building& each : level.buildings_near(ship->at, kShipHullNear)) {
+        const Shape* shape = scenery.shape({planet, ScenerySort::Structure, each.number});
+        if (!shape) continue;
+        Piece piece;
+        piece.kind = PieceKind::Scenery;
+        piece.sort = ScenerySort::Structure;
+        piece.oclass = each.number;
+        piece.scale = std::round(each.scale * 100.0f) / 100.0f;
+        piece.solid = false;  // nobody gets there, and the room is for what they do get to
+        put(piece, each.at - ship->at + spun(shape->foot, each.turn) * piece.scale, each.turn * kDegrees - 90.0f);
+    }
+}
+
+}  // namespace
+
+void furnish(Course& course, const std::vector<Resident>& residents) {
+    std::vector<Spot> about{course.start};
+    for (const Placed& each : course.placed) about.push_back(each.spot);
+    for (const Objective& each : course.objectives)
+        if (each.goal == Objective::Goal::Reach) about.push_back(each.spot);
+    for (const ResidentSort sort : {ResidentSort::Object, ResidentSort::Crate}) {
+        const std::size_t most = course.pieces.size() + (sort == ResidentSort::Crate ? kCratesMost : kObjectsMost);
+        for (const Spot& spot : about)
+            for (const Thing& each : residents_near(residents, course, {spot.at[0], spot.at[1], spot.at[2]}, sort)) {
+                // Machines and those who live there have a part of their own in the game, and it is not this one.
+                const bool stays = sort == ResidentSort::Crate || std::string_view(class_kind(each.piece.oclass)) == "Scenery";
+                if (!stays || course.pieces.size() >= most) continue;
+                course.pieces.push_back(each.piece);
+                if (!course_problem(course).empty()) course.pieces.pop_back();
+            }
+    }
+}
+
+const std::vector<Mission>& Missions::of(int planet, Scenery& scenery) {
     const auto [there, fresh] = read_.try_emplace(planet);
     if (!fresh || std::find(planets().begin(), planets().end(), planet) == planets().end()) return there->second;
-    const Vec arrival = level.arrival();
+    const std::shared_ptr<Level> level = scenery.whole(planet);
+    if (!level) return there->second;
+    const Vec arrival = level->arrival();
     there->second = missions_in(level_data(disc_, planet), planet, arrival);
-    for (Mission& each : there->second) set_down(each.course, arrival, [&level](float x, float y) { return level.floors(x, y); });
+    for (Mission& each : there->second) {
+        if (each.landed) land(each.course, planet, *level, scenery);
+        set_down(each.course, arrival, [&level](float x, float y) { return level->floors(x, y); });
+        furnish(each.course, scenery.residents(planet));
+    }
     return there->second;
 }
 

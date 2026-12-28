@@ -15,6 +15,8 @@ namespace {
 const std::string kLetters[] = {"ABCDEFGHIJKLM", "NOPQRSTUVWXYZ", "abcdefghijklm", "nopqrstuvwxyz", "0123456789", " -'!?.,"};
 constexpr int kLetterRows = static_cast<int>(std::size(kLetters));
 
+constexpr int kShipNotices = 60, kShipRoams = 20;  // of a dropship that is put on a course, and those it brings
+
 std::string yes_no(bool value) { return value ? "Yes" : "No"; }
 
 std::string clock(int seconds) {
@@ -159,6 +161,7 @@ void Editor::back() {
     }
     stack_.pop_back();
     if (left == Page::Rules) hears_ = false;
+    if (left == Page::Group) in_crew_ = false;
     if (left == Page::Thing) on_thing_ = false;
     if (left == Page::Pick && new_thing_) {
         // Nobody was chosen after all.
@@ -230,13 +233,31 @@ void Editor::type(char c) {
 
 void Editor::pick(int oclass, int level, int look) {
     Group& changed = group();
+    if (in_crew_ && !rides_along(oclass)) {
+        message_ = "A " + class_name(oclass) + " cannot come with a dropship.";
+        builder_.say(message_);
+        return;
+    }
+    if (changed.oclass != oclass) {
+        // One of a course comes, lets them out and goes, as in the Rangers' missions.
+        changed.crew.clear();
+        changed.loads = on_thing_ && !in_crew_ && brings_crew(oclass) ? 1 : kLoads;
+        changed.leaves = on_thing_ && !in_crew_ && brings_crew(oclass);
+        if (on_thing_ && !in_crew_) {
+            thing_.placed.stops.clear();
+            if (brings_crew(oclass)) {
+                thing_.placed.notices = std::max(thing_.placed.notices, kShipNotices);
+                thing_.placed.roams = std::max(thing_.placed.roams, kShipRoams);
+            }
+        }
+    }
     if (changed.oclass != oclass || look) changed.look = look;
     if (changed.oclass != oclass) changed.health = 0;
     changed.oclass = oclass;
     changed.level = level;
-    changed.required = !ally_ && find_enemy(oclass) != nullptr && (!on_thing_ || changed.required);
+    changed.required = !ally_ && !in_crew_ && find_enemy(oclass) != nullptr && (!on_thing_ || changed.required);
     if (!on_thing_) changed_ = true;
-    if (!on_thing_ && !ally_ && find_native(oclass, level)) changed.scale = 1.0f;
+    if (!on_thing_ && !in_crew_ && !ally_ && find_native(oclass, level)) changed.scale = 1.0f;
     changed.count = clamp(changed.count, 1, most(changed));
     // It may be the same as the new level's own, or not to be set there.
     const int health = default_health(oclass, level, ally_);
@@ -247,6 +268,12 @@ void Editor::pick(int oclass, int level, int look) {
 
 // How many of it there may be.
 int Editor::most(const Group& group) {
+    if (in_crew_) {
+        int others = 0;
+        for (const Group& each : ship().crew)
+            if (&each != &group) others += each.count;
+        return std::max(1, kCrewMax - others);
+    }
     return on_thing_ ? 1 : ally_ ? kAllyCountMax : std::max(1, std::min(kCountMax, native_room(round(), group)));
 }
 
@@ -376,7 +403,11 @@ std::vector<Editor::Row> Editor::rows() {
         case Page::Rules: return rules_rows();
         case Page::Rounds: return rounds_rows();
         case Page::Round: return round_rows();
-        case Page::Group: return group_rows();
+        case Page::Group: {
+            std::vector<Row> list = group_rows();
+            add_ship(list);
+            return list;
+        }
         case Page::Pick: return pick_rows();
         case Page::Text: return text_rows();
         case Page::Confirm: return confirm_rows();
@@ -683,7 +714,7 @@ std::vector<Editor::Row> Editor::round_rows() {
 
 std::vector<Editor::Row> Editor::group_rows() {
     Group& here = group();
-    const bool native = !on_thing_ && !ally_ && find_native(here.oclass, here.level) != nullptr;
+    const bool native = !on_thing_ && !in_crew_ && !ally_ && find_native(here.oclass, here.level) != nullptr;
     std::vector<Row> list;
     list.push_back({ally_ ? "Ally" : "Enemy", class_name(here.oclass), true, std::string(class_kind(here.oclass)) + ", class " + class_number(here.oclass) + ".",
                     [this] { open_list(); }, {}, {}, {}});
@@ -714,7 +745,7 @@ std::vector<Editor::Row> Editor::group_rows() {
                         },
                         {}, {}});
     }
-    if (!on_thing_)
+    if (!on_thing_ || in_crew_)
         list.push_back({"How many", std::to_string(here.count), true,
                     native ? "The arena has room for " + std::to_string(native_room(round(), here)) + " of them this round." : "", {},
                     [this](int by) {
@@ -766,7 +797,7 @@ std::vector<Editor::Row> Editor::group_rows() {
                         damage + 1});
     }
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
-    if (!on_thing_)
+    if (!on_thing_ && !in_crew_)
         list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
                     [this, native](int by) {
                         if (native) return;
@@ -790,7 +821,7 @@ std::vector<Editor::Row> Editor::group_rows() {
                         changed_ = true;
                     },
                     scale + 1});
-    if (ally_) return list;
+    if (ally_ || in_crew_) return list;
     const auto flip = [this, native] {
         if (native) return;
         group().required = !group().required;
@@ -913,7 +944,7 @@ std::string Editor::title() {
         case Page::Things: return "What is on it";
         case Page::Thing: return which_ ? builder_.name_of(which_) : thing_name(thing_);
         case Page::Missions: return "Ranger missions";
-        case Page::Group: return "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");
+        case Page::Group: return in_crew_ ? "The dropship's crew" : "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");
         case Page::Pick: return on_thing_ && thing_.what == Thing::What::Piece ? "Choose an object" : ally_ ? "Choose an ally" : "Choose an enemy";
         case Page::Text: return text_name_;
         case Page::Confirm: return "Are you sure?";

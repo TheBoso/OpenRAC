@@ -152,6 +152,7 @@ private:
     Vec handles_of(const Which& which) const;
     // Whether the mouse moves it at its own height, and not from floor to floor.
     bool slides(const Which& which) const;
+    void draw_stops(const Placed& ship);
     void draw_course();
     void draw_box(const Box& box, float thick, std::uint32_t colour);
     void draw_circle(const Vec& middle, float radius, float thick, std::uint32_t colour);
@@ -163,6 +164,8 @@ private:
     void draw_bar();
     void draw_list();
     void draw_ways();
+    Thing asked_about();
+    void ask_which(bool crew);
     void draw_row(const Row& row, float x, float y, float w);
     void draw_things();
     void draw_foot();
@@ -237,7 +240,8 @@ private:
     int tiles_first_ = 0;
     int planet_ = 0;                 // whose scenery is shown, 0 before the first time
     int sizes_ = 0;                  // and which of it
-    bool replacing_ = false;         // the next one chosen takes the place of what is chosen
+    bool replacing_ = false;         // the next one chosen takes the place of what is chosen,
+    bool replaces_crew_ = false;     // or of one of its crew
     Field field_;
     std::string scrubbed_;           // the row whose number is dragged
     float scrub_ = 0;

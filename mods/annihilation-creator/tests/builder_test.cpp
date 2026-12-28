@@ -253,9 +253,50 @@ void the_objectives() {
     CHECK(static_cast<int>(course.objectives.size()) == kObjectivesMax);
 }
 
+// Where a dropship lets its crew down: each a thing of its own, and gone with the ship.
+void where_a_dropship_stops() {
+    Course course = new_course();
+    Builder builder;
+    builder.begin(course);
+    Placed ship, other;
+    ship.group.oclass = 0x1A90;
+    ship.spot = {{4, 4, 0}, 0};
+    course.placed = {ship, other, ship};
+    CHECK(builder.add_stop(2) && builder.add_stop(0) && builder.add_stop(0));
+    CHECK(course.placed[0].stops.size() == 2 && course.placed[2].stops.size() == 1);
+    CHECK(course.placed[0].stops[1].at[1] > course.placed[0].stops[0].at[1]);
+    CHECK(builder.chosen().size() == 1 && builder.chosen()[0] == (Which{Thing::What::Stop, 1}));
+    CHECK(builder.name_of({Thing::What::Stop, 1}) == "Drop-off point 3" && builder.name_of({Thing::What::Stop, 2}) == "Drop-off point 2");
+    CHECK(builder.at({Thing::What::Stop, 2}).of == 2);
+    // Moved by hand, it is still the first of the two.
+    Thing mark;
+    mark.what = Thing::What::Checkpoint;
+    builder.take(mark);
+    builder.go(course.placed[0].stops[0]);
+    CHECK(builder.act() && builder.carrying() && builder.hand().what == Thing::What::Stop && course.placed[0].stops.size() == 1);
+    builder.go({{40, 0, 3}, 0});
+    CHECK(builder.act() && course.placed[0].stops.size() == 2 && course.placed[0].stops[0].at[0] == 40);
+    // The ship is taken away with them, and what is chosen of the other stays that.
+    builder.choose({Thing::What::Stop, 2});
+    CHECK(builder.remove({Thing::What::Placed, 0}));
+    CHECK(builder.chosen().size() == 1 && builder.chosen()[0] == (Which{Thing::What::Stop, 0}) && builder.at({Thing::What::Stop, 0}).of == 1);
+    CHECK(builder.undo() && course.placed.size() == 3);
+    // All at once, the ship and its own.
+    builder.choose({{Thing::What::Placed, 0}, {Thing::What::Stop, 1}, {Thing::What::Stop, 0}});
+    CHECK(builder.remove_chosen() && course.placed.size() == 2 && course.placed[1].stops.size() == 1);
+    builder.undo();
+    // Copies are of the same ship, as long as there is room.
+    CHECK(builder.put_down({builder.at({Thing::What::Stop, 0}), builder.at({Thing::What::Stop, 2})}));
+    CHECK(course.placed[0].stops.size() == 3 && course.placed[2].stops.size() == 2);
+    CHECK(builder.chosen().size() == 2 && builder.chosen()[0] == (Which{Thing::What::Stop, 2}) && builder.chosen()[1] == (Which{Thing::What::Stop, 4}));
+    while (course.placed[0].stops.size() < static_cast<std::size_t>(kStopsMax)) CHECK(builder.add_stop(0));
+    CHECK(!builder.add_stop(0) && !builder.take_note().empty());
+}
+
 }  // namespace
 
 int main() {
+    where_a_dropship_stops();
     the_objectives();
     the_cursor();
     placing();

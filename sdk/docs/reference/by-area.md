@@ -241,6 +241,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `moby_spawn_from` | 1.43 | experimental | no | no | yes |
 | `hero_body_set` | 1.43 | experimental | no | no | yes |
 | `moby_damage_set` | 1.43 | experimental | no | no | yes |
+| `moby_home` | 1.43 | experimental | no | no | yes |
 
 ## visuals
 

@@ -694,6 +694,18 @@ int api_moby_damage_set(openrac_mod* mod, int slot, float times) {
     return g_play->moby_damage(slot, times) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
+// openrac_api.moby_home. Since 1.43.
+int api_moby_home(openrac_mod* mod, int slot, const float moved[3]) {
+    // No way it is moved, or a game whose mobys have one level's places only.
+    if (mod == nullptr || slot < 0 || moved == nullptr || !std::isfinite(moved[0])
+        || !std::isfinite(moved[1]) || !std::isfinite(moved[2]) || g_play == nullptr
+        || g_play->moby_home == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    return g_play->moby_home(slot, moved) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

@@ -3909,6 +3909,17 @@ typedef struct openrac_api {
      * more than there are, outside a level, and in a game without it: only Up Your Arsenal's story
      * levels have it. Call it on the game's thread. Since 1.43. */
     openrac_gaddr (*level_block)(openrac_mod* mod, uint32_t size);
+
+    /* moby_home: the moby in `slot`, made by moby_spawn_from, has its own level's places instead of
+     * the box it was given: the volumes, zones and paths its settings name by number are what they
+     * are in that level, each `moved` from where that level has it. It walks that level's paths,
+     * keeps to its zones, and notices who comes as near as its settings say. For a level's own fight
+     * set up where the mod has put that level's ground. Call it right after moby_spawn_from, before
+     * the moby's first update, and set the numbers in its settings to the ones wanted. It is the
+     * moby's until it is gone. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot,
+     * a slot with no such moby, a number that is none): the moby keeps the box. From the mod's tick
+     * callbacks. Since 1.43. */
+    int (*moby_home)(openrac_mod* mod, int slot, const float moved[3]);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

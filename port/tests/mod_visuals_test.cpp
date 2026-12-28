@@ -288,6 +288,36 @@ void test_moby_damage(openrac_game_play& play) {
     CHECK(slot == 9);
 }
 
+// A moby with its own level's places (moby_home, 1.43): the game gets the slot and the way, and only
+// numbers.
+void test_moby_home(openrac_game_play& play) {
+    using mods::detail::api_moby_home;
+    static int slot = -1;
+    static float up = 0.0f;
+    const float moved[3] = {10.0f, 20.0f, -3.0f};
+    const float nowhere[3] = {0.0f, std::numeric_limits<float>::infinity(), 0.0f};
+    openrac_mod mod;
+
+    // A game without it.
+    CHECK(api_moby_home(&mod, 3, moved) == OPENRAC_HOOK_UNKNOWN);
+    play.moby_home = [](std::int32_t at, const float* by) {
+        slot = at;
+        up = by[2];
+        return static_cast<std::int32_t>(at == 9 ? -1 : 0);
+    };
+    CHECK(api_moby_home(&mod, 3, moved) == OPENRAC_HOOK_OK && slot == 3 && up == -3.0f);
+
+    // The game has no moby of another level's there.
+    CHECK(api_moby_home(&mod, 9, moved) == OPENRAC_HOOK_UNKNOWN && slot == 9);
+
+    // Refused before the game.
+    slot = -1;
+    CHECK(api_moby_home(nullptr, 3, moved) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_home(&mod, -1, moved) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_home(&mod, 3, nullptr) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_home(&mod, 3, nowhere) == OPENRAC_HOOK_UNKNOWN && slot == -1);
+}
+
 // Where the level is heard from (camera_ear, 1.43): for the mod that holds the camera only.
 void test_camera_ear(openrac_game_play& play) {
     using mods::detail::api_camera_ear;
@@ -479,6 +509,7 @@ int main() {
     test_spawn_from_another_level(play);
     test_hero_body(play);
     test_moby_damage(play);
+    test_moby_home(play);
     test_camera_ear(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);

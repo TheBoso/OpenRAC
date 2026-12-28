@@ -16,7 +16,8 @@
  *                   it names of its own level (other mobys) is cut
  *   its places      the volumes, zones and paths its settings name by number: all of them are the
  *                   box the caller gives (the arena), so an enemy that waits for the hero to come
- *                   near is awake, and one that walks a path walks a ring in the box
+ *                   near is awake, and one that walks a path walks a ring in the box. Or they are its
+ *                   own level's, moved to where the caller has that level (rac3_moby_home)
  *
  * A class the foreign code spawns (its shot, its shield) is registered the same way as it is first
  * made. A function the foreign code leaves for later (a draw callback, an update set by hand) is
@@ -105,6 +106,7 @@ int func_L23_004E3428__game(int state, int animate);
 
 int32_t rac3_hero_body(int32_t body);
 int32_t rac3_moby_damage(int32_t slot, float times);
+int32_t rac3_moby_home(int32_t slot, const float moved[3]);
 
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
@@ -122,6 +124,12 @@ int32_t rac3_hero_body(int32_t body) {
 int32_t rac3_moby_damage(int32_t slot, float times) {
     (void)slot;
     (void)times;
+    return -1;
+}
+
+int32_t rac3_moby_home(int32_t slot, const float moved[3]) {
+    (void)slot;
+    (void)moved;
     return -1;
 }
 
@@ -222,6 +230,10 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define SETTINGS_SIZE 0x2000u /* the biggest class's is 0x1F80 (measured) */
 #define SETTINGS_SLOTS 64u
 #define ARENA (SETTINGS + SETTINGS_SLOTS * SETTINGS_SIZE)
+/* A level's own places (build_home), between the arena and the hero's other body (HERO_COPY): the most
+ * a level has is 0x29500 bytes (measured). */
+#define HOME (ARENA + 0x00014000u)
+#define HOME_END (ARENA + 0x00060000u)
 
 /* A moby (0x100 bytes). */
 enum {
@@ -304,7 +316,13 @@ enum {
     FILE_LINKS = 0x58,
     FILE_SETTINGS_TABLE = 0x5C,
     FILE_SETTINGS = 0x60,
-    FILE_POINTERS = 0x64
+    FILE_POINTERS = 0x64,
+    /* And its places: the volumes of each kind, the paths, the zones. */
+    FILE_CUBOIDS = 0x68,
+    FILE_SPHERES = 0x6C,
+    FILE_CYLINDERS = 0x70,
+    FILE_PATHS = 0x78,
+    FILE_ZONES = 0x98
 };
 
 /* The core index's words: the count and offset of a class table's rows, and other blocks. */
@@ -601,6 +619,26 @@ typedef struct {
 
 static FightPlace s_settings_fights[SETTINGS_SLOTS];
 static FightPlace s_built;
+
+/* Where the engine has a level's places: these words, and a table of the paths. */
+typedef struct {
+    uint32_t words[8]; /* by k_place_words */
+    gaddr paths[PATHS];
+} Places;
+
+/* Whether the places of an imported moby are its own level's, and how far that level is moved. */
+static uint8_t s_settings_home[SETTINGS_SLOTS];
+static float s_settings_moved[SETTINGS_SLOTS][3];
+/* The level whose own places are at HOME: 1 + its number, 0 for none, and how far it is moved. */
+static struct {
+    int level;
+    float moved[3];
+    Places places;
+} s_home;
+/* Whether the program that runs has those now, and the levels whose program was left with their paths
+ * (all but the first RUN_WORDS stay in it). */
+static int s_at_home;
+static uint64_t s_left_at_home;
 /* An interface row of the loaded level with no lookup (plain_interface). */
 static uint8_t s_plain_interface;
 
@@ -1111,41 +1149,192 @@ static void set_sounds(int level) {
     }
 }
 
+/* ---- A level's own places ---- */
+
+/* The engine's words for a level's places: where each kind is and how many there are. The word of the
+ * zones is where their block starts, with how many there are first in it. */
+static const gaddr k_place_words[8] = {
+    L1_CUBOIDS,   L1_CUBOID_COUNT,   L1_SPHERES,    L1_SPHERE_COUNT,
+    L1_CYLINDERS, L1_CYLINDER_COUNT, L1_PATH_COUNT, L1_ZONES,
+};
+
+/* Copies `size` bytes at `from` of level `l`'s gameplay file to `*at`, and moves that past them.
+ * Returns where they are, 0 when the file or HOME ends first. */
+static gaddr home_part(const LevelClasses* l, gaddr* at, size_t from, size_t size) {
+    const gaddr start = *at;
+
+    if (from > l->gameplay_size || size > l->gameplay_size - from || size > HOME_END - start) {
+        return 0;
+    }
+
+    memcpy(G(start), l->gameplay + from, size);
+    *at = start + (((gaddr)size + 15u) & ~15u);
+    return start;
+}
+
+/* Moves the three numbers at `at`. */
+static void move_place(gaddr at, const float moved[3]) {
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        GREF(float, at + axis * 4u) += moved[axis];
+    }
+}
+
+/* Builds level `level`'s own volumes, paths and zones at HOME, each `moved` from where the disc has it,
+ * unless they are there. Returns 0 when the disc cannot give them, or they do not fit. */
+static int build_home(int level, const float moved[3]) {
+    static const uint32_t k_volumes[3] = {FILE_CUBOIDS, FILE_SPHERES, FILE_CYLINDERS};
+    const LevelClasses* l = level_classes(level);
+
+    if (s_home.level == level + 1 && memcmp(s_home.moved, moved, sizeof s_home.moved) == 0) {
+        return 1;
+    }
+
+    if (l == NULL) {
+        return 0;
+    }
+
+    const uint8_t* g = l->gameplay;
+    const size_t size = l->gameplay_size;
+    /* A class with no volume reads the one before the first: an empty one. */
+    gaddr at = HOME + VOLUMES_LEAD * (gaddr)sizeof(Volume);
+    Places* places = &s_home.places;
+
+    s_home.level = 0;
+    memset(G(HOME), 0, VOLUMES_LEAD * sizeof(Volume));
+
+    /* The volumes: {how many, -, -, -}, then each as the engine has it. */
+    for (uint32_t kind = 0; kind < 3; ++kind) {
+        const size_t part = word_of(g, size, k_volumes[kind]);
+        const uint32_t count = part != 0 ? word_of(g, size, part) : 0;
+        const gaddr first =
+            count <= VOLUMES ? home_part(l, &at, part + 16u, count * sizeof(Volume)) : 0;
+
+        if (first == 0) {
+            return 0;
+        }
+
+        for (uint32_t k = 0; k < count; ++k) {
+            move_place(first + k * (gaddr)sizeof(Volume) + offsetof(Volume, matrix[3]), moved);
+        }
+
+        places->words[kind * 2u] = first;
+        places->words[kind * 2u + 1u] = count;
+    }
+
+    /* The paths: {how many, where their points start, the size of those, -}, and where each is there:
+     * {how many points, -, -, -}, then the points. */
+    const size_t part = word_of(g, size, FILE_PATHS);
+    const uint32_t count = part != 0 ? word_of(g, size, part) : 0;
+    const uint32_t points = part != 0 ? word_of(g, size, part + 8u) : 0;
+    const gaddr paths = home_part(l, &at, part + word_of(g, size, part + 4u), points);
+
+    if (paths == 0 || count > PATHS) {
+        return 0;
+    }
+
+    /* A number past the last is a ring of the arena's. */
+    for (uint32_t k = 0; k < PATHS; ++k) {
+        places->paths[k] = ARENA_AT(rings) + k % RINGS * (uint32_t)sizeof(Ring);
+    }
+
+    for (uint32_t k = 0; k < count; ++k) {
+        const uint32_t start = word_of(g, size, part + 16u + k * 4u);
+        const uint32_t held = start < points ? GREF(uint32_t, paths + start) : 0;
+
+        if (start >= points || held > (points - start) / 16u) {
+            return 0;
+        }
+
+        for (uint32_t p = 1; p <= held; ++p) {
+            move_place(paths + start + p * 16u, moved);
+        }
+
+        places->paths[k] = paths + start;
+    }
+
+    places->words[6] = count;
+
+    /* The zones: the block's size, then {how many, where each of the four lists starts}, and from 0x20
+     * the zones, whose lists are numbered from there. */
+    const size_t block = word_of(g, size, FILE_ZONES);
+    const uint32_t held = block != 0 ? word_of(g, size, block) : 0;
+    const gaddr zones = home_part(l, &at, block + 4u, held);
+    const uint32_t zone_count = zones != 0 && held >= 0x20u ? GREF(uint32_t, zones) : 0;
+
+    if (zones == 0 || zone_count > held / sizeof(Zone)) {
+        return 0;
+    }
+
+    for (uint32_t k = 0; k < zone_count; ++k) {
+        const gaddr zone = zones + 0x20u + k * (gaddr)sizeof(Zone);
+
+        move_place(zone, moved);
+
+        for (uint32_t list = 0; list < 4; ++list) {
+            GREF(uint32_t, zone + offsetof(Zone, path_list) + list * 4u) +=
+                zones + GREF(uint32_t, zones + 4u + list * 4u);
+        }
+    }
+
+    places->words[7] = zones;
+    memcpy(s_home.moved, moved, sizeof s_home.moved);
+    s_home.level = level + 1;
+    return 1;
+}
+
+/* In the foreign program entered: `places` as its places. `all` writes the whole table of the paths,
+ * which stays in the program from call to call but for its first words. */
+static void set_words(const Places* places, int all) {
+    const gaddr paths = OPENRAC_LDATA(1, L1_PATHS);
+
+    for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
+        openrac_guest_foreign_set(OPENRAC_LDATA(1, k_place_words[i]), places->words[i]);
+    }
+
+    /* The first words are carried in at each call. */
+    for (uint32_t i = 0; i < RUN_WORDS; ++i) {
+        openrac_guest_foreign_set(paths + i * 4u, places->paths[i]);
+    }
+
+    for (uint32_t i = RUN_WORDS; all && i < PATHS; ++i) {
+        GREF(uint32_t, paths + i * 4u) = places->paths[i];
+    }
+}
+
+/* In the program of level `level`, just entered or with its own level's places in: the arena as its
+ * places. `first`: it was never entered before. */
+static void set_arena(int level, int first) {
+    Places places = {
+        {ARENA_AT(volumes), VOLUMES, ARENA_AT(volumes), VOLUMES, ARENA_AT(volumes), VOLUMES, PATHS,
+         ARENA_AT(zone_count)},
+        {0},
+    };
+
+    for (uint32_t i = 0; i < PATHS; ++i) {
+        places.paths[i] = ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring);
+    }
+
+    set_words(&places, first || ((s_left_at_home >> level) & 1u) != 0);
+    s_left_at_home &= ~((uint64_t)1 << level);
+    s_at_home = 0;
+}
+
 /* In the foreign program just entered: the arena in place of the loaded level's places, and none of
  * its groups (a foreign class's group numbers are its own level's). `first`: the program was never
  * entered before, and all of the tables are written; after that only what each call carries in. */
-static void set_places(int first) {
-    static const struct {
-        gaddr global;
-        uint32_t value;
-    } k_places[] = {
-        {L1_CUBOIDS, ARENA_AT(volumes)},   {L1_CUBOID_COUNT, VOLUMES},
-        {L1_SPHERES, ARENA_AT(volumes)},   {L1_SPHERE_COUNT, VOLUMES},
-        {L1_CYLINDERS, ARENA_AT(volumes)}, {L1_CYLINDER_COUNT, VOLUMES},
-        {L1_PATH_COUNT, PATHS},            {L1_ZONES, ARENA_AT(zone_count)},
-    };
-    const gaddr groups = OPENRAC_LDATA(1, L1_GROUPS), paths = OPENRAC_LDATA(1, L1_PATHS);
+static void set_places(int level, int first) {
+    const gaddr groups = OPENRAC_LDATA(1, L1_GROUPS);
 
-    /* The tables' addresses and counts. */
-    for (size_t i = 0; i < sizeof k_places / sizeof k_places[0]; ++i) {
-        openrac_guest_foreign_set(OPENRAC_LDATA(1, k_places[i].global), k_places[i].value);
-    }
+    set_arena(level, first);
 
-    /* The whole tables stay in the foreign program from call to call, but for their first words. */
+    /* The whole table stays in the foreign program from call to call, but for its first words. */
     for (uint32_t i = RUN_WORDS; first && i < GROUPS; ++i) {
         GREF(uint32_t, groups + i * 4u) = 0;
-    }
-
-    for (uint32_t i = RUN_WORDS; first && i < PATHS; ++i) {
-        GREF(uint32_t, paths + i * 4u) = ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring);
     }
 
     /* The first words are carried in at each call. */
     for (uint32_t i = 0; i < RUN_WORDS; ++i) {
         openrac_guest_foreign_set(groups + i * 4u, 0);
-        openrac_guest_foreign_set(
-            paths + i * 4u, ARENA_AT(rings) + i % RINGS * (uint32_t)sizeof(Ring)
-        );
     }
 }
 
@@ -1517,6 +1706,8 @@ static void leave_interfaces(void) {
     }
 }
 
+static uint8_t* moby_level(gaddr moby);
+
 /* A call into a foreign program: a function of it, its argument, and whether that is a moby whose
  * update it is. */
 typedef struct Call {
@@ -1702,18 +1893,90 @@ static void run_update(gaddr function, gaddr moby) {
     }
 }
 
-/* The update of one of the loaded level's own classes to whom the hero is nobody. */
+/* The place of the settings of `moby`, or of the one that fired it. */
+static uint32_t fighter_place(gaddr moby) {
+    uint32_t place = settings_place(moby);
+
+    /* A shot has no settings. */
+    for (int k = 0; k < FIRED_BY && place == SETTINGS_SLOTS; ++k) {
+        moby = fired_by(moby);
+
+        /* Nobody did, or somebody gone. */
+        if (table_place(moby) == MOBYS_NOTED) {
+            break;
+        }
+
+        place = settings_place(moby);
+    }
+
+    return place;
+}
+
+/* Builds the places of the moby whose settings are in `place`, its own level's: 0 when it is to have
+ * the arena. */
+static int enter_home(uint32_t place) {
+    if (place >= SETTINGS_SLOTS || !s_settings_home[place]) {
+        return 0;
+    }
+
+    const uint8_t* level = moby_level(s_settings_moby[place]);
+
+    return level != NULL && *level != 0 && build_home(*level - 1, s_settings_moved[place]);
+}
+
+/* The update of one of the loaded level's own classes to whom the hero is nobody, or whose places are
+ * another level's: those are in place of the loaded level's while it runs. */
 static void native_update(gaddr moby) {
     const uint32_t place = settings_place(moby);
+    const gaddr paths = OPENRAC_LDATA(1, L1_PATHS);
+    Places was;
 
-    if (place < SETTINGS_SLOTS && s_settings_update[place] != 0) {
+    if (place == SETTINGS_SLOTS || s_settings_update[place] == 0) {
+        return;
+    }
+
+    if (s_running >= 0 || !enter_home(place)) {
         run_update(s_settings_update[place], moby);
+        return;
+    }
+
+    for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
+        const gaddr at = OPENRAC_LDATA(1, k_place_words[i]);
+
+        was.words[i] = GREF(uint32_t, at);
+        GREF(uint32_t, at) = s_home.places.words[i];
+    }
+
+    memcpy(was.paths, G(paths), sizeof was.paths);
+    memcpy(G(paths), s_home.places.paths, sizeof was.paths);
+    run_update(s_settings_update[place], moby);
+    memcpy(G(paths), was.paths, sizeof was.paths);
+
+    for (size_t i = 0; i < sizeof k_place_words / sizeof k_place_words[0]; ++i) {
+        GREF(uint32_t, OPENRAC_LDATA(1, k_place_words[i])) = was.words[i];
     }
 }
 
-/* Builds the place `moby` fights in, when it has one of its own and another's stands. */
+/* In the program of `moby`'s level: the place `moby` fights in is built, when it has one of its own and
+ * another's stands, and is in the engine's tables. */
 static void enter_fight(gaddr moby) {
-    const uint32_t place = settings_place(moby);
+    const uint32_t place = fighter_place(moby);
+    const int built = s_home.level;
+
+    if (enter_home(place)) {
+        /* They stay in for the next of that level's. */
+        if (!s_at_home || built != s_home.level) {
+            set_words(&s_home.places, 1);
+            s_left_at_home |= (uint64_t)1 << s_running;
+            s_at_home = 1;
+        }
+
+        return;
+    }
+
+    if (s_at_home) {
+        set_arena(s_running, 0);
+    }
 
     if (place < SETTINGS_SLOTS
         && memcmp(&s_settings_fights[place], &s_built, sizeof s_built) != 0) {
@@ -1794,7 +2057,7 @@ static int run_foreign(int level, const Call* calls, int count) {
         }
     }
 
-    set_places(first);
+    set_places(level, first);
     set_middle(level);
     set_sounds(level);
     enter_interfaces(level);
@@ -1997,6 +2260,8 @@ static void forget_old_program(void) {
     memset(s_damage_done, 0, sizeof s_damage_done);
     s_blobs_end = BLOBS;
     s_entered_before = 0;
+    s_left_at_home = 0;
+    s_home.level = 0;
     s_running = -1;
     memset(s_settings_moby, 0, sizeof s_settings_moby);
     memset(s_moby_level, 0, sizeof s_moby_level);
@@ -2576,14 +2841,15 @@ gaddr func_L01_004618E0(int type) {
 }
 
 /* enemy_find_target, the levels' copy. The range an enemy looks in, and the zone it looks in
- * instead, are its own level's (the room it guards): an imported one looks through the arena. */
+ * instead, are its own level's (the room it guards): an imported one looks through the arena, unless it
+ * has that level's places. */
 int func_L01_00456C98(
     gaddr seeker, int zone, gaddr from, int any_state, int no_hero, int skip_class, int team,
     int zone_line, float radius, float height, float scale, unsigned char line,
     unsigned char no_bonus
 ) {
     /* A range of 0 looks for nobody. */
-    if (s_running >= 0 && (zone != -1 || radius > 0.0f)) {
+    if (s_running >= 0 && !s_at_home && (zone != -1 || radius > 0.0f)) {
         zone = -1;
         radius = radius > s_sight ? radius : s_sight;
         height = height > s_sight ? height : s_sight;
@@ -2928,6 +3194,7 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_runs[place] = 0;
     s_settings_no_hero[place] = 0;
     s_settings_update[place] = 0;
+    s_settings_home[place] = 0;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
      * none: they are empty, for the caller to fill. */
@@ -3172,6 +3439,43 @@ int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     const gaddr first = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS));
 
     return (int32_t)((moby - first) / MOBY_SIZE);
+}
+
+/* openrac_game_play's moby_home. */
+int32_t rac3_moby_home(int32_t slot, const float moved[3]) {
+    const gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
+
+    if (slot < 0 || slot >= MOBYS_NOTED || s_running >= 0 || s_loads != rac3_program_loads()
+        || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
+        return -1;
+    }
+
+    const uint32_t place = settings_place(moby);
+
+    /* Not one of these. */
+    if (place == SETTINGS_SLOTS) {
+        return -1;
+    }
+
+    memcpy(s_settings_moved[place], moved, sizeof s_settings_moved[place]);
+    s_settings_home[place] = 1;
+
+    /* Its level's places cannot be read, or there are too many: it stays in the arena. */
+    if (!enter_home(place)) {
+        s_settings_home[place] = 0;
+        return -1;
+    }
+
+    const Foreign* f = moby_class(moby);
+
+    /* The game runs its own classes itself: with the other level's places, for this one. */
+    if (f != NULL && f->native && s_settings_update[place] == 0
+        && GREF(uint32_t, moby + MOBY_UPDATE) != 0) {
+        s_settings_update[place] = GREF(uint32_t, moby + MOBY_UPDATE);
+        GREF(uint32_t, moby + MOBY_UPDATE) = NATIVE_UPDATE;
+    }
+
+    return 0;
 }
 
 /* ---- The hero in another body ---- */

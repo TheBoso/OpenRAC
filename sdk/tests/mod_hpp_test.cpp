@@ -3303,6 +3303,29 @@ int main() {
         }
     }
 
+    // Interface 1.43: a moby's own level's places, and not asked for where the port lacks the call.
+    {
+        static float asked = 0.0f;
+        const float moved[3] = {1.0f, 2.0f, 3.0f};
+        api.moby_home = [](openrac_mod*, int slot, const float* by) {
+            asked = by[2];
+            return static_cast<int>(slot == 7 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.has_moby_home() && mod.moby_home(7, moved) && asked == 3.0f);
+        CHECK(!mod.moby_home(8, moved));
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_home));
+            }
+            asked = 0.0f;
+            CHECK(!mod.has_moby_home() && !mod.moby_home(7, moved) && asked == 0.0f);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

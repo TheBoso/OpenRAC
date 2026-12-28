@@ -1037,6 +1037,9 @@ into the port: nothing of it crosses the boundary.
   Studios, or as himself again. A level that starts, or starts over, gives him his own body.
 - `mod.has_moby_damage()` (1.43, Up Your Arsenal PAL) and `mod.moby_damage_set(slot, times)`: what
   one moby and its shots hit, the hero or another moby, loses `times` the game's own damage.
+- `mod.has_moby_home()` (1.43, Up Your Arsenal PAL) and `mod.moby_home(slot, moved)`: a moby just made
+  by `moby_spawn_from` has its own level's volumes, zones and paths, `moved` from where that level has
+  them, instead of the box it was given. For a fight of another level's on that level's own ground.
 - `mod.has_camera_ear()` (1.43, Up Your Arsenal) and `mod.camera_ear(position)`: the level is heard
   from there while the mod holds the camera, and not from the camera's eye; null for the eye again.
 - `mod.levels_folder()` (1.43): the folder of the extracted levels the game draws from. A mod reads

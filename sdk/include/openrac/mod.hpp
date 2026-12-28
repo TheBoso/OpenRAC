@@ -1487,6 +1487,18 @@ public:
                && m_api->moby_damage_set(m_handle, slot, times) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port has moby_home() (Up Your Arsenal PAL answers it).
+    bool has_moby_home() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, moby_home) + sizeof(void*);
+    }
+
+    // Since 1.43: the moby in `slot`, just made by moby_spawn_from(), has its own level's volumes,
+    // zones and paths, each `moved` from where that level has it. False when the game cannot.
+    bool moby_home(int slot, const float (&moved)[3]) const {
+        return has_moby_home() && m_api->moby_home(m_handle, slot, moved) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

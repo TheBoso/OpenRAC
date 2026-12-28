@@ -119,13 +119,16 @@ the canyon with an editor around it, made for a mouse and a keyboard:
   them, or Ctrl+click for one more or one less. **All** on a part's own line selects that part. Delete removes
   what is selected, and Ctrl+Z brings it back.
 - **At the foot**, what can be put there: the pieces, and enemies, allies and objects of any planet with
-  a search. Drag one in, or click it and then where it goes; a floor held down lays a row.
+  a search. Drag one in, or click it and then where it goes; a floor held down lays a row. Click the open tab to
+  fold it away, and any tab to have it back.
 - **On the right**, everything about what is selected: health, damage, look, size, tilt, where it is, how far it
   goes to and fro. Click a value and type, or drag it, or turn the wheel on it. With several selected, a
   change is for all of them. With nothing selected, it is the course: place, hero, lives, time limit, weapon,
   music.
-- **At the top**, undo, duplicate, delete, the grid, the height things are put at, the course's place,
+- **At the top**, undo, duplicate, delete, **To camera**, the grid, the height things are put at, the course's place,
   **Play here** and **Play from the start**.
+
+While you build, the picture is as wide as the window, whatever shape you play in.
 
 What is there already is moved by dragging it, or by its arrows (one way only) and its ring (turn).
 
@@ -138,6 +141,7 @@ What is there already is moved by dragging it, or by its arrows (one way only) a
 | Right button held | look round; with W A S D fly, Q and E down and up, Shift faster |
 | Wheel, middle button held | zoom; slide |
 | F | look at what is selected, or at the whole course |
+| Ctrl+Shift+F | move what is selected to where the camera is |
 | 1 to 9 | place a piece |
 | Right click, Escape | stop placing; with nothing left to stop, Escape is the pause menu |
 | Ctrl+D, C, X, V | duplicate, copy, cut, paste at the pointer |
@@ -145,7 +149,7 @@ What is there already is moved by dragging it, or by its arrows (one way only) a
 | Ctrl+A, Delete | select everything; remove it |
 | G, Ctrl+F, Ctrl+S | grid size, search, save |
 | F6, Shift+F6 | play from what is selected, from the start; F6 comes back |
-| Tab, H | hide the panels; all of these keys |
+| Tab, B, H | hide the panels; only the one at the foot; all of these keys |
 
 A pad works as well, and takes over as soon as it is used:
 
@@ -178,7 +182,9 @@ What a thing can have is the same with either:
 - It can come more than **once**, each time a little after the one before is gone, or without end.
 - An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
 
-A course has checkpoints, and lives if you want them. It is saved as you leave.
+A course has checkpoints, and lives if you want them. It is saved as you leave. **After a death** says what
+comes then: **Go on** from the last checkpoint, or **Start over** with everything as it was at first. One with
+objectives starts over, as the Rangers' missions do, until you say otherwise.
 
 ### Objectives
 
@@ -192,12 +198,12 @@ objective. They are done one after another, and an objective's page can move it 
 | Hold out | stay alive for so long |
 
 What it **says** is what the player reads at the foot of the picture, with how many are left, how long or how
-far. A mark over the picture shows the way: to the place, or to the nearest enemy.
+far.
 
 An enemy or an ally can **come with** an objective. It is not there before, and then teleports in once the
 player is as near as it notices (up to 100). One without end stops coming when its objective is over. Allies who
-came with one do not stay behind: when you are far ahead, they teleport after you. After a fall you go on from
-where you finished the last objective.
+came with one do not stay behind: when you are far ahead, they teleport after you. With **Go on** after a death,
+that is from where you finished the last objective.
 
 ### Ranger missions
 
@@ -205,6 +211,11 @@ where you finished the last objective.
 read from your own disc: who came, where, how many and when, what had to be done, and the Rangers with you.
 Dropships come as they do there, with the same crews to the same places, the Rangers' own ship stands behind the
 start, and the barricades they fight behind, the crates and the objects near the way are there.
+They go about as they do there too: they walk and fly the same paths, fight from the same cover, rise out of the
+ground and are let down by the same saucers. **Goes about** on the page of one says **As in the mission**, or
+**Freely**: straight at whom it fights, from as near and as far as you say. On another planet, or in another's
+place, it is freely. A mission you saved before version 0.9.4 has none of this: choose it from the list again.
+
 Choose one to play it, or build on it as on any other course. What the game has only there is left out:
 
 - Turrets, cranks and vehicles only stand there. Such a part is to hold out, or to defeat who is there.
@@ -332,6 +343,7 @@ And in a course:
 |---|---|---|
 | `planet` | the level the course is on, 1 to 36 | the canyon |
 | `lives` | 0 to 99, 0 for no end of them | 0 |
+| `starts_over` | whether all of it starts over after a death, and not only from the last checkpoint | true with objectives |
 | `piece` | `"floor"`, `"round floor"`, `"falling floor"`, `"fire floor"`, `"block"`, `"wall"`, `"gate"`, `"wooden crate"`, `"ammo crate"`, `"nanotech crate"`, `"metal crate"`, `"explosive crate"`, `"barricade"`, `"object"` | needed |
 | `at`, `turn` | three numbers; 0 to 359 | needed; 0 |
 | `move`, `takes`, `waits` | how far to and fro; seconds one way, and at either end | stands still; 3; 1 |
@@ -346,6 +358,8 @@ And in a course:
 | `stops` | of a dropship: up to 5 more places, each with `at` and `turn`, where it lets some down | none |
 | `delay` | of an enemy or ally: 0 to 60 seconds until it comes | 0 |
 | `times` | of an enemy or ally: how often it comes, 0 to 99, 0 without end | 1 |
+| `marks`, `drops` | of an enemy from a mission: the numbers that say how it goes about on that planet, up to 40, and of a saucer whom it lets down, up to 10 | none |
+| `freely` | of one with `marks`: it does as others do all the same | false |
 | `objectives` | a list, each with `goal` (`"reach"`, `"defeat"`, `"hold"`) and `at` | none |
 | `order` | of an objective: what the player reads, up to 60 letters | what the goal is called |
 | `within`, `seconds` | how near to reach it, 2 to 40 units; how long to hold out, up to 600 | 5; 30 |

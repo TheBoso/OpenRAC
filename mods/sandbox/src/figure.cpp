@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstring>
 #include <functional>
+#include <iterator>
 #include <vector>
 
 #include "catalogue.hpp"
@@ -19,7 +20,7 @@ using annihilation::Mesh;
 using annihilation::Vec;
 namespace json = annihilation::json;
 
-constexpr std::int64_t kFloats = 5126, kBytes = 5121;
+constexpr std::int64_t kFloats = 5126, kBytes = 5121, kShorts = 5122;
 
 // By columns, as the files have them.
 using Matrix = std::array<float, 16>;
@@ -54,8 +55,16 @@ void take(const json::Value& from, const char* key, float* to, std::size_t count
         for (std::size_t i = 0; i < count; ++i) to[i] = static_cast<float>(annihilation::in(*list, i).as_double());
 }
 
+// Ratchet's model comes without his animations: his arms, which it has straight out, down and a little bent.
+struct Turned {
+    std::size_t joint;
+    float turn[4];
+};
+constexpr int kRatchet = 0;
+constexpr Turned kAtRest[] = {{53, {0.53f, 0, 0, 0.848f}}, {54, {0, 0, 0.26f, 0.966f}}, {73, {-0.53f, 0, 0, 0.848f}}, {74, {0, 0, -0.26f, 0.966f}}};
+
 // Where each joint of the skin has what hangs on it, at the first key of an animation; `root`: where its first one is.
-std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, Vec& root) {
+std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec& root) {
     std::vector<Joint> joints;
     std::vector<int> parents;
     const json::Value& nodes = annihilation::in(glb.head, "nodes");
@@ -66,6 +75,8 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, Vec& root) {
         take(node, "scale", joint.size, 3);
         joints.push_back(joint);
     }
+    for (const Turned& each : kAtRest)
+        if (at_rest && each.joint < joints.size()) std::copy(std::begin(each.turn), std::end(each.turn), joints[each.joint].turn);
     parents.assign(joints.size(), -1);
     for (std::size_t i = 0; i < joints.size(); ++i)
         if (const json::Value* children = nodes[i].find("children"))
@@ -83,8 +94,19 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, Vec& root) {
             float* const to = path == "translation" ? joints[node].move : path == "rotation" ? joints[node].turn : path == "scale" ? joints[node].size : nullptr;
             if (!to) continue;
             const std::size_t numbers = path == "rotation" ? 4 : 3;
+            const json::Value& output = annihilation::in(annihilation::in(samplers, annihilation::count_of(annihilation::in(channel, "sampler"))), "output");
             std::size_t count = 0;
-            const std::uint8_t* from = annihilation::list_of(glb, annihilation::in(annihilation::in(samplers, annihilation::count_of(annihilation::in(channel, "sampler"))), "output"), numbers, kFloats, count);
+            // Turns are in shorts, 32767 for one.
+            if (annihilation::in(annihilation::in(annihilation::in(glb.head, "accessors"), annihilation::count_of(output)), "componentType").as_int64() == kShorts) {
+                const std::uint8_t* from = annihilation::list_of(glb, output, (numbers + 1) / 2, kShorts, count);
+                for (std::size_t i = 0; i < numbers && count > 0; ++i) {
+                    std::int16_t part;
+                    std::memcpy(&part, from + i * 2, 2);
+                    to[i] = static_cast<float>(part) / 32767.0f;
+                }
+                continue;
+            }
+            const std::uint8_t* from = annihilation::list_of(glb, output, numbers, kFloats, count);
             if (count > 0) std::memcpy(to, from, numbers * 4);
         }
     }
@@ -115,8 +137,8 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, Vec& root) {
     return made;
 }
 
-void bend(const Glb& glb, Mesh& mesh, std::size_t which, Vec& root) {
-    const std::vector<Matrix> joints = pose_of(glb, which, root);
+void bend(const Glb& glb, Mesh& mesh, std::size_t which, bool at_rest, Vec& root) {
+    const std::vector<Matrix> joints = pose_of(glb, which, at_rest, root);
     std::size_t next = 0;
     for (const json::Value& part : annihilation::in(annihilation::in(annihilation::in(glb.head, "meshes"), std::size_t{0}), "primitives").elements()) {
         const json::Value& has = annihilation::in(part, "attributes");
@@ -154,17 +176,17 @@ float reach(const Mesh& mesh) {
 constexpr std::size_t kPosesTried = 4;
 constexpr float kFolded = 0.45f;  // against how it was made: put away, as a weapon is while nobody holds it
 
-std::optional<Mesh> stand(const std::filesystem::path& file, Vec& root) {
+std::optional<Mesh> stand(const std::filesystem::path& file, bool at_rest, Vec& root) {
     const auto glb = annihilation::open_glb(file, true);
     if (!glb) return std::nullopt;
     const auto plain = annihilation::mesh_of(*glb, 0, file.parent_path());
     if (!plain || !glb->head.contains("skins")) return plain;
     const json::Value* all = glb->head.find("animations");
     const float whole = reach(*plain);
-    for (std::size_t i = 0; i < std::min(kPosesTried, all ? all->size() : 0); ++i) {
+    for (std::size_t i = 0; i < std::min(kPosesTried, at_rest ? 1 : all ? all->size() : 0); ++i) {
         Mesh mesh = *plain;
         try {
-            bend(*glb, mesh, i, root);
+            bend(*glb, mesh, i, at_rest, root);
         } catch (const annihilation::Broken&) {
             break;
         } catch (const json::Error&) {
@@ -200,11 +222,11 @@ std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, i
     std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
     try {
         Vec root;
-        auto mesh = stand(levels / name, root);
+        auto mesh = stand(levels / name, oclass == kRatchet, root);
         if (const int upper = mesh ? annihilation::upper_of(oclass) : 0) {
             std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, upper);
             Vec its;
-            if (const auto other = stand(levels / name, its)) join(*mesh, *other, root);
+            if (const auto other = stand(levels / name, false, its)) join(*mesh, *other, root);
         }
         return mesh;
     } catch (const annihilation::Broken&) {

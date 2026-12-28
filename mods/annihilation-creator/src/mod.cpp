@@ -42,6 +42,16 @@ const PadKey kPadKeys[] = {
     {OPENRAC_PAD_CROSS, Key::Choose, false},  {OPENRAC_PAD_SQUARE, Key::Add, false},
     {OPENRAC_PAD_CIRCLE, Key::Remove, false}, {OPENRAC_PAD_TRIANGLE, Key::Back, false},
 };
+// The keyboard's: in the game's menus they are buttons of the pad to it, in play they are not.
+struct PageKey {
+    int usage;
+    Key key;
+    bool repeats;
+};
+const PageKey kPageKeys[] = {
+    {0x52, Key::Up, true},      {0x51, Key::Down, true},    {0x50, Key::Left, true},
+    {0x4F, Key::Right, true},   {0x28, Key::Choose, false}, {0x29, Key::Back, false},
+};
 constexpr int kRepeatAfter = 20, kRepeatEach = 4;  // reports
 constexpr int kNoticeTicks = 5 * 60;
 constexpr std::uint32_t kWayThere = 0x7CE38BFF, kWayFoe = 0xF0503CFF, kWayHold = 0xFFB53AFF;  // the colours of the way
@@ -94,6 +104,7 @@ struct State {
     bool panels = false;         // the studio has something to show
     int pauses = 0;              // ticks that Start is held for the keyboard
     int backspace = 0;           // ticks it has been down
+    int page_key = 0;            // and one of those that move the editor
     bool mouse_free = false;     // for us
     bool mouse_looks = true;     // in play the game has it
     int plain_play = 0;          // ticks of that
@@ -272,7 +283,18 @@ void read_keyboard() {
         // A key that is no letter still closes the editor.
         if (state.open_key <= kKeySlash) return;
     }
-    if (state.open_key && input.pressed(state.open_key)) toggle();
+    if (state.open_key && input.pressed(state.open_key)) return toggle();
+    if (!state.editor->is_open() || state.editor->writing() || state.mod->play_status().phase != OPENRAC_PLAY_PLAYING) return;
+    for (const PageKey& each : kPageKeys) {
+        if (!input.held(each.usage) && !input.pressed(each.usage)) continue;
+        if (state.editor->typing() && !each.repeats) return;  // of a list that is searched: seen to above
+        state.page_key = input.pressed(each.usage) ? 0 : state.page_key + 1;
+        const bool again = each.repeats && state.page_key >= kRepeatAfter && (state.page_key - kRepeatAfter) % kRepeatEach == 0;
+        // Whatever button it is to the game, it is not that now.
+        state.typed = state.swallow = true;
+        if (input.pressed(each.usage) || again) state.editor->press(each.key);
+        return;
+    }
 }
 
 // ---- the course, by keyboard and mouse -------------------------------------------------------------------

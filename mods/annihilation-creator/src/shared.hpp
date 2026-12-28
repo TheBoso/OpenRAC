@@ -24,6 +24,7 @@ enum class Shared {
     FadeStart,      // (moby, place, turn, goes, then six numbers)
     ItemGive,       // (item)
     TextGet,        // (number): the game's own words, in the player's language
+    SoundPlay,      // (sound, moby or 0, ?)
     Count,
 };
 
@@ -38,9 +39,11 @@ Fn shared(const openrac::Mod& mod, Shared which) {
 // Where the loaded level has what the arena has at `address`.
 inline openrac::gaddr here(const openrac::Mod& mod, openrac::gaddr address) { return mod.relocate_level(7, address); }
 
-// The moby in `slot` of the level's list, and the end of that list.
+// The moby in `slot` of the level's list, the end of those the level placed, which come first, and the
+// end of the list, with those made since.
 inline constexpr openrac::gaddr kMobySize = 0x100;
 openrac::gaddr moby_in(const openrac::Mod& mod, int slot);
 openrac::gaddr mobys_end(const openrac::Mod& mod);
+openrac::gaddr every_mobys_end(const openrac::Mod& mod);
 
 }  // namespace annihilation

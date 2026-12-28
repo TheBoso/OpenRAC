@@ -39,6 +39,9 @@ public:
     void add(int slot, bool friendly, int health, const Ground& ground);
     // It is on the floor: to the fight.
     void start(int slot);
+    // An ally of the Rangers runs there, told so each tick; null when he is to fight again. False for one that
+    // cannot now, or never.
+    bool come(int slot, const openrac_pose* to);
     // Each tick.
     void tick();
     // The shot a Ranger's gun makes, to be read in with him, and its level.
@@ -62,6 +65,7 @@ private:
         openrac::gaddr torso = 0; // a Ranger's upper half
         int was = -1;             // his state the tick before
         float hit = 0, next_hit = 0;    // an ally's: the hardest of the last two ticks, and of the last
+        bool comes = false;       // an ally: he runs where he was told
         int running = 0;          // ticks he walks on
         int next_shot = 0;        // and until he fires on the way
         float twist = 0;          // how far his upper half is turned from his legs

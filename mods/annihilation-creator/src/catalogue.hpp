@@ -59,6 +59,9 @@ bool can_fall(int oclass);
 // Whether it can only be an enemy.
 bool sides_with_nobody(int oclass);
 
+// The class of the other half of one that the game makes in two, 0 for all others.
+int upper_of(int oclass);
+
 // The arena's own fighters, or nullptr for a class it does not field.
 const Native* find_native(int oclass, int level);
 

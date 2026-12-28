@@ -4,8 +4,10 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <openrac/mod.hpp>
+#include <utility>
 #include <vector>
 
 #include "course.hpp"
@@ -13,12 +15,19 @@
 
 namespace annihilation {
 
-// The class of the other half of one that the game makes in two, 0 for all others.
-int upper_of(int oclass);
-
 class Track {
 public:
-    Track(openrac::Mod& mod, Scenery& scenery) : mod_(mod), scenery_(scenery) {}
+    // Where in the game's memory it keeps what the pieces need: a class for each solid part of the scenery near by,
+    // and variables for so many pieces. Asked for each time.
+    struct Store {
+        std::function<openrac::gaddr()> scenery, pieces;
+        std::uint32_t scenery_size;
+        std::size_t rooms;
+    };
+    Track(openrac::Mod& mod, Scenery& scenery) : Track(mod, scenery, own_store(mod)) {}
+    Track(openrac::Mod& mod, Scenery& scenery, Store store) : mod_(mod), scenery_(scenery), store_(std::move(store)) {}
+    // What `rooms` of them take there.
+    static std::uint32_t rooms_size(std::size_t rooms);
 
     // Where a spot is in the level, and the way it faces there, in radians.
     static void place(const Spot& spot, float (&position)[3]);
@@ -39,6 +48,17 @@ public:
     void point_at(int index);
     // The ball one of those shown is in, as the game has it. False when it has none.
     bool ball(int index, float (&middle)[3], float& radius) const;
+    // Apart from any course, one after another: a number for the piece, -1 when there is no room for it. An object
+    // that does not run has no update.
+    int add(const Piece& piece);
+    bool has(int id) const { return own(id) != nullptr; }
+    // The moby it is, or the first of them.
+    int slot(int id) const;
+    // All the mobys it is.
+    std::vector<int> slots(int id) const;
+    // To another place, and to face another way; false once it is gone. A fire and a falling floor know where they were.
+    bool shift(int id, const Spot& spot);
+    void drop(int id);
     // The hero has been at this checkpoint: its mark goes.
     void reached(int checkpoint);
     // Before each of the game's frames in play.
@@ -85,9 +105,12 @@ private:
         int prop = -1;
         std::vector<Hull> hulls;
         openrac::gaddr base = 0;      // its moby's own class
+        int id = -1;                  // of one that was made by itself, and of what fills it
     };
 
+    static Store own_store(openrac::Mod& mod);
     openrac::gaddr moby(int slot) const;
+    const Made* own(int id) const;
     bool gone(const Made& made) const;
     const Made* made_of(int index) const;
     // Makes one, at the end of those made. `still`: while the course is built.
@@ -121,6 +144,8 @@ private:
 
     openrac::Mod& mod_;
     Scenery& scenery_;
+    Store store_;
+    int last_id_ = -1;
     std::vector<Block> blocks_;       // in the mod's memory, from its start on
     std::vector<Made> made_;
     int ticks_ = 0;

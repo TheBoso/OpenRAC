@@ -66,6 +66,7 @@ SHARED = [
     ("FadeStart", "func_L01_00409598", "teleport_fade_start"),
     ("ItemGive", "func_L01_00419188", "item_give"),
     ("TextGet", "func_00381FF0", "text_get"),
+    ("SoundPlay", "func_003A5348", "level_sound_play"),
 ]
 
 

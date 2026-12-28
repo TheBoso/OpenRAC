@@ -162,6 +162,11 @@ const std::vector<Weapon> kWeapons = {
     {21, "Miniturret Glove"},
 };
 
+// What the game makes in two halves, each with its own class.
+constexpr struct {
+    int legs, upper;
+} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}, {0x1625, 0x1610}, {0x1E02, 0x1610}, {0x1699, 0x169B}, {0x1DFF, 0x1E00}};
+
 std::size_t kind_of(char kind) {
     std::size_t at = 0;
     while (at + 1 < std::size(kKinds) && kKinds[at].kind != kind) ++at;
@@ -209,6 +214,12 @@ bool fights_beside(int oclass) {
 }
 
 bool can_fall(int oclass) { return fights_beside(oclass) && oclass != 0x1B29; }
+
+int upper_of(int oclass) {
+    for (const auto& each : kHalves)
+        if (each.legs == oclass) return each.upper;
+    return 0;
+}
 
 const Native* find_native(int oclass, int level) {
     if (level != kArenaLevel) return nullptr;

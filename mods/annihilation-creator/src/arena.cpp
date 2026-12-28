@@ -7,6 +7,7 @@
 
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
+#include "part.hpp"
 #include "shared.hpp"
 #include "wake.hpp"
 
@@ -44,23 +45,6 @@ enum { kMachineRest = 1, kMachineOpen = 2, kMachineIn = 3, kMachineOpening = 4, 
 constexpr gaddr kMachineCounts = 0x0C, kMachineInside = 0x30, kMachineLid = 0x48;
 constexpr float kLidClear = 0.8f;               // how far up the lid is when they set off
 constexpr std::size_t kMachineTypes = 7, kMachineRoom = 4;
-
-// Enemies that hold something their own code gives them on their own level only: the Two-Eyed
-// Tyhrranoid's cannon (tyhrranoid_two_eyed_init, which asks for Veldin). It keeps it in its variables, and
-// from then on carries it, fires it and takes it along by itself.
-struct Part {
-    int oclass;
-    int part, level;
-    int joint;
-    gaddr at[2];
-};
-constexpr Part kParts[] = {{0x16E4, 0x1AA2, 1, 1, {0x360, 0x240}}};
-
-const Part* part_of(int oclass) {
-    for (const Part& each : kParts)
-        if (each.oclass == oclass) return &each;
-    return nullptr;
-}
 
 // The state one of the arena's own fighters waits in, in its pool; and what the arena keeps with it: who
 // runs its group, and the function that sends it out.
@@ -515,30 +499,7 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally, const
 
 // Gives an enemy just made what it holds.
 void Arena::arm(Fighter& fighter, float scale) {
-    const Part* part = part_of(fighter.oclass);
-    const auto& memory = mod_.memory();
-    const gaddr at = moby(fighter.slot), vars = memory.read<gaddr>(at + kVars);
-    if (!part || vars == 0) return;
-    openrac_spawn_from from{};
-    from.oclass = part->part;
-    from.level = part->level;
-    for (gaddr i = 0; i < 3; ++i) from.position[i] = memory.read<float>(at + kPosition + i * 4);
-    from.yaw = memory.read<float>(at + kYaw);
-    from.scale = scale;
-    std::copy(fighter.ground.centre, fighter.ground.centre + 3, from.centre);
-    std::copy(fighter.ground.extent, fighter.ground.extent + 3, from.extent);
-    fighter.part = mod_.moby_spawn_from(from);
-    if (fighter.part < 0) {
-        mod_.warn("could not make the " + class_name(part->part) + " of a " + class_name(fighter.oclass));
-        return;
-    }
-    // moby_follow_parent.
-    const gaddr held = moby(fighter.part);
-    memory.write<std::uint8_t>(held + kUpdateFrom, 255);
-    memory.write<std::uint8_t>(held + kDrawn, 1);
-    memory.write<std::uint16_t>(held + kDrawFrom, 255);
-    memory.write<gaddr>(held + kParent, at);
-    for (const gaddr where : part->at) memory.write<gaddr>(vars + where, held);
+    fighter.part = give_part(mod_, fighter.slot, fighter.oclass, scale, fighter.ground.centre, fighter.ground.extent);
 }
 
 // Those on their way in do not run yet, and so do not carry it themselves.
@@ -554,12 +515,7 @@ void Arena::drop_part(const Fighter& fighter) const {
     // Its upper half does not see that the other is gone while it is held, or once somebody else has that slot.
     const bool taken = fighter.upper_update || state_of(moby(fighter.slot)) < 0x80;
     if (const gaddr upper = taken ? upper_half(fighter) : 0) mod_.moby_kill(static_cast<int>((upper - moby(0)) >> 8));
-    if (fighter.part < 0) return;
-    const auto& memory = mod_.memory();
-    const gaddr held = moby(fighter.part);
-    if (state_of(held) < 0x80 && memory.read<std::uint16_t>(held + kClass) == part_of(fighter.oclass)->part &&
-        memory.read<gaddr>(held + kParent) == moby(fighter.slot))
-        mod_.moby_kill(fighter.part);
+    take_part(mod_, fighter.slot, fighter.oclass, fighter.part);
 }
 
 // The hero's allies come in round the hero, on the floor.

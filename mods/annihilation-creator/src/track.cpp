@@ -54,11 +54,6 @@ float course_origin[3] = {kOrigin[0], kOrigin[1], kOrigin[2]};
 constexpr float kAhead = 1.5707964f, kDegree = 0.017453293f;
 
 // Between two parts of all there is to see of a moby, to and fro.
-// What the game makes in two halves, each with its own class.
-constexpr struct {
-    int legs, upper;
-} kHalves[] = {{0x1A92, 0x19C1}, {0x1AE6, 0x19C1}, {0x1B75, 0x1911}, {0x1625, 0x1610}, {0x1E02, 0x1610}, {0x1699, 0x169B}, {0x1DFF, 0x1E00}};
-
 std::uint8_t breath(int ticks, float least, float most) {
     const float part = 0.5f + 0.5f * std::sin(static_cast<float>(ticks) * 0.12f);
     return static_cast<std::uint8_t>(128.0f * (least + (most - least) * part));
@@ -67,12 +62,6 @@ std::uint8_t breath(int ticks, float least, float most) {
 int ticks_of(float seconds) { return static_cast<int>(std::lround(seconds * 60.0f)); }
 
 }  // namespace
-
-int upper_of(int oclass) {
-    for (const auto& each : kHalves)
-        if (each.legs == oclass) return each.upper;
-    return 0;
-}
 
 void Track::place(const Spot& spot, float (&position)[3]) {
     for (int i = 0; i < 3; ++i) position[i] = course_origin[i] + spot.at[i];
@@ -90,6 +79,12 @@ void Track::set_origin(const Vec* origin) {
 }
 
 float Track::yaw(const Spot& spot) { return std::remainder(kAhead + spot.turn * kDegree, 6.2831853f); }
+
+Track::Store Track::own_store(openrac::Mod& mod) {
+    return {[&mod] { return mod.guest_block("scenery", kSceneryMemory); }, [&mod] { return mod.guest_block("pieces", rooms_size(kRoomsMax)); }, kSceneryMemory, kRoomsMax};
+}
+
+std::uint32_t Track::rooms_size(std::size_t rooms) { return static_cast<std::uint32_t>(rooms) * kVarsSize; }
 
 gaddr Track::moby(int slot) const { return moby_in(mod_, slot); }
 
@@ -113,10 +108,11 @@ bool Track::build(const Course& course) {
 }
 
 std::size_t Track::free_room() const {
-    std::vector<bool> used(kRoomsMax);
+    std::vector<bool> used(store_.rooms);
     used[0] = true;
     for (const std::vector<Made>* each : {&made_, &hand_})
-        for (const Made& made : *each) used[made.room] = true;
+        for (const Made& made : *each)
+            if (made.room < used.size()) used[made.room] = true;
     return static_cast<std::size_t>(std::find(used.begin(), used.end(), false) - used.begin());
 }
 
@@ -159,6 +155,69 @@ bool Track::show(const std::vector<Piece>& pieces) {
     shown_ = pieces;
     if (pointed < static_cast<int>(pieces.size())) point_at(pointed);
     return all;
+}
+
+const Track::Made* Track::own(int id) const {
+    const auto at = std::find_if(made_.begin(), made_.end(), [id](const Made& each) { return each.id == id; });
+    return id < 0 || at == made_.end() || gone(*at) ? nullptr : &*at;
+}
+
+int Track::add(const Piece& piece) {
+    const std::size_t first = made_.size();
+    const bool all = make(piece);
+    ++last_id_;
+    for (std::size_t i = first; i < made_.size(); ++i) made_[i].id = last_id_;
+    if (!all) drop(last_id_);
+    return all ? last_id_ : -1;
+}
+
+int Track::slot(int id) const {
+    const Made* made = own(id);
+    return made ? made->slot : -1;
+}
+
+std::vector<int> Track::slots(int id) const {
+    std::vector<int> list;
+    const Made* made = own(id);
+    if (!made) return list;
+    for (const Made& each : made_)
+        if (each.id == id && !gone(each)) list.push_back(each.slot);
+    for (const Hull& hull : made->hulls)
+        if (hull.block && hull.slot != made->slot) list.push_back(hull.slot);
+    return list;
+}
+
+bool Track::shift(int id, const Spot& spot) {
+    if (!own(id)) return false;
+    const auto& memory = mod_.memory();
+    const Made* first = nullptr;
+    for (Made& made : made_) {
+        if (made.id != id || gone(made)) continue;
+        const PieceInfo& info = piece_info(made.piece.kind);
+        Spot to = spot;
+        // What fills it is a little lower.
+        if (first) to.at[2] -= kRoundLower;
+        else first = &made;
+        if (made.piece.spot.turn != to.turn) {
+            const float facing = std::remainder(yaw(to) + info.turn * kDegree, 6.2831853f);
+            memory.write<float>(moby(made.slot) + kRotation + 8, facing);
+            for (std::size_t i = 1; i < made.hulls.size(); ++i)
+                if (made.hulls[i].block) memory.write<float>(moby(made.hulls[i].slot) + kRotation + 8, facing);
+        }
+        made.piece.spot = to;
+        place(to, made.home);
+        made.home[2] += info.lift;
+        put_at(made, made.home);
+    }
+    return true;
+}
+
+void Track::drop(int id) {
+    for (std::size_t i = made_.size(); id >= 0 && i-- > 0;)
+        if (made_[i].id == id) {
+            kill(made_[i]);
+            made_.erase(made_.begin() + static_cast<std::ptrdiff_t>(i));
+        }
 }
 
 void Track::show_hand(const Piece* piece) {
@@ -320,7 +379,7 @@ bool Track::make(const Piece& piece, bool still) {
     const gaddr at = moby(slot);
     // A crate is as the game has it, and so is an object that runs.
     const bool object = piece.kind == PieceKind::Object, works = piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire;
-    Made made{slot, piece, object && !piece.moving() && (still || !piece.runs) ? 0 : free_room()};
+    Made made{slot, piece, object && !piece.moving() ? 0 : free_room()};
     std::copy(from.position, from.position + 3, made.home);
     if (still || (object && !piece.runs) || (!object && info.moves) || works) {
         if (!(made.vars = own_vars(at, made.room, !object && (info.moves || works)))) {
@@ -359,7 +418,7 @@ gaddr Track::take_block(const SceneryKey& key, std::size_t shell, gaddr base) {
     }
     const auto& memory = mod_.memory();
     const Shell& from = scenery_.shells(key)[shell];
-    const gaddr all = mod_.guest_block("scenery", kSceneryMemory);
+    const gaddr all = store_.scenery();
     const auto size = kClassSize + static_cast<std::uint32_t>(from.bytes.size());
     if (!all) return 0;
     // The first gap it goes in. One that nobody uses stays until its room is wanted.
@@ -368,7 +427,7 @@ gaddr Track::take_block(const SceneryKey& key, std::size_t shell, gaddr base) {
         gaddr at = all;
         auto next = blocks_.begin();
         while (next != blocks_.end() && next->at - at < size) at = next->at + next->size, ++next;
-        if (next == blocks_.end() && at + size > all + kSceneryMemory) continue;
+        if (next == blocks_.end() && at + size > all + store_.scenery_size) continue;
         std::memcpy(memory.pointer(at), memory.pointer(base), kClassSize);
         std::memcpy(memory.pointer(at + kClassSize), from.bytes.data(), from.bytes.size());
         memory.write<gaddr>(at + kClassShape, at + kClassSize);
@@ -481,7 +540,7 @@ void Track::tend(const std::vector<Vec>& about) {
         const Made& made = made_[near[i].made];
         if (near[i].away > (made.hulls[near[i].shell].block ? kSolidUntil : kSolidFrom)) continue;
         filled += kClassSize + static_cast<std::uint32_t>(scenery_.shells(scenery_of(made.piece))[near[i].shell].bytes.size());
-        stays[i] = filled <= kSceneryMemory && ++hulls <= kHullsMost;
+        stays[i] = filled <= store_.scenery_size && ++hulls <= kHullsMost;
     }
     for (std::size_t i = 0; i < near.size(); ++i)
         if (!stays[i]) soften(made_[near[i].made], near[i].shell);
@@ -536,8 +595,8 @@ gaddr Track::own_vars(gaddr at, std::size_t index, bool kept) const {
 // What it keeps of itself goes to a place of the mod's: OpenRAC has room for that of so few that enemies need it.
 gaddr Track::move_vars(gaddr at, std::size_t index, bool kept) const {
     const auto& memory = mod_.memory();
-    const gaddr blocks = mod_.guest_block("pieces", kRoomsMax * kVarsSize);
-    if (!blocks || index >= kRoomsMax) return 0;
+    const gaddr blocks = index < store_.rooms ? store_.pieces() : 0;
+    if (!blocks) return 0;
     const gaddr ours = blocks + static_cast<gaddr>(index) * kVarsSize, theirs = memory.read<gaddr>(at + kVars);
     std::memset(memory.pointer(ours), 0, kVarsSize);
     if (theirs && kept) {

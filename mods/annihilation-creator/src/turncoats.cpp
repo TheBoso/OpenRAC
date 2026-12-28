@@ -153,6 +153,29 @@ void Turncoats::start(int slot) {
         set_state(at, kTurretOn, 0xFF);
 }
 
+// The state's own run-up, with both halves in step, has no end but the one given here.
+bool Turncoats::come(int slot, const openrac_pose* to) {
+    const auto each = std::find_if(all_.begin(), all_.end(), [slot](const Turncoat& one) { return one.slot == slot; });
+    if (each == all_.end() || !each->ranger || !each->friendly || !each->started || gone(*each)) return false;
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
+    const int state = memory.read<std::uint8_t>(at + kState);
+    if (!to) {
+        if (each->comes && state == kRunning) {
+            memory.write<std::uint32_t>(vars + kWalkerFlags, memory.read<std::uint32_t>(vars + kWalkerFlags) & ~1u);
+            set_state(at, kChoosing, kFights);
+        }
+        each->comes = false;
+        return true;
+    }
+    if (state != kRunning && (!each->torso || (state != kChoosing && state != kKneeling && state != kRising && state != kShooting))) return true;
+    memory.write<float>(vars + kRunLimit, 1.0e9f);
+    memory.write<float>(vars + kRunHeading, std::atan2(to->position[1] - memory.read<float>(at + kPosition + 4), to->position[0] - memory.read<float>(at + kPosition)));
+    if (state != kRunning) set_state(at, kRunning, kNoPlan);
+    each->comes = true;
+    return true;
+}
+
 // What they were hit by, and what their shots hit: at home those are the hero's side's, which neither
 // the hero nor they take.
 void Turncoats::hits() {

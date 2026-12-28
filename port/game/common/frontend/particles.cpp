@@ -309,7 +309,7 @@ namespace {
 // expanded memory. The size is a power of two, so the mask wraps the address into memory.
 std::uint32_t particle_address(std::uint32_t address) {
     const bool port =
-        address >= GUEST_PORT_LOW && address - GUEST_PORT_LOW < GUEST_PORT_LOW_SIZE;
+        address >= GUEST_PORT_LOW && address - GUEST_PORT_LOW < GUEST_PORT_IMPORTS_SIZE;
 
     return port ? address : address & (openrac_guest_ram_size - 1);
 }

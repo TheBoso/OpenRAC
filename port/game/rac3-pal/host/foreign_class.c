@@ -203,7 +203,7 @@ int rac3_foreign_particle_texture(int n, uint32_t* pixels, uint32_t* palette, in
 uint32_t rac3_program_loads(void); /* program.c */
 
 /* The classes imported at once, the mobys whose level is noted, and the class numbers there are. */
-#define FOREIGN_MAX 128
+#define FOREIGN_MAX 256
 #define MOBYS_NOTED 4096
 #define CLASS_NUMBERS 0x2000u
 /* The class slots of a level's tables, and those of the classes with no data. */
@@ -223,12 +223,13 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define HERO_CALL (UPDATE_DONE + 32u)              /* the hero's frame in another body */
 #define NATIVE_UPDATE (UPDATE_DONE + 48u)          /* a loaded level's own class, with no hero */
 
-/* The port's memory, by use: the classes' data, then the live mobys' settings, then the arena. */
-#define BLOBS GUEST_PORT_LOW
-#define BLOBS_SIZE 0x00700000u
-#define SETTINGS (BLOBS + BLOBS_SIZE)
+/* The classes' data: some 200 KB each, so for as many as the level has slots for. Then the port's
+ * memory, by use: the live mobys' settings, then the arena. */
+#define BLOBS GUEST_PORT_CLASSES
+#define BLOBS_SIZE GUEST_PORT_CLASSES_SIZE
+#define SETTINGS GUEST_PORT_LOW
 #define SETTINGS_SIZE 0x2000u /* the biggest class's is 0x1F80 (measured) */
-#define SETTINGS_SLOTS 64u
+#define SETTINGS_SLOTS 256u
 #define ARENA (SETTINGS + SETTINGS_SLOTS * SETTINGS_SIZE)
 /* A level's own places (build_home), between the arena and the hero's other body (HERO_COPY): the most
  * a level has is 0x29500 bytes (measured). */

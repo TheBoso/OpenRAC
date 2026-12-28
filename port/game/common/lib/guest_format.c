@@ -31,7 +31,7 @@ static const char* guest_string(gaddr s) {
     /* The scratchpad and the port's regions are mapped as they are, with no RAM alias to undo. */
     if (in_region(s, GUEST_SCRATCHPAD, GUEST_SCRATCHPAD_SIZE)
         || in_region(s, GUEST_PORT, GUEST_PORT_SIZE)
-        || in_region(s, GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE)) {
+        || in_region(s, GUEST_PORT_LOW, GUEST_PORT_IMPORTS_SIZE)) {
         return (const char*)G(s);
     }
 

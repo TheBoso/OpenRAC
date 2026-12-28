@@ -376,11 +376,12 @@ void capture_picture(TickPicture& p) {
         const std::span<const std::uint8_t> memory(ram, runtime::Memory::get().ram_size());
 
         // Imported moby classes live past RAM (rac1/host/foreign_class.c): poses read them there.
-        scene::set_moby_class_region({ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW);
-        // And so do the effect textures of their levels (rac3-pal/host/foreign_class.c).
-        frontend::game_image_sources().set_region(
-            {ram + GUEST_PORT_LOW, GUEST_PORT_LOW_SIZE}, GUEST_PORT_LOW
+        scene::set_moby_class_region(
+            {ram + GUEST_PORT_LOW, GUEST_PORT_IMPORTS_SIZE}, GUEST_PORT_LOW
         );
+        // And so do the effect textures of their levels (rac3-pal/host/foreign_class.c).
+        frontend::game_image_sources()
+            .set_region({ram + GUEST_PORT_LOW, GUEST_PORT_IMPORTS_SIZE}, GUEST_PORT_LOW);
         // Undrawn ticks preserve the last picture.
         static UndrawnTicks undrawn;
         const bool in_level = openrac_game_loaded_overlay() != OPENRAC_OVERLAY_EXE;

@@ -69,6 +69,12 @@ __extension__ typedef unsigned __int128 openrac_u128;
  * 0x80000000 (imported moby classes, rac1/host/foreign_class.c). */
 #define GUEST_PORT_LOW 0x50000000u
 #define GUEST_PORT_LOW_SIZE 0x00800000u /* 8 MB */
+/* The classes themselves, where a game imports more than fit there with the rest: right after it, so
+ * that what reads both reads one region (rac3-pal/host/foreign_class.c). A level imports them again
+ * after it loads, so a snapshot leaves them out. */
+#define GUEST_PORT_CLASSES (GUEST_PORT_LOW + GUEST_PORT_LOW_SIZE)
+#define GUEST_PORT_CLASSES_SIZE 0x02000000u /* 32 MB */
+#define GUEST_PORT_IMPORTS_SIZE (GUEST_PORT_LOW_SIZE + GUEST_PORT_CLASSES_SIZE)
 /* The port's data a level builds again each time it loads, which a snapshot leaves out (the
  * imported moby classes' tables of their own levels, rac1/host/foreign_class.c). */
 #define GUEST_PORT_WORLDS 0x58000000u

@@ -380,23 +380,24 @@ bool Toybox::wild(int slot) const {
     const gaddr at = moby(slot), hero = memory.read<gaddr>(kHeroMoby), parent = memory.read<gaddr>(at + kParent);
     if (dead(slot) || at == hero || (parent && parent == hero)) return false;
     if ((memory.read<std::uint16_t>(at + kMode) & kUnseen) || memory.read<std::uint8_t>(at + kDrawn) == 0) return false;
+    // Gear is what somebody wears or holds, the hero's backpack too.
     const std::string kind = annihilation::class_kind(class_in(slot));
-    return !kind.empty() && kind != "Unseen" && kind != "Shot";
+    return !kind.empty() && kind != "Unseen" && kind != "Shot" && kind != "Gear";
 }
 
 Toybox::Pick Toybox::pick(const Ray& ray, float most) const {
     // Scenery is met where it is. The rest has a ball round it, which may be much bigger than what is seen of
     // it: of those the pointer is in, the one whose middle it is nearest to, as big as they are.
     Pick best, wall;
-    float nearest = most, blocked = most, least = 1.0f;
+    float front = most, blocked = most, least = 1.0f;
     std::vector<int> ours;
     const auto meets = [&](const Vec& middle, float radius, const Pick& which) {
         radius = std::max(radius, kLeastBall);
         const float along = dot(middle - ray.from, ray.along), aside = length(middle - ray.at(along));
         if (along <= 0 || aside > radius) return;
-        const float near = along - std::sqrt(radius * radius - aside * aside) * 0.5f;
-        if (near >= blocked || aside / radius >= least) return;
-        nearest = near;
+        const float half = std::sqrt(radius * radius - aside * aside);
+        if (along - half * 0.5f >= blocked || aside / radius >= least) return;
+        front = along - half;
         least = aside / radius;
         best = which;
     };
@@ -425,8 +426,9 @@ Toybox::Pick Toybox::pick(const Ray& ray, float most) const {
         float radius;
         if (ball_of(slot, middle, radius) && radius < kMostBall) meets(middle, radius, {-1, slot});
     }
-    // It has to be seen past the level's walls, but for one that the eye itself is in.
-    if (Vec hit; best && nearest > kEyeInWall + 1.0f && line(ray.at(kEyeInWall), ray.at(nearest - 0.5f), kLevelOnly, hit)) best = {};
+    // No wall may stand between the eye and its ball, but for one that the eye itself is in. In the ball there may
+    // be: the ground it stands on is met before its middle when one points at its feet.
+    if (Vec hit; best && front > kEyeInWall + 1.0f && line(ray.at(kEyeInWall), ray.at(front - 0.5f), kLevelOnly, hit)) best = {};
     return best ? best : wall;
 }
 

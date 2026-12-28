@@ -303,10 +303,12 @@ first check that it is not a new one in the same slot.
 
 Each moby has a bounding ball. The one whose middle the pointer is nearest to, relative to its size, wins; not the
 nearest one, or a big invisible ball in front takes every click. Then ask the collision whether a wall is between,
-starting a step in front of the eye: a scripted camera can stand inside a wall and nothing could be picked.
+starting a step in front of the eye: a scripted camera can stand inside a wall and nothing could be picked. End the
+question where the ball begins. Asked as far as its middle, the ground answers for everyone pointed at by the feet.
 
 Skip mobys that are hidden, not drawn, the hero, or whose parent is the hero. Leave out classes with nothing to
-see. The level's own can be picked up too, which people like most.
+see, and those that are worn or held: the backpack is a moby of its own whose parent is not the hero, and it could be
+pulled off. The level's own can be picked up too, which people like most.
 
 While it is carried its update is stopped and **its own collision is taken out of the ground query**, or it climbs
 up the pointer's ray towards the camera. Moving means every part of it by the same amount, then its bounds.
@@ -386,7 +388,7 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | Something stays after "Remove all" | Made by a call you do not note |
 | Removing one takes away another | An old slot. Compare class and slot every time |
 | Everything is gone after a death | Reset without a load |
-| Nothing can be picked | The eye is in a wall, or a huge ball is in front |
+| Nothing can be picked | The eye is in a wall, a huge ball is in front, or the ground is asked too far |
 | Crash on quitting | The mod gave things back after the sound and front end were gone. Mods are unloaded first now |
 | An SDK call always says no | Your game does not have it: see `by-area.md` |
 | No room after 250 kinds | Real limit, per visit. Say so in the menu; do not crash |

@@ -316,6 +316,9 @@ bool Track::make(const Piece& piece, bool still) {
         }
         if (piece.moving()) memory.write<std::uint32_t>(made.vars + kMotionFlags, memory.read<std::uint32_t>(made.vars + kMotionFlags) | kCarries);
         if (!works) memory.write<gaddr>(at + kUpdate, 0);
+    } else if (piece_info(piece.kind).level == kArenaLevel && !move_vars(at, made.room, true)) {
+        mod_.moby_kill(slot);
+        return false;
     }
     set_going(made);
     made.opacity = memory.read<std::uint8_t>(at + kOpacity);
@@ -474,7 +477,9 @@ void Track::show_prop(const Made& made, const float (&position)[3], float bright
     const float matrix[16] = {c * k, s * k, 0, 0, -s * k, c * k, 0, 0, 0, 0, k, 0,
                               position[0] - (foot.x * c - foot.y * s) * k, position[1] - (foot.x * s + foot.y * c) * k, position[2] - foot.z * k, 1};
     const float tint[4] = {bright, bright, bright, 1};
-    mod_.prop_pose(made.prop, matrix, tint, OPENRAC_PROP_OPAQUE);
+    // An area has the light of its level in it.
+    if (scenery_of(made.piece).sort == ScenerySort::Area) mod_.prop_pose_baked(made.prop, matrix, tint);
+    else mod_.prop_pose(made.prop, matrix, tint, OPENRAC_PROP_OPAQUE);
 }
 
 // All that it is made of goes to a place.
@@ -501,6 +506,16 @@ bool Track::fill(const Piece& round) {
 // OpenRAC has settings for a few mobys at once: the pieces have theirs here. `kept`: as they were.
 gaddr Track::own_vars(gaddr at, std::size_t index, bool kept) const {
     const auto& memory = mod_.memory();
+    const gaddr ours = move_vars(at, index, kept);
+    if (!ours) return 0;
+    memory.write<gaddr>(ours + kMoves, ours + kMotion);
+    memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>((memory.read<std::uint16_t>(at + kMode) | kHasRecords) & ~kUnseen));
+    return ours;
+}
+
+// What it keeps of itself goes to a place of the mod's: OpenRAC has room for that of so few that enemies need it.
+gaddr Track::move_vars(gaddr at, std::size_t index, bool kept) const {
+    const auto& memory = mod_.memory();
     const gaddr blocks = mod_.guest_block("pieces", kMadeMax * kVarsSize);
     if (!blocks || index >= kMadeMax) return 0;
     const gaddr ours = blocks + static_cast<gaddr>(index) * kVarsSize, theirs = memory.read<gaddr>(at + kVars);
@@ -512,9 +527,7 @@ gaddr Track::own_vars(gaddr at, std::size_t index, bool kept) const {
             if (const gaddr word = memory.read<gaddr>(ours + i); word >= theirs && word < theirs + kVarsSize)
                 memory.write<gaddr>(ours + i, word - theirs + ours);
     }
-    memory.write<gaddr>(ours + kMoves, ours + kMotion);
     memory.write<gaddr>(at + kVars, ours);
-    memory.write<std::uint16_t>(at + kMode, static_cast<std::uint16_t>((memory.read<std::uint16_t>(at + kMode) | kHasRecords) & ~kUnseen));
     return ours;
 }
 

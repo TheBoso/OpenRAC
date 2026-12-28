@@ -75,7 +75,8 @@ void make_level(const fs::path& levels) {
     const fs::path level = levels / "level_04";
     CHECK(write_mesh(level / "ties" / "tie_700.glb", block({-2, -2, 0}, {2, 2, 10})));
     CHECK(write_mesh(level / "shrubs" / "shrub_9.glb", block({-1, -1, 0}, {1, 1, 1})));
-    const Mesh floor = block({0, 0, 49}, {32, 32, 50}, false);
+    Mesh floor = block({0, 0, 49}, {32, 32, 50}, false);
+    floor.lights.assign(floor.corners.size(), {1.5f, 0.5f, 0.25f});
     CHECK(write_mesh(level / "terrain.glb", floor));
     write_collision(level / "collision.glb", floor);
     std::ofstream(level / "placements.json") << "{\"ties\": [" << stands(700, 16, 16, 50) << "], \"shrubs\": [" << stands(9, 4, 4, 50) << ", " << stands(9, 40, 4, 60) << ", "
@@ -178,6 +179,8 @@ void test_areas(Scenery& scenery, const fs::path& own) {
     CHECK(near(least.x, -16) && near(most.x, 16) && near(least.z, 0) && near(most.z, 10));
     const auto mesh = glb ? mesh_of(*glb, 0, own) : std::nullopt;
     CHECK(mesh && mesh->indices.size() == 6 + 36 + 36 && mesh->parts.size() == 1);
+    // The floor has its level's light on it, and what has none is as its picture is.
+    CHECK(mesh && mesh->lights.size() == mesh->corners.size() && near(mesh->lights.front()[0], 1.5f) && near(mesh->lights.front()[2], 0.25f) && near(mesh->lights.back()[0], 1));
     CHECK(!scenery.portrait(first, 32, 24).rgba.empty());
 }
 

@@ -17,6 +17,7 @@ constexpr float kFloorStep = 0.5f;         // floors as near as this are one
 constexpr int kBlockSide = 4;              // areas, of a block that is drawn at once
 constexpr std::size_t kFewest = 3;         // things, where there is no ground under them
 constexpr std::uint8_t kPlain = 0x1F, kWater = 0;
+constexpr float kPlainLight = 128;         // of a colour's byte: the picture as it is
 
 // OpenRAC draws the collision with a colour for each sort of surface, and the colours are all the file has of
 // them: the sort whose colour is nearest.
@@ -93,8 +94,12 @@ void Level::read_stands() {
     const std::string text((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     const std::size_t plants = text.find("\"shrubs\":"), others = text.find("\"mobys\":");
     std::size_t at = text.find("\"ties\":");
+    lights_[0] = read_png(folder_ / "ties_light.png");
+    lights_[1] = read_png(folder_ / "shrubs_light.png");
+    int rows[2] = {};
     while (at != std::string::npos && (at = text.find("\"class\":", at)) != std::string::npos && at < others) {
-        Stands made{at > plants, std::atoi(text.c_str() + at + 8), {}};
+        const bool plant = at > plants;
+        Stands made{plant, std::atoi(text.c_str() + at + 8), rows[plant ? 1 : 0]++, {}};
         if ((at = text.find("\"matrix\":", at)) == std::string::npos || (at = text.find('[', at)) == std::string::npos) break;
         const char* from = text.c_str() + at + 1;
         for (float& each : made.matrix) {
@@ -127,8 +132,10 @@ void Level::read_stands() {
             }
             return true;
         };
-        float matrix[16], turns[3];
+        float matrix[16], turns[3], colour[3];
         if (!numbers("\"matrix\":", matrix, 16) || !numbers("\"rotation\":", turns, 3) || !numbers("\"scale\":", &made.scale, 1)) break;
+        if (numbers("\"colour\":", colour, 3))
+            for (int i = 0; i < 3; ++i) made.colour |= static_cast<std::uint32_t>(std::clamp(colour[i], 0.0f, 255.0f)) << (8 * i);
         made.at = {matrix[12], matrix[13], matrix[14]};
         made.turn = turned(turns[2] * 57.29578f - 90.0f);
         if (residents_.empty()) arrival_ = made.at;
@@ -212,6 +219,17 @@ std::vector<Resident> Level::residents() {
     return list;
 }
 
+std::vector<Building> Level::buildings_near(const Vec& place, float within) {
+    const Vec from = arrival();
+    std::vector<Building> list;
+    for (const Stands& each : stands_) {
+        const float(&m)[16] = each.matrix;
+        const Vec at = Vec{m[12], m[13], m[14]} - from;
+        if (!each.plant && length(at - place) < within) list.push_back({each.number, at, std::atan2(m[1], m[0]), length({m[0], m[1], m[2]})});
+    }
+    return list;
+}
+
 std::vector<SceneryItem> Level::areas() const {
     std::vector<SceneryItem> list;
     for (const auto& [area, cell] : cells_)
@@ -283,6 +301,25 @@ std::optional<Air> Level::air() const {
     air.far = std::clamp(rest[1] / kUnit, air.near + 1, 2.0e4f);
     air.thick = std::clamp(1 - rest[3] / 255, 0.0f, 1.0f);
     if (rest[4] != 0) air.low = rest[4];
+
+    // The colour that most of its mobys have.
+    std::map<std::uint32_t, int> round;
+    for (const Resident& each : residents_) ++round[each.colour];
+    const auto most = std::max_element(round.begin(), round.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+    if (most != round.end()) air.colour = most->first;
+
+    // How many sets of lights, three words of nothing, and they. The game takes no more than these.
+    constexpr std::int32_t kSets = 12;
+    std::int32_t sets = 0, nothing[3];
+    file.seekg(4);
+    file.read(reinterpret_cast<char*>(&at), sizeof at);
+    file.seekg(at);
+    file.read(reinterpret_cast<char*>(&sets), sizeof sets);
+    file.read(reinterpret_cast<char*>(nothing), sizeof nothing);
+    for (std::int32_t i = 0; file && i < std::min(sets, kSets); ++i) {
+        std::array<float, 16> set;
+        if (file.read(reinterpret_cast<char*>(set.data()), sizeof set) && std::all_of(set.begin(), set.end(), [](float each) { return std::isfinite(each); })) air.lights.push_back(set);
+    }
     return air;
 }
 
@@ -309,7 +346,8 @@ std::optional<Mesh> Level::gather(const std::vector<const Cell*>& cells, const V
     };
     std::vector<Part> parts;
     Mesh whole;
-    const auto add = [&](const Mesh& mesh, const float (&m)[16]) {
+    // `row`: whose light it is, for one of the things that stand there.
+    const auto add = [&](const Mesh& mesh, const float (&m)[16], const Picture* light, int row) {
         const auto before = static_cast<std::uint32_t>(whole.corners.size());
         const auto turned = [&m](const Vec& v) { return Vec{m[0] * v.x + m[4] * v.y + m[8] * v.z, m[1] * v.x + m[5] * v.y + m[9] * v.z, m[2] * v.x + m[6] * v.y + m[10] * v.z}; };
         for (const Vec& at : mesh.corners) whole.corners.push_back(turned(at) + Vec{m[12], m[13], m[14]} - middle);
@@ -318,6 +356,16 @@ std::optional<Mesh> Level::gather(const std::vector<const Cell*>& cells, const V
             whole.ways.push_back(now * (1.0f / std::max(0.0001f, length(now))));
         }
         whole.places.insert(whole.places.end(), mesh.places.begin(), mesh.places.end());
+        for (std::size_t i = 0; i < mesh.corners.size(); ++i) {
+            std::array<float, 3> now{1, 1, 1};
+            if (light && row < light->height && i < mesh.slots.size() && mesh.slots[i] >= 0 && mesh.slots[i] < light->width) {
+                const std::uint8_t* from = &light->rgba[(static_cast<std::size_t>(row) * static_cast<std::size_t>(light->width) + static_cast<std::size_t>(mesh.slots[i])) * 4];
+                for (std::size_t k = 0; k < 3; ++k) now[k] = static_cast<float>(from[k]) / kPlainLight;
+            } else if (i < mesh.lights.size()) {
+                now = mesh.lights[i];
+            }
+            whole.lights.push_back(now);
+        }
         // A mirrored one would be inside out.
         const std::size_t second = dot(cross({m[0], m[1], m[2]}, {m[4], m[5], m[6]}), {m[8], m[9], m[10]}) < 0 ? 2 : 1;
         for (const Mesh::Part& part : mesh.parts) {
@@ -330,9 +378,9 @@ std::optional<Mesh> Level::gather(const std::vector<const Cell*>& cells, const V
     constexpr float kAsItIs[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     for (const Cell* cell : cells) {
         for (const std::size_t each : cell->grounds)
-            if (const auto mesh = mesh_of(ground_, each, folder_)) add(*mesh, kAsItIs);
+            if (const auto mesh = mesh_of(ground_, each, folder_)) add(*mesh, kAsItIs, nullptr, 0);
         for (const std::size_t each : cell->stands)
-            if (const Mesh* mesh = model(stands_[each].plant, stands_[each].number)) add(*mesh, stands_[each].matrix);
+            if (const Mesh* mesh = model(stands_[each].plant, stands_[each].number)) add(*mesh, stands_[each].matrix, &lights_[stands_[each].plant ? 1 : 0], stands_[each].row);
     }
     for (Part& part : parts) {
         part.look.first = whole.indices.size();

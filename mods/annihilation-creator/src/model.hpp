@@ -29,6 +29,10 @@ struct Mesh {
     };
     std::vector<Vec> corners, ways;
     std::vector<std::array<float, 2>> places;  // on its picture
+    // The light its level's makers put on each corner, 1 for the picture as it is; none when the file has
+    // none. `slots`: which of the colours of the one that stands there a corner has, -1 for none.
+    std::vector<std::array<float, 3>> lights;
+    std::vector<int> slots;
     std::vector<std::uint32_t> indices;
     std::vector<Part> parts;
 };

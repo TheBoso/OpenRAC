@@ -25,6 +25,24 @@ std::optional<Mesh> read_mesh(const Glb& glb, std::size_t which, const std::file
                            *place = list_of(glb, in(has, "TEXCOORD_0"), 2, 5126, places), *index = list_of(glb, in(part, "indices"), 1, 5125, indices);
         if (ways != count || places != count) throw Broken{};
         const std::size_t before = mesh.corners.size();
+        // A part without them is lit as its picture is.
+        std::size_t lit = 0;
+        if (has.contains("COLOR_0")) {
+            const std::uint8_t* light = list_of(glb, has["COLOR_0"], 4, kFloat, lit);
+            if (lit != count) throw Broken{};
+            mesh.lights.resize(before, {1, 1, 1});
+            for (std::size_t i = 0; i < count; ++i) std::memcpy(mesh.lights.emplace_back().data(), light + i * 16, 12);
+        }
+        if (has.contains("_LIGHT_SLOT")) {
+            const std::uint8_t* slot = list_of(glb, has["_LIGHT_SLOT"], 1, kFloat, lit);
+            if (lit != count) throw Broken{};
+            mesh.slots.resize(before, -1);
+            for (std::size_t i = 0; i < count; ++i) {
+                float which;
+                std::memcpy(&which, slot + i * 4, 4);
+                mesh.slots.push_back(which >= 0 && which < 65536 ? static_cast<int>(which + 0.5f) : -1);
+            }
+        }
         for (std::size_t i = 0; i < count; ++i) {
             float at[8];
             std::memcpy(at, corner + i * 12, 12);
@@ -62,6 +80,8 @@ std::optional<Mesh> read_mesh(const Glb& glb, std::size_t which, const std::file
         mesh.parts.push_back(std::move(made));
     }
     if (mesh.indices.empty()) return std::nullopt;
+    if (!mesh.lights.empty()) mesh.lights.resize(mesh.corners.size(), {1, 1, 1});
+    if (!mesh.slots.empty()) mesh.slots.resize(mesh.corners.size(), -1);
     return mesh;
 }
 
@@ -176,6 +196,7 @@ bool write_mesh(const std::filesystem::path& file, const Mesh& mesh) {
     for (const Mesh::Part& part : mesh.parts) {
         std::vector<Vec> corners, ways;
         std::vector<std::array<float, 2>> places;
+        std::vector<std::array<float, 4>> lights;
         indices.clear();
         for (std::size_t i = part.first; i < part.first + part.count; ++i) {
             const std::uint32_t corner = mesh.indices[i];
@@ -185,6 +206,7 @@ bool write_mesh(const std::filesystem::path& file, const Mesh& mesh) {
                 corners.push_back(mesh.corners[corner]);
                 ways.push_back(mesh.ways[corner]);
                 places.push_back(mesh.places[corner]);
+                if (!mesh.lights.empty()) lights.push_back({mesh.lights[corner][0], mesh.lights[corner][1], mesh.lights[corner][2], 1});
             }
             indices.push_back(now[corner]);
         }
@@ -200,6 +222,10 @@ bool write_mesh(const std::filesystem::path& file, const Mesh& mesh) {
         list(ways.data(), ways.size(), 12, kFloat, "VEC3");
         list(places.data(), places.size(), 8, kFloat, "VEC2");
         json::Value has = object({{"POSITION", number(own)}, {"NORMAL", number(own + 1)}, {"TEXCOORD_0", number(own + 2)}});
+        if (!lights.empty()) {
+            has.set("COLOR_0", number(lists.size()));
+            list(lights.data(), lights.size(), 16, kFloat, "VEC4");
+        }
         parts.push_back(object({{"attributes", std::move(has)}, {"indices", number(lists.size())}, {"material", number(looks.size())}, {"mode", kTriangles}}));
         list(indices.data(), indices.size(), 4, kWord, "SCALAR");
         json::Value plain = object({{"metallicFactor", 0}, {"roughnessFactor", 1}});

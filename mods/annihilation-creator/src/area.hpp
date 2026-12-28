@@ -2,6 +2,7 @@
 // is put on a course as a single piece. No game in here.
 #pragma once
 
+#include <array>
 #include <filesystem>
 #include <map>
 #include <optional>
@@ -19,6 +20,16 @@ struct Air {
     float near = 50, far = 300;             // units
     float thick = 0;                        // the fog at its thickest: 1 hides everything
     float low = -1e9f;
+    // The lights on whoever is there, as the game keeps them: sets of two, a colour and a direction each.
+    std::vector<std::array<float, 16>> lights;
+    std::uint32_t colour = 0;               // and all round them, red in the lowest byte
+};
+
+// One of a level's buildings: from where its hero starts, and turned by so many radians.
+struct Building {
+    int number;
+    Vec at;
+    float turn, scale;
 };
 
 class Level {
@@ -46,6 +57,8 @@ public:
     std::vector<float> floors(float x, float y);
     // Its mobys, from there.
     std::vector<Resident> residents();
+    // Its buildings that have their own middle within so much of a place, from there.
+    std::vector<Building> buildings_near(const Vec& place, float within);
     std::optional<Air> air() const;
     std::vector<int> blocks() const;
     std::optional<Mesh> block(int number);
@@ -59,6 +72,7 @@ private:
     struct Stands {             // a building or a plant, where the level has it
         bool plant;
         int number;
+        int row;                // of its light's picture
         float matrix[16];       // by columns
     };
     struct Cell {
@@ -83,6 +97,7 @@ private:
     std::vector<Resident> residents_;          // where the level has them
     Glb ground_;
     std::vector<Stands> stands_;
+    Picture lights_[2];                        // the buildings' and the plants': a row for each, by its corners' slots
     std::map<int, Cell> cells_;
     std::map<std::pair<bool, int>, std::optional<Mesh>> models_;
     std::map<int, float> floors_;

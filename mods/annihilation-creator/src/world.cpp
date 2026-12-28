@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstring>
+#include <utility>
 
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
@@ -24,9 +25,15 @@ constexpr gaddr kRam = 0x02000000;
 // A moby's record in the level, below 0 for one that was made since; and that it is not to be seen.
 constexpr gaddr kPlacedAs = 0xB2;
 constexpr std::uint16_t kUnseen = 0x41;
+constexpr gaddr kLitBy = 0x38, kLitRound = 0x3C; // which of the lights, and the colour all round it
 constexpr int kHero = 0;                         // its class
 constexpr float kWellUnder = 12.0f;              // units under all of the ground
 constexpr float kCanyonLow = 420.5f;             // the lava
+constexpr std::uint32_t kLightSize = 0x40;
+// The arena's level is in two parts, of which one is loaded, and its crates and most effects are nothing to the
+// game where the other would be (level_chunk_is_current_at): half of a planet, unless there is only one.
+constexpr gaddr kParts = 0x001F2140 + 0x0C;
+constexpr gaddr light_at(std::size_t set) { return kLights + static_cast<gaddr>(set) * kLightSize; }
 constexpr std::uint32_t kEverything = OPENRAC_LEVEL_SKY | OPENRAC_LEVEL_TERRAIN | OPENRAC_LEVEL_TIES | OPENRAC_LEVEL_SHRUBS;
 
 }  // namespace
@@ -136,7 +143,7 @@ void World::hide_canyon() {
     const auto& memory = mod_.memory();
     for (gaddr at = memory.read<gaddr>(kMobys), end = memory.read<gaddr>(kMobysEnd); at < end; at += 0x100) {
         if (memory.read<std::uint8_t>(at + kState) >= 0x80 || memory.read<std::uint16_t>(at + kClass) == kHero || memory.read<std::int16_t>(at + kPlacedAs) < 0) continue;
-        hidden_.push_back({at, memory.read<std::uint16_t>(at + kMode), memory.read<gaddr>(at + kHits)});
+        hidden_.push_back({at, memory.read<std::uint16_t>(at + kMode), memory.read<gaddr>(at + kHits), memory.read<std::uint32_t>(at + kLitBy), memory.read<std::uint32_t>(at + kLitRound)});
     }
 }
 
@@ -166,28 +173,46 @@ bool World::enter() {
         air.weight = 1;
         mod_.scene_air(&air);
     }
-    constexpr float kAsItIs[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}, kPlain[4] = {1, 1, 1, 1};
+    constexpr float kAsItIs[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
     for (const std::string& file : files_) {
         const int prop = mod_.prop_create(file);
         if (prop < 0) continue;
         props_.push_back(prop);
-        mod_.prop_pose(prop, kAsItIs, kPlain, OPENRAC_PROP_OPAQUE);
+        mod_.prop_pose_baked(prop, kAsItIs);
     }
     hide_canyon();
+    for (std::size_t i = 0; air_ && i < air_->lights.size(); ++i) std::memcpy(lights_.emplace_back().data(), mod_.memory().pointer(light_at(i)), kLightSize);
     tick();
     mod_.info(std::string("on ") + level_name(planet_) + ": " + std::to_string(props_.size()) + " blocks of " + std::to_string(files_.size()) + ", " +
               std::to_string(tree_.size() / 1024) + " KB of ground, " + std::to_string(hidden_.size()) + " mobys put away");
     return true;
 }
 
+// Whoever is there is lit as on the planet. The game has the canyon's lights again when it loads them again,
+// and changes some of them itself, which it may.
+void World::light() {
+    const auto& memory = mod_.memory();
+    for (std::size_t i = 0; i < lights_.size(); ++i)
+        if (void* at = memory.pointer(light_at(i)); std::memcmp(at, lights_[i].data(), kLightSize) == 0) std::memcpy(at, air_->lights[i].data(), kLightSize);
+}
+
 // The game's own code may show one of them again.
 void World::tick() {
     if (!there_) return;
     seat_ground();
+    light();
+    if (const auto parts = mod_.memory().read<std::uint32_t>(kParts)) {
+        parts_ = parts;
+        mod_.memory().write<std::uint32_t>(kParts, 0);
+    }
     const auto& memory = mod_.memory();
     for (const Hidden& each : hidden_) {
         memory.write<std::uint16_t>(each.at + kMode, memory.read<std::uint16_t>(each.at + kMode) | kUnseen);
         memory.write<gaddr>(each.at + kHits, 0);
+        // OpenRAC lights whoever comes from another level as it finds one of the arena's own.
+        if (!air_ || !air_->colour) continue;
+        memory.write<std::uint32_t>(each.at + kLitBy, 0);
+        memory.write<std::uint32_t>(each.at + kLitRound, air_->colour);
     }
 }
 
@@ -198,7 +223,11 @@ void World::leave() {
         if (memory.read<std::uint8_t>(each.at + kState) >= 0x80) continue;
         memory.write<std::uint16_t>(each.at + kMode, each.mode);
         memory.write<gaddr>(each.at + kHits, each.hits);
+        memory.write<std::uint32_t>(each.at + kLitBy, each.light);
+        memory.write<std::uint32_t>(each.at + kLitRound, each.colour);
     }
+    for (std::size_t i = 0; i < lights_.size(); ++i) std::memcpy(memory.pointer(light_at(i)), lights_[i].data(), kLightSize);
+    if (parts_) memory.write<std::uint32_t>(kParts, std::exchange(parts_, 0));
     for (auto each = changed_.rbegin(); each != changed_.rend(); ++each) memory.write<std::uint32_t>(each->at, each->was);
     for (const int prop : props_) mod_.prop_remove(prop);
     mod_.level_sky("");
@@ -212,6 +241,8 @@ void World::forget() {
     props_.clear();
     changed_.clear();
     hidden_.clear();
+    lights_.clear();
+    parts_ = 0;
     Track::set_origin(nullptr);
 }
 

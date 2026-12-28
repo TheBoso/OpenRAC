@@ -377,6 +377,8 @@ void Screen::show(const View* view, const std::string& message) {
     if (play.loads != loads_) {
         loads_ = play.loads;
         page_ = message_ = false;
+        // Before a course has taken all the room there is.
+        if (mod_.has_guest_block()) mod_.guest_block("screen", kTextBytes);
     }
     if (!view && !page_ && message.empty() && !message_) return;
     const Functions* gui = available() ? functions() : nullptr;

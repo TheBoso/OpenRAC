@@ -86,6 +86,7 @@ struct Resident {
     Vec at;
     float turn = 0;
     float scale = 1;     // times its class's own
+    std::uint32_t colour = 0;  // of the light all round it, red in the lowest byte
 };
 
 class Scenery {

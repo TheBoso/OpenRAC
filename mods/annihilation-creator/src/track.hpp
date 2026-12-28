@@ -100,6 +100,7 @@ private:
     void put_at(const Made& made, const float (&position)[3]) const;
     // Gives it variables of its own, in the mod's memory: 0 for no room.
     openrac::gaddr own_vars(openrac::gaddr moby, std::size_t index, bool kept) const;
+    openrac::gaddr move_vars(openrac::gaddr at, std::size_t index, bool kept) const;
     void set_going(const Made& made) const;
     void quench(const Made& made) const;
     void carry(const Made& made, int ticks) const;

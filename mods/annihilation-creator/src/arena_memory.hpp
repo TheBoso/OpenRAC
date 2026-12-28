@@ -17,6 +17,7 @@ inline constexpr gaddr kCollLine = 0x003FBBB0;         // coll_line(from, to, fl
 inline constexpr gaddr kCollHit = 0x001E8C20;          // annihilation_collision_hit_position
 inline constexpr gaddr kCollMoby = 0x001E8C18;         // and the moby that was hit, 0 for the level
 inline constexpr int kSolid = 0x02;                    // of its flags: all there is to stand on
+inline constexpr gaddr kLights = 0x001EF940;           // the lights on its mobys: sets of 0x40 bytes
 inline constexpr gaddr kUpdateBounds = 0x0043CC00;     // moby_update_bounds(moby)
 inline constexpr gaddr kHeroTeleport = 0x004F3E70;     // hero_teleport(position, angles, state, whether the camera follows)
 inline constexpr int kHeroIdle = 0;

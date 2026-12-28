@@ -3,6 +3,7 @@
 // has is out of the way for as long, and there again after it.
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <openrac/mod.hpp>
@@ -46,6 +47,7 @@ private:
         openrac::gaddr at;
         std::uint16_t mode;
         openrac::gaddr hits;
+        std::uint32_t light, colour;
     };
     // A word of the game's that is another for now.
     struct Changed {
@@ -58,6 +60,7 @@ private:
     void seat_ground();
     void change(openrac::gaddr at, std::uint32_t to);
     void hide_canyon();
+    void light();
 
     openrac::Mod& mod_;
     Scenery& scenery_;
@@ -79,6 +82,8 @@ private:
     std::vector<Changed> changed_;
     openrac::gaddr ground_at_ = 0;
     std::vector<Hidden> hidden_;
+    std::uint32_t parts_ = 0;            // how many the arena's level is cut into, besides the first
+    std::vector<std::array<float, 16>> lights_;  // the canyon's, that the planet's are in the place of
 };
 
 }  // namespace annihilation

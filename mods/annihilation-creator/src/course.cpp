@@ -60,7 +60,7 @@ Piece mark_of(const Spot& spot, bool finish) {
 }
 
 const char* goal_name(Objective::Goal goal) {
-    constexpr const char* names[] = {"Go there", "Defeat them all", "Hold out"};
+    constexpr const char* names[] = {"Reach the target", "Defeat all enemies", "Survive"};
     return names[static_cast<std::size_t>(goal)];
 }
 

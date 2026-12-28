@@ -423,7 +423,7 @@ void whom_to_put_in() {
     CHECK(!desk.course().placed[0].ally);
     CHECK(near(desk.course().placed[0].spot.at[1], 12));
     // It is a boss, who fights for nobody.
-    CHECK(desk.find("On your side", x, y));
+    CHECK(desk.find("Ally", x, y));
     desk.click(desk.hands.width - 150, y);
     CHECK(!desk.course().placed[0].ally);
     const int oclass = desk.course().placed[0].group.oclass;
@@ -440,7 +440,7 @@ void whom_to_put_in() {
     CHECK(desk.course().placed[0].group.oclass != oclass);
     CHECK(near(desk.course().placed[0].spot.at[1], 12));
     // Which side it is on, and how it comes in: boxes to tick, each of which can be undone.
-    CHECK(desk.find("On your side", x, y));
+    CHECK(desk.find("Ally", x, y));
     desk.click(desk.hands.width - 150, y);
     CHECK(desk.course().placed[0].ally);
     CHECK(desk.find("Teleports in", x, y));
@@ -484,14 +484,14 @@ void its_ways() {
     CHECK(near(desk.course().pieces[1].spot.at[1], 12));
     CHECK(near(desk.course().pieces[1].spot.at[0], -7.5f));
     // With the wheel.
-    CHECK(desk.to_value("Goes up"));
+    CHECK(desk.to_value("Move up"));
     desk.hands.wheel = 1;
     desk.tick();
     CHECK(near(desk.course().pieces[1].move[2], 0.5f));
 
     // Of several at once, those that have it.
     desk.key({key::kCtrl, key::kA});
-    CHECK(desk.to_value("Goes right"));
+    CHECK(desk.to_value("Move right"));
     desk.hands.wheel = 1;
     desk.tick();
     for (const Piece& each : desk.course().pieces) CHECK(near(each.move[0], 0.5f));

@@ -102,7 +102,7 @@ void Builder::take(Thing thing) {
 
 void Builder::next(int by) {
     if (carrying_) {
-        note_ = "Put it down first.";
+        note_ = "Place the held object first.";
         return;
     }
     // In a row: the pieces, those who were chosen, the marks. An object only once it is one.
@@ -263,7 +263,7 @@ bool Builder::act() {
         if (!carrying_) undo_.pop_back();
         return false;
     }
-    note_ = thing_name(thing) + (carrying_ ? " put down" : " placed");
+    note_ = thing_name(thing) + " placed";
     if (carrying_) hand_ = before_;
     carrying_ = false;
     ++changes_;
@@ -301,7 +301,7 @@ bool Builder::put(const Thing& thing) {
             return true;
         case Thing::What::Stop: {
             if (thing.of >= static_cast<int>(course_->placed.size()) || !brings_crew(course_->placed[static_cast<std::size_t>(thing.of)].group.oclass)) {
-                note_ = "Its dropship is gone.";
+                note_ = "Its dropship was deleted.";
                 return false;
             }
             auto& list = course_->placed[static_cast<std::size_t>(thing.of)].stops;
@@ -330,7 +330,7 @@ void Builder::put_mark(Thing::What what) {
 bool Builder::copy() {
     const Which there = under();
     if (!there || carrying_) {
-        note_ = carrying_ ? "Put it down first." : "Nothing here to copy.";
+        note_ = carrying_ ? "Place the held object first." : "Nothing here to copy.";
         return false;
     }
     take(at(there));
@@ -341,7 +341,7 @@ bool Builder::copy() {
 bool Builder::remove() {
     if (carrying_) {
         // It is off the course already.
-        note_ = thing_name(hand_) + " taken away";
+        note_ = thing_name(hand_) + " deleted";
         if (hand_.what == Thing::What::Objective) take_off({hand_.what, carried_});
         if (single(hand_.what)) note_ = thing_name(hand_) + " left where it was";
         hand_ = before_;
@@ -354,7 +354,7 @@ bool Builder::remove() {
 
 bool Builder::remove(const Which& which) {
     if (!which) {
-        note_ = "Nothing here to take away.";
+        note_ = "Nothing here to delete.";
         return false;
     }
     const std::string name = thing_name(at(which));
@@ -364,7 +364,7 @@ bool Builder::remove(const Which& which) {
     }
     keep();
     take_off(which);
-    note_ = name + " taken away";
+    note_ = name + " deleted";
     return true;
 }
 
@@ -390,7 +390,7 @@ bool Builder::undo() {
 
 bool Builder::redo() {
     if (redo_.empty() || carrying_) {
-        note_ = "Nothing to do again.";
+        note_ = "Nothing to redo.";
         return false;
     }
     go_back(redo_, undo_);
@@ -515,7 +515,7 @@ bool Builder::remove_chosen() {
     std::vector<Which> gone = chosen_;
     gone.erase(std::remove_if(gone.begin(), gone.end(), [](const Which& each) { return single(each.what); }), gone.end());
     if (gone.empty()) return remove(chosen_.back());
-    const std::string name = gone.size() == 1 ? thing_name(at(gone[0])) : std::to_string(gone.size()) + " things";
+    const std::string name = gone.size() == 1 ? thing_name(at(gone[0])) : std::to_string(gone.size()) + " objects";
     keep();
     // From the ends of the lists, so that the places of the others still hold; and the stops before the ships they are of.
     std::sort(gone.begin(), gone.end(), [](const Which& a, const Which& b) {
@@ -523,7 +523,7 @@ bool Builder::remove_chosen() {
         return stop != other ? stop : a.index > b.index;
     });
     for (const Which& each : gone) take_off(each);
-    note_ = name + " taken away";
+    note_ = name + " deleted";
     return true;
 }
 

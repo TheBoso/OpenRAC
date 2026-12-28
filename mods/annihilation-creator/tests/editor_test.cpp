@@ -89,11 +89,11 @@ void a_challenge_from_nothing() {
     CHECK(desk.choose("Mecha-Tyhrranoid"));
     CHECK(editor.view().title == "Round 2: enemy");
     // A look goes with its enemy: round the list and back to the game's own, and gone with another enemy.
-    CHECK(desk.find("Look") && desk.line().value == "As the game has it");
+    CHECK(desk.find("Look") && desk.line().value == "Default");
     editor.press(Key::Left);
     CHECK(desk.line().value == "Robot");
     editor.press(Key::Right);
-    CHECK(desk.line().value == "As the game has it");
+    CHECK(desk.line().value == "Default");
     editor.press(Key::Right);
     editor.press(Key::Right);
     CHECK(desk.line().value == "Green");
@@ -250,7 +250,7 @@ void allies_beside_the_hero() {
     CHECK(editor.view().title == "Round 1: enemy" && desk.find("Must be defeated"));
     editor.press(Key::Back);
     CHECK(desk.find("Ranger Node Turret"));
-    CHECK(editor.view().note == "On your side. From Marcadia.");
+    CHECK(editor.view().note == "Ally. From Marcadia.");
     // Theirs are the lines in the other colour.
     CHECK(desk.line().friendly && desk.find("Add an ally") && desk.line().friendly);
     CHECK(desk.find("One-Eyed Tyhrranoid") && !desk.line().friendly && desk.find("Add an enemy") && !desk.line().friendly);
@@ -277,7 +277,7 @@ void looked_for() {
     CHECK(desk.choose("Enemy") && editor.view().lines[0].value == "Type a name");
     for (char c : std::string("crate")) editor.type(c);
     CHECK(desk.find("Wooden Crate") && desk.line().value == "Pickup");
-    CHECK(editor.view().note.rfind("Not tried here", 0) == 0);
+    CHECK(editor.view().note.rfind("Untested here", 0) == 0);
     for (int i = 0; i < 5; ++i) editor.press(Key::Remove);
     for (char c : std::string("1619")) editor.type(c);
     CHECK(editor.view().lines.size() == 4 && desk.line().label == "Ninjabot");
@@ -427,7 +427,7 @@ void a_course_from_nothing() {
     Builder& builder = editor.builder();
     builder.go({{8, 8, 0}, 0});
     editor.open();
-    CHECK(desk.choose("Put in an enemy"));
+    CHECK(desk.choose("Add enemy"));
     CHECK(desk.find("Two-Eyed Tyhrranoid"));
     editor.press(Key::Choose);
     CHECK(!editor.is_open());
@@ -437,8 +437,8 @@ void a_course_from_nothing() {
 
     // Its own page changes the one that stands there, and undo takes all of a page's changes back.
     editor.open();
-    CHECK(desk.choose("Change what is here"));
-    CHECK(desk.find("Notices"));
+    CHECK(desk.choose("Edit object here"));
+    CHECK(desk.find("Detection range"));
     const int notices = editor.challenge().course->placed[0].notices;
     editor.press(Key::Right);
     editor.press(Key::Right);
@@ -477,18 +477,18 @@ void the_objectives() {
     const Course& course = *editor.challenge().course;
     builder.go({{0, 8, 0}, 0});
     editor.open();
-    CHECK(desk.choose("An objective here"));
-    CHECK(editor.view().title == "1. Go there" && course.objectives.size() == 1);
-    CHECK(desk.find("Within"));
+    CHECK(desk.choose("Add objective"));
+    CHECK(editor.view().title == "1. Reach the target" && course.objectives.size() == 1);
+    CHECK(desk.find("Distance"));
     editor.press(Key::Right);
     CHECK(course.objectives[0].within == 6);
-    CHECK(desk.find("To do"));
+    CHECK(desk.find("Type"));
     editor.press(Key::Right);
     editor.press(Key::Right);
-    CHECK(course.objectives[0].goal == Objective::Goal::Hold && desk.find("For"));
+    CHECK(course.objectives[0].goal == Objective::Goal::Hold && desk.find("Duration"));
     editor.press(Key::Right);
     CHECK(course.objectives[0].seconds == 35);
-    CHECK(desk.choose("Says") && editor.typing());
+    CHECK(desk.choose("Message") && editor.typing());
     for (char c : std::string("Stay")) editor.type(c);
     editor.press(Key::Back);
     CHECK(course.objectives[0].order == "Stay");
@@ -496,10 +496,10 @@ void the_objectives() {
 
     builder.go({{0, 14, 0}, 0});
     editor.open();
-    CHECK(!desk.find("The finish here"));
-    CHECK(desk.choose("An objective here") && desk.find("Its turn"));
+    CHECK(!desk.find("Set finish here"));
+    CHECK(desk.choose("Add objective") && desk.find("Order"));
     editor.press(Key::Left);
-    CHECK(course.objectives[1].order == "Stay" && editor.view().title == "1. Go there");
+    CHECK(course.objectives[1].order == "Stay" && editor.view().title == "1. Reach the target");
     while (editor.is_open()) editor.press(Key::Back);
 
     builder.go({{8, 8, 0}, 0});
@@ -507,14 +507,14 @@ void the_objectives() {
     placed.spot = {{8, 8, 0}, 0};
     builder.change().placed.push_back(placed);
     editor.open();
-    CHECK(desk.choose("Change what is here") && desk.find("Comes with"));
-    CHECK(desk.line().value == "The start");
+    CHECK(desk.choose("Edit object here") && desk.find("Spawns with"));
+    CHECK(desk.line().value == "Course start");
     editor.press(Key::Left);
     CHECK(desk.line().value == "2. Stay" && course.placed[0].objective == 2);
-    CHECK(!desk.find("Teleports in") && desk.find("Comes"));
+    CHECK(!desk.find("Teleports in") && desk.find("Spawn count"));
     editor.press(Key::Left);
-    CHECK(course.placed[0].times == 0 && desk.line().value == "As long as that lasts");
-    CHECK(desk.find("Comes after") && desk.line().value == "At once");
+    CHECK(course.placed[0].times == 0 && desk.line().value == "Until completed");
+    CHECK(desk.find("Spawn delay") && desk.line().value == "At once");
     editor.press(Key::Right);
     CHECK(course.placed[0].group.delay == 1 && desk.line().value == "1 second");
 }
@@ -528,11 +528,11 @@ void a_dropship() {
     const Course& course = *editor.challenge().course;
     builder.go({{0, 8, 0}, 0});
     editor.open();
-    CHECK(desk.choose("Put in an enemy") && desk.choose(class_name(0x1A90)));
+    CHECK(desk.choose("Add enemy") && desk.choose(class_name(0x1A90)));
     CHECK(!editor.is_open() && builder.act() && course.placed.size() == 1);
     CHECK(course.placed[0].group.loads == 1 && course.placed[0].group.leaves);
     editor.open();
-    CHECK(desk.choose("Change what is here") && !desk.find("Teleports in") && desk.find("Then leaves"));
+    CHECK(desk.choose("Edit object here") && !desk.find("Teleports in") && desk.find("Leaves after"));
     editor.press(Key::Right);
     CHECK(!course.placed[0].group.leaves);
     CHECK(desk.find("- One-Eyed Tyhrranoid") && desk.line().value == "x4");
@@ -545,7 +545,7 @@ void a_dropship() {
     CHECK(desk.find("- One-Eyed Tyhrranoid"));
     editor.press(Key::Less);
     CHECK(desk.choose("Another for its crew") && desk.choose("Three-Eyed Tyhrranoid"));
-    CHECK(editor.view().title == "The dropship's crew" && !desk.find("Must be defeated") && !desk.find("Comes after") && desk.find("Health"));
+    CHECK(editor.view().title == "The dropship's crew" && !desk.find("Must be defeated") && !desk.find("Spawn delay") && desk.find("Health"));
     editor.press(Key::Right);
     CHECK(course.placed[0].group.crew.size() == 3 && course.placed[0].group.crew[2].health != 0 && course.placed[0].group.health == 0);
     // A boss does not fit in.
@@ -560,7 +560,7 @@ void a_dropship() {
     builder.go({{20, 20, 0}, 0});
     CHECK(builder.act() && course.placed[0].stops.size() == 1 && course.placed[0].stops[0].at[0] == 20);
     editor.open();
-    CHECK(desk.choose("Change what is here") && editor.view().title == "Drop-off point 2");
+    CHECK(desk.choose("Edit object here") && editor.view().title == "Drop-off point 2");
     while (editor.is_open()) editor.press(Key::Back);
 
     // Beside the course: one kind of the crew at a time, by the names of its lines.
@@ -586,7 +586,7 @@ void a_dropship() {
     CHECK(course.placed[0].group.oclass == 0x1A90 && course.placed[0].group.crew[2].oclass == 0x1A92);
     CHECK(use("This kind", [](const Editor::Row& row) { row.choose(); }) && course.placed[0].group.crew.size() == 2);
     CHECK(use("Drop-off points", [](const Editor::Row& row) { row.choose(); }) && course.placed[0].stops.size() == 2);
-    CHECK(use("Brings some", [](const Editor::Row& row) { row.write(0); }) && !use("Crew", [](const Editor::Row&) {}));
+    CHECK(use("Deliveries", [](const Editor::Row& row) { row.write(0); }) && !use("Crew", [](const Editor::Row&) {}));
     // Another in its place has none of it.
     found.oclass = 0x16BD;
     editor.about(ship);
@@ -635,12 +635,12 @@ void the_missions() {
     CHECK(editor.building());
     editor.builder().go({{0, 20, 0}, 0});
     editor.open();
-    CHECK(find("Change what is here"));
+    CHECK(find("Edit object here"));
     editor.press(Key::Choose);
     const auto placed = [&]() -> const Placed& { return editor.challenge().course->placed[0]; };
-    CHECK(!find("Notices") && !find("Goes how far") && find("Goes about"));
+    CHECK(!find("Detection range") && !find("Roam range") && find("Movement"));
     editor.press(Key::Choose);
-    CHECK(placed().freely && find("Notices") && find("Goes about"));
+    CHECK(placed().freely && find("Detection range") && find("Movement"));
     editor.press(Key::Right);
     CHECK(!placed().freely && placed().marks == std::vector<int>{3});
 }

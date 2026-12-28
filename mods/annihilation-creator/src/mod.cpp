@@ -140,7 +140,7 @@ void try_course(bool here) {
         else if (const std::string wrong = annihilation::problem(state.editor->challenge()); !wrong.empty()) return state.studio->say(wrong);
         state.editor->save_now();
     }
-    if (builder.carrying()) builder.say("Put it down first.");
+    if (builder.carrying()) builder.say("Place the held object first.");
     else state.arena->try_course(state.editor->challenge(), here);
 }
 

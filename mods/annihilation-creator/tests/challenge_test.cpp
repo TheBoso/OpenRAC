@@ -401,7 +401,7 @@ void what_there_is_to_do() {
         "enemies": [{"class": "16BD", "at": [0, 8, 0], "objective": 2, "times": 3, "required": true}, {"class": "16BD", "at": [0, 8, 0], "objective": 3, "times": 0}])"));
     const Course& course = *challenge.course;
     CHECK(course.objectives.size() == 3 && course.objectives[0].within == 9 && course.objectives[2].seconds == 45);
-    CHECK(order_of(course.objectives[0]) == "Go there" && order_of(course.objectives[1]) == "Clear the bridge");
+    CHECK(order_of(course.objectives[0]) == "Reach the target" && order_of(course.objectives[1]) == "Clear the bridge");
     CHECK(course.placed[0].objective == 2 && course.placed[0].times == 3 && course.placed[0].counts() && !course.placed[1].counts());
     const std::string text = format_challenge(challenge);
     const Challenge again = parse_challenge(text);

@@ -239,7 +239,7 @@ std::string Workshop::hint(const Builder& builder) const {
     std::snprintf(at, sizeof at, " at %g, %g, %g", static_cast<double>(cursor.at[0]), static_cast<double>(cursor.at[1]), static_cast<double>(cursor.at[2]));
     const bool lifts = builder.lifts();
     std::string text = lifts ? thing_name(builder.at(builder.under())) + "   \x10 pick up   \x13 copy   \x11 remove"
-                                       : thing_name(builder.hand()) + at + "   \x10 " + (builder.carrying() ? "put down" : "place");
+                                       : thing_name(builder.hand()) + at + "   \x10 " + "place";
     text += "   \x12 menu";
     if (shown_ < kHelpTicks && !lifts) text += "   D-pad: height and turn";
     return text;

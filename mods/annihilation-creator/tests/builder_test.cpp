@@ -237,7 +237,7 @@ void the_objectives() {
     builder.reorder(2, 0);
     CHECK(course.objectives[0].spot.at[1] == 20 && with() == "0231");
     CHECK(builder.chosen()[0] == (Which{Thing::What::Objective, 0}));
-    CHECK(builder.name_of({Thing::What::Objective, 1}) == "2. Go there");
+    CHECK(builder.name_of({Thing::What::Objective, 1}) == "2. Reach the target");
     builder.undo();
     CHECK(with() == "0123" && course.objectives[2].spot.at[1] == 20);
     // Gone: who came with it comes with the next, or with the last there is.

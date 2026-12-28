@@ -109,7 +109,7 @@ int Arena::left_to_defeat() const {
     return left;
 }
 
-// "Defeat them all: 7 left", "Hold out: 0:23", "Go there: 45 away".
+// "Defeat all enemies: 7 left", "Survive: 0:23", "Reach the target: 45 away".
 std::string Arena::order_status() const {
     const Objective& now = challenge_.course->objectives[static_cast<std::size_t>(run_.objective)];
     char text[32];

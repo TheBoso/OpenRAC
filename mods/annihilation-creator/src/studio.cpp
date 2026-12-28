@@ -258,7 +258,7 @@ void Studio::shortcuts() {
         else if (pressed(key::kC)) copy();
         else if (pressed(key::kV)) paste();
         else if (pressed(key::kA)) it.choose(it.all());
-        else if (pressed(key::kS)) say(editor_.save_now() ? "Saved." : "It could not be saved.");
+        else if (pressed(key::kS)) say(editor_.save_now() ? "Saved." : "Could not save.");
         else if (pressed(key::kX)) {
             copy();
             it.remove_chosen();
@@ -423,7 +423,7 @@ void Studio::copy() {
     if (builder().chosen().empty()) return;
     copied_.clear();
     for (const Which& each : builder().chosen()) copied_.push_back(builder().at(each));
-    say((copied_.size() == 1 ? thing_name(copied_[0]) : std::to_string(copied_.size()) + " things") + " copied. Ctrl+V: paste at the pointer.");
+    say((copied_.size() == 1 ? thing_name(copied_[0]) : std::to_string(copied_.size()) + " objects") + " copied. Ctrl+V: paste at the pointer.");
 }
 
 // Beside what they are copies of, and chosen: the next thing is to move them.
@@ -602,7 +602,7 @@ void Studio::place_hand() {
         const bool carried = builder().carrying();
         for (const Piece& each : builder().course().pieces)
             if (!carried && floor && each.kind == hand.piece.kind && std::fabs(each.spot.at[0] - at->x) + std::fabs(each.spot.at[1] - at->y) + std::fabs(each.spot.at[2] - at->z) < 0.1f) {
-                say("There is one here already.");
+                say("There is already one here.");
                 doing_ = Doing::Paint;
                 return;
             }

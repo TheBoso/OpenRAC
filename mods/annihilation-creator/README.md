@@ -99,10 +99,10 @@ A **Tyhrranoid Dropship**, enemy or ally, brings a crew, and you say who is in i
 
 - **Crew**: up to 6 kinds from any planet and 20 in all, each kind with its own number, health, damage, look and size. As it
   comes it has the crew the game gives it.
-- **Brings some**: how often. The next ones come 12 seconds after the last of the crew are beaten. Never: the
+- **Deliveries**: how often. The next ones come 12 seconds after the last of the crew are beaten. Never: the
   ship only fights.
-- **Then leaves**: it flies away once the last of them are out, and nobody waits for it to be shot down.
-- **Comes after**: how long it is until it comes.
+- **Leaves after**: it flies away once the last of them are out, and nobody waits for it to be shot down.
+- **Spawn delay**: how long before it spawns.
 
 Shot down early, it takes whoever is still aboard with it. On a course it also has **drop-off points**: it goes
 from its place to one after another and lets a share of its crew down at each. **Add another** puts one down
@@ -159,28 +159,28 @@ A pad works as well, and takes over as soon as it is used:
 | D-pad | up and down: height; left and right: turn |
 | Right stick | look round |
 | L2, R2 | farther, nearer |
-| Cross | put down what is in hand; on a thing, pick it up |
-| Square | take the thing under the cursor in hand, as another of it |
-| Circle | remove it |
-| L1, R1 | what is in hand: the kinds of piece, whoever you put in before, a checkpoint, the start, the finish |
+| Cross | place the held object; on an object, pick it up |
+| Square | duplicate the object under the cursor |
+| Circle | delete it |
+| L1, R1 | the held object: the kinds of piece, whoever you put in before, a checkpoint, the start, the finish |
 | L3 | undo |
 | Triangle | the menu |
 
 Its menu has what else there is: **Try it from here** or from the start (R3 or F6 comes back), what is in
 hand, enemies, allies and objects from the same searchable lists as elsewhere, checkpoints, the finish and
-the start, the grid, and a list of all that is on the course, to go to any of it. **Change what is here** is the page of one thing.
+the start, the grid, and a list of all that is on the course, to go to any of it. **Edit object here** opens the settings of one object.
 What a thing can have is the same with either:
 
 - A floor, block, wall, gate or object can go to and fro, and whoever stands on it goes along.
 - A falling floor has how long it holds; a fire floor how long it burns and rests.
-- An enemy has its health, damage, look and size, how near you have to be before it **notices** you, and
-  how far it **goes about** from its place. **On your side** makes a friend of an enemy, and the other way.
+- An enemy has its health, damage, look and size, its **detection range** and its **roam range**.
+  **Ally** switches its side.
 - With **Teleports in** it is not there until you are that near: it comes out of a blue light, as allies do in
   the arena.
 - A course can have up to 250 enemies and allies. The game has 30 of them at once: those nearest to you, and
   the others as you come nearer. One that was beaten stays beaten.
 - It can come more than **once**, each time a little after the one before is gone, or without end.
-- An object is any moby, and only stands there unless "Does what it does" is on. Not everything can here.
+- An object is any moby, and only stands there unless "Active" is on. Not everything can here.
 
 A course has checkpoints, and lives if you want them. It is saved as you leave. **After a death** says what
 comes then: **Go on** from the last checkpoint, or **Start over** with everything as it was at first. One with
@@ -191,17 +191,17 @@ objectives starts over, as the Rangers' missions do, until you say otherwise.
 Put an **Objective** on the course and it is a mission: it has no finish any more, and is won with the last
 objective. They are done one after another, and an objective's page can move it earlier or later.
 
-| To do | |
+| Type | |
 |---|---|
-| Go there | come near enough to it |
-| Defeat them all | everyone who came with it or before, and must be defeated |
-| Hold out | stay alive for so long |
+| Reach the target | come near enough to it |
+| Defeat all enemies | everyone who came with it or before, and must be defeated |
+| Survive | stay alive for so long |
 
-What it **says** is what the player reads at the foot of the picture, with how many are left, how long or how
+Its **message** is what the player reads at the foot of the picture, with how many are left, how long or how
 far.
 
-An enemy or an ally can **come with** an objective. It is not there before, and then teleports in once the
-player is as near as it notices (up to 100). One without end stops coming when its objective is over. Allies who
+An enemy or an ally can **spawn with** an objective. It is not there before, and then teleports in once the
+player is within its detection range (up to 100). One without end stops coming when its objective is over. Allies who
 came with one do not stay behind: when you are far ahead, they teleport after you. With **Go on** after a death,
 that is from where you finished the last objective.
 
@@ -212,8 +212,8 @@ read from your own disc: who came, where, how many and when, what had to be done
 Dropships come as they do there, with the same crews to the same places, the Rangers' own ship stands behind the
 start, and the barricades they fight behind, the crates and the objects near the way are there.
 They go about as they do there too: they walk and fly the same paths, fight from the same cover, rise out of the
-ground and are let down by the same saucers. **Goes about** on the page of one says **As in the mission**, or
-**Freely**: straight at whom it fights, from as near and as far as you say. On another planet, or in another's
+ground and are let down by the same saucers. **Movement** in its settings is **Mission paths**, or
+**Free**: straight at whom it fights, from as near and as far as you say. On another planet, or in another's
 place, it is freely. A mission you saved before version 0.9.4 has none of this: choose it from the list again.
 
 Choose one to play it, or build on it as on any other course. What the game has only there is left out:
@@ -233,7 +233,7 @@ change, move or remove. What else you had put on the course keeps its place roun
 another planet, those of the first that you did not change stay behind, and undo brings all of it back.
 
 With nothing selected, the panel on the right brings in more of what the planet has near the middle of the
-picture, or what you removed: **its enemies** (10 at a time), **its crates** and **its objects** (40 at a time).
+picture, or what you removed: **Import enemies** (10 at a time), **Import crates** and **Import objects** (40 at a time).
 The enemies fight as they do anywhere; the planet's own story and doors that open do not come along (its missions can: see below). Objects stand still.
 
 A few planets have nobody to fight standing about: the Starship Phoenix, or Rilgar and Aridia, where they all
@@ -247,7 +247,7 @@ pictures.
 
 - **Areas** are squares of a planet, 32 units wide: its ground with all that stands on it. Put one down, and
   the panel on the right has pictures of what is round it there: click one and it goes where it belongs,
-  without a seam, or **All of them**. The ground is at the height you put it.
+  without a seam, or **Add all**. The ground is at the height you put it.
 - **Scenery** is single buildings, rocks, pipes and plants, the biggest first, to be made larger or smaller.
 
 You can stand on all of it and bump into it, unless "Solid" is off, and it can go to and fro. What has no

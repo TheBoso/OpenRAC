@@ -49,10 +49,10 @@ Thing tile_thing(int tile) {
 
 const char* tile_note(const Thing& thing) {
     switch (thing.what) {
-        case Thing::What::Checkpoint: return "Where the player goes on after a fall.";
-        case Thing::What::Start: return "Where the player begins. There is one: it goes where you put it.";
-        case Thing::What::Finish: return "Where the course ends. There is one: it goes where you put it. A course with objectives ends with the last of them.";
-        case Thing::What::Objective: return "Something to do there: reach it, defeat everyone, or hold out. They are done one after another, and enemies can come with each.";
+        case Thing::What::Checkpoint: return "Where the player respawns after a fall.";
+        case Thing::What::Start: return "Where the player starts. A course has one: placing it moves it.";
+        case Thing::What::Finish: return "Where the course ends. A course has one: placing it moves it. A course with objectives ends with the last of them.";
+        case Thing::What::Objective: return "An objective: reach a place, defeat all enemies, or survive. They are completed in order, and each can spawn enemies.";
         default: return piece_info(thing.piece.kind).note;
     }
 }
@@ -315,11 +315,11 @@ void Studio::draw_bar() {
     if (button("Undo", next(50), y, 50, it.can_undo(), "Undo the last change. Ctrl+Z")) it.undo();
     if (button("Redo", next(50, 14), y, 50, it.can_redo(), "Redo it. Ctrl+Y")) it.redo();
     const bool any = !it.chosen().empty();
-    if (button("Duplicate", next(72), y, 72, any, "Another of what is selected, beside it. Ctrl+D")) duplicate();
-    if (button("Delete", next(56), y, 56, any, "Removes what is selected. Delete")) it.remove_chosen();
-    if (button("To camera", next(76, 14), y, 76, any && !placing_, "Moves what is selected to where the camera is. Ctrl+Shift+F")) bring_to_eye();
-    if (const int by = stepper("Grid", number(it.step()), next(32 + 76, 14), y + 1, 32, 76, "What things snap to. A floor is 4 wide. G. Hold Alt for no grid")) it.next_step(by);
-    if (const int by = stepper("Height", number(level_), next(44 + 76), y + 1, 44, 76, "How high the next floor goes. Page Up and Page Down, or Ctrl and the wheel"))
+    if (button("Duplicate", next(72), y, 72, any, "Duplicates the selection. Ctrl+D")) duplicate();
+    if (button("Delete", next(56), y, 56, any, "Deletes the selection. Delete")) it.remove_chosen();
+    if (button("To camera", next(76, 14), y, 76, any && !placing_, "Moves the selection to the camera. Ctrl+Shift+F")) bring_to_eye();
+    if (const int by = stepper("Grid", number(it.step()), next(32 + 76, 14), y + 1, 32, 76, "Grid size for snapping. A floor is 4 wide. G. Hold Alt to disable snapping")) it.next_step(by);
+    if (const int by = stepper("Height", number(level_), next(44 + 76), y + 1, 44, 76, "Height of the next floor. Page Up and Page Down, or Ctrl + wheel"))
         level_ = limited((std::round(level_ * 2) + static_cast<float>(by)) / 2, 2);
     // As wide as what is at the right leaves it.
     const bool long_names = hands_.width >= kLongNames;
@@ -646,12 +646,12 @@ void Studio::draw_ways() {
     std::string title = editor_.challenge().name;
     if (placing_ || (by_pad_ && chosen == 0)) title = "Placing: " + thing_name(builder().hand());
     else if (chosen == 1) title = thing_name(builder().at(builder().chosen().back()));
-    else if (chosen > 1) title = std::to_string(chosen) + " things";
+    else if (chosen > 1) title = std::to_string(chosen) + " objects";
     else title = "Course settings";
     panel(x, y, w, h, title);
     float top = y + kTitle + 6;
     if (chosen > 1 && !placing_) {
-        canvas_.text(x + kPad, top, kSmall, kDim, fit("A change here is for all of them.", kSmall, w - 2 * kPad));
+        canvas_.text(x + kPad, top, kSmall, kDim, fit("Changes apply to the whole selection.", kSmall, w - 2 * kPad));
         top += kLineHigh;
     }
     const float room = y + h - kNoteHigh - top;
@@ -776,7 +776,7 @@ void Studio::draw_scenery(float x, float y, float w, float h, bool here) {
     if (planet_ == 0) planet_ = levels[0];
     constexpr float filter_w = 190;
     const bool areas = tab_ == Tab::Areas;
-    if (draw_filter(inside, line, filter_w, level_name(planet_), areas ? "The planet that the areas are of." : "Whose buildings, rocks and plants there are to choose from.")) {
+    if (draw_filter(inside, line, filter_w, level_name(planet_), areas ? "The planet the areas are from." : "The planet the scenery is from.")) {
         std::vector<std::string> names;
         int now = 0;
         for (const int level : levels) {
@@ -805,7 +805,7 @@ void Studio::draw_scenery(float x, float y, float w, float h, bool here) {
         const float big = std::max({item.size[0], item.size[1], item.size[2]});
         if (areas || sizes_ == 0 || (sizes_ == 1 && big >= kLarge) || (sizes_ == 2 && big < kLarge && big >= kSmallest) || (sizes_ == 3 && big < kSmallest)) list.push_back(&item);
     }
-    const std::string count_text = replacing_ ? "Choose what goes in its place" : std::to_string(list.size()) + " here";
+    const std::string count_text = replacing_ ? "Choose a replacement" : std::to_string(list.size()) + " here";
     canvas_.text(inside + wide - width_of(count_text, 12), line + 5, 12, replacing_ ? kStrongOver : kOff, count_text);
 
     constexpr float tile_w = 84, tile_h = 54;
@@ -814,7 +814,7 @@ void Studio::draw_scenery(float x, float y, float w, float h, bool here) {
     const float top = line + 28;
     if (here) tiles_first_ -= static_cast<int>(std::lround(std::exchange(hands_.wheel, 0.0f)));
     scroll_bar(x + w - 9, top, y + h - 5 - top, lines, visible, tiles_first_, Doing::TilesBar);
-    if (list.empty()) canvas_.text(inside, top + 6, kSmall, kDim, "None of that size here: another size, or another planet.");
+    if (list.empty()) canvas_.text(inside, top + 6, kSmall, kDim, "No results: try another size or planet.");
     const Piece& hand = builder().hand().piece;
     for (int i = tiles_first_ * across; i < std::min(count, (tiles_first_ + visible) * across); ++i) {
         const SceneryItem& item = *list[static_cast<std::size_t>(i)];
@@ -876,7 +876,7 @@ bool Studio::has_beside(const Piece& area, int right, int ahead) const {
 
 // The areas round one, on the planet it is of: a click puts one there, where it belongs.
 void Studio::draw_around(float x, float y, float w, const Piece& area) {
-    canvas_.text(x, y + 3, kSmall, kDim, std::string("What is round it on ") + level_name(area.level));
+    canvas_.text(x, y + 3, kSmall, kDim, std::string("Neighbouring areas on ") + level_name(area.level));
     const float tile_w = (w - 8) / 3, tile_h = tile_w * 0.64f;
     y += 24;
     std::vector<Thing> all, one;
@@ -894,17 +894,17 @@ void Studio::draw_around(float x, float y, float w, const Piece& area) {
         const std::size_t before = all.size();
         add_beside(area, right, ahead, all);
         if (all.size() == before) {
-            if (on) tip_ = "There it would be past the canyon's walls.";
+            if (on) tip_ = "That would be outside the canyon.";
             continue;
         }
-        if (on) tip_ = "Click: this area goes beside it, as on the planet.";
+        if (on) tip_ = "Click: adds this neighbouring area, positioned as on the planet.";
         if (click(tx, ty, tile_w, tile_h)) one = {all.back()};
     }
     y += 3 * (tile_h + 4) + 2;
-    if (!all.empty() && button("All of them", x, y, w, true, "The areas all round it at once.")) one = all;
+    if (!all.empty() && button("Add all", x, y, w, true, "Adds all neighbouring areas at once.")) one = all;
     if (one.empty()) return;
     const std::vector<Which> chosen = builder().chosen();
-    if (builder().put_down(one)) say(one.size() == 1 ? "Put beside it." : std::to_string(one.size()) + " areas put round it.");
+    if (builder().put_down(one)) say(one.size() == 1 ? "Area added." : std::to_string(one.size()) + " areas added.");
     // It stays chosen, for the next one.
     builder().choose(chosen);
 }
@@ -942,7 +942,7 @@ void Studio::draw_things() {
     for (int i = 0; i < static_cast<int>(std::size(names)); ++i) {
         const float wide = width_of(names[i], kPlain, true) + 20;
         const bool now = static_cast<int>(tab_) == i && things_, on = over(at, y, wide, kTitle) && !popup_.open;
-        if (on) tip_ = now ? "Click, or B: put this away, for more of the course. Tab: all the panels." : "Click: what there is of these to put down.";
+        if (on) tip_ = now ? "Click, or B: hide this panel. Tab: hide all panels." : "Click: browse this category.";
         if (now) canvas_.fill(at, y + 2, wide, kTitle - 2, kStrong);
         else if (on) canvas_.fill(at, y + 2, wide, kTitle - 2, kButtonOver);
         canvas_.text(at + 10, y + 5, kPlain, now ? kOnStrong : kText, names[i], true);
@@ -1004,7 +1004,7 @@ void Studio::draw_things() {
     };
     const bool objects = tab_ == Tab::Objects;
     const int show = objects ? std::max(1, search_.show) : search_.show;
-    if (const float bx = fx; filter(show_name(show), "Those that are known to work here, everything there is, or one kind.")) {
+    if (const float bx = fx; filter(show_name(show), "Filter: tested here, everything, or a single category.")) {
         std::vector<std::string> lines;
         const int first = objects ? 1 : 0;
         for (int i = first; i < show_count(); ++i) lines.push_back(show_name(i));
@@ -1026,7 +1026,7 @@ void Studio::draw_things() {
         });
     }
     const std::vector<Found>& list = found();
-    const std::string count_text = replacing_ ? "Choose what goes in its place" : std::to_string(list.size()) + " found";
+    const std::string count_text = replacing_ ? "Choose a replacement" : std::to_string(list.size()) + " found";
     if (inside + wide - fx > width_of(count_text, 12)) canvas_.text(inside + wide - width_of(count_text, 12), line + 5, 12, replacing_ ? kStrongOver : kOff, count_text);
 
     const int across = std::max(1, static_cast<int>(wide / kFoundWide)), count = static_cast<int>(list.size()), lines = (count + across - 1) / across;
@@ -1034,7 +1034,7 @@ void Studio::draw_things() {
     const int visible = static_cast<int>(room / kFoundHigh);
     if (here) tiles_first_ -= static_cast<int>(std::lround(std::exchange(hands_.wheel, 0.0f)));
     scroll_bar(x + w - 9, top, room, lines, visible, tiles_first_, Doing::TilesBar);
-    if (list.empty()) canvas_.text(inside + 4, top + 6, kSmall, kDim, text.empty() ? "Nothing here: show everything, or another planet." : "No moby has all of that in its name.");
+    if (list.empty()) canvas_.text(inside + 4, top + 6, kSmall, kDim, text.empty() ? "No results: show everything, or try another planet." : "No results.");
     const Group& hand = builder().hand().placed.group;
     for (int i = tiles_first_ * across; i < std::min(count, (tiles_first_ + visible) * across); ++i) {
         const Found& each = list[static_cast<std::size_t>(i)];
@@ -1108,8 +1108,8 @@ void Studio::draw_help() {
         {"F", "look at what is selected, or at the whole course"},
         {"Click, Shift+click", "select; add one, or leave one out"},
         {"In the list", "Shift+click: all from the last one clicked; Ctrl+click: one more, or less"},
-        {"Drag from nothing", "select all in the frame"},
-        {"Drag a thing", "move it, over the floors and the grid"},
+        {"Drag on empty space", "select all in the frame"},
+        {"Drag an object", "move it, over the floors and the grid"},
         {"Drag an arrow, the ring", "one way only; turn it. Alt: off the grid"},
         {"Arrows, Page Up, Page Down", "move it by a step; higher and lower"},
         {"R, Shift+R", "turn it by 45 degrees"},

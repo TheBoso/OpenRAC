@@ -506,7 +506,7 @@ void Arena::run_course() {
     if (!course.objectives.empty()) return run_orders(hero);
     if (!at(course.finish)) return;
     if (!held()) return end_course("You won! \"" + challenge_.name + "\" complete.", true);
-    run_.note = "Defeat everyone who has to be first";
+    run_.note = "Defeat all required enemies first";
     run_.note_ticks = kNoteTicks;
 }
 

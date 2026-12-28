@@ -424,8 +424,8 @@ std::vector<Editor::Row> Editor::rows() {
 
 std::vector<Editor::Row> Editor::library_rows() {
     std::vector<Row> list;
-    list.push_back({"New challenge", "", true, "Start one of your own.", [this] { add(); }, {}, {}, {}});
-    list.push_back({"New course", "", true, "A way to go over the lava instead of rounds to win, built where it is played.",
+    list.push_back({"New challenge", "", true, "Creates a new challenge.", [this] { add(); }, {}, {}, {}});
+    list.push_back({"New course", "", true, "Creates an obstacle course over the lava, built in the arena itself.",
                     [this] {
                         edit(new_course_challenge(), {});
                         changed_ = true;
@@ -515,10 +515,10 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                         },
                         {}, {}, {}});
         const Course& course = *challenge_.course;
-        list.push_back({"What is on it", plural(static_cast<int>(course.pieces.size() + course.placed.size() + course.checkpoints.size() + (course.objectives.empty() ? 2 : 1 + course.objectives.size())), "thing"), true,
-                        "All of it, as a list.", [this] { go(Page::Things); }, {}, {}, {}});
+        list.push_back({"Object list", plural(static_cast<int>(course.pieces.size() + course.placed.size() + course.checkpoints.size() + (course.objectives.empty() ? 2 : 1 + course.objectives.size())), "object"), true,
+                        "Lists everything on the course.", [this] { go(Page::Things); }, {}, {}, {}});
     } else {
-        list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "What comes in, round by round.",
+        list.push_back({"Rounds", std::to_string(challenge_.rounds.size()), true, "The enemies of each round.",
                         [this] { go(Page::Rounds); }, {}, {}, {}});
     }
     list.push_back({"Rules", "", true, challenge_.course ? "Who you are, time, lives, damage and the weapon." : "Who you are, time, damage, weapons and the obstacles.",
@@ -542,7 +542,7 @@ std::vector<Editor::Row> Editor::challenge_rows() {
                         path_.clear();
                         while (static_cast<int>(challenge_.name.size()) > kNameMax - 5) take_last(challenge_.name);
                         challenge_.name += " copy";
-                        if (save()) message_ = "This is the copy now.";
+                        if (save()) message_ = "You are now editing the copy.";
                     },
                     {}, {}, {}});
     return list;
@@ -659,7 +659,7 @@ void Editor::add_groups(std::vector<Row>& list, bool ally) {
         row.label = group_name(each);
         row.friendly = ally;
         row.value = "x" + std::to_string(each.count);
-        row.note = std::string(ally ? "On your side. From " : "From ") + level_name(each.level) +
+        row.note = std::string(ally ? "Ally. From " : "From ") + level_name(each.level) +
                    (each.delay ? ", after " + plural(each.delay, "second") : std::string()) + ".";
         row.choose = [this, i, ally] {
             ally_ = ally;
@@ -724,7 +724,7 @@ std::vector<Editor::Row> Editor::group_rows() {
     list.back().picks = true;
     const auto levels = levels_with(here.oclass);
     list.push_back({"From", level_name(here.level), true,
-                    levels.size() > 1 ? "The level it is taken from: its strength and looks are that level's." : "", {},
+                    levels.size() > 1 ? "The level it is loaded from, which sets its strength and look." : "", {},
                     [this, levels](int by) {
                         const auto at = std::find(levels.begin(), levels.end(), group().level) - levels.begin();
                         pick(group().oclass, levels[static_cast<std::size_t>(
@@ -734,7 +734,7 @@ std::vector<Editor::Row> Editor::group_rows() {
     const auto looks = looks_of(here.oclass);
     if (!looks.empty()) {
         const Look* look = find_look(here.oclass, here.look);
-        list.push_back({"Look", look ? look->name : "As the game has it", true,
+        list.push_back({"Look", look ? look->name : "Default", true,
                         native ? "The arena's fighters come in two colours." : "The game changes some enemies with the planet and the story: here you choose.",
                         {},
                         [this, looks](int by) {
@@ -760,7 +760,7 @@ std::vector<Editor::Row> Editor::group_rows() {
     if (const int health = default_health(here.oclass, here.level, ally_); health != 0)
         list.push_back({"Health", std::to_string(here.health ? here.health : health), true,
                         here.health ? "The game gives it " + std::to_string(health) + ": choose this to put that back."
-                                    : "As the game has it.",
+                                    : "Default.",
                         [this] {
                             group().health = 0;
                             changed_ = true;
@@ -801,7 +801,7 @@ std::vector<Editor::Row> Editor::group_rows() {
     }
     const std::string own = native ? "The arena's own fighters come as the arena sends them." : "";
     if (!on_thing_ && !in_crew_)
-        list.push_back({"Comes after", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
+        list.push_back({"Spawn delay", here.delay && !native ? plural(here.delay, "second") : "At once", !native, own, {},
                     [this, native](int by) {
                         if (native) return;
                         group().delay = clamp(group().delay + by, 0, kDelayMax);
@@ -831,7 +831,7 @@ std::vector<Editor::Row> Editor::group_rows() {
         changed_ = true;
     };
     list.push_back({"Must be defeated", yes_no(here.required || native), !native,
-                    native ? own : on_thing_ ? "Whether the finish waits until it is." : "No for scenery, or anything that cannot be destroyed: the round would never end.", flip,
+                    native ? own : on_thing_ ? "Whether it has to be defeated before the finish opens." : "Choose No for anything that cannot be destroyed, or the round never ends.", flip,
                     [flip](int) { flip(); }, {}, {}});
     return list;
 }
@@ -860,7 +860,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
     list.push_back({"Search", search_.text.empty() ? "Type a name" : search_.text, true,
                     "Type on the keyboard, or press \x10 for the letters. It looks through every moby, by name, look, kind or class.",
                     [this] { write_text(&search_.text, kSearchMax, "Search"); }, {}, {}, {}});
-    list.push_back({"Show", show_name(search_.show), true, "Those that are known to work here, everything there is, or one kind.", {},
+    list.push_back({"Show", show_name(search_.show), true, "Filter: tested here, everything, or a single category.", {},
                     [this](int by) {
                         search_.show = turn(search_.show, by > 0 ? 1 : -1, show_count());
                     },
@@ -887,7 +887,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
     if (at >= kFirstFound && at < list.size()) {
         const Found& each = found()[at - kFirstFound];
         std::string& note = list[at].note;
-        note = !each.tried ? "Not tried here: it may only stand there. " : each.level == kArenaLevel ? "The arena's own. " : "";
+        note = !each.tried ? "Untested here: it may have no AI. " : each.level == kArenaLevel ? "The arena's own. " : "";
         note += std::string("From ") + level_name(each.level);
         const std::size_t others = levels_with(each.oclass).size() - 1;
         if (others) note += " and " + plural(static_cast<int>(others), "other level");
@@ -896,7 +896,7 @@ std::vector<Editor::Row> Editor::pick_rows() {
         for (std::size_t i = 0; i < looks.size(); ++i) note += (i ? ", " : " Looks: ") + std::string(looks[i].name);
     }
     if (found().empty())
-        list.push_back({"Nothing found", "", false, search_.text.empty() ? "Show everything, or another planet." : "No moby has all of that in its name.", {}, {}, {}, {}});
+        list.push_back({"Nothing found", "", false, search_.text.empty() ? "Show everything, or another planet." : "No results.", {}, {}, {}, {}});
     return list;
 }
 
@@ -917,7 +917,7 @@ std::vector<Editor::Row> Editor::text_rows() {
     if (text_ == &search_.text) {
         // What it finds, while it is written.
         const std::size_t count = found().size();
-        std::string note = search_.text.empty() ? "A name, a look, a kind or a class." : count ? std::to_string(count) + " found: " : "Nothing found.";
+        std::string note = search_.text.empty() ? "Search by name, look, category or class." : count ? std::to_string(count) + " found: " : "Nothing found.";
         for (std::size_t i = 0; !search_.text.empty() && i < std::min<std::size_t>(count, 5); ++i) note += (i ? ", " : "") + found()[i].name;
         for (Row& row : list) row.note = note;
     }
@@ -944,7 +944,7 @@ std::string Editor::title() {
         case Page::Rounds: return "Rounds";
         case Page::Round: return "Round " + std::to_string(round_ + 1);
         case Page::Build: return "Building";
-        case Page::Things: return "What is on it";
+        case Page::Things: return "Object list";
         case Page::Thing: return which_ ? builder_.name_of(which_) : thing_name(thing_);
         case Page::Missions: return "Ranger missions";
         case Page::Group: return in_crew_ ? "The dropship's crew" : "Round " + std::to_string(round_ + 1) + (ally_ ? ": ally" : ": enemy");

@@ -67,6 +67,11 @@ one, change its side, bring it here, go to it.
   missions as you arrive. Take one, or leave the list; then the menu opens.
 - Falling platforms and fire work in Annihilation Nation only.
 
+## For other games
+
+[HOW_IT_WAS_MADE.md](HOW_IT_WAS_MADE.md) says how it was built and tested, what went wrong on the way, and what the
+other games' ports have and lack for one like it.
+
 ## Build
 
 It shares the sources of [Annihilation Creator](../annihilation-creator), which has to be beside it.

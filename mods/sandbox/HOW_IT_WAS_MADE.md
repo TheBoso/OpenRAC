@@ -1,0 +1,430 @@
+# How the sandbox was made
+
+For whoever wants a spawn menu like this one in another of OpenRAC's games, people and AI assistants alike. It
+says what the parts are, in what order to build them, what the engine has to be able to do, how all of it was
+tested, and every trap that cost time. What the mod does for a player is in the [README](README.md).
+
+Up Your Arsenal PAL is the game here. Addresses, class numbers and struct offsets are its own: **never copy one
+into another game**. The method carries over, and so do most of the files.
+
+## Contents
+
+1. [The idea in one page](#1-the-idea-in-one-page)
+2. [What it needs from OpenRAC, and which game has it](#2-what-it-needs-from-openrac-and-which-game-has-it)
+3. [The order to build it in](#3-the-order-to-build-it-in)
+4. [The files](#4-the-files)
+5. [The engine: a class of another level](#5-the-engine-a-class-of-another-level)
+6. [The catalogue: what there is to spawn](#6-the-catalogue-what-there-is-to-spawn)
+7. [The menu](#7-the-menu)
+8. [Making something and having it work](#8-making-something-and-having-it-work)
+9. [Taking it away again](#9-taking-it-away-again)
+10. [Picking things up](#10-picking-things-up)
+11. [Friends who follow](#11-friends-who-follow)
+12. [Travel, death and scenes](#12-travel-death-and-scenes)
+13. [Testing without a window](#13-testing-without-a-window)
+14. [Traps, by what you see](#14-traps-by-what-you-see)
+15. [Plans for the other games](#15-plans-for-the-other-games)
+16. [Rules that are not up for debate](#16-rules-that-are-not-up-for-debate)
+
+## 1. The idea in one page
+
+The console game loads one level at a time. A level is a **program** (an overlay with its own copy of the shared
+code, and the code of its own creatures) and **data** (models, textures, placements). A creature, called a moby,
+belongs to a **class**. Level A's program does not have level B's classes: no model, no code.
+
+So a sandbox is four problems, and only the first is hard:
+
+| Problem | Answer |
+|---|---|
+| Put a class of level B into level A, alive | The port reads B's data from the player's disc, registers the class in A, and for each update of that moby swaps B's program in and out again |
+| Know what there is, by name | A table made once by a tool from the class tables on the disc, with names written by hand |
+| A menu that feels like Garry's Mod | Drawn by the mod over the game, with the game's own font and colours |
+| Everything around it | Undo, scenes, following, picking up, travel: plain work on top of the first three |
+
+Split along the same line. What needs the game is thin and what does not is testable on its own:
+
+```
+ no game, plain C++, host tests          the running game
+ ------------------------------          ----------------
+ shelf    what is on each page           mod       keys, pad, frame, orders
+ spawnmenu the menu: hands in,           toybox    makes, runs and removes things
+          orders and a slate out         follow    friends who come along
+ slate    a list of things to draw       hand      picking up
+ toy      what a thing is, scenes        armoury   weapons and ammo
+ letters  the game's font                brush     paints a slate
+ figure   a model to a picture           portraits pictures, on a thread
+ folder   files                          -> openrac.h -> the port -> the game
+```
+
+`SpawnMenu` never touches the game. It gets `Hands` (pointer, buttons, wheel, typed letters, pad steps) and
+`Facts`, writes a `Slate`, and returns `Order`s ("put this", "travel to 4"). `mod.cpp` carries the orders out.
+Keep that split: it is why the menu could be tested with random input in a second, with no game running.
+
+## 2. What it needs from OpenRAC, and which game has it
+
+From [sdk/docs/reference/by-area.md](../../sdk/docs/reference/by-area.md), which says it for every call. Look
+there again before you start: this is as of mod interface 1.43.
+
+**In all three games**: `on_tick_boundary`, `on_pad`, `on_overlay`, `input`, `capture_mouse`, `overlay_image_create`,
+`hero_pose`, `play_status`, `play_travel`, `time_stretch`, `moby_kill`, `moby_set_joints`, `moby_joint_position`,
+`prop_create`, `prop_pose`, `guest_block`, `levels_folder`, `clipboard_set`, `bolts`, `data_dir`, `memory`.
+That is the menu, the pictures, the planets, the saves and solid props. **All of that ports without engine work.**
+
+**Not everywhere**:
+
+| Call | rac1 | rac2 | rac3 | What to do without it |
+|---|---|---|---|---|
+| `moby_spawn_from` | no | no | PAL | The big one: [section 5](#5-the-engine-a-class-of-another-level) |
+| `moby_damage_set` | no | no | PAL | Leave the damage slider out at first |
+| `moby_maker` | no | no | PAL | Comes nearly free with `moby_spawn_from`: note whose update runs while a moby is made |
+| `moby_follow` | no | no | PAL | Teleport only, until creatures can be sent somewhere |
+| `level_block` | part | part | yes | Needed for solid scenery and for imported classes' data |
+| `camera_view` | yes | no | yes | Needed to put things where the player looks. rac2 needs it first |
+| `hero_place` | yes | no | no | rac3 calls the game's own `hero_teleport` instead |
+| `moby_spawn` | yes | yes | part | Makes a class **the level has**, driven by the mod, not alive by itself |
+| `moby_spawn_live` | no | yes | no | rac2's shots, run by the game |
+| `moby_copy` | part | yes | part | rac2: a second one of an enemy the level placed, alive |
+| `collision_line` | yes | part | part | Where the pointer meets the ground. rac3 calls the game's own `coll_line` |
+
+A call can exist in the header and do nothing in your game. `hero_place` was used here for "Go to it" and answered
+"no" every time on rac3; nobody noticed until somebody checked the column. **List every SDK call your mod makes
+and look each one up for your game.** A regular expression over `mod_.name(` and `by-area.md` does it.
+
+## 3. The order to build it in
+
+Each step gives something to look at. Do not build the menu's last ten features before step 4 works.
+
+1. **Branch, and an empty mod** that loads and logs. Start from [sdk/template](../../sdk/template).
+2. **A way to drive the game with no window** ([section 13](#13-testing-without-a-window)). Do this second, not
+   last: every step after it leans on it.
+3. **Spawn one known class of the loaded level** at the hero's feet on a key press. Take it away again. This finds
+   the moby struct, the list and its end, the state byte that means dead, and the collision query.
+4. **Spawn one class of another level.** By far the biggest step if the port cannot do it yet. Without it, go on with
+   what the level has: the rest of the list still holds.
+5. **The catalogue tool**, so that you have names and not numbers.
+6. **The menu**, with tiles that have no pictures yet. Host test at once.
+7. **Undo, remove all, and "what did it make".** Before you spawn everything, be able to clean up.
+8. **The survey**: a script that spawns every single entry, one after another, and writes down what happened. It
+   finds most of the bugs in this document. Run it again after each engine change.
+9. **Pictures, weapons, planets, scenes, picking up, following**, in any order.
+10. **Travel to every level**, with things spawned and a friend that follows. Finds what a level start breaks.
+
+## 4. The files
+
+`src/` here, and what is shared from [../annihilation-creator/src](../annihilation-creator/src) (the CMakeLists has
+the list).
+
+| File | What it is | To another game |
+|---|---|---|
+| `spawnmenu.*`, `slate.hpp` | The whole menu. No game, no SDK | Take it as it is; change the colours |
+| `shelf.*` | Pages, kinds, search, favourites | As it is, with your catalogue behind it |
+| `toy.*`, `folder.*` | What a thing is, its code (`one5821:4`), scenes as JSON, files | As it is, with your kinds of pieces |
+| `portraits.*` | Makes pictures on a thread, keeps 180 of them | As it is |
+| `figure.*` | Poses a skinned `.glb` and draws it to a picture | As it is where the levels are extracted as `.glb` |
+| `brush.*` | Paints a slate through the overlay | As it is |
+| `letters.*` | Reads the game's font out of its memory | The idea; the layout of the font is per game |
+| `mod.cpp` | Keys, pad, mouse, the frame, orders | Mostly as it is |
+| `hand.*` | Picking up, and the list on a right click | As it is |
+| `toybox.*` | The heart: makes, runs and removes | The structure; every offset is per game |
+| `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
+| `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
+| shared: `catalogue`, `mobys_data.inc`, `tools/gen_mobys.py`, `tools/names.txt` | What there is | The tool's idea; the names are per game |
+| shared: `shared.*`, `shared_data.inc`, `tools/gen_functions.py` | Where each level has the game's functions | The same idea |
+| shared: `scenery`, `model`, `pixels`, `area` | Reads extracted levels, finds buildings and rocks in them, draws them | As it is |
+| shared: `wake`, `bosses`, `turncoats`, `part` | What single classes need to work away from home | Per game, all of it |
+| shared: `track` | Objects, building blocks and solid scenery | The structure |
+
+In the port (all in `port/`): `game/rac3-pal/host/foreign_class.c` is the engine's half, with
+`foreign_textures.*`, `runtime/guest.cpp` (program swap and finding the same global in two programs) and
+`game/common/mod_api/world.cpp`.
+
+### Names in every level
+
+Each level's program has its own copy of the shared functions at another address. The mod keeps one enum
+(`Shared::CollLine`) and a generated table: level, then the address of each. `tools/gen_functions.py` makes it
+from the decomp's `config/levels/functions.tsv`. Data is easier: `relocate_level(level, address)` tells where the
+loaded level has what level N has at an address. Both answer 0 where a level has none: **check for null each
+time**. Levels leave out what they do not use.
+
+Use the decomp first, always. Search it for the thing you want ("teleport_fade_start") before reading memory.
+
+## 5. The engine: a class of another level
+
+The header comment of
+[foreign_class.c](../../port/game/rac3-pal/host/foreign_class.c) is the best description. In short, a class needs:
+
+| What | Where it comes from |
+|---|---|
+| Its data (model, skeleton, animations) | The other level's core data on the disc, by its class table. Copied to memory the port adds past the console's own, and registered in the loaded level's class tables |
+| Its update | The other level's program. A stand-in is put in the class's update slot. When the game calls it, the port swaps the other program in (`openrac_guest_foreign_enter`), runs the real update, and swaps back |
+| Its settings (pvars) | The first placed moby of that class in the other level's gameplay file: placements of a class share a block of numbers. Everything in it that names another moby is cut |
+| Its places (zones, paths, volumes) | The settings name them by number, and the numbers mean nothing here. For the call all of them are one **box** the caller gives |
+| Its textures and particle sprites | Copied as they are first drawn |
+| Its sounds | The other level's sound bank, loaded beside this one's |
+
+Lessons, most expensive first:
+
+**Find what is shared, exactly.** On a swap the engine's globals (hero, camera, moby list, damage queue) must be
+carried to where the other program has them, and pointers in them moved. The port finds the pairs by reading both
+programs' code side by side. A constant that looks like an address is a false pair, and a false pair overwrites
+something unrelated: the bolt counter of one level was destroyed that way, and the game crashed a frame later in
+code that had nothing to do with it. The rule that fixed it: `lui` with `addiu` forms an address, `lui` with `ori`
+a number.
+
+**Engine tables that sit at different places** per level (lights, targets, particles in use, draw lists) are
+carried whole and their inner addresses written again after each swap. When something disappears or goes dark only
+while an imported moby is there, look for a table you do not carry.
+
+**A callback outlives the call.** A foreign update leaves function addresses behind: draw callbacks, particle
+routines, "call me later". After the swap those addresses are other code. Each kind needs a stand-in that swaps in
+again, or has to be freed when the program is left. The port notes every particle made during a foreign call.
+
+**A class spawns classes** (its shot, its shield). `moby_init` is wrapped: a class that is not here is imported on
+the spot, from the level that is running.
+
+**Slots run out.** There are 240 for classes with a model, the level's own included. When they are full, the class that was asked
+for longest ago and that no moby uses gives up its slot. One about to be used must not be taken: the last eight
+asked for are safe.
+
+**An enemy looks for a target through the level's own idea of sides.** For "friend" and "calm", the search
+function is wrapped, and who is on which side is noted per moby, not per class.
+
+**Someone has to be the hero.** An enemy that fights another enemy is written to look at the hero's position. For
+its update the port stands its target in the hero's place, and puts the hero back after.
+
+**The loaded level's own classes** are a case of their own: they run natively, so nothing swaps in the box for
+them. They need the same places put in and out around their update.
+
+**An imported moby must not touch the save or the story.** Its unique id is -1, death counters are put back,
+cutscene starts are ignored.
+
+**Cost.** A swap takes about 0.3 ms. Dozens of mobys each swapping twice is a slideshow. Updates of one level's
+mobys that follow each other in the list share one swap, and so do draw callbacks.
+
+## 6. The catalogue: what there is to spawn
+
+`tools/gen_mobys.py` reads every level's class table from the disc: a class is listed for a level when that level
+has a **model** for it. The result is numbers and our own names, no game data, so it can be in the repository.
+
+The names are `tools/names.txt`: class, kind, name, by hand, after looking at pictures. Kinds matter as much as
+names, because the pages and the rules come from them: enemy, boss, character, vehicle, weapon, pickup, machine,
+scenery, shot, **nothing to see**, and **another look of** an enemy. The tool refuses a class that has no name.
+
+Render every model to a contact sheet and name from that. Do not guess from the number, and do not spawn them one
+by one to see.
+
+Things worth knowing per class, found by the survey and kept in small tables: hovers so high, needs waking, only
+stands there, is two mobys, is a boss that needs an arena, brings its own weapon.
+
+## 7. The menu
+
+What was taken from Garry's Mod ([opening the spawn menu](https://wiki.facepunch.com/gmod/Opening_The_Spawnmenu),
+[spawning props](https://wiki.facepunch.com/gmod/Spawning_Props), [its code](https://github.com/Facepunch/garrysmod)):
+
+- **Hold Q and it is there, let go and it is gone.** A tap keeps it open. That needs a tick count: up to 11 ticks
+  is a tap. While text is typed or something is dragged, letting go does not close it.
+- Tabs on top, categories on the left, a grid of pictures, settings on the right, a search box.
+- **Click** puts it where the player looks. **Drag** puts it where you drop it. **Right click** has the variants.
+- **C** for the hand (the context menu), **Z** for undo, by group: ten at once are one undo.
+- The game goes on, and the player can walk with the menu open.
+
+What was learned:
+
+- Lay it out on a picture 720 high and as wide as the game's own, and take the width from the overlay each frame.
+  4:3, 16:9 and wider then need no code of their own, only a check that text fits. Test 4:3.
+- Draw into a list (`Slate`) and paint later. The menu can then be tested by asking "where does it say Undo?" and
+  clicking there.
+- The clip (`within(top, foot)`) belongs to each mark, for scrolling.
+- The game's own font makes it look like part of the game. It is in memory while a level runs: find the font
+  table in the decomp, read the letters and their widths into one texture. Fall back to OpenRAC's letters where it
+  is not found.
+- Pad: arrows jump to the nearest thing that can be pointed at in that direction, from the list of zones of the
+  last tick. The right stick moves a pointer. One implementation serves mouse and pad.
+- The pad counts as in use only after 10 ticks with no key and no mouse, because the port reports keys bound to
+  pad buttons as pad buttons.
+- While the menu is open, clear the pad report before the game reads it, except the left stick. After it closes,
+  swallow buttons until all are up, or the last click fires the weapon.
+- The mouse belongs to the game during play. Free it while the menu is open (`capture_mouse(false)`) and give it
+  back as it was before.
+
+**Pictures** are the slow part. A thread reads the model from the levels OpenRAC extracted, poses it at the first
+frame of an animation (a T-pose looks wrong), draws it in software, and hands over at most two a tick. What is
+wanted is listed anew each tick from what is on screen, so scrolling past something does not hold up the rest. The port allows a limited number of images: the longest
+unseen one goes.
+
+## 8. Making something and having it work
+
+`Toybox::live` is the list of what one needs. In this order:
+
+1. **Where.** From the camera through the pointer to the ground, then from slightly before the hit straight down,
+   so that pointing at a wall puts it at the wall's foot. No ground: say so, do not spawn in the void.
+2. **The box** it fights in, round where it was put, and flags for its side.
+3. **A slot comes round again.** If one of your records has the slot you just got, that thing is dead: drop the
+   record, or you will move somebody else later.
+4. **Do not touch it before its first update.** A creature sets itself up in it. Health set earlier is
+   overwritten. At a level's start that takes many ticks, so wait for the state to leave 0, not for a number.
+5. **Wake it.** Many enemies wait at home for a trigger, a leader or a path. `wake.cpp` has a table: class, state
+   to put it in, fields to set. Find them by reading the class's update in the decomp for what leaves its first
+   state.
+6. **Health**, through its damage record, and only if it has one.
+7. **What some need more**: the other half (legs and torso are two mobys), the gun its own level gives it, a pilot,
+   a crew, for a boss marks to fly between.
+8. **Bounds.** Update its bounding ball once by hand, or it is not drawn and not picked until it moves.
+
+A class that only works beside a script of its level is marked "only stands there" and put up as a figure. That is
+better than one that is broken, and the menu says so.
+
+**Sides**: enemies are native. Friends need the search wrapped (section 5). "Calm" is an enemy that the hero is
+nobody to. Friends are also entered in the game's list of who can be a target, each tick, or enemies ignore them.
+
+**Light**: a level is lit in parts. A new moby takes the light of the nearest lit moby, or it is black or glowing.
+
+**Freeze** is the update pointer set to 0 and kept. Three reasons can hold it (in hand, frozen itself, everybody
+frozen) and it runs again when none is left. Check the class in the slot before you put a pointer back.
+
+## 9. Taking it away again
+
+Harder than it sounds, because **things make things**: shots, chain links, gear, dropped troops, health balls. The
+creature's own death takes them away; `moby_kill` does not run that code.
+
+- Know who made what. The port notes whose update was running at each `moby_init` (`moby_maker`). There are more
+  ways to be made than an update: the arena's gladiators got their gear in a separate "send out" call, and stayed
+  behind until that was noted too.
+- Note it **every tick**, while the maker lives. Afterwards its slot is another's.
+- Follow it through: what a made thing makes is yours too.
+- Remove the made ones first, then the thing, its other half, its gun, and any running effect that would write to
+  the slot later (the teleport fade does).
+- One object can be two mobys. Keep an id on everything made for it and not one slot.
+
+Test: count the mobys, spawn, wait, remove all, count again, for every entry. When a survey says "left behind",
+first check that it is not a new one in the same slot.
+
+## 10. Picking things up
+
+Each moby has a bounding ball. The one whose middle the pointer is nearest to, relative to its size, wins; not the
+nearest one, or a big invisible ball in front takes every click. Then ask the collision whether a wall is between,
+starting a step in front of the eye: a scripted camera can stand inside a wall and nothing could be picked.
+
+Skip mobys that are hidden, not drawn, the hero, or whose parent is the hero. Leave out classes with nothing to
+see. The level's own can be picked up too, which people like most.
+
+While it is carried its update is stopped and **its own collision is taken out of the ground query**, or it climbs
+up the pointer's ray towards the camera. Moving means every part of it by the same amount, then its bounds.
+
+## 11. Friends who follow
+
+One with legs is asked to go to the hero as it would go for an enemy (`moby_follow`), and to fight again when it is
+near or an enemy is near it. Everything else only teleports. Distances have gaps between "start" and "stop", or it
+flickers between the two.
+
+It teleports when it is too far, when it cannot walk and is quite far, or when it did not get anywhere in three
+looks of a second each. The place: ground at the hero's height, a free line from his chest, nobody else there,
+behind him first. Not while he is in the air.
+
+The effect is the game's own teleport fade, found in the decomp. It was used as it is and then watched: it ends at
+once when it finds nothing to put sparks on, and leaves the opacity and flags changed. So the mod sets the opacity
+each tick, checks that it arrived, and puts back what the effect changed. **An effect of the game's assumes the
+game's own callers. Read what it leaves behind.**
+
+## 12. Travel, death and scenes
+
+- `play_travel(level)` does the travelling. Compare `play_status().loads`, not the level number, to notice a new
+  load: the same level can start again.
+- **Forget everything at a load.** Every slot, address and picture of memory is void. What should come back is kept
+  as "what and where" (`Stood`), never as a slot.
+- **Wait** before you put anything in: 45 ticks of real play. The level places its own first.
+- **Death is not always a load.** Here the hero gets up in a level that was reset with the same load count, and
+  everything spawned was gone. Watch the health go from 0 to more.
+- **Scenes can take your things out** (a take-off). Note that the game was not in play a moment ago before you
+  decide that something died.
+- Some levels start with something of their own: a mission menu, a skydive, a part played by somebody else. That is
+  no bug of yours, but say it in the README.
+- A scene file is codes, positions and settings. No slot, no address, nothing of the disc. Read it as if it came
+  from an enemy: check each number, limit the count.
+
+## 13. Testing without a window
+
+The port can be driven from a script: [docs/port/GAME_MCP.md](../../docs/port/GAME_MCP.md). `--control` reads JSON
+lines on stdin and answers on stdout: `step` so many ticks with these buttons, `shot` to a PNG, `mobys` near a
+point. The game stands still between commands, so runs repeat exactly, and faster than real time.
+
+What was added for this mod, in a local patch that is in no commit: a keyboard and mouse for `step` (keys held,
+pointer, wheel), and reading and writing the game's memory. Without them a menu cannot be tested. Keep the player's
+own settings and saves away from it: give the test its own `LOCALAPPDATA` and its own cards.
+
+On somebody's PC: hidden window, no sound (`SDL_AUDIODRIVER=dummy`), no focus, low priority, and not all cores.
+
+| Test | What it does | What it found |
+|---|---|---|
+| `menu_test`, `toy_test` | The menu and scene files, no game, with random input | Layout, bad files |
+| Survey | Each entry spawned, watched for 4 seconds, removed. One line each: states, distance moved, what it made, what was left | Nearly all of section 14 |
+| Batches | Several at once, all removed, hundreds of kinds in one visit | Slots and memory running out |
+| Travel | Every level in turn, with a friend | Bad pairs, mission menus, take-off scenes |
+| Features | A script for each: weapons, death, scenes, pad, 4:3 | The rest |
+| Both mods | The sandbox and Annihilation Creator loaded together | Keys used twice |
+
+**Look at the pictures.** "No crash" was also true of a robot that was black, one that hung in the air, and one
+facing the wrong way.
+
+When something odd happens in the 40th entry, run the 40th alone, then with the one before it. Half of the
+"broken" ones were fine and stood in what the one before had left.
+
+## 14. Traps, by what you see
+
+| You see | It was |
+|---|---|
+| Crash in unrelated code, one frame after an import | A false address pair, or a callback address of the other program |
+| "call to code address 0x44" | A global overwritten by something that was no global |
+| It stands still for ever | It waits for a trigger. Wake it, or it is a figure |
+| It appears and never fights in the arena level's own case | It waits in a pool for a wave controller. Give it one of its own |
+| It is there but invisible | Waiting state, opacity 0, bounds not updated, or its other half is missing |
+| It is nearly black, or glows | Light taken from nowhere. Take the nearest lit moby's |
+| Health does not stick | Set before its first update |
+| It walks off to nowhere | Its paths are another level's numbers |
+| Weapons crash at one enemy type | It has no damage record where the engine expects one. Not every enemy is one to the engine |
+| Friends stand in a crowd of enemies and do nothing | They are not in the list of targets |
+| Something stays after "Remove all" | Made by a call you do not note |
+| Removing one takes away another | An old slot. Compare class and slot every time |
+| Everything is gone after a death | Reset without a load |
+| Nothing can be picked | The eye is in a wall, or a huge ball is in front |
+| Crash on quitting | The mod gave things back after the sound and front end were gone. Mods are unloaded first now |
+| An SDK call always says no | Your game does not have it: see `by-area.md` |
+| No room after 250 kinds | Real limit, per visit. Say so in the menu; do not crash |
+
+## 15. Plans for the other games
+
+Checked for what the port has, not tried. Trust the source over this page.
+
+**Ratchet & Clank (rac1).** The nearest. Its port already runs a class of another level inside this one
+(`port/game/rac1/host/foreign_class.c`, `openrac_guest_foreign_enter`), but from a pack that OpenRAC Editor writes
+in advance. The work is to do it from the disc when asked, as rac3 does, and offer it as `moby_spawn_from`. It has
+`camera_view`, `collision_line` and `hero_place`. Its host notes the maker of particles already
+(`particle_ids.c`). Friends and sides are likely new work: read how its enemies choose a target before you promise
+any.
+
+**Going Commando (rac2).** Two calls exist that rac3 lacks: `moby_copy` makes a living second one of a placed
+enemy, and `moby_pool_raise` gives more room for spawned mobys. So a first version, **a sandbox of what the level
+has**, is possible soon: enemies of the level by copy, everything else as props from any level. It needs a
+`camera_view`. For classes of other levels it needs the whole of section 5; the runtime's half
+(`runtime/guest.cpp`) is shared.
+
+**Deadlocked and later.** The port is younger. Look at `by-area.md` and the README's status first. `guest_block`
+is not there yet for Deadlocked. Begin with the menu, planets and props.
+
+**Up Your Arsenal NTSC-U.** The same game at other addresses. `foreign_class.c` is left out there (`RAC3_PAL`): its
+own addresses have to be looked up for NTSC-U first. The mod's tables are PAL's and need the tools run on that disc.
+
+For all: a **first version worth having** is the menu, all scenery and objects as props, the level's own creatures,
+weapons, planets and scenes. That needs no engine work in rac1 and little in rac2.
+
+## 16. Rules that are not up for debate
+
+- **No game data in the repository or in a release**: no models, pictures, fonts, sounds or text of the game.
+  Pictures and letters are made on the player's PC from their disc. Tables of numbers and names of our own are fine.
+- **Engine changes are commits of their own**, one thing each, that make sense without the mod. A fix found while
+  building a mod is worth more upstream than the mod.
+- New SDK calls: header, C++ wrapper, port, tests, a note in `sdk/changes`, and the generated reference
+  (`sdk/tools`). See [CONTRIBUTING](../../CONTRIBUTING.md) and [docs/port/MODS.md](../../docs/port/MODS.md).
+- After a new `wrap` row in `libraries.tsv`, write `asm_interface.json` again
+  ([port/trespasser/LINKS.md](../../port/trespasser/LINKS.md)), also for the version you do not play.
+- Say what does not work. The menu says it, the README says it, and the commit says what was tested and how.

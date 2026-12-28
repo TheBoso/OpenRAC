@@ -251,6 +251,26 @@
    "status": "differs",
    "port": "host"
   },
+  "func_L02_004B8000": {
+   "is": "func_L02_004B3DE0",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L02_004B8000__game": {
+   "is": "func_L02_004B3DE0__game",
+   "status": "differs",
+   "port": "host C"
+  },
+  "func_L04_004F21E8": {
+   "is": "func_L04_004EE108",
+   "status": "differs",
+   "port": "wrap"
+  },
+  "func_L04_004F21E8__game": {
+   "is": "func_L04_004EE108__game",
+   "status": "differs",
+   "port": "host C"
+  },
   "func_L09_00317D00": {
    "is": "func_L09_003179E0",
    "status": "differs",

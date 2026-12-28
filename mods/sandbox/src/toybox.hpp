@@ -6,6 +6,7 @@
 #include <map>
 #include <openrac/mod.hpp>
 #include <optional>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -34,6 +35,20 @@ public:
 
     // Puts so many of a toy there, and says why it cannot, or "".
     std::string put(const Toy& toy, const How& how, const Vec& at, float yaw);
+    // A spawner of it (spawner.cpp).
+    std::string put_spawner(const Toy& toy, const How& how, const Spawning& spawns, const Vec& at, float yaw);
+    // It is another from now on, where it is.
+    void set_spawner(const Pick& pick, const Toy& toy, const How& how, const Spawning& spawns);
+    struct Spawner {
+        Pick pick;
+        Vec at;
+        std::string of;
+        Spawning spawns;
+        int alive = 0, made = 0;
+    };
+    std::vector<Spawner> spawners() const;
+    // What it made so far goes: how many that were.
+    int remove_made(const Pick& pick);
     // What is undone, or "" when there is nothing.
     std::string undo();
     enum class Which { All, Lives, Pieces };
@@ -105,7 +120,10 @@ private:
         Vec was;                    // where it was a while ago, and for how long it has been
         int since = 0, stuck = 0;
         int fetched = 0;            // ticks since it began to fade, 0: it does not
-        bool arrives = false;       // it came to this level with the hero, and is not seen yet
+        bool arrives = false;       // it came to this level with the hero, or out of a spawner, and is not seen yet
+        int from = -1;              // the spawner that made it
+        // Of a spawner: ticks to the next, and how many so far.
+        int next_in = 0, made = 0;
         struct Half {
             int slot;
             std::uint8_t opacity;
@@ -138,6 +156,7 @@ private:
     std::string live(Thing& thing);
     int upper(int slot) const;
     void kill(Thing& thing);
+    void let_off(const Thing& ridden);
     void drop(std::size_t index);
     void note_made();
     template <class Fn>
@@ -155,6 +174,11 @@ private:
     void go_on_fetching(Thing& thing);
     void drop_fade(const Thing& thing);
     void bring_along();
+    int pad(const Stood& stood);
+    int alive(int spawner) const;
+    void run_spawners();
+    bool spawn(int spawner);
+    Vec spawn_place(const Stood& spawner);
     void run();
     // Looks for ground as if what is in hand were not there: it would find the thing itself.
     bool line(const Vec& from, const Vec& to, int flags, Vec& hit) const;
@@ -186,6 +210,7 @@ private:
     float slowed_ = 1;
     int last_id_ = -1, last_group_ = 0;
     unsigned ticks_ = 0;
+    std::minstd_rand dice_;
 };
 
 }  // namespace sandbox

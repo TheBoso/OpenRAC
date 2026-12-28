@@ -36,7 +36,7 @@ Vec hero_at(const openrac_pose& hero) { return {hero.position[0], hero.position[
 
 }  // namespace
 
-bool Toybox::follows(const Thing& thing) { return thing.stood.toy.lives && thing.stood.how.follow && thing.stood.how.side == Side::Friend; }
+bool Toybox::follows(const Thing& thing) { return thing.stood.lives() && thing.stood.how.follow && thing.stood.how.side == Side::Friend; }
 
 void Toybox::follow(const Pick& pick, bool on) {
     Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
@@ -56,7 +56,7 @@ void Toybox::look_for_foes() {
     foes_.clear();
     std::vector<int> ours;
     for (const Thing& thing : things_) {
-        if (!thing.stood.toy.lives) continue;
+        if (!thing.stood.lives()) continue;
         ours.push_back(thing.slot);
         if (thing.stood.how.side == Side::Enemy && !gone(thing)) foes_.push_back(place({thing.id, -1}));
     }
@@ -72,7 +72,7 @@ void Toybox::follow_hero() {
     if (!any || !mod_.hero_pose(hero)) return;
     if (ticks_ % kFoesEvery == 0) look_for_foes();
     for (Thing& thing : things_) {
-        if (!thing.stood.toy.lives || gone(thing)) continue;
+        if (!thing.stood.lives() || gone(thing)) continue;
         if (thing.fetched > 0) {
             go_on_fetching(thing);
             continue;
@@ -133,7 +133,7 @@ std::optional<Vec> Toybox::beside(const openrac_pose& hero, float room, int id) 
             Vec hit;
             if (!floor || line(from + chest, *floor + chest, kSolid, hit)) continue;
             const bool taken = std::any_of(things_.begin(), things_.end(), [&](const Thing& other) {
-                if (other.id == id || !other.stood.toy.lives) return false;
+                if (other.id == id || !other.stood.lives()) return false;
                 const Vec there = other.fetched > 0 && !other.halves.empty() ? other.halves[0].to : place({other.id, -1});
                 return length(there - *floor) < kApart + room;
             });

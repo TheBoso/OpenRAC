@@ -15,7 +15,7 @@ namespace {
 
 namespace json = annihilation::json;
 
-constexpr int kFormat = 1;
+constexpr int kFormat = 2, kPlainFormat = 1;   // the first had no spawners, and what has none is still of it
 constexpr float kFarthest = 20000.0f;  // units: no level goes further
 constexpr const char* kSides[] = {"enemy", "friend", "calm"};
 
@@ -36,6 +36,17 @@ bool flag(const json::Value& from, const char* key, bool usual) {
 }
 
 double tidy(float value) { return std::round(static_cast<double>(value) * 1000.0) / 1000.0; }
+
+struct Ride {
+    int oclass;
+    const char* how;
+};
+constexpr Ride kRides[] = {
+    {0x107E, "Triangle beside it to get on and off. Cross goes up, Square down, R1 or Circle fires"},
+    {0x1A17, "Triangle beside it to get in and out. Cross drives, Square brakes, L1 hops, R1 or Circle fires"},
+    {0x107C, "Triangle beside it to get in and out. Cross drives, Square brakes, L1 hops, R1 or Circle fires"},
+    {0x1AD5, "Step on it to man it, and Triangle to get off. Look to aim, Circle fires"},
+};
 
 // They wait out of sight for what sends them out at home, or are one of the parts of something bigger.
 constexpr int kFigures[] = {
@@ -63,6 +74,22 @@ constexpr int kFigures[] = {
 }  // namespace
 
 bool only_stands(const Toy& toy) { return toy.lives && std::find(std::begin(kFigures), std::end(kFigures), toy.oclass) != std::end(kFigures); }
+
+const char* how_to_ride(int oclass) {
+    const auto at = std::find_if(std::begin(kRides), std::end(kRides), [oclass](const Ride& ride) { return ride.oclass == oclass; });
+    return at == std::end(kRides) ? nullptr : at->how;
+}
+
+bool rides(const Toy& toy) { return !toy.lives && toy.piece.kind == PieceKind::Object && how_to_ride(toy.piece.oclass); }
+
+const std::vector<int>& vehicles() {
+    static const std::vector<int> all = [] {
+        std::vector<int> list;
+        for (const Ride& ride : kRides) list.push_back(ride.oclass);
+        return list;
+    }();
+    return all;
+}
 
 Toy somebody(int oclass, int level) {
     Toy toy;
@@ -96,6 +123,7 @@ Toy scenery(ScenerySort sort, int number, int level) {
 }
 
 std::string name_of(const Toy& toy) { return toy.lives ? annihilation::class_name(toy.oclass) : annihilation::piece_name(toy.piece); }
+std::string name_of(const Stood& stood) { return stood.spawns ? "Spawner: " + name_of(stood.toy) : name_of(stood.toy); }
 
 std::string code_of(const Toy& toy) {
     char text[64];
@@ -137,7 +165,8 @@ std::optional<Toy> toy_of(const std::string& code) {
 
 std::string scene_text(const Scene& scene) {
     json::Value out = json::Value::object();
-    out.set("sandbox", kFormat);
+    const bool plain = std::none_of(scene.things.begin(), scene.things.end(), [](const Stood& each) { return each.spawns.has_value(); });
+    out.set("sandbox", plain ? kPlainFormat : kFormat);
     out.set("name", scene.name);
     out.set("level", scene.level);
     json::Value list = json::Value::array();
@@ -158,6 +187,18 @@ std::string scene_text(const Scene& scene) {
         if (each.how.follow) one.set("follow", true);
         if (each.how.runs) one.set("runs", true);
         if (!each.how.solid) one.set("solid", false);
+        if (each.spawns) {
+            json::Value spawner = json::Value::object();
+            spawner.set("every", tidy(each.spawns->every));
+            spawner.set("alive", each.spawns->alive);
+            spawner.set("at_once", each.spawns->at_once);
+            spawner.set("in_all", each.spawns->in_all);
+            spawner.set("round", tidy(each.spawns->round));
+            spawner.set("near", tidy(each.spawns->near));
+            spawner.set("on", each.spawns->on);
+            spawner.set("seen", each.spawns->seen);
+            one.set("spawner", std::move(spawner));
+        }
         list.push_back(std::move(one));
     }
     out.set("things", std::move(list));
@@ -204,6 +245,19 @@ Scene read_scene(const std::string& text) {
         stood.how.follow = flag(one, "follow", false);
         stood.how.runs = flag(one, "runs", false);
         stood.how.solid = flag(one, "solid", true);
+        if (const json::Value* spawner = one.find("spawner")) {
+            if (!spawner->is_object()) wrong("\"spawner\" is not what it is to be");
+            Spawning spawns;
+            spawns.every = static_cast<float>(number(*spawner, "every", spawns.every, kEveryLeast, kEveryMost));
+            spawns.alive = static_cast<int>(number(*spawner, "alive", spawns.alive, 1, kAliveMost));
+            spawns.at_once = static_cast<int>(number(*spawner, "at_once", spawns.at_once, 1, kCountMost));
+            spawns.in_all = static_cast<int>(number(*spawner, "in_all", spawns.in_all, 0, kInAllMost));
+            spawns.round = static_cast<float>(number(*spawner, "round", spawns.round, 0, kRoundMost));
+            spawns.near = static_cast<float>(number(*spawner, "near", spawns.near, 0, kNearMost));
+            spawns.on = flag(*spawner, "on", true);
+            spawns.seen = flag(*spawner, "seen", true);
+            stood.spawns = spawns;
+        }
         scene.things.push_back(std::move(stood));
     }
     return scene;

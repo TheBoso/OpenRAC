@@ -80,7 +80,7 @@ struct State {
     Mode mode = Mode::None;
     Tap menu_key, hand_key;
     int search_key = 0, undo_key = 0;
-    std::string menu_name, undo_name;
+    std::string menu_name, undo_name, hand_name;
     std::uint32_t menu_pad = 0;
 
     // The pad, as its last report had it.
@@ -184,7 +184,10 @@ void put(const Order& order, const sandbox::Hands& hands) {
     const auto at = spot(order.pointed ? &hands : nullptr);
     if (!at) return say("There is no ground there.");
     const Vec to = hero() - *at;
-    say(state.box->put(order.item.toy, order.how, *at, std::atan2(to.y, to.x)));
+    const float yaw = std::atan2(to.y, to.x);
+    if (!order.spawns) return say(state.box->put(order.item.toy, order.how, *at, yaw));
+    const std::string wrong = state.box->put_spawner(order.item.toy, order.how, *order.spawns, *at, yaw);
+    say(wrong.empty() ? "Spawner of " + order.item.name + (state.pad ? "" : ": " + state.hand_name + " and a right click to change it") : wrong);
 }
 
 // ---- what the menu asks for -----------------------------------------------------------------------------------
@@ -276,6 +279,8 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
             return say(pasted.name + " is among your scenes now");
         }
         case Do::Hero: return say(state.guise->wear(order.number));
+        case Do::Respawn: return state.box->set_spawner({order.number, -1}, order.item.toy, order.how, *order.spawns);
+        case Do::Unspawn: return state.box->remove({order.number, -1});
         case Do::Favourites: return state.folder->set_favourites(state.shelf->favourites());
     }
 }
@@ -544,6 +549,11 @@ void frame() {
         state.hand->tick(hands, eye(), hero(), state.pad, state.slate);
         say(state.hand->take_note());
         play_noise(state.hand->take_noise());
+        if (const int id = state.hand->take_edit(); id >= 0)
+            if (const auto spawner = state.box->stood({id, -1})) {
+                set_mode(Mode::Menu);
+                state.menu->edit(id, *spawner);
+            }
         if (hands.escape && !busy) set_mode(Mode::None);
     }
     play_noise(state.menu->take_noise());
@@ -588,6 +598,7 @@ void load(openrac::Mod& mod) {
     };
     state.menu_name = name("menu_key");
     state.undo_name = name("undo_key");
+    state.hand_name = name("grab_key");
     state.menu_pad = button_named(mod.setting<std::string>("menu_pad"));
     const auto levels = std::filesystem::u8path(mod.levels_folder()), own = std::filesystem::u8path(mod.data_dir());
     state.brush = std::make_unique<sandbox::Brush>(mod);
@@ -612,7 +623,7 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("sandbox", "0.2.0", load)
+OPENRAC_MOD_CPP("sandbox", "0.3.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);

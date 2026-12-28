@@ -73,7 +73,8 @@ void add_class(std::vector<Item>& to, int oclass, int level) {
     const int from = level ? level : usual_level(oclass, levels);
     const bool lives = creature(oclass) && alive(oclass);
     const annihilation::Ally* const ally = annihilation::find_ally(oclass);
-    const std::string note = std::string(lives && only_stands(somebody(oclass, from)) ? "It only stands there" : ally && ally->fights ? "On your side" : class_kind(oclass)) + ". " + where(levels);
+    const char* const ride = how_to_ride(oclass);
+    const std::string note = ride ? std::string(ride) + ". " + where(levels) : std::string(lives && only_stands(somebody(oclass, from)) ? "It only stands there" : ally && ally->fights ? "On your side" : class_kind(oclass)) + ". " + where(levels);
     to.push_back(item_of(lives ? somebody(oclass, from) : object(oclass, from), note));
     if (!lives) return;
     for (const annihilation::Look& look : annihilation::looks_of(oclass)) {
@@ -103,8 +104,15 @@ std::string size_note(const annihilation::SceneryItem& item) {
 
 }  // namespace
 
+// Not what only stands there, nor what the ground is made of.
+bool can_spawn(const Item& item) {
+    if (item.what != Item::What::Toy || only_stands(item.toy)) return false;
+    const PieceKind kind = item.toy.piece.kind;
+    return item.toy.lives || kind == PieceKind::Object || std::find(std::begin(kCrateKinds), std::end(kCrateKinds), kind) != std::end(kCrateKinds);
+}
+
 const char* tab_name(Tab tab) {
-    constexpr const char* names[] = {"Creatures", "Objects", "Scenery", "Weapons", "Planets", "Saves", "Utility"};
+    constexpr const char* names[] = {"Creatures", "Objects", "Scenery", "Weapons", "Planets", "Saves", "Utilities"};
     return names[static_cast<std::size_t>(tab)];
 }
 
@@ -117,7 +125,14 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
     std::vector<Category>& list = categories_[tab];
     if (!list.empty()) return list;
     if (tab == Tab::Utility) {
-        list.push_back({"Play as", Sort::Kind, 0});
+        list.push_back({"Play as", Sort::Kind, kPlayAs});
+        list.push_back({"Vehicles", Sort::Kind, kVehicles});
+        list.push_back({"Spawners of", Sort::Heading, 0});
+        list.push_back({"Enemies", Sort::Kind, kSpawnEnemies});
+        list.push_back({"Bosses", Sort::Kind, kSpawnBosses});
+        list.push_back({"On your side", Sort::Kind, kSpawnFriends});
+        list.push_back({"Objects", Sort::Kind, kSpawnObjects});
+        list.push_back({"Crates", Sort::Kind, kSpawnCrates});
         return list;
     }
     if (tab != Tab::Scenery) list.push_back({"All", Sort::All, 0});
@@ -228,7 +243,28 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
             if (category.sort == Sort::All || scenes_[static_cast<std::size_t>(item.number)].level == level_) list.push_back(item);
         return list;
     }
-    if (category.sort == Sort::All || tab == Tab::Utility) return everything(tab);
+    if (tab == Tab::Utility) {
+        const auto of = [this](Tab from, int kind) {
+            std::vector<Item> all = fill(from, {"", Sort::Kind, kind});
+            all.erase(std::remove_if(all.begin(), all.end(), [](const Item& item) { return !can_spawn(item); }), all.end());
+            return all;
+        };
+        switch (category.which) {
+            case kPlayAs: return everything(tab);
+            case kVehicles:
+                for (const int oclass : vehicles()) add_class(list, oclass, 0);
+                return list;
+            case kSpawnEnemies: return of(Tab::Creatures, 0);
+            case kSpawnBosses: return of(Tab::Creatures, 1);
+            case kSpawnFriends: return of(Tab::Creatures, kAllies);
+            case kSpawnCrates: return of(Tab::Objects, kCrates);
+            default:
+                for (int kind = kCrates + 1; kind < static_cast<int>(std::size(kObjects)); ++kind)
+                    for (Item& item : of(Tab::Objects, kind)) list.push_back(std::move(item));
+                return list;
+        }
+    }
+    if (category.sort == Sort::All) return everything(tab);
     if (category.sort == Sort::Favourites) {
         if (tab == Tab::Scenery) {
             for (const std::string& code : favourites_)
@@ -273,7 +309,9 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     if (kind.kind[0])
         for (const Item& item : everything(tab)) {
             const annihilation::Ally* const ally = annihilation::find_ally(item.toy.oclass);
-            if (std::strcmp(class_kind(item.toy.oclass), kind.kind) == 0 && !(ally && ally->fights)) list.push_back(item);
+            // A turret that is got on is as good as a vehicle.
+            const bool same = std::strcmp(class_kind(item.toy.oclass), kind.kind) == 0 || (std::strcmp(kind.kind, "Vehicle") == 0 && rides(item.toy));
+            if (same && !(ally && ally->fights)) list.push_back(item);
         }
     return list;
 }
@@ -285,7 +323,12 @@ const std::vector<Item>& Shelf::items(Tab tab, std::size_t category) {
     return items_[{tab, category}] = category < all.size() ? fill(tab, all[category]) : std::vector<Item>{};
 }
 
-std::vector<Item> Shelf::find(const std::string& text) {
+bool Shelf::spawns(Tab tab, std::size_t category) {
+    const std::vector<Category>& all = categories(tab);
+    return tab == Tab::Utility && category < all.size() && all[category].sort == Sort::Kind && all[category].which >= kSpawnEnemies;
+}
+
+std::vector<Item> Shelf::find(const std::string& text, bool spawned) {
     std::vector<std::string> words(1);
     for (const char c : small(text)) {
         if (c != ' ') words.back() += c;
@@ -296,6 +339,7 @@ std::vector<Item> Shelf::find(const std::string& text) {
     if (words.empty()) return {};
     for (const Tab tab : {Tab::Creatures, Tab::Objects, Tab::Weapons, Tab::Planets, Tab::Saves, Tab::Utility})
         for (const Item& item : everything(tab)) {
+            if (spawned && !can_spawn(item)) continue;
             const std::string name = small(item.name), all = name + " " + (item.what == Item::What::Arm ? "" : small(item.note));
             if (!std::all_of(words.begin(), words.end(), [&all](const std::string& word) { return all.find(word) != std::string::npos; })) continue;
             // Those that begin so are first, and those that only are of such a place or kind last.

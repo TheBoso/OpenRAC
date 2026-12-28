@@ -127,6 +127,7 @@ the list).
 | `mod.cpp` | Keys, pad, mouse, the frame, orders | Mostly as it is |
 | `hand.*` | Picking up, and the list on a right click | As it is |
 | `toybox.*` | The heart: makes, runs and removes | The structure; every offset is per game |
+| `spawner.cpp` | Places that go on making things | As it is |
 | `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
 | `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
 | `guise.*` | Who the player is, and being him again after a death or a trip | The structure; the hero's states are per game |
@@ -363,6 +364,34 @@ trip, since the body goes with the level.
 - **The body is also a thing in the world.** Its own level has a Clank who stands there, and the hero becomes him as he comes
   near. A Clank put in by a mod did the same, with the data of a level that was not loaded: a crash.
 
+### Vehicles
+
+A vehicle is an object with an update, so bringing one in is section 5 again. What is new is that its code reaches into
+the hero, the camera and the HUD, and it runs in another level's program, where those are somebody else's.
+
+- **The hero's parts.** To seat him the vehicle changes his state, and that sets his animation. His pose buffers and the
+  springs on his joints lie at another address in each program. They go into the vehicle's program with him and out
+  again, and so does each pointer to them, from his own moby, from Clank on his back and from what he holds. Left out, the
+  next frame of the hero reads the other program's memory: a crash one frame later, in code that has nothing to do with it.
+- **The camera.** Only the levels that place such a vehicle have its camera's code. So the level's camera goes on as it
+  does, the vehicle's is run in its own program on a camera of ours, and its place is written over the level's after its
+  frame. Put the level's own back before the next one, and ease between the two.
+- **The HUD.** What the vehicle's code builds there is in a HUD that nobody draws, and some of it crashes. Note what it
+  asks for, and do it in the loaded level. Look at what the vehicle shows **at home**: the turret has a bar of its own,
+  not the hero's health. That was wrong here at first, and only somebody who knew the game saw it.
+- **Take him out first.** One that is removed with the hero in it leaves him in a state that points at nothing.
+- The mouse knew vehicles by where their settings are. Those of an import are in the port's memory.
+
+### Spawners
+
+`spawner.cpp`. A spawner is a thing like the others that has a `Spawning`: every how many seconds, how many at a time,
+how many in all, how far round it, and how near the player has to be. What it makes is made by the same call as a click
+in the menu, and knows its spawner's number (`Thing::from`). So the rest follows: count those, take them with the spawner
+on an undo, leave them out of a save, and put only the spawner back after a death.
+
+Time begins when there is room for one, not when one was made: a full spawner whose time has long run out would answer
+each kill at once. Its pad is an object; its words over it can be pointed at, since what it made stands in front of the pad.
+
 ## 13. Testing without a window
 
 The port can be driven from a script: [docs/port/GAME_MCP.md](../../docs/port/GAME_MCP.md). `--control` reads JSON
@@ -412,6 +441,8 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | An SDK call always says no | Your game does not have it: see `by-area.md` |
 | All creatures stand with their arms out in the pictures | An animation's turns were stored as 16 bit integers, and only floats were read |
 | Crash as you walk up to something | It is a trigger, and its code changes the hero |
+| Crash in the hero's own code after he used something imported | His pose buffers or joint springs were left pointing into the other program |
+| The camera stays behind when he gets into something | The level has no such camera |
 | A list that grows for ever, then a crash | A moby with a slot past the lists that the game empties each frame |
 | No room after 250 kinds | Real limit, per visit. Say so in the menu; do not crash |
 

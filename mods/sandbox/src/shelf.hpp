@@ -19,6 +19,8 @@ const char* tab_name(Tab tab);
 // Who the player can be, by OPENRAC_HERO_BODY_*.
 inline constexpr int kHeroes = 3;
 const char* hero_name(int body);
+// The Utilities' pages, by a category's `which`. From Spawners on they are of what a spawner is to make.
+enum Utility { kPlayAs, kVehicles, kSpawnEnemies, kSpawnBosses, kSpawnFriends, kSpawnObjects, kSpawnCrates };
 
 struct Item {
     enum class What { Toy, Arm, Arms, Planet, Scene, Save, Paste, Hero };
@@ -28,6 +30,9 @@ struct Item {
     Toy toy;
     int number = 0;            // of the weapon's in the list of them, the planet's, the scene's or the hero's body
 };
+
+// Whether a spawner can make it.
+bool can_spawn(const Item& item);
 
 struct Category {
     enum class Sort { All, Favourites, Kind, Planet, Heading };
@@ -49,8 +54,10 @@ public:
 
     const std::vector<Category>& categories(Tab tab);
     const std::vector<Item>& items(Tab tab, std::size_t category);
-    // All that is called so, but for scenery, which has no names.
-    std::vector<Item> find(const std::string& text);
+    // All that is called so, but for scenery, which has no names. `spawned`: only what a spawner can make.
+    std::vector<Item> find(const std::string& text, bool spawned = false);
+    // Whether a click on that page puts in a spawner.
+    bool spawns(Tab tab, std::size_t category);
 
     void set_arms(std::vector<Arm> arms);
     const std::vector<Arm>& arms() const { return arms_; }

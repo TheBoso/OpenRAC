@@ -51,17 +51,27 @@ void scenes() {
     one.how.solid = false;
     one.at = {1, 2, 3};
     scene.things.push_back(one);
+    CHECK(scene_text(scene).find("\"sandbox\": 1") != std::string::npos);
+    one = {};
+    one.toy = somebody(0x16BD, 1);
+    one.at = {4, 5, 6};
+    one.spawns = Spawning{0.5f, 12, 3, 40, 7.5f, 60, false, false};
+    scene.things.push_back(one);
+    CHECK(scene_text(scene).find("\"sandbox\": 2") != std::string::npos);
     const Scene again = read_scene(scene_text(scene));
-    CHECK(again.name == scene.name && again.level == 4 && again.things.size() == 2);
-    for (std::size_t i = 0; i < 2; ++i) {
+    CHECK(again.name == scene.name && again.level == 4 && again.things.size() == 3);
+    for (std::size_t i = 0; i < 3; ++i) {
         const Stood &a = scene.things[i], &b = again.things[i];
-        CHECK(a.toy == b.toy && a.how == b.how && length(a.at - b.at) < 0.01f && std::fabs(a.yaw - b.yaw) < 0.01f);
+        CHECK(a.toy == b.toy && a.how == b.how && a.spawns == b.spawns && length(a.at - b.at) < 0.01f && std::fabs(a.yaw - b.yaw) < 0.01f);
     }
     CHECK(!wrong_with("").empty());
     CHECK(!wrong_with("[]").empty());
     CHECK(!wrong_with("{\"format\":99}").empty());
     std::string text = scene_text(scene);
     text.replace(text.find("2.5"), 3, "1e9");
+    CHECK(!wrong_with(text).empty());
+    text = scene_text(scene);
+    text.replace(text.find("\"every\": 0.5"), 12, "\"every\": 0.0");
     CHECK(!wrong_with(text).empty());
     // More than there may be.
     scene.things.assign(kThingsMost + 1, one);

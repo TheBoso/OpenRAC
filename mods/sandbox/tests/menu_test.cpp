@@ -231,7 +231,7 @@ void by_pad() {
 void heroes() {
     Desk desk;
     CHECK(!desk.has("You"));
-    desk.click("Utility");
+    desk.click("Utilities");
     CHECK(desk.has("You") && desk.shelf.items(Tab::Utility, 0).size() == static_cast<std::size_t>(kHeroes));
     for (int body = 0; body < kHeroes; ++body) {
         const auto orders = desk.click(hero_name(body), body == 2);
@@ -247,12 +247,63 @@ void heroes() {
     CHECK(!desk.menu.dragging());
 }
 
+void spawners() {
+    Desk desk;
+    desk.click("Utilities");
+    desk.click("Enemies");
+    CHECK(desk.has("New spawners") && desk.has("What they make") && !desk.has("World"));
+    desk.to_tile();
+    auto orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns && *orders[0].spawns == Spawning{});
+    // How the next ones are.
+    float x, y;
+    CHECK(desk.find("At most, at a time", x, y));
+    desk.hands.x = 1240;
+    desk.hands.y = y + 20;
+    desk.press();
+    desk.click("It is on");
+    desk.to_tile();
+    orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].spawns && orders[0].spawns->alive == kAliveMost && !orders[0].spawns->on);
+    // Only what can be made is found there.
+    for (const Item& item : desk.shelf.find("a", true)) CHECK(can_spawn(item));
+    CHECK(desk.shelf.find("a", true).size() > 50 && desk.shelf.find("marcadia", true).size() < desk.shelf.find("marcadia").size());
+    for (const int which : {3, 4, 5, 6, 7}) CHECK(desk.shelf.spawns(Tab::Utility, static_cast<std::size_t>(which)) && !desk.shelf.items(Tab::Utility, static_cast<std::size_t>(which)).empty());
+    CHECK(!desk.shelf.spawns(Tab::Utility, 0) && !desk.shelf.spawns(Tab::Utility, 1) && !desk.shelf.spawns(Tab::Creatures, 3));
+    // One that is there.
+    Stood one{somebody(0x16BD, 1), {}, {1, 2, 3}, 0, Spawning{}};
+    one.spawns->every = 30;
+    desk.menu.close();
+    desk.menu.open(false);
+    desk.menu.edit(12, one);
+    CHECK(desk.tick().empty() && desk.has("This spawner") && desk.has("30 s") && desk.menu.editing() == 12);
+    orders = desk.click("Friend");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && orders[0].number == 12 && orders[0].how.side == Side::Friend && orders[0].spawns->every == 30 && orders[0].item.toy == one.toy);
+    desk.to_tile();
+    orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && !(orders[0].item.toy == one.toy) && orders[0].how.side == Side::Friend);
+    orders = desk.click("Take it away");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Unspawn && orders[0].number == 12 && !desk.menu.editing());
+    desk.menu.edit(12, one);
+    desk.click("Creatures");
+    CHECK(!desk.menu.editing());
+    // From anywhere else.
+    desk.to_tile();
+    desk.press(true);
+    orders = desk.click("A spawner of it");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns);
+    CHECK(desk.shelf.items(Tab::Utility, 1).size() == vehicles().size());
+}
+
 void anything() {
     Desk desk;
     std::mt19937 random(7);
     const auto up_to = [&random](int most) { return static_cast<int>(random() % static_cast<unsigned>(most)); };
     for (int i = 0; i < 60000; ++i) {
-        if (!desk.menu.is_open()) desk.menu.open(up_to(2) == 0);
+        if (!desk.menu.is_open()) {
+            desk.menu.open(up_to(2) == 0);
+            if (up_to(3) == 0) desk.menu.edit(5, Stood{somebody(0x16BD, 1), {}, {}, 0, Spawning{}});
+        }
         desk.hands.width = i % 5000 < 2500 ? 1280.0f : 960.0f;
         if (up_to(3) == 0) {
             desk.hands.x = static_cast<float>(up_to(1400) - 50);
@@ -271,6 +322,7 @@ void anything() {
             CHECK(how.scale >= kScaleLeast && how.scale <= kScaleMost && how.count >= 1 && how.count <= kCountMost && how.health >= 0 && how.health <= kHealthMost);
             if (order.what == Do::Put) CHECK(toy_of(order.item.code) && *toy_of(order.item.code) == order.item.toy);
             if (order.what == Do::Give || order.what == Do::Raise) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.arms().size());
+            if (order.spawns) CHECK(order.spawns->every >= kEveryLeast && order.spawns->every <= kEveryMost && order.spawns->alive >= 1 && order.spawns->alive <= kAliveMost && order.spawns->in_all <= kInAllMost && order.spawns->round <= kRoundMost && order.spawns->near <= kNearMost && order.spawns->at_once <= kCountMost);
             if (order.what == Do::Hero) CHECK(order.number >= 0 && order.number < kHeroes);
             if (order.what == Do::Load || order.what == Do::Erase || order.what == Do::Copy) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.scenes().size());
         }
@@ -287,6 +339,7 @@ int main() {
     settings();
     by_pad();
     heroes();
+    spawners();
     anything();
     return result("menu_test");
 }

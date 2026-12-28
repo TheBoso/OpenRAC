@@ -10,6 +10,7 @@ constexpr float kSees = 150.0f, kReaches = 120.0f;     // units
 constexpr float kNotch = 0.2617994f;                   // of the wheel: 15 degrees
 constexpr float kLiftNotch = 0.5f, kLiftMost = 60.0f, kSizeNotch = 1.1f, kOffMost = 6.0f;
 constexpr float kBeside = 3.0f;
+constexpr float kLabels = 90.0f, kLabelUp = 1.6f;      // units: how far a spawner says what it does, and how high over it
 constexpr std::uint32_t kText = 0xFFCC66FF, kBright = 0xFFFFFFFF, kFound = 0xFFCC66D0, kTaken = 0x8CE08CE0;
 constexpr float kPlain = 0.72f, kSmall = 0.62f;
 
@@ -50,6 +51,59 @@ void Hand::carry(const Hands& hands, const annihilation::Ray& ray) {
     box_.move(pick_, to);
 }
 
+void Hand::ask_spawner(const Hands& hands, const Vec& hero, const Stood& one) {
+    const Toybox::Pick pick = pick_;
+    std::vector<Lines::Line> lines;
+    lines.push_back({"Change it", [this, pick] { edit_ = pick.id; }});
+    lines.push_back({one.spawns->on ? "Turn it off" : "Turn it on", [this, pick, one] {
+                         box_.freeze(pick, one.spawns->on);
+                         note_ = one.spawns->on ? "It is off" : "It is on";
+                     }});
+    lines.push_back({"Take away what it made", [this, pick] {
+                         const int count = box_.remove_made(pick);
+                         note_ = count == 1 ? "1 is gone" : std::to_string(count) + " are gone";
+                     }});
+    lines.push_back({"Take it away", [this, pick] {
+                         note_ = box_.name(pick) + " is gone";
+                         box_.remove(pick);
+                     }});
+    lines.push_back({"Take it and all of them away", [this, pick] {
+                         note_ = box_.name(pick) + " is gone";
+                         box_.remove_made(pick);
+                         box_.remove(pick);
+                     }});
+    lines.push_back({"Another one", [this, one, hero] {
+                         const float way = to_face(one.at, hero) + annihilation::kPi / 2;
+                         Vec at = one.at + Vec{std::cos(way), std::sin(way), 0} * kBeside;
+                         if (const auto floor = box_.ground(at, 3.0f, 12.0f)) at = *floor;
+                         note_ = box_.put_spawner(one.toy, one.how, *one.spawns, at, one.yaw);
+                     }});
+    lines.push_back({"Go to it", [this, pick] {
+                         if (!box_.go_to(pick)) note_ = "There is no room beside it.";
+                     }});
+    lines_.open(hands.x, hands.y, box_.name(pick), std::move(lines));
+    noise_ = Noise::Move;
+}
+
+// What each of them does, over it. Returns the one whose words the pointer is on: what it made may stand before it.
+Toybox::Pick Hand::label_spawners(const Hands& hands, const annihilation::Eye& eye, Slate& slate) const {
+    Toybox::Pick on;
+    for (const Toybox::Spawner& each : box_.spawners()) {
+        float x, y;
+        if (length(each.at - eye.at) > kLabels || !eye.shows(each.at + Vec{0, 0, kLabelUp}, hands.width, x, y)) continue;
+        const Spawning& spawns = each.spawns;
+        const std::string left = spawns.in_all ? ", " + std::to_string(std::max(0, spawns.in_all - each.made)) + " to come" : "";
+        const std::string lines[] = {each.of, spawns.on ? std::to_string(each.alive) + " of " + std::to_string(spawns.alive) + left : "Off"};
+        for (int i = 0; i < 2; ++i) {
+            const float wide = letters_.measure(lines[i], kSmall, Face::Narrow);
+            slate.fill(x - wide / 2 - 4, y + static_cast<float>(i) * 16 - 1, wide + 8, 16, 0x00000070);
+            slate.text(x - wide / 2, y + static_cast<float>(i) * 16, kSmall, Face::Narrow, i ? kBright : kText, lines[i]);
+            if (std::fabs(hands.x - x) <= wide / 2 + 4 && hands.y >= y - 1 && hands.y < y + 32) on = each.pick;
+        }
+    }
+    return on;
+}
+
 void Hand::ask(const Hands& hands, const Vec& hero) {
     const Toybox::Pick pick = pick_;
     std::vector<Lines::Line> lines;
@@ -58,6 +112,7 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
                          note_ = box_.name(pick) + " is gone";
                          box_.remove(pick);
                      }});
+    if (one && one->spawns) return ask_spawner(hands, hero, *one);
     const bool figure = one && only_stands(one->toy);
     if (!figure) lines.push_back({box_.frozen(pick) ? "Let it go on" : "Freeze it", [this, pick] { box_.freeze(pick, !box_.frozen(pick)); }});
     if (one) {
@@ -81,7 +136,7 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
                                      box_.follow(pick, !one->how.follow);
                                      note_ = box_.name(pick) + (one->how.follow ? " stays" : " follows you");
                                  }});
-        } else if (pick.id >= 0 && one->toy.piece.kind == PieceKind::Object) {
+        } else if (pick.id >= 0 && one->toy.piece.kind == PieceKind::Object && !rides(one->toy)) {
             lines.push_back({one->how.runs ? "Have it stand still" : "Have it do what it does", [this, pick, one] {
                                  How how = one->how;
                                  how.runs = !how.runs;
@@ -121,6 +176,7 @@ void Hand::tick(const Hands& hands, const annihilation::Eye& eye, const Vec& her
     }
     if (carrying_) carry(hands, ray);
     else if (!lines_.on()) pick_ = box_.pick(ray, kSees);
+    if (const Toybox::Pick on = label_spawners(hands, eye, slate); on && !carrying_ && !lines_.on()) pick_ = on;
     Vec middle;
     float radius;
     std::string text;

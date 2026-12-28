@@ -26,6 +26,13 @@ constexpr float kBarWide = 8.0f;
 
 constexpr float kHealths[] = {0, 1, 5, 10, 25, 50, 100, 200, 400, 800, 1500, 3000, 9999};
 constexpr float kDamages[] = {0, 0.25f, 0.5f, 1, 2, 3, 5, 10, 25, 100};
+// Of a spawner.
+constexpr float kEverys[] = {0.25f, 0.5f, 1, 2, 3, 5, 8, 10, 15, 20, 30, 45, 60, 90, 120, 180, 300};
+constexpr float kAlives[] = {1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 25, 30, 40, 50};
+constexpr float kInAlls[] = {0, 1, 2, 3, 5, 10, 15, 20, 30, 50, 100, 200, 500, 999};
+constexpr float kRounds[] = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 40};
+constexpr float kNears[] = {0, 5, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200};
+constexpr int kAtOnceMost = 10;
 
 std::string number_text(double value) {
     char text[32];
@@ -45,6 +52,21 @@ std::size_t nearest(const float (&list)[N], float value) {
     for (std::size_t i = 1; i < N; ++i)
         if (std::fabs(list[i] - value) < std::fabs(list[best] - value)) best = i;
     return best;
+}
+
+// How far along a list a value is, and the value there.
+template <std::size_t N>
+float part_of(const float (&list)[N], float value) {
+    return static_cast<float>(nearest(list, value)) / static_cast<float>(N - 1);
+}
+template <std::size_t N>
+float at_part(const float (&list)[N], float part) {
+    return list[static_cast<std::size_t>(std::lround(std::clamp(part, 0.0f, 1.0f) * static_cast<float>(N - 1)))];
+}
+
+Side usual_side(const Toy& toy) {
+    const annihilation::Ally* const ally = toy.lives ? annihilation::find_ally(toy.oclass) : nullptr;
+    return ally && ally->fights ? Side::Friend : Side::Enemy;
 }
 
 bool inside(const Hands& hands, float x, float y, float w, float h) { return hands.x >= x && hands.x < x + w && hands.y >= y && hands.y < y + h; }
@@ -114,11 +136,34 @@ void SpawnMenu::open(bool search) {
 void SpawnMenu::close() {
     if (open_) noise_ = Noise::Back;
     open_ = typing_ = pressed_ = dragging_ = false;
+    edit_.reset();
     grip_.clear();
     lines_.close();
 }
 
+void SpawnMenu::edit(int number, const Stood& spawner) {
+    if (!spawner.spawns) return;
+    set_tab(Tab::Utility);
+    const std::vector<Category>& all = shelf_.categories(tab_);
+    const auto page = [&](int which) {
+        for (std::size_t i = 0; i < all.size(); ++i)
+            if (all[i].sort == Category::Sort::Kind && all[i].which == which) set_category(i);
+    };
+    if (!spawner_page()) page(kSpawnEnemies);
+    edit_ = spawner;
+    edit_number_ = number;
+}
+
+void SpawnMenu::order_edit() {
+    Item item;
+    item.toy = edit_->toy;
+    order(Order::Do::Respawn, std::move(item), edit_number_);
+    orders_.back().how = edit_->how;
+    orders_.back().spawns = edit_->spawns;
+}
+
 void SpawnMenu::set_tab(Tab tab) {
+    if (tab != tab_) edit_.reset();
     tab_ = tab;
     wanted_.clear();
     typing_ = false;
@@ -136,6 +181,7 @@ std::size_t SpawnMenu::category() const {
 
 void SpawnMenu::set_category(std::size_t category) {
     category_[tab_] = category;
+    if (!spawner_page()) edit_.reset();
     rolls_["grid"] = {};
     wanted_.clear();
     typing_ = false;
@@ -150,8 +196,7 @@ bool SpawnMenu::hot(float x, float y, float w, float h) {
 
 How SpawnMenu::how(const Item& item) const {
     How how = how_;
-    const annihilation::Ally* const ally = usual_ && item.toy.lives ? annihilation::find_ally(item.toy.oclass) : nullptr;
-    if (usual_) how.side = ally && ally->fights ? Side::Friend : Side::Enemy;
+    if (usual_) how.side = usual_side(item.toy);
     return how;
 }
 
@@ -168,8 +213,14 @@ void SpawnMenu::take_item(const Item& item, bool pointed) {
     noise_ = Noise::Choose;
     switch (item.what) {
         case Item::What::Toy:
+            if (edit_ && !pointed) {
+                edit_->toy = item.toy;
+                order_edit();
+                break;
+            }
             order(Order::Do::Put, item);
             orders_.back().pointed = pointed;
+            if (spawner_page()) orders_.back().spawns = spawns_;
             break;
         case Item::What::Arm: order(Order::Do::Give, item, item.number); break;
         case Item::What::Arms: order(Order::Do::Arms); break;
@@ -193,7 +244,17 @@ void SpawnMenu::ask_item(const Item& item) {
         change(how);
         lines.push_back({std::move(text), [put, how] { put(how); }});
     };
-    if (item.what == Item::What::Toy && only_stands(item.toy)) {
+    const Lines::Line spawner{"A spawner of it", [this, item] {
+                                  order(Order::Do::Put, item);
+                                  orders_.back().spawns = spawns_;
+                              }};
+    if (item.what == Item::What::Toy && spawner_page()) {
+        lines.push_back({"A spawner of it", [this, item] {
+                             order(Order::Do::Put, item);
+                             orders_.back().spawns = spawns_;
+                         }});
+        with("Only one of it", [](How& how) { how.count = 1; });
+    } else if (item.what == Item::What::Toy && only_stands(item.toy)) {
         with("Put it there", [](How&) {});
         with("Twice as big", [](How& how) { how.scale = std::min(kScaleMost, how.scale * 2); });
         with("Half as big", [](How& how) { how.scale = std::max(kScaleLeast, how.scale / 2); });
@@ -206,8 +267,11 @@ void SpawnMenu::ask_item(const Item& item) {
         with("One that leaves me alone", [](How& how) { how.side = Side::Calm; how.still = false; });
         with("As a statue", [](How& how) { how.still = true; });
         with("Ten of them", [](How& how) { how.count = 10; });
+        lines.push_back(spawner);
     } else if (item.what == Item::What::Toy) {
-        if (item.toy.piece.kind == PieceKind::Object) {
+        if (rides(item.toy)) {
+            with("Put it there", [](How&) {});
+        } else if (item.toy.piece.kind == PieceKind::Object) {
             with("Standing still", [](How& how) { how.runs = false; });
             with("Doing what it does at home", [](How& how) { how.runs = true; });
         } else {
@@ -216,6 +280,7 @@ void SpawnMenu::ask_item(const Item& item) {
         if (item.toy.piece.kind == PieceKind::Scenery) with("To walk through", [](How& how) { how.solid = false; });
         with("Twice as big", [](How& how) { how.scale = std::min(kScaleMost, how.scale * 2); });
         with("Half as big", [](How& how) { how.scale = std::max(kScaleLeast, how.scale / 2); });
+        if (can_spawn(item)) lines.push_back(spawner);
     } else if (item.what == Item::What::Arm) {
         const Arm& arm = shelf_.arms()[static_cast<std::size_t>(item.number)];
         lines.push_back({"Take it", [this, item] { order(Order::Do::Give, item, item.number); }});
@@ -402,15 +467,16 @@ void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) 
 }
 
 void SpawnMenu::draw_grid(float x, float y, float w, float h) {
-    if (wanted_ != searched_) {
+    if (wanted_ != searched_ || spawner_page() != searched_spawns_) {
         searched_ = wanted_;
-        found_ = shelf_.find(wanted_);
+        searched_spawns_ = spawner_page();
+        found_ = shelf_.find(wanted_, spawner_page());
         rolls_["grid"] = {};
     }
     const bool search = !wanted_.empty();
     const std::vector<Item>& all = search ? found_ : shelf_.items(tab_, category());
     const std::string count = std::to_string(all.size());
-    const std::string title = search ? count + (all.size() == 1 ? " result for \"" : " results for \"") + wanted_ + "\"" : shelf_.categories(tab_)[category()].name;
+    const std::string title = search ? count + (all.size() == 1 ? " result for \"" : " results for \"") + wanted_ + "\"" : (spawner_page() ? edit_ ? "What it makes: " : "Spawners: " : "") + shelf_.categories(tab_)[category()].name;
     slate_->text(x, y + 4, kTitle, Face::Wide, kText, letters_.fit(title, w - 80, kTitle, Face::Wide));
     if (!search) slate_->text(x + w - letters_.measure(count, kPlain, Face::Narrow) - 4, y + 6, kPlain, Face::Narrow, kDim, count);
     y += 30;
@@ -524,41 +590,61 @@ bool SpawnMenu::slider(const char* id, float x, float& y, float w, const char* t
     return false;
 }
 
-void SpawnMenu::draw_settings(float x, float y, float w, float h) {
-    (void)h;
-    x += kPad;
-    y += 14;
-    w -= 2 * kPad;
-    heading(x, y, w, "New ones");
+// Whose side they are on, how big, how strong, and what they do. `usual`: the side is as the game has it.
+void SpawnMenu::draw_sliders(float x, float& y, float w, How& how, bool& usual, const Item& item, bool spawner) {
+    // Of one spawner only what does something for what it makes.
+    const bool any = !edit_, lives = any || item.toy.lives, object = any || !item.toy.lives;
     const float quarter = (w - 12) / 4;
     constexpr const char* sides[] = {"Usual", "Enemy", "Friend", "Calm"};
-    for (int i = 0; i < 4; ++i)
-        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, sides[i], i == 0 ? usual_ : !usual_ && static_cast<int>(how_.side) == i - 1)) {
-            usual_ = i == 0;
-            if (i) how_.side = static_cast<Side>(i - 1);
+    for (int i = 0; i < 4 && lives; ++i)
+        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, sides[i], i == 0 ? usual : !usual && static_cast<int>(how.side) == i - 1)) {
+            usual = i == 0;
+            how.side = i ? static_cast<Side>(i - 1) : usual_side(item.toy);
         }
-    y += 32;
+    if (lives) y += 32;
     // Twice as much for each step to the right, and a little hold in the middle.
     const float least = std::log(kScaleLeast), most = std::log(kScaleMost);
-    float part = (std::log(how_.scale) - least) / (most - least);
-    if (slider("size", x, y, w, "Size", number_text(how_.scale) + " x", part)) {
-        how_.scale = std::fabs(part - 0.5f) < 0.02f ? 1.0f : std::exp(least + (most - least) * part);
-        how_.scale = std::round(how_.scale * 20) / 20;
-        how_.scale = std::clamp(how_.scale, kScaleLeast, kScaleMost);
+    float part = (std::log(how.scale) - least) / (most - least);
+    if (slider("size", x, y, w, "Size", number_text(how.scale) + " x", part)) {
+        how.scale = std::fabs(part - 0.5f) < 0.02f ? 1.0f : std::exp(least + (most - least) * part);
+        how.scale = std::round(how.scale * 20) / 20;
+        how.scale = std::clamp(how.scale, kScaleLeast, kScaleMost);
     }
-    part = static_cast<float>(nearest(kHealths, static_cast<float>(how_.health))) / static_cast<float>(std::size(kHealths) - 1);
-    if (slider("health", x, y, w, "Health", how_.health ? std::to_string(how_.health) : "Its own", part))
-        how_.health = static_cast<int>(kHealths[static_cast<std::size_t>(std::lround(part * static_cast<float>(std::size(kHealths) - 1)))]);
-    part = static_cast<float>(nearest(kDamages, how_.damage)) / static_cast<float>(std::size(kDamages) - 1);
-    if (slider("damage", x, y, w, "Damage", how_.damage == 0 ? "None" : number_text(how_.damage) + " x", part))
-        how_.damage = kDamages[static_cast<std::size_t>(std::lround(part * static_cast<float>(std::size(kDamages) - 1)))];
-    part = static_cast<float>(how_.count - 1) / static_cast<float>(kCountMost - 1);
-    if (slider("count", x, y, w, "How many", std::to_string(how_.count), part)) how_.count = 1 + static_cast<int>(std::lround(part * static_cast<float>(kCountMost - 1)));
-    tick_box(x, y, w, "They stand still", how_.still);
-    tick_box(x, y, w, "Friends follow me", how_.follow);
-    tick_box(x, y, w, "Objects at work", how_.runs);
-    tick_box(x, y, w, "Solid scenery", how_.solid);
+    if (lives) part = part_of(kHealths, static_cast<float>(how.health));
+    if (lives && slider("health", x, y, w, "Health", how.health ? std::to_string(how.health) : "Its own", part)) how.health = static_cast<int>(at_part(kHealths, part));
+    if (lives) part = part_of(kDamages, how.damage);
+    if (lives && slider("damage", x, y, w, "Damage", how.damage == 0 ? "None" : number_text(how.damage) + " x", part)) how.damage = at_part(kDamages, part);
+    if (!spawner) {
+        part = static_cast<float>(how.count - 1) / static_cast<float>(kCountMost - 1);
+        if (slider("count", x, y, w, "How many", std::to_string(how.count), part)) how.count = 1 + static_cast<int>(std::lround(part * static_cast<float>(kCountMost - 1)));
+    }
+    if (lives) tick_box(x, y, w, "They stand still", how.still);
+    if (lives && (any || how.side == Side::Friend)) tick_box(x, y, w, "Friends follow me", how.follow);
+    if (object) tick_box(x, y, w, "Objects at work", how.runs);
+    if (!spawner) tick_box(x, y, w, "Solid scenery", how.solid);
     y += 8;
+}
+
+void SpawnMenu::draw_spawner(float x, float& y, float w, Spawning& spawns) {
+    float part = part_of(kEverys, spawns.every);
+    if (slider("every", x, y, w, "One every", number_text(spawns.every) + " s", part)) spawns.every = at_part(kEverys, part);
+    part = part_of(kAlives, static_cast<float>(spawns.alive));
+    if (slider("alive", x, y, w, "At most, at a time", std::to_string(spawns.alive), part)) spawns.alive = static_cast<int>(at_part(kAlives, part));
+    part = static_cast<float>(spawns.at_once - 1) / static_cast<float>(kAtOnceMost - 1);
+    if (slider("once", x, y, w, "Together", std::to_string(spawns.at_once), part)) spawns.at_once = 1 + static_cast<int>(std::lround(part * static_cast<float>(kAtOnceMost - 1)));
+    part = part_of(kInAlls, static_cast<float>(spawns.in_all));
+    if (slider("all", x, y, w, "In all", spawns.in_all ? std::to_string(spawns.in_all) : "No end", part)) spawns.in_all = static_cast<int>(at_part(kInAlls, part));
+    part = part_of(kRounds, spawns.round);
+    if (slider("round", x, y, w, "How far round it", spawns.round > 0 ? number_text(spawns.round) + " m" : "On it", part)) spawns.round = at_part(kRounds, part);
+    part = part_of(kNears, spawns.near);
+    if (slider("near", x, y, w, "While I am within", spawns.near > 0 ? number_text(spawns.near) + " m" : "Always", part)) spawns.near = at_part(kNears, part);
+    tick_box(x, y, w, "It is on", spawns.on);
+    tick_box(x, y, w, "It can be seen", spawns.seen);
+    y += 8;
+}
+
+void SpawnMenu::draw_world(float x, float& y, float w) {
+    const float quarter = (w - 12) / 4;
     heading(x, y, w, "World");
     tick_box(x, y, w, "Nothing hurts me", world_.unhurt);
     tick_box(x, y, w, "Endless ammo", world_.ammo);
@@ -586,6 +672,38 @@ void SpawnMenu::draw_settings(float x, float y, float w, float h) {
     if (button(x + half + 4, y, half, "No pieces")) order(Order::Do::RemovePieces);
 }
 
+void SpawnMenu::draw_settings(float x, float y, float w, float h) {
+    x += kPad;
+    y += 14;
+    w -= 2 * kPad;
+    if (!spawner_page()) {
+        heading(x, y, w, "New ones");
+        draw_sliders(x, y, w, how_, usual_, {}, false);
+        return draw_world(x, y, w);
+    }
+    if (!edit_) {
+        heading(x, y, w, "New spawners");
+        draw_spawner(x, y, w, spawns_);
+        heading(x, y, w, "What they make");
+        return draw_sliders(x, y, w, how_, usual_, {}, true);
+    }
+    const Stood before = *edit_;
+    Item item;
+    item.toy = edit_->toy;
+    heading(x, y, w, "This spawner");
+    draw_spawner(x, y, w, *edit_->spawns);
+    heading(x, y, w, letters_.fit(name_of(edit_->toy), w, kTitle, Face::Wide).c_str());
+    bool usual = false;
+    draw_sliders(x, y, w, edit_->how, usual, item, true);
+    if (!(edit_->how == before.how) || !(*edit_->spawns == *before.spawns)) order_edit();
+    const float half = (w - 4) / 2, foot = kTop + h - 38;
+    if (button(x, foot, half, "Done")) edit_.reset();
+    else if (button(x + half + 4, foot, half, "Take it away")) {
+        order(Order::Do::Unspawn, {}, edit_number_);
+        edit_.reset();
+    }
+}
+
 void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     zones_.clear();
     if (!open_) return;
@@ -605,7 +723,7 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
         if (hands.enter) {
             typing_ = false;
             if (!wanted_.empty())
-                if (const std::vector<Item> found = shelf_.find(wanted_); !found.empty()) take_item(found.front(), false);
+                if (const std::vector<Item> found = shelf_.find(wanted_, spawner_page()); !found.empty()) take_item(found.front(), false);
         }
     }
     if (hands.escape && !lines_.on()) {
@@ -631,7 +749,7 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     }
     if (dragging_) {
         slate.icon(hands.x - 52, hands.y - 100, 104, kPictureHigh, held_.code, 0xFFFFFFC0);
-        const std::string text = held_.name + ": let go to put it there";
+        const std::string text = (spawner_page() ? "Spawner of " : "") + held_.name + ": let go to put it there";
         slate.text((hands.width - letters_.measure(text, kPlain, Face::Narrow)) / 2, kFoot + 12, kPlain, Face::Narrow, kText, text);
         return;
     }
@@ -645,7 +763,9 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
     const float grid = kEdgeX + kPad + side + kGap;
     draw_grid(grid, kTop + 14, middle - kPad - grid, kFoot - kTop - 28);
-    const std::string hint = tab_ == Tab::Utility && wanted_.empty() ? pad_ ? "X: be the one    L1 R1: pages    Circle: pick things up    Triangle: close" : "Click: be the one" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
+    const bool who = tab_ == Tab::Utility && category() == 0 && wanted_.empty();
+    const std::string hint = edit_ ? std::string(pad_ ? "X" : "Click") + ": have it make that from now on    " + (pad_ ? "Triangle" : menu_key_) + ": close"
+                             : who ? pad_ ? "X: be the one    L1 R1: pages    Circle: pick things up    Triangle: close" : "Click: be the one" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
                              : pad_ ? "X: put it in    Square: more    L1 R1: pages    L2 R2: roll    Circle: pick things up    Triangle: close"
                                     : "Click: put it in    Drag: put it there    Right click: more" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close");
     slate.text(kEdgeX + 4, kFoot + 10, kSmall, Face::Narrow, kText, hint);

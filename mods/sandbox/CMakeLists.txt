@@ -26,7 +26,7 @@ set(model src/figure.cpp src/folder.cpp src/letters.cpp src/shelf.cpp src/spawnm
 foreach(name area builder catalogue challenge course disc json marks missions model music pixels residents scenery)
   list(APPEND model ${shared}/${name}.cpp)
 endforeach()
-set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/follow.cpp src/guise.cpp src/hand.cpp src/portraits.cpp src/toybox.cpp)
+set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/follow.cpp src/guise.cpp src/hand.cpp src/portraits.cpp src/spawner.cpp src/toybox.cpp)
 foreach(name blows bosses clipboard part shared track turncoats wake)
   list(APPEND game ${shared}/${name}.cpp)
 endforeach()

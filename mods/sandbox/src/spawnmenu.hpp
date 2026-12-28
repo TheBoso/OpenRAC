@@ -5,6 +5,7 @@
 
 #include <functional>
 #include <map>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,12 +31,13 @@ struct Hands {
 };
 
 struct Order {
-    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero };
+    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero, Respawn, Unspawn };
     Do what;
     Item item;
     How how;
+    std::optional<Spawning> spawns;     // of Put: a spawner of it. Of Respawn: how it is from now on
     bool pointed = false;               // put where the pointer is, not where the player looks
-    int number = 0;
+    int number = 0;                     // of Respawn and Unspawn: which
 };
 
 enum class Noise { None, Move, Choose, Back };
@@ -96,6 +98,10 @@ public:
     bool typing() const { return open_ && typing_; }
     const Item* dragging() const { return open_ && dragging_ ? &held_ : nullptr; }
 
+    // The settings of a spawner that is there, to change it by.
+    void edit(int number, const Stood& spawner);
+    std::optional<int> editing() const { return edit_ ? std::optional<int>(edit_number_) : std::nullopt; }
+
     void tick(const Hands& hands, const Facts& facts, Slate& slate);
     std::vector<Order> take_orders() { return std::exchange(orders_, {}); }
     Noise take_noise() { return std::exchange(noise_, Noise::None); }
@@ -120,12 +126,17 @@ private:
     bool over(float x, float y, float w, float h) const;
     bool hot(float x, float y, float w, float h);   // can be pointed at, and is
     void order(Order::Do what, Item item = {}, int number = 0);
+    void order_edit();
     void text_box(float x, float y, float w);
     void draw_tabs();
     void draw_side(float x, float y, float w, float h);
     void draw_grid(float x, float y, float w, float h);
     void draw_tile(const Item& item, float x, float y, float w, float h);
     void draw_settings(float x, float y, float w, float h);
+    void draw_sliders(float x, float& y, float w, How& how, bool& usual, const Item& item, bool spawner);
+    void draw_world(float x, float& y, float w);
+    void draw_spawner(float x, float& y, float w, Spawning& spawns);
+    bool spawner_page() const { return shelf_.spawns(tab_, category()); }
     void draw_tip(const Item& item);
     void take_item(const Item& item, bool pointed);
     void ask_item(const Item& item);
@@ -142,6 +153,7 @@ private:
     Tab tab_ = Tab::Creatures;
     std::map<Tab, std::size_t> category_;
     std::string wanted_, searched_;
+    bool searched_spawns_ = false;
     std::vector<Item> found_;
     struct Roll {
         float to = 0, at = 0;
@@ -149,6 +161,9 @@ private:
     std::map<std::string, Roll> rolls_;
     How how_;
     bool usual_ = true;              // whose side they are on is as the game has it
+    Spawning spawns_;
+    std::optional<Stood> edit_;      // the spawner that is being changed
+    int edit_number_ = 0;
     WorldWishes world_;
     std::vector<Order> orders_;
     Noise noise_ = Noise::None;

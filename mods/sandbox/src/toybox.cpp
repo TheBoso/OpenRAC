@@ -25,6 +25,9 @@ constexpr gaddr kHeroMoby = 0x001A71A0;         // the hero's moby
 constexpr gaddr kRatchet = 0x001A57D8;          // and Ratchet's, which is there unseen while he is somebody else
 constexpr gaddr kBody = 0x001A71C4;             // whose body he has (OPENRAC_HERO_BODY_*)
 constexpr gaddr kHealth = 0x001A7430, kHerosMost = 0x00142668;  // and health
+// What he rides, his seat in it, the camera he asks for, and whether he is held to a turret.
+constexpr gaddr kVehicle = 0x001A65C0, kSeat = 0x001A65C4, kCameraAsked = 0x001A73EC, kHeld = 0x001A71C5;
+constexpr gaddr kClassData = 0x24, kClassHits = 0x10;   // of a moby, and in that its shape to be touched by
 constexpr int kHerosSide = 1, kEnemiesSide = 3; // of who can be looked for
 constexpr int kLevelOnly = 0x01;                // of the collision's flags
 
@@ -40,6 +43,7 @@ constexpr int kEach = 3;                              // a tick, of a scene
 constexpr int kSleepsMost = 120;
 constexpr int kSettles = 45;    // ticks of play in a level, before anything is put in
 constexpr float kEyeInWall = 1.0f;
+constexpr float kPadBall = 0.9f;                      // of a spawner that has no pad
 constexpr float kLeastBall = 0.35f, kMostBall = 12.0f; // of what can be pointed at
 
 // The memory the pieces have: the solid scenery near by, and variables of their own.
@@ -88,7 +92,8 @@ const Toybox::Thing* Toybox::find(int id) const {
 }
 
 bool Toybox::gone(const Thing& thing) const {
-    return thing.stood.toy.lives ? dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass : !track_.has(thing.piece);
+    if (thing.stood.spawns && thing.piece < 0) return false;  // there is nothing of it to see
+    return thing.stood.lives() ? dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass : !track_.has(thing.piece);
 }
 
 // ---- making and taking away --------------------------------------------------------------------------------
@@ -112,17 +117,24 @@ std::string Toybox::make(const Stood& stood, int group) {
     thing.id = ++last_id_;
     thing.group = group;
     thing.stood = stood;
-    if (stood.toy.lives) {
+    // It is made to be got on.
+    if (rides(stood.toy)) thing.stood.how.runs = true;
+    if (stood.lives()) {
         if (std::string wrong = live(thing); !wrong.empty()) return wrong;
     } else {
         Piece piece = stood.toy.piece;
         const bool scenery = piece.kind == PieceKind::Scenery;
         if ((piece.kind == PieceKind::Falling || piece.kind == PieceKind::Fire) && mod_.loaded_level() != annihilation::kArenaLevel) return "Those work in Annihilation Nation only.";
         if (scenery && !scenery_.has(annihilation::scenery_of(piece))) return "Its level is not among those OpenRAC has made ready.";
+        if (stood.spawns) {
+            thing.piece = pad(stood);
+            things_.push_back(std::move(thing));
+            return "";
+        }
         if (!memory_for(mod_)) return "Another mod has the memory this needs.";
         piece.spot = spot_of(stood.at, stood.yaw);
         piece.scale = stood.how.scale;
-        piece.runs = stood.how.runs;
+        piece.runs = thing.stood.how.runs;
         piece.solid = stood.how.solid;
         if ((thing.piece = track_.add(piece)) < 0) return "The level has no room for it.";
     }
@@ -224,8 +236,33 @@ int Toybox::upper(int slot) const {
     return -1;
 }
 
+// The hero gets off what is about to go, as its own code would have him do it.
+void Toybox::let_off(const Thing& ridden) {
+    const auto& memory = mod_.memory();
+    const int slot = ridden.stood.spawns ? -1 : track_.slot(ridden.piece);
+    const auto teleport = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::HeroTeleport);
+    const gaddr goal = mod_.guest_block("goal", 32);
+    openrac_pose hero{};
+    hero.size = sizeof hero;
+    if (slot < 0 || memory.read<gaddr>(kVehicle) != moby(slot) || !teleport || !goal || !mod_.hero_pose(hero)) return;
+    const auto to = beside(hero, 1.0f, ridden.id);
+    const float all[8] = {to ? to->x : hero.position[0], to ? to->y : hero.position[1], to ? to->z : hero.position[2], 1.0f, 0.0f, 0.0f, hero.rotation[2], 0.0f};
+    for (gaddr i = 0; i < 8; ++i) memory.write<float>(goal + i * 4, all[i]);
+    memory.write<gaddr>(kVehicle, 0);
+    memory.write<std::int32_t>(kSeat, -1);
+    memory.write<std::int32_t>(kCameraAsked, 0);
+    memory.write<std::uint8_t>(kHeld, 0);
+    const gaddr own = memory.read<gaddr>(kHeroMoby), data = memory.read<gaddr>(own + kClassData);
+    memory.write<gaddr>(own + kHits, memory.read<gaddr>(data + kClassHits));
+    teleport(goal, goal + 16, kHeroIdle, 1);
+}
+
 void Toybox::kill(Thing& thing) {
-    if (!thing.stood.toy.lives) return track_.drop(thing.piece);
+    if (!thing.stood.lives()) {
+        if (rides(thing.stood.toy)) let_off(thing);
+        if (thing.piece >= 0) track_.drop(thing.piece);
+        return;
+    }
     const bool here = !gone(thing);
     drop_fade(thing);
     const int half = here ? upper(thing.slot) : -1;
@@ -253,7 +290,7 @@ void Toybox::note_made() {
         if (memory.read<std::uint8_t>(moby(slot) + kState) >= 0x80) continue;
         const int maker = mod_.moby_maker(slot);
         if (maker < 0 || std::any_of(made_.begin(), made_.end(), [slot](const Made& each) { return each.slot == slot; })) continue;
-        const auto thing = std::find_if(things_.begin(), things_.end(), [&](const Thing& each) { return (each.stood.toy.lives ? each.slot : track_.slot(each.piece)) == maker; });
+        const auto thing = std::find_if(things_.begin(), things_.end(), [&](const Thing& each) { return (each.stood.lives() ? each.slot : track_.slot(each.piece)) == maker; });
         const auto other = std::find_if(made_.begin(), made_.end(), [maker](const Made& each) { return each.slot == maker; });
         if (thing != things_.end()) made_.push_back({slot, class_in(slot), thing->id, thing->group});
         else if (other != made_.end()) made_.push_back({slot, class_in(slot), other->id, other->group});
@@ -278,8 +315,11 @@ std::string Toybox::undo() {
     let_go();
     waiting_.clear();
     if (things_.empty()) return "";
-    const int group = things_.back().group;
-    const std::string name = name_of(things_.back().stood.toy);
+    // The last that was put in: a spawner goes on making things of an earlier one.
+    const auto last = std::max_element(things_.begin(), things_.end(), [](const Thing& a, const Thing& b) { return a.group < b.group; });
+    const int group = last->group;
+    const bool spawner = last->stood.spawns.has_value();
+    const std::string name = name_of(last->stood);
     int count = 0;
     kill_made([group](const Made& each) { return each.group == group; });
     for (std::size_t i = things_.size(); i-- > 0;)
@@ -287,7 +327,7 @@ std::string Toybox::undo() {
             drop(i);
             ++count;
         }
-    return count > 1 ? std::to_string(count) + " things" : name;
+    return count > 1 && !spawner ? std::to_string(count) + " things" : name;
 }
 
 int Toybox::remove(Which which) {
@@ -296,7 +336,7 @@ int Toybox::remove(Which which) {
     int count = 0;
     if (which != Which::Pieces) kill_made([](const Made&) { return true; });
     for (std::size_t i = things_.size(); i-- > 0;)
-        if (which == Which::All || things_[i].stood.toy.lives == (which == Which::Lives)) {
+        if (which == Which::All || things_[i].stood.lives() == (which == Which::Lives)) {
             drop(i);
             ++count;
         }
@@ -319,8 +359,9 @@ void Toybox::remove(const Pick& pick) {
 
 std::vector<Stood> Toybox::all() const {
     std::vector<Stood> list;
+    // What a spawner made it makes again.
     for (const Thing& thing : things_)
-        if (const auto one = stood({thing.id, -1})) list.push_back(*one);
+        if (const auto one = thing.from < 0 ? stood({thing.id, -1}) : std::nullopt) list.push_back(*one);
     list.insert(list.end(), waiting_.begin(), waiting_.end());
     return list;
 }
@@ -405,7 +446,7 @@ Toybox::Pick Toybox::pick(const Ray& ray, float most) const {
         least = aside / radius;
         best = which;
     };
-    const auto is_scenery = [](const Thing& thing) { return !thing.stood.toy.lives && thing.stood.toy.piece.kind == PieceKind::Scenery; };
+    const auto is_scenery = [](const Thing& thing) { return !thing.stood.lives() && !thing.stood.spawns && thing.stood.toy.piece.kind == PieceKind::Scenery; };
     for (const Thing& thing : things_) {
         if (!is_scenery(thing)) continue;
         const annihilation::Shape* shape = scenery_.shape(annihilation::scenery_of(thing.stood.toy.piece));
@@ -444,7 +485,7 @@ bool Toybox::there(const Pick& pick) const {
 std::vector<int> Toybox::slots(const Pick& pick) const {
     std::vector<int> list;
     const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
-    const int slot = thing ? thing->stood.toy.lives ? thing->slot : track_.slot(thing->piece) : pick.slot;
+    const int slot = thing ? thing->stood.lives() ? thing->slot : track_.slot(thing->piece) : pick.slot;
     if (slot < 0) return list;
     list.push_back(slot);
     if (const int half = upper(slot); half >= 0) list.push_back(half);
@@ -453,13 +494,13 @@ std::vector<int> Toybox::slots(const Pick& pick) const {
 }
 
 std::string Toybox::name(const Pick& pick) const {
-    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) return name_of(thing->stood.toy);
+    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) return name_of(thing->stood);
     return pick.slot >= 0 ? annihilation::class_name(class_in(pick.slot)) : "";
 }
 
 bool Toybox::ball(const Pick& pick, Vec& middle, float& radius) const {
     if (!there(pick)) return false;
-    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && !thing->stood.toy.lives && thing->stood.toy.piece.kind == PieceKind::Scenery) {
+    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && !thing->stood.lives() && !thing->stood.spawns && thing->stood.toy.piece.kind == PieceKind::Scenery) {
         const annihilation::Shape* shape = scenery_.shape(annihilation::scenery_of(thing->stood.toy.piece));
         if (!shape) return false;
         const Vec size = Vec{shape->size[0], shape->size[1], shape->size[2]} * thing->stood.how.scale;
@@ -468,6 +509,11 @@ bool Toybox::ball(const Pick& pick, Vec& middle, float& radius) const {
         return true;
     }
     const std::vector<int> all = slots(pick);
+    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && thing->stood.spawns && all.empty()) {
+        middle = thing->stood.at + Vec{0, 0, kPadBall * 0.5f};
+        radius = kPadBall;
+        return true;
+    }
     if (all.empty() || !ball_of(all[0], middle, radius)) return false;
     Vec other;
     float size;
@@ -480,7 +526,7 @@ bool Toybox::ball(const Pick& pick, Vec& middle, float& radius) const {
 
 Vec Toybox::place(const Pick& pick) const {
     const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
-    if (thing && !thing->stood.toy.lives && !thing->stood.how.runs) return thing->stood.at;
+    if (thing && !thing->stood.lives() && (thing->stood.spawns || !thing->stood.how.runs)) return thing->stood.at;
     const std::vector<int> all = slots(pick);
     if (all.empty()) return {};
     const gaddr at = moby(all[0]) + kPosition;
@@ -489,7 +535,7 @@ Vec Toybox::place(const Pick& pick) const {
 
 float Toybox::facing(const Pick& pick) const {
     const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
-    if (thing && !thing->stood.toy.lives) return thing->stood.yaw;
+    if (thing && !thing->stood.lives()) return thing->stood.yaw;
     const std::vector<int> all = slots(pick);
     return all.empty() ? 0.0f : mod_.memory().read<float>(moby(all[0]) + kYaw);
 }
@@ -499,10 +545,15 @@ std::optional<Stood> Toybox::stood(const Pick& pick) const {
     if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) {
         Stood one = thing->stood;
         // One that flies stands over where it was put.
-        if (one.toy.lives && !annihilation::Bosses::flies(one.toy.oclass)) {
+        if (one.lives() && !annihilation::Bosses::flies(one.toy.oclass)) {
             one.at = place(pick);
             one.at.z -= annihilation::hovers(one.toy.oclass);
             one.yaw = facing(pick);
+        }
+        // Where it was left.
+        if (const int slot = one.spawns || !rides(one.toy) ? -1 : track_.slot(thing->piece); slot >= 0) {
+            one.at = place(pick);
+            one.yaw = mod_.memory().read<float>(moby(slot) + kYaw);
         }
         return one;
     }
@@ -542,7 +593,7 @@ void Toybox::stop(int slot, Fn&& why) {
 void Toybox::take(const Pick& pick) {
     let_go();
     held_ = slots(pick);
-    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && !thing->stood.toy.lives)
+    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && !thing->stood.lives())
         for (const int slot : track_.slots(thing->piece))
             if (std::find(held_.begin(), held_.end(), slot) == held_.end()) held_.push_back(slot);
     for (const int slot : held_) stop(slot, [](Stopped& each) { each.held = true; });
@@ -557,9 +608,9 @@ void Toybox::let_go() {
 bool Toybox::move(const Pick& pick, const Vec& to) {
     if (!there(pick)) return false;
     Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
-    if (thing && !thing->stood.toy.lives) {
+    if (thing && !thing->stood.lives()) {
         thing->stood.at = to;
-        return track_.shift(thing->piece, spot_of(to, thing->stood.yaw));
+        return thing->piece < 0 || track_.shift(thing->piece, spot_of(to, thing->stood.yaw));
     }
     const auto& memory = mod_.memory();
     const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
@@ -579,7 +630,7 @@ bool Toybox::turn(const Pick& pick, float to) {
     to = std::remainder(to, 6.2831853f);
     if (Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) {
         thing->stood.yaw = to;
-        if (!thing->stood.toy.lives) return track_.shift(thing->piece, spot_of(thing->stood.at, to));
+        if (!thing->stood.lives()) return thing->piece < 0 || track_.shift(thing->piece, spot_of(thing->stood.at, to));
     }
     for (const int slot : slots(pick)) mod_.memory().write<float>(moby(slot) + kYaw, to);
     return true;
@@ -588,6 +639,10 @@ bool Toybox::turn(const Pick& pick, float to) {
 Toybox::Pick Toybox::change(const Pick& pick, const How& how) {
     const auto one = stood(pick);
     if (!one) return {};
+    if (one->spawns) {
+        find(pick.id)->stood.how = how;
+        return pick;
+    }
     Stood again = *one;
     again.how = how;
     again.how.count = 1;
@@ -603,10 +658,12 @@ Toybox::Pick Toybox::change(const Pick& pick, const How& how) {
 Toybox::Pick Toybox::resize(const Pick& pick, float times) {
     if (!there(pick)) return {};
     if (Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) {
+        // It is what it makes that would have a size.
+        if (thing->stood.spawns) return pick;
         How how = thing->stood.how;
         how.scale = std::clamp(how.scale * times, kScaleLeast, kScaleMost);
         times = how.scale / thing->stood.how.scale;
-        if (!thing->stood.toy.lives) return how == thing->stood.how ? pick : change(pick, how);
+        if (!thing->stood.lives()) return how == thing->stood.how ? pick : change(pick, how);
         thing->stood.how.scale = how.scale;
     }
     const auto bounds = shared<void (*)(gaddr)>(mod_, Shared::UpdateBounds);
@@ -619,12 +676,17 @@ Toybox::Pick Toybox::resize(const Pick& pick, float times) {
 }
 
 bool Toybox::frozen(const Pick& pick) const {
+    if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && thing->stood.spawns) return !thing->stood.spawns->on;
     const std::vector<int> all = slots(pick);
     const auto known = all.empty() ? stopped_.end() : stopped_.find(all[0]);
     return known != stopped_.end() && known->second.itself;
 }
 
 void Toybox::freeze(const Pick& pick, bool on) {
+    if (Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && thing->stood.spawns) {
+        thing->stood.spawns->on = !on;
+        return;
+    }
     for (const int slot : slots(pick)) stop(slot, [on](Stopped& each) { each.itself = on; });
 }
 
@@ -645,7 +707,7 @@ void Toybox::hold_everybody() {
     for (const Thing& thing : things_)
         for (const int slot : slots({thing.id, -1})) {
             ours.push_back(slot);
-            if (thing.stood.toy.lives && thing.wake_in == 0) hold(slot);
+            if (thing.stood.lives() && thing.wake_in == 0) hold(slot);
         }
     const gaddr first = moby(0), end = annihilation::every_mobys_end(mod_);
     for (int slot = 0; first + static_cast<gaddr>(slot) * annihilation::kMobySize < end; ++slot)
@@ -696,7 +758,7 @@ void Toybox::land_crew(std::size_t index) {
 // All that the arena does for its fighters.
 void Toybox::run() {
     for (std::size_t i = 0; i < things_.size(); ++i) {
-        if (!things_[i].stood.toy.lives) continue;
+        if (!things_[i].stood.lives()) continue;
         if (things_[i].wake_in > 0) wake(things_[i]);
         else if (things_[i].wake_in < 0 && ++things_[i].wake_in == 0) freeze({things_[i].id, -1}, true);
         if (annihilation::Bosses::lands_crew(things_[i].stood.toy.oclass)) land_crew(i);
@@ -704,11 +766,11 @@ void Toybox::run() {
     bosses_.tick();
     turncoats_.tick();
     follow_hero();
-    const bool friends = std::any_of(things_.begin(), things_.end(), [](const Thing& t) { return t.stood.toy.lives && t.stood.how.side == Side::Friend; });
+    const bool friends = std::any_of(things_.begin(), things_.end(), [](const Thing& t) { return t.stood.lives() && t.stood.how.side == Side::Friend; });
     const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
     if (!add || !friends) return;
     for (const Thing& thing : things_)
-        if (thing.stood.toy.lives && thing.fights && !gone(thing) && !annihilation::Turncoats::is(thing.stood.toy.oclass))
+        if (thing.stood.lives() && thing.fights && !gone(thing) && !annihilation::Turncoats::is(thing.stood.toy.oclass))
             add(moby(thing.slot), thing.stood.how.side == Side::Friend ? kHerosSide : kEnemiesSide);
 }
 
@@ -739,9 +801,10 @@ void Toybox::tick() {
         const bool lost = gone(thing);
         // A scene may take them out of the level, as the flight to Aquatos does: who follows comes again.
         if (lost && paused_ && follows(thing)) along_.push_back(thing.stood);
-        if (lost || (thing.stood.toy.lives && place({thing.id, -1}).z < thing.stood.at.z - kFallen)) drop(i);
+        if (lost || (thing.stood.lives() && place({thing.id, -1}).z < thing.stood.at.z - kFallen)) drop(i);
     }
     paused_ = false;
+    if (settled) run_spawners();
     run();
     if (world_.frozen || were_frozen_) hold_everybody();
     were_frozen_ = world_.frozen;
@@ -752,7 +815,7 @@ void Toybox::tick() {
         hero.size = sizeof hero;
         if (mod_.hero_pose(hero)) about.push_back({hero.position[0], hero.position[1], hero.position[2]});
         for (const Thing& thing : things_)
-            if (thing.stood.toy.lives && about.size() < 24) about.push_back(place({thing.id, -1}));
+            if (thing.stood.lives() && about.size() < 24) about.push_back(place({thing.id, -1}));
         if (!about.empty()) track_.tend(about);
     }
     blows_.tick();
@@ -765,7 +828,8 @@ void Toybox::forget(To to) {
         for (const Thing& thing : things_)
             if (follows(thing)) along_.push_back(thing.stood);
     if (to == To::Same) {
-        for (const Thing& thing : things_) back.push_back(thing.stood);
+        for (const Thing& thing : things_)
+            if (thing.from < 0) back.push_back(thing.stood);
         back.insert(back.end(), waiting_.begin(), waiting_.end());
     }
     queue(std::move(back));

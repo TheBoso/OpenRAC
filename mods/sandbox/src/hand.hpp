@@ -24,11 +24,15 @@ public:
     bool busy() const { return carrying_ || lines_.on(); }
     std::string take_note() { return std::exchange(note_, {}); }
     Noise take_noise() { return std::exchange(noise_, Noise::None); }
+    // The spawner whose settings are asked for, below 0: none.
+    int take_edit() { return std::exchange(edit_, -1); }
 
 private:
     void begin(const annihilation::Ray& ray);
     void carry(const Hands& hands, const annihilation::Ray& ray);
     void ask(const Hands& hands, const Vec& hero);
+    void ask_spawner(const Hands& hands, const Vec& hero, const Stood& one);
+    Toybox::Pick label_spawners(const Hands& hands, const annihilation::Eye& eye, Slate& slate) const;
 
     Toybox& box_;
     const Letters& letters_;
@@ -39,6 +43,7 @@ private:
     float lift_ = 0;                // over the ground
     std::vector<Lines::Zone> zones_;
     std::string note_;
+    int edit_ = -1;
     Noise noise_ = Noise::None;
 };
 

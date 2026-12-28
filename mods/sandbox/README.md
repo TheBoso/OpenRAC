@@ -12,7 +12,9 @@ anything of any level. A mod for OpenRAC.
 - **Weapons**: any weapon or gadget, at any level.
 - **Planets**: jump to any of them.
 - **Saves**: what you put in, as a scene to put back later, or to share as text.
-- **Utility**: play as Clank or as giant Clank, on any planet.
+- **Vehicles**: the hovership, the turboslider and the mounted turret, to drive on any planet.
+- **Spawners**: places that keep making what you choose, as often and as many as you say.
+- **Play as** Clank or giant Clank, on any planet.
 
 ## Install
 
@@ -44,7 +46,7 @@ endless ammo, everybody stops, slow motion. At the bottom, undo and clearing up.
 
 ### Playing as somebody else
 
-On the **Utility** tab, click **Clank** or **Giant Clank**, and you are him where you stand; click **Ratchet** to be
+On the **Utilities** tab, under **Play as**, click **Clank** or **Giant Clank**, and you are him where you stand; click **Ratchet** to be
 yourself again. You stay who you are when you die and when you travel.
 
 | Who | What he can do |
@@ -55,6 +57,38 @@ yourself again. You stay who you are when you die and when you travel.
 
 It has to wait while you swim, hang, ride or fall. Where the game itself has you as somebody else (Holostar Studios
 as Clank, the Vid-Comics) you stay that one.
+
+### Vehicles
+
+On the **Utilities** tab, under **Vehicles**. They stand where you put them until you get in.
+
+| What | Get in | Drive | Fire | Get out |
+|---|---|---|---|---|
+| Hovership | Triangle, beside it | Move to fly, look to turn, Cross for up and Square for down | R1 or Circle | Triangle |
+| Turboslider | Triangle, beside it | Move, or Cross and Square; L1 hops | R1 or Circle | Triangle |
+| Mounted turret | Step onto it | Look to aim | Circle | Triangle |
+
+A left click fires as well. Each has its own health, which the game shows at the top.
+
+### Spawners
+
+On the **Utilities** tab, under **Spawners of**, choose what it is to make: a creature, an object or a crate. Click it and
+the spawner is put where you look, or drag it there. Set it up on the right:
+
+| | |
+|---|---|
+| **One every** | The seconds from one to the next |
+| **At most at a time** | It waits while this many of them are there |
+| **Together** | How many come at once |
+| **In all** | It stops after this many, or never: **No end** |
+| **How far round it** | They come up somewhere this near |
+| **While I am within** | It works only while you are this near, or **Always** |
+| **It is on**, **It can be seen** | To stop it for a while, and to hide its pad |
+
+"What they make", below that, is whose side they are on, their size, health and damage.
+
+Hold C and right click one to change it, turn it on or off, or take away what it made. Spawners are saved with
+a scene, what they made is not.
 
 ### Following
 

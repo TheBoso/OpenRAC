@@ -28,6 +28,7 @@ constexpr std::uint16_t kUnseen = 0x41;
 constexpr gaddr kLitBy = 0x38, kLitRound = 0x3C; // which of the lights, and the colour all round it
 constexpr int kHero = 0;                         // its class
 constexpr float kWellUnder = 12.0f;              // units under all of the ground
+constexpr float kWorldEnds = 3.0f;               // just over where the game has no world any more, and starts its level again
 constexpr float kCanyonLow = 420.5f;             // the lava
 constexpr std::uint32_t kLightSize = 0x40;
 // The arena's level is in two parts, of which one is loaded, and its crates and most effects are nothing to the
@@ -97,7 +98,7 @@ void World::read_ground() {
     tree_ = grid.bytes();
     if (tree_.empty()) problem_ = std::string(level_name(planet_)) + " has no ground that can come here.";
     // Its own settings may say a fall ends sooner.
-    low_ = std::max(low - kWellUnder, air_ && air_->low < arrival_.z ? air_->low : -1e9f);
+    low_ = std::max({low - kWellUnder, air_ && air_->low < arrival_.z ? air_->low : -1e9f, kWorldEnds});
     if (grid.left_out() > 0) mod_.info("planet: " + std::to_string(grid.left_out()) + " faces of its ground had no room");
 }
 

@@ -454,6 +454,10 @@ enum {
 #define L1_ARC_STYLE 0x001DF3C0u
 #define ARC_CLASS 7142
 #define ARC_STYLE 672u
+/* The Tyhrranoids' electric shot (arc_shot_spawn): the shape of its curve, named the same way. */
+#define SHOT_CLASS 6972
+#define SHOT_SHAPE 192u
+#define SHOT_SHAPE_SIZE 0x40u
 /* enemy_find_target's side when an enemy asks: the hero and who fights beside the hero; and when one
  * of those asks: the enemies. */
 #define ENEMIES_LOOK_FOR 1
@@ -1707,6 +1711,51 @@ static void note_arc(gaddr moby) {
     }
 }
 
+/* Before the foreign program leaves: an electric shot it made keeps the shape of its curve in the
+ * port's memory. A loaded level that has the shot draws it by code of its own, which need not have
+ * that shape at a place that is known: what it finds at the foreign address is no shape. */
+static void keep_shot_shape(gaddr moby) {
+    static struct {
+        int level;
+        gaddr from, copy;
+    } s_shapes[16];
+
+    static int s_count;
+    const gaddr vars = GREF(uint32_t, moby + MOBY_SETTINGS);
+
+    if (GREF(int16_t, moby + MOBY_OCLASS) != SHOT_CLASS || vars == 0) {
+        return;
+    }
+
+    const gaddr from = GREF(uint32_t, vars + SHOT_SHAPE);
+
+    /* None set, or one kept already. */
+    if (from < PROGRAM_LOW || from >= PROGRAM_HIGH) {
+        return;
+    }
+
+    int k = 0;
+
+    while (k < s_count && (s_shapes[k].level != s_running || s_shapes[k].from != from)) {
+        ++k;
+    }
+
+    /* The first shot of this program with this shape. */
+    if (k == s_count) {
+        if (s_count == (int)(sizeof s_shapes / sizeof s_shapes[0])) {
+            return;
+        }
+
+        s_shapes[k].level = s_running;
+        s_shapes[k].from = from;
+        s_shapes[k].copy = openrac_guest_static(SHOT_SHAPE_SIZE);
+        memcpy(G(s_shapes[k].copy), G(from), SHOT_SHAPE_SIZE);
+        ++s_count;
+    }
+
+    GREF(uint32_t, vars + SHOT_SHAPE) = s_shapes[k].copy;
+}
+
 /* In the loaded program again: the arcs noted name its style, not the foreign program's. */
 static void relink_arcs(void) {
     for (int k = 0; k < s_arc_count; ++k) {
@@ -2355,6 +2404,7 @@ static void run_call(const Call* call) {
         leave_update(s_made[k]);
         check_record(s_made[k]);
         note_arc(s_made[k]);
+        keep_shot_shape(s_made[k]);
         /* No placed moby of the loaded level's, whatever number its maker gave it: that is a row of
          * the level's saved kills, and moby_killed shows the bolts by the loaded program's HUD. */
         GREF(int16_t, s_made[k] + MOBY_UID) = -1;

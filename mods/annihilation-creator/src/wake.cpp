@@ -1,5 +1,6 @@
 #include "wake.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <vector>
 
@@ -88,6 +89,28 @@ void let_over_rims(const openrac::Memory& memory, gaddr moby) {
     const float radius = memory.read<float>(walker), up = memory.read<float>(walker + kStepUp), slope = memory.read<float>(walker + kSlope);
     if (!(radius > 0.05f && radius < 10.0f && up > 0.05f && up < 10.0f && slope > 0.1f && slope < kUpright)) return;
     memory.write<float>(walker + kSlope, kUpright);
+}
+
+// sprayer_enemy_update: it stops up to 3.5 units from whom it is after and its flame is 2 long, so it only ever
+// reaches who comes to it. At home that is the hero, who is never still. Two of them, or one and somebody who
+// stands, would spray at the air for ever. While it has hit nothing it goes on, as its own walking takes it.
+void step_in(const openrac::Memory& memory, gaddr moby) {
+    constexpr int kSprayer = 0x197A, kSprays = 6;
+    constexpr gaddr kOclass = 0xAA, kPosition = 0x10, kAfter = 0x130, kSeesOne = 0x144, kStopsShort = 0x184, kVelocity = 0x1F0, kHasHit = 0x310;
+    constexpr float kUsual = 0.5f, kNearer = 1.0f, kFrom = 4.2f, kTo = 2.1f, kSpeed = 0.04f;
+    if (memory.read<std::uint16_t>(moby + kOclass) != kSprayer) return;
+    const int state = memory.read<std::uint8_t>(moby + kState);
+    const gaddr vars = memory.read<gaddr>(moby + kVars);
+    if (state < kSprays || state >= 0x80 || vars == 0) return;
+    const bool goes_on = state == kSprays && memory.read<std::int16_t>(vars + kSeesOne) == 1 && memory.read<std::uint8_t>(vars + kHasHit) == 0;
+    memory.write<float>(vars + kStopsShort, goes_on ? kNearer : kUsual);
+    if (!goes_on) return;
+    const float x = memory.read<float>(vars + kAfter) - memory.read<float>(moby + kPosition);
+    const float y = memory.read<float>(vars + kAfter + 4) - memory.read<float>(moby + kPosition + 4);
+    const float away = std::sqrt(x * x + y * y);
+    if (!(away > kTo && away < kFrom)) return;
+    memory.write<float>(vars + kVelocity, x / away * kSpeed);
+    memory.write<float>(vars + kVelocity + 4, y / away * kSpeed);
 }
 
 void hover(const openrac::Memory& memory, gaddr moby, float up) {

@@ -17,5 +17,7 @@ float hovers(int oclass);
 void hover(const openrac::Memory& memory, openrac::gaddr moby, float up);
 // Lets a walker of another level over the rims of the arena's floor discs, once it is set up.
 void let_over_rims(const openrac::Memory& memory, openrac::gaddr moby);
+// Each tick of one that fights: takes a Crash-Test Sprayer near enough for its flame to reach.
+void step_in(const openrac::Memory& memory, openrac::gaddr moby);
 
 }  // namespace annihilation

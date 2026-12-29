@@ -932,7 +932,10 @@ void Arena::before_drawing() {
 
 void Arena::wake_fighters() {
     for (Fighter& fighter : fighters_) {
-        if (fighter.wake_in <= 0) continue;
+        if (fighter.wake_in <= 0) {
+            if (fighter.slot >= 0) step_in(mod_.memory(), moby(fighter.slot));
+            continue;
+        }
         --fighter.wake_in;
         go_on_fading(fighter);
         if (fighter.wake_in == 0) {

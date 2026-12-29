@@ -272,8 +272,10 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define CLASS_SLOTS 240u
 #define MODELLESS_SLOTS 128u
 #define NO_SLOT 0xFFu
-/* Annihilation Nation, whose own enemies wait in a pool for its challenges. */
+/* Annihilation Nation, whose own enemies wait in a pool for its challenges, and the Starship Phoenix,
+ * whose VR deck's do. */
 #define POOL_LEVEL 7
+#define VR_LEVEL 3
 /* The levels by number; what is read of one takes some 9 MB. */
 #define LEVELS 64
 
@@ -2215,17 +2217,22 @@ static void stand_back(const StoodIn* was, int from_hero) {
     }
 }
 
+typedef struct Pooled Pooled;
+static const Pooled* pooled(int oclass);
 static int is_pooled(int oclass);
+static uint8_t at_ease(int oclass);
 
-/* Whether there is anybody that `moby`, a friend of the hero's, would find to fight. */
+/* Whether there is anybody that `moby`, a friend of the hero's or one to whom he is nobody, would find
+ * to fight. */
 static int has_foe(gaddr moby) {
     const int32_t count = GREF(int32_t, OPENRAC_LDATA(1, L1_ROSTER_COUNT));
     const gaddr mobys = OPENRAC_LDATA(1, L1_ROSTER), sides = OPENRAC_LDATA(1, L1_ROSTER_SIDES);
+    const int32_t foes = sees_no_hero(moby) ? ENEMIES_LOOK_FOR : HEROS_LOOK_FOR;
 
     for (int32_t k = 0; k < count && k < ROSTER; ++k) {
         const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
 
-        if (other != 0 && other != moby && GREF(int32_t, sides + (gaddr)k * 4u) == HEROS_LOOK_FOR
+        if (other != 0 && other != moby && GREF(int32_t, sides + (gaddr)k * 4u) == foes
             && GREF(uint8_t, other + MOBY_STATE) < STATE_DEAD
             && away_from(moby, other) < s_sight * s_sight) {
             return 1;
@@ -2236,13 +2243,17 @@ static int has_foe(gaddr moby) {
 }
 
 /* Annihilation Nation's own enemies are never without somebody to fight at home, and know no rest: one
- * that finds nobody goes where the hero is and strikes at him. On his side it stands at ease instead,
- * once what it is doing is done, and goes on from there when there is somebody. Returns whether it does. */
+ * that finds nobody goes where the hero is and strikes at him. On his side, or where he is nobody to it,
+ * it stands at ease instead, once what it is doing is done, and goes on from there when there is somebody.
+ * Returns whether it does. */
 static int rests(gaddr moby) {
-    enum { IN_THE_FIGHT = 6, AT_EASE = 0, BLENDS = 8 }; /* the first such state; a sequence; ticks */
+    enum {
+        IN_THE_FIGHT = 6,
+        BLENDS = 8
+    }; /* the first such state; ticks */
     const uint32_t place = settings_place(moby);
 
-    if (place == SETTINGS_SLOTS || s_settings_side[place] != SIDE_HEROS
+    if (place == SETTINGS_SLOTS || (s_settings_side[place] != SIDE_HEROS && !sees_no_hero(moby))
         || !is_pooled(GREF(int16_t, moby + MOBY_OCLASS))) {
         return 0;
     }
@@ -2265,8 +2276,10 @@ static int rests(gaddr moby) {
         s_settings_eases[place] = 1;
         s_settings_sequence[place] = GREF(uint8_t, moby + MOBY_SEQUENCE);
 
-        if (s_settings_sequence[place] != AT_EASE) {
-            func_L01_00444D90(moby, AT_EASE, 0, BLENDS);
+        const uint8_t ease = at_ease(GREF(int16_t, moby + MOBY_OCLASS));
+
+        if (s_settings_sequence[place] != ease) {
+            func_L01_00444D90(moby, ease, 0, BLENDS);
         }
     }
 
@@ -2473,6 +2486,7 @@ static void enter_fight(gaddr moby) {
 enum {
     BLOCK_CONTROLLER = 0x0,
     BLOCK_SEND = 0x4,
+    BLOCK_FADE = 0x18, /* the VR deck's: how many updates one takes to appear (s16) */
     /* A controller, among the settings of the enemy it is for: past what any of these has. */
     CONTROLLER = 0x1000,
     CONTROLLER_SETTINGS = CONTROLLER + MOBY_SIZE,
@@ -2481,54 +2495,72 @@ enum {
     CONTROLLER_GROUPS = 0x1C, /* its groups of enemies and of obstacles, by number */
     CONTROLLER_GROUPS_END = 0x50,
     CONTROLLER_LIMITS = 0x90, /* how many of each group may attack at once */
-    CONTROLLER_LIMITS_END = 0x9E
+    CONTROLLER_LIMITS_END = 0x9E,
+    /* The VR deck's: its class, its state for the same, and how many more of each group may attack. */
+    VR_COURSE = 0x1936,
+    VR_RESTS = 9,
+    VR_TURNS = 0xB4,
+    VR_TURNS_END = 0xF4,
+    VR_FADE = 30
 };
 
-static const struct {
+/* At home the VR deck's Crash-Tests rise out of the floor on a spawner, which calls them (class 0x18EC),
+ * and ask the course's controller for a turn to attack (enemy_l03_group_token_take). */
+static const struct Pooled {
     int oclass;
     uint32_t block;
+    int level;
+    uint8_t ease; /* the sequence it stands at ease in */
 } k_pooled[] = {
-    {0x1769, 0x240u},
-    {0x195E, 0x270u},
-    {0x19BD, 0x240u},
-    {0x19BE, 0x240u},
-    {0x19D2, 0x240u},
-    {0x1A18, 0x190u},
-    {0x1A1C, 0x190u},
-    {0x1A1F, 0x190u},
-    {0x1D88, 0x240u},
-    {0x1D89, 0x240u},
-    {0x1D8A, 0x240u},
-    {0x1D8B, 0x240u},
-    {0x1D8C, 0x270u},
+    {0x197A, 0x250u, VR_LEVEL, 0},
+    {0x197B, 0x250u, VR_LEVEL, 2},
+    {0x197C, 0x250u, VR_LEVEL, 0},
+    {0x1769, 0x240u, POOL_LEVEL, 0},
+    {0x195E, 0x270u, POOL_LEVEL, 0},
+    {0x19BD, 0x240u, POOL_LEVEL, 0},
+    {0x19BE, 0x240u, POOL_LEVEL, 0},
+    {0x19D2, 0x240u, POOL_LEVEL, 0},
+    {0x1A18, 0x190u, POOL_LEVEL, 0},
+    {0x1A1C, 0x190u, POOL_LEVEL, 0},
+    {0x1A1F, 0x190u, POOL_LEVEL, 0},
+    {0x1D88, 0x240u, POOL_LEVEL, 0},
+    {0x1D89, 0x240u, POOL_LEVEL, 0},
+    {0x1D8A, 0x240u, POOL_LEVEL, 0},
+    {0x1D8B, 0x240u, POOL_LEVEL, 0},
+    {0x1D8C, 0x270u, POOL_LEVEL, 0},
 };
 
-static int is_pooled(int oclass) {
+static const Pooled* pooled(int oclass) {
     for (size_t k = 0; k < sizeof k_pooled / sizeof k_pooled[0]; ++k) {
         if (k_pooled[k].oclass == oclass) {
-            return 1;
+            return &k_pooled[k];
         }
     }
 
-    return 0;
+    return NULL;
+}
+
+static int is_pooled(int oclass) {
+    return pooled(oclass) != NULL;
+}
+
+static uint8_t at_ease(int oclass) {
+    const Pooled* const one = pooled(oclass);
+
+    return one != NULL ? one->ease : 0;
 }
 
 static Foreign* moby_class(gaddr moby);
 
 /* Returns the block of `moby`, 0 for none, and for one that the caller runs. */
 static gaddr pool_block(gaddr moby) {
-    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
     const int level = s_native_arena ? openrac_game_loaded_overlay() : s_running;
+    const Pooled* const one = pooled(GREF(int16_t, moby + MOBY_OCLASS));
+    const Foreign* const f = one != NULL && one->level == level ? moby_class(moby) : NULL;
 
-    for (size_t k = 0; level == POOL_LEVEL && k < sizeof k_pooled / sizeof k_pooled[0]; ++k) {
-        const Foreign* f = k_pooled[k].oclass == oclass ? moby_class(moby) : NULL;
-
-        if (f != NULL && f->settings_size <= CONTROLLER && settings_place(moby) < SETTINGS_SLOTS) {
-            return GREF(gaddr, moby + MOBY_SETTINGS) + k_pooled[k].block;
-        }
-    }
-
-    return 0;
+    return f != NULL && f->settings_size <= CONTROLLER && settings_place(moby) < SETTINGS_SLOTS
+               ? GREF(gaddr, moby + MOBY_SETTINGS) + one->block
+               : 0;
 }
 
 /* Before the update of one of those: a controller that no challenge is run by. It lets everybody
@@ -2536,14 +2568,23 @@ static gaddr pool_block(gaddr moby) {
 static void stand_controller(gaddr moby, gaddr block) {
     const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS), controller = settings + CONTROLLER;
     const gaddr own = settings + CONTROLLER_SETTINGS;
+    const int vr = pooled(GREF(int16_t, moby + MOBY_OCLASS))->level == VR_LEVEL;
 
     if (GREF(gaddr, block + BLOCK_CONTROLLER) != controller) {
         memset(G(controller), 0, CONTROLLER_END - CONTROLLER);
         memset(G(own + CONTROLLER_GROUPS), 0xFF, CONTROLLER_GROUPS_END - CONTROLLER_GROUPS);
         memset(G(own + CONTROLLER_LIMITS), 0xFF, CONTROLLER_LIMITS_END - CONTROLLER_LIMITS);
         GREF(gaddr, controller + MOBY_SETTINGS) = own;
-        GREF(uint8_t, controller + MOBY_STATE) = CONTROLLER_RESTS;
+        GREF(uint8_t, controller + MOBY_STATE) = vr ? VR_RESTS : CONTROLLER_RESTS;
         GREF(gaddr, block + BLOCK_CONTROLLER) = controller;
+
+        if (vr) {
+            GREF(int16_t, controller + MOBY_OCLASS) = VR_COURSE;
+
+            for (gaddr at = own + VR_TURNS; at < own + VR_TURNS_END; at += 4u) {
+                GREF(int32_t, at) = 1; /* it is the only one to ask */
+            }
+        }
     }
 
     memcpy(G(controller + MOBY_POS), G(moby + MOBY_POS), 16);
@@ -2559,6 +2600,14 @@ static void send_out(gaddr moby, gaddr block) {
     }
 
     const float scale = GREF(float, moby + MOBY_SCALE);
+    const int vr = pooled(GREF(int16_t, moby + MOBY_OCLASS))->level == VR_LEVEL;
+    float turned[4];
+
+    memcpy(turned, G(moby + MOBY_ROT), sizeof turned);
+
+    if (vr) {
+        GREF(int16_t, block + BLOCK_FADE) = VR_FADE;
+    }
 
     /* The gear it is given (a gladiator's) is its own. */
     const gaddr updating = s_updating;
@@ -2568,6 +2617,12 @@ static void send_out(gaddr moby, gaddr block) {
     s_updating = updating;
     /* It takes its class's. */
     GREF(float, moby + MOBY_SCALE) = scale;
+
+    /* And these are turned to north: their spawner turns them again. */
+    if (vr) {
+        memcpy(G(moby + MOBY_ROT), turned, sizeof turned);
+    }
+
     s_settings_sent[place] = 1;
 }
 

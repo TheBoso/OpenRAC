@@ -5019,6 +5019,26 @@ void add_run(
     }
 }
 
+// Returns `pairs` with one pair for each word: the first, which is the word's own when it has one.
+// The code also forms plain numbers that look like addresses inside a word (0x1E0021, in Veldin's
+// word after its moby table's start). Such a pair's offset is not the word's, and the run it
+// starts would take the word's place.
+std::vector<std::pair<gaddr, std::int32_t>> pairs_by_word(
+    const std::vector<std::pair<gaddr, std::int32_t>>& pairs
+) {
+    std::vector<std::pair<gaddr, std::int32_t>> out;
+
+    // The pairs are in order, so those of one word follow each other.
+    for (const auto& pair : pairs) {
+        // Another pair inside the last one's word is left out.
+        if (out.empty() || (out.back().first & ~3u) != (pair.first & ~3u)) {
+            out.push_back(pair);
+        }
+    }
+
+    return out;
+}
+
 // Returns the engine's globals of level `from`'s program as run in level `loaded`: runs of
 // addresses with one offset between the programs, each paired address and up to 0x100 bytes after
 // it (as relocate_by moves them), until the next pair in either. Built the first time it is asked
@@ -5032,7 +5052,7 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
     }
 
     std::vector<ForeignBlock>& out = p.blocks[loaded];
-    const auto& pairs = level_pair_map(from, loaded).data;
+    const auto pairs = pairs_by_word(level_pair_map(from, loaded).data);
     const LevelMap& back = level_pair_map(loaded, from);
     std::vector<ForeignBlock>& whole = p.whole[loaded];
 

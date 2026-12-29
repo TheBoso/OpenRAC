@@ -2,6 +2,7 @@
 // effect when he is too far away or they are stuck. Part of the toybox.
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 
 #include "arena_memory.hpp"
 #include "catalogue.hpp"
@@ -33,11 +34,21 @@ constexpr gaddr kOpacity = 0x23, kParent = 0xB8;
 constexpr std::uint8_t kWholly = 0x80;
 constexpr std::uint16_t kUnseen = 0x01, kFadeModes = 0x1042;    // what the effect changes and does not put back
 
+// They come through the effect alone: on the way they would fire at the hero, whom they go after, from as far as they see.
+constexpr int kFireFromAfar[] = {
+    6577,  // Tyhrranoid Gunship
+    6680,  // Scorpio
+    7109,  // Courtney Gears
+    7243,  // Gun Emplacement
+    7343,  // Doctor Nefarious's likenesses
+};
+bool walks(int oclass) { return std::find(std::begin(kFireFromAfar), std::end(kFireFromAfar), oclass) == std::end(kFireFromAfar); }
+
 Vec hero_at(const openrac_pose& hero) { return {hero.position[0], hero.position[1], hero.position[2]}; }
 
 }  // namespace
 
-bool Toybox::follows(const Thing& thing) { return thing.stood.lives() && thing.stood.how.follow && thing.stood.how.side == Side::Friend; }
+bool Toybox::follows(const Thing& thing) { return is_friend(thing) && thing.stood.how.follow; }
 
 void Toybox::follow(const Pick& pick, bool on) {
     Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr;
@@ -100,7 +111,7 @@ void Toybox::walk(Thing& thing, const openrac_pose& hero) {
     if (!ball(self, middle, room)) room = 1;
     room = std::min(room, 6.0f);
     const bool fights = std::any_of(foes_.begin(), foes_.end(), [&at](const Foe& foe) { return length(foe.at - at) < kFoeNear; });
-    if (!thing.comes && far > (fights ? kFightsUpTo : kComesFrom) + room) {
+    if (!thing.comes && walks(thing.stood.toy.oclass) && far > (fights ? kFightsUpTo : kComesFrom) + room) {
         come(thing, &hero);
         thing.was = at;
         thing.since = thing.stuck = 0;

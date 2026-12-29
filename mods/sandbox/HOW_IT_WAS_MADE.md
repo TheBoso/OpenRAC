@@ -198,6 +198,12 @@ function is wrapped, and who is on which side is noted per moby, not per class.
 **Someone has to be the hero.** An enemy that fights another enemy is written to look at the hero's position. For
 its update the port stands its target in the hero's place, and puts the hero back after.
 
+**A friend with nobody to fight still has a hero to look at.** Code that only knows the hero never asks for a target, so
+the wrapped search does not help: as soon as no enemy is near, it goes for the player. So a friend is never shown the
+real hero, from its first update on: with no enemy it gets "nobody", a copy of the hero's moby 1000 units away. Both the
+hero's position and the pointer to his moby have to be changed. The arena's own enemies do not wait even then, because
+at home somebody is always there; those are held in their idle animation until an enemy comes.
+
 **The loaded level's own classes** are a case of their own: they run natively, so nothing swaps in the box for
 them. They need the same places put in and out around their update.
 
@@ -329,7 +335,8 @@ up the pointer's ray towards the camera. Moving means every part of it by the sa
 ## 11. Friends who follow
 
 One with legs is asked to go to the hero as it would go for an enemy (`moby_follow`), and to fight again when it is
-near or an enemy is near it. Everything else only teleports. Distances have gaps between "start" and "stop", or it
+near or an enemy is near it. What it is sent after is a point 45 units past the hero on the same line, not the hero: sent
+to him, it strikes as soon as it is in reach. Those that shoot from as far as they see only teleport, like everything else. Distances have gaps between "start" and "stop", or it
 flickers between the two.
 
 It teleports when it is too far, when it cannot walk and is quite far, or when it did not get anywhere in three
@@ -476,6 +483,7 @@ On somebody's PC: hidden window, no sound (`SDL_AUDIODRIVER=dummy`), no focus, l
 | Survey | Each entry spawned, watched for 4 seconds, removed. One line each: states, distance moved, what it made, what was left | Nearly all of section 14 |
 | Batches | Several at once, all removed, hundreds of kinds in one visit | Slots and memory running out |
 | Travel | Every level in turn, with a friend | Bad pairs, mission menus, take-off scenes |
+| Allies | Each as a friend beside the player for ten seconds: with no enemy, with one that stands still, and following. Counts the ticks it aims at him and every hit he takes, and by whom | Friends who attack the player |
 | Features | A script for each: weapons, death, scenes, pad, 4:3 | The rest |
 | Both mods | The sandbox and Annihilation Creator loaded together | Keys used twice |
 
@@ -499,6 +507,8 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | It walks off to nowhere | Its paths are another level's numbers |
 | Weapons crash at one enemy type | It has no damage record where the engine expects one. Not every enemy is one to the engine |
 | Friends stand in a crowd of enemies and do nothing | They are not in the list of targets |
+| A friend attacks the player when no enemy is near | Its code only knows the hero. Give it "nobody" in his place |
+| It works everywhere but on its own home planets | An address of another level's data was used while the loaded level ran its own code for it. Ask for the address in the loaded level |
 | Something stays after "Remove all" | Made by a call you do not note |
 | Removing one takes away another | An old slot. Compare class and slot every time |
 | Everything is gone after a death | Reset without a load |

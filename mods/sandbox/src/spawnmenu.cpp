@@ -282,7 +282,7 @@ void SpawnMenu::ask_item(const Item& item) {
     const auto side = [&](const char* text, Side of) { lines.push_back({text, [this, item, of] { enlist(item.toy, of); }}); };
     if (item.what == Item::What::Toy && war_page()) {
         side("Add to Warfare as enemy", Side::Enemy);
-        if (!annihilation::sides_with_nobody(item.toy.oclass)) side("Add to Warfare as ally", Side::Friend);
+        side("Add to Warfare as ally", Side::Friend);
         side("Add to Warfare as neutral", Side::Calm);
         if (war_.find(item.toy) != war_.who.end()) lines.push_back({"Remove from Warfare", [this, item] { toggle_fighter(item); }});
         with("Spawn one", [](How& how) { how.count = 1; });
@@ -298,10 +298,8 @@ void SpawnMenu::ask_item(const Item& item) {
         with("Spawn at half size", [](How& how) { how.scale = std::max(kScaleLeast, how.scale / 2); });
     } else if (item.what == Item::What::Toy && item.toy.lives) {
         with("Spawn as enemy", [](How& how) { how.side = Side::Enemy; how.still = false; });
-        if (!annihilation::sides_with_nobody(item.toy.oclass)) {
-            with("Spawn as ally", [](How& how) { how.side = Side::Friend; how.still = how.follow = false; });
-            with("Spawn as follower", [](How& how) { how.side = Side::Friend; how.still = false; how.follow = true; });
-        }
+        with("Spawn as ally", [](How& how) { how.side = Side::Friend; how.still = how.follow = false; });
+        with("Spawn as follower", [](How& how) { how.side = Side::Friend; how.still = false; how.follow = true; });
         with("Spawn as neutral", [](How& how) { how.side = Side::Calm; how.still = false; });
         with("Spawn with AI disabled", [](How& how) { how.still = true; });
         with("Spawn 10", [](How& how) { how.count = 10; });

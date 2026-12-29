@@ -168,6 +168,7 @@ private:
     Thing* find(int id) { return const_cast<Thing*>(std::as_const(*this).find(id)); }
     bool gone(const Thing& thing) const;
     static bool follows(const Thing& thing);
+    static bool is_friend(const Thing& thing);
     std::string make(const Stood& stood, int group);
     std::string live(Thing& thing);
     int upper(int slot) const;

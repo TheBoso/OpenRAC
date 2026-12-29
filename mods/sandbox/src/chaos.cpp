@@ -56,9 +56,11 @@ void Toybox::run_chaos() {
         if (foe.wild && !dead(foe.slot)) take_part(foe.slot);
 }
 
-// Whom one is after, for those whose fight is partly the mod's own work: the hero, or in the chaos whoever is nearest.
+// Whom one is after, for those whose fight is partly the mod's own work: the hero, or for a friend and in the chaos
+// whoever is nearest.
 bool Toybox::prey(int slot, openrac_pose& pose) const {
-    if (!world_.chaos) return mod_.hero_pose(pose);
+    const Thing* const thing = in_slot(slot);
+    if (!world_.chaos && !(thing && is_friend(*thing))) return mod_.hero_pose(pose);
     const annihilation::Online::Target target = nearest(slot, place({-1, slot}), kSees);
     if (!target) return false;
     if (moby(target.slot) == mod_.memory().read<gaddr>(kHeroMoby)) return mod_.hero_pose(pose);

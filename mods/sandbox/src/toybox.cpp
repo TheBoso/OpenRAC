@@ -159,7 +159,8 @@ std::string Toybox::live(Thing& thing) {
     const Toy& toy = thing.stood.toy;
     const How& how = thing.stood.how;
     const int oclass = toy.oclass;
-    const bool ally = how.side == Side::Friend, fights = annihilation::fights_beside(oclass);
+    // Bosses too, which fight beside nobody in the arena.
+    const bool ally = how.side == Side::Friend, fights = annihilation::fights_beside(oclass) || annihilation::sides_with_nobody(oclass);
     thing.fights = fights || !ally;
     openrac_spawn_from from{};
     from.oclass = oclass;
@@ -808,6 +809,8 @@ void Toybox::land_crew(std::size_t index) {
     make(one, ship.group);  // the ship may be elsewhere in the list now
 }
 
+bool Toybox::is_friend(const Thing& thing) { return thing.stood.lives() && thing.stood.how.side == Side::Friend; }
+
 // All that the arena does for its fighters.
 void Toybox::run() {
     for (std::size_t i = 0; i < things_.size(); ++i) {
@@ -818,11 +821,11 @@ void Toybox::run() {
     }
     bosses_.tick();
     turncoats_.tick();
-    if (ticks_ % kFoesEvery == 0 && (world_.chaos || online_.any() || std::any_of(things_.begin(), things_.end(), follows))) look_for_foes();
+    if (ticks_ % kFoesEvery == 0 && (world_.chaos || online_.any() || std::any_of(things_.begin(), things_.end(), is_friend))) look_for_foes();
     follow_hero();
     run_online();
     if (world_.chaos) return;
-    const bool friends = std::any_of(things_.begin(), things_.end(), [](const Thing& t) { return t.stood.lives() && t.stood.how.side == Side::Friend; });
+    const bool friends = std::any_of(things_.begin(), things_.end(), is_friend);
     const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
     if (!add) return;
     for (const Thing& thing : things_) {

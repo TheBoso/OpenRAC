@@ -46,7 +46,8 @@ options: as an ally, with AI disabled, ten at once, at double size, or add it to
 at the top, the categories and planets on the left. You can walk around while the menu is open.
 
 The panel on the right has the spawn settings: faction ("Default" makes Rangers allies and the rest enemies),
-size, health, damage and amount. Below it are the world settings: god mode, infinite ammo, disable all
+size, health, damage and amount. Allies never attack you: with no enemy near they wait. Bosses can be allies too.
+Below it are the world settings: god mode, infinite ammo, disable all
 AI, chaos and game speed. At the bottom are undo and the remove buttons.
 
 ### Utilities

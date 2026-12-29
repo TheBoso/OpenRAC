@@ -85,6 +85,9 @@ int func_L01_00452860__game(gaddr moby, gaddr record, gaddr target);
 void func_L01_00456BD0(gaddr moby, int side);
 void func_L01_00456BD0__game(gaddr moby, int side);
 
+/* moby_anim_blend, the levels' copy: to a sequence from a keyframe of it, in so many ticks. */
+void func_L01_00444D90(gaddr moby, int sequence, int keyframe, int ticks);
+
 /* damage_queue_get, the levels' copy (libraries.tsv, wrap): the hit a moby waits with, if it is of one of
  * the kinds in `mask`. */
 gaddr func_L01_00447490(gaddr moby, int mask, int keep);
@@ -302,6 +305,7 @@ uint32_t rac3_program_loads(void); /* program.c */
 /* A moby (0x100 bytes). */
 enum {
     MOBY_SIZE = 0x100,
+    MOBY_BALL = 0x00, /* the ball it is in: its middle and how big */
     MOBY_POS = 0x10,
     MOBY_STATE = 0x20,
     MOBY_GROUP = 0x21,
@@ -314,6 +318,7 @@ enum {
     MOBY_LIGHT = 0x38, /* its colour and light, eight bytes */
     MOBY_FROM_KEYFRAME = 0x40,
     MOBY_FROM_SEQUENCE = 0x42,
+    MOBY_SEQUENCE = 0x43,
     MOBY_FROM = 0x58, /* the pose it blends from */
     MOBY_UPDATE = 0x64,
     MOBY_SETTINGS = 0x68,
@@ -744,6 +749,11 @@ typedef struct {
 static uint8_t s_settings_home[SETTINGS_SLOTS];
 static uint8_t s_settings_follows[SETTINGS_SLOTS]; /* a friend that goes to the hero now */
 static uint8_t s_settings_alone[SETTINGS_SLOTS];   /* OPENRAC_SPAWN_FROM_ALONE */
+/* A friend with nobody to fight that would go for the hero (rests): whether it stands at ease, the
+ * state it was in the tick before, and the sequence it had when that began. */
+static uint8_t s_settings_eases[SETTINGS_SLOTS];
+static uint8_t s_settings_state[SETTINGS_SLOTS];
+static uint8_t s_settings_sequence[SETTINGS_SLOTS];
 static uint8_t s_settings_sent[SETTINGS_SLOTS]; /* an arena's enemy that was sent out of its pool */
 static uint8_t
     s_settings_no_record[SETTINGS_SLOTS]; /* no enemy for want of a record (check_record) */
@@ -2087,18 +2097,30 @@ static int needs_stand_in(gaddr moby) {
 
     const int no_hero = s_settings_no_hero[place];
 
+    if (s_settings_side[place] == SIDE_HEROS && s_settings_follows[place]) {
+        return STANDS_IN;
+    }
+
     if (no_hero ? s_settings_finds[place]
                 : s_settings_side[place] != SIDE_HEROS || s_settings_turns[place]) {
         return no_hero ? STANDS_THERE : STANDS_NOT;
     }
 
-    /* Its first updates only set it up, and are no different. */
     if (s_settings_runs[place] < RUNS_TO_SHOW) {
         ++s_settings_runs[place];
     }
 
-    return s_settings_runs[place] == RUNS_TO_SHOW ? STANDS_IN : no_hero ? STANDS_THERE : STANDS_NOT;
+    /* A friend is never to see the hero, not even at first: some choose whom to fight as they are made. */
+    return no_hero && s_settings_runs[place] < RUNS_TO_SHOW ? STANDS_THERE : STANDS_IN;
 }
+
+/* A moby that is not in the moby table: the hero as a friend of his sees him that has nobody to fight, or
+ * comes to him. It is as the hero's own, but far off. A class's code reads where the hero's moby is as
+ * well as where the hero is. */
+#define NOBODY (ARENA + 0x0006F000u)
+/* How far ahead of one that comes to the hero it is: out of the reach of nearly all of their attacks, and
+ * in their sight. */
+#define COMES_AFTER 45.0f
 
 /* Before the update of one that only knows how to fight the hero and is not to: the nearest of those
  * it fights stands where the hero does, for as long as it runs. `how`: of STANDS_THERE, STANDS_IN. */
@@ -2119,12 +2141,11 @@ static void stand_in_for_hero(gaddr moby, StoodIn* was, int how) {
 
     if (all != 0) {
         nearest = s_fight_all[table_place(all)].prey;
-    } else if (place < SETTINGS_SLOTS && s_settings_follows[place]) {
-        /* It goes to the hero himself. */
-        return;
     }
 
-    for (int32_t k = 0; all == 0 && k < count && k < ROSTER; ++k) {
+    const int follows = all == 0 && place < SETTINGS_SLOTS && s_settings_follows[place];
+
+    for (int32_t k = 0; all == 0 && !follows && k < count && k < ROSTER; ++k) {
         const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
 
         if (other == 0 || other == moby || GREF(int32_t, sides + (gaddr)k * 4u) != foes
@@ -2142,17 +2163,37 @@ static void stand_in_for_hero(gaddr moby, StoodIn* was, int how) {
         }
     }
 
-    /* Nobody to fight: the hero is out of its sight. */
+    /* Nobody to fight: the hero is out of its sight. And one that comes to him would strike at him when it
+     * is near enough: it goes after somebody a good way past him, on the same line. */
+    float ahead[3] = {1000.0f, 1000.0f, 0.0f};
+
+    if (follows) {
+        const float x = was->position[0] - GREF(float, moby + MOBY_POS);
+        const float y = was->position[1] - GREF(float, moby + MOBY_POS + 4u);
+        const float away = sqrtf(x * x + y * y);
+        const float past = away > 0.1f && away < COMES_AFTER ? COMES_AFTER / away - 1.0f : 0.0f;
+
+        ahead[0] = x * past;
+        ahead[1] = y * past;
+    }
+
     for (uint32_t axis = 0; axis < 3; ++axis) {
-        const float far = axis == 2 ? 0.0f : 1000.0f;
         const float at = nearest != 0 ? GREF(float, nearest + MOBY_POS + axis * 4u)
-                                      : was->position[axis] + far;
+                                      : was->position[axis] + ahead[axis];
 
         GREF(float, HERO_POSITION + axis * 4u) = at;
         GREF(float, HERO_AIMED_AT + axis * 4u) = at + (axis == 2 ? 1.0f : 0.0f);
     }
 
-    if (nearest != 0 && how == STANDS_IN) {
+    if (nearest == 0) {
+        memcpy(G(NOBODY), G(was->moby), MOBY_SIZE);
+        memcpy(G(NOBODY + MOBY_BALL), G(HERO_POSITION), 3 * sizeof(float));
+        memcpy(G(NOBODY + MOBY_POS), G(HERO_POSITION), 3 * sizeof(float));
+        GREF(uint8_t, NOBODY + MOBY_HIT) = 0xFF;
+        nearest = NOBODY;
+    }
+
+    if (how == STANDS_IN) {
         GREF(gaddr, HERO_MOBY) = nearest;
     }
 }
@@ -2174,6 +2215,64 @@ static void stand_back(const StoodIn* was, int from_hero) {
     }
 }
 
+static int is_pooled(int oclass);
+
+/* Whether there is anybody that `moby`, a friend of the hero's, would find to fight. */
+static int has_foe(gaddr moby) {
+    const int32_t count = GREF(int32_t, OPENRAC_LDATA(1, L1_ROSTER_COUNT));
+    const gaddr mobys = OPENRAC_LDATA(1, L1_ROSTER), sides = OPENRAC_LDATA(1, L1_ROSTER_SIDES);
+
+    for (int32_t k = 0; k < count && k < ROSTER; ++k) {
+        const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
+
+        if (other != 0 && other != moby && GREF(int32_t, sides + (gaddr)k * 4u) == HEROS_LOOK_FOR
+            && GREF(uint8_t, other + MOBY_STATE) < STATE_DEAD
+            && away_from(moby, other) < s_sight * s_sight) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Annihilation Nation's own enemies are never without somebody to fight at home, and know no rest: one
+ * that finds nobody goes where the hero is and strikes at him. On his side it stands at ease instead,
+ * once what it is doing is done, and goes on from there when there is somebody. Returns whether it does. */
+static int rests(gaddr moby) {
+    enum { IN_THE_FIGHT = 6, AT_EASE = 0, BLENDS = 8 }; /* the first such state; a sequence; ticks */
+    const uint32_t place = settings_place(moby);
+
+    if (place == SETTINGS_SLOTS || s_settings_side[place] != SIDE_HEROS
+        || !is_pooled(GREF(int16_t, moby + MOBY_OCLASS))) {
+        return 0;
+    }
+
+    const uint8_t state = GREF(uint8_t, moby + MOBY_STATE), before = s_settings_state[place];
+
+    s_settings_state[place] = state;
+
+    if (state < IN_THE_FIGHT || state >= STATE_DEAD || s_settings_follows[place]
+        || GREF(uint8_t, moby + MOBY_HIT) < HITS || fights_all(moby) || has_foe(moby)) {
+        if (s_settings_eases[place]) {
+            s_settings_eases[place] = 0;
+            func_L01_00444D90(moby, s_settings_sequence[place], 0, BLENDS);
+        }
+
+        return 0;
+    }
+
+    if (!s_settings_eases[place] && state != before) {
+        s_settings_eases[place] = 1;
+        s_settings_sequence[place] = GREF(uint8_t, moby + MOBY_SEQUENCE);
+
+        if (s_settings_sequence[place] != AT_EASE) {
+            func_L01_00444D90(moby, AT_EASE, 0, BLENDS);
+        }
+    }
+
+    return s_settings_eases[place];
+}
+
 /* The Hovership does not let its pilot off in these two levels: the disc has it carry him there. */
 #define HOVERSHIP 0x107E
 #define LEVEL_CURRENT 0x001D545Cu
@@ -2189,6 +2288,10 @@ static void run_update(gaddr function, gaddr moby) {
     const int outer = s_stands_in, how = outer ? STANDS_NOT : needs_stand_in(moby);
     const int from_hero = how != STANDS_NOT && !sees_no_hero(moby) && fights_all_behind(moby) == 0;
     const gaddr updating = s_updating;
+
+    if (!outer && rests(moby)) {
+        return;
+    }
 
     if (how != STANDS_NOT) {
         stand_in_for_hero(moby, &was, how);
@@ -2399,6 +2502,16 @@ static const struct {
     {0x1D8B, 0x240u},
     {0x1D8C, 0x270u},
 };
+
+static int is_pooled(int oclass) {
+    for (size_t k = 0; k < sizeof k_pooled / sizeof k_pooled[0]; ++k) {
+        if (k_pooled[k].oclass == oclass) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
 
 static Foreign* moby_class(gaddr moby);
 
@@ -3665,8 +3778,10 @@ int func_L01_00456C98(
     int zone_line, float radius, float height, float scale, unsigned char line,
     unsigned char no_bonus
 ) {
-    /* A range of 0 looks for nobody. */
-    if ((s_running >= 0 ? !s_at_home : s_native_arena) && (zone != -1 || radius > 0.0f)) {
+    /* A range of 0 looks for nobody: but for one of Annihilation Nation's own (is_pooled), which looks where
+     * its controller has it. The one that stands in for that here has no such place. */
+    if ((s_running >= 0 ? !s_at_home : s_native_arena)
+        && (zone != -1 || radius > 0.0f || is_pooled(GREF(int16_t, seeker + MOBY_OCLASS)))) {
         zone = -1;
         radius = radius > s_sight ? radius : s_sight;
         height = height > s_sight ? height : s_sight;
@@ -3735,6 +3850,9 @@ int func_L01_00456C98(
     if (place < SETTINGS_SLOTS && s_settings_side[place] == SIDE_HEROS) {
         no_hero = !s_stands_in && !s_settings_follows[place];
         team = s_settings_follows[place] ? 0 : HEROS_LOOK_FOR;
+        /* What it goes after then may be behind a wall. */
+        line = s_settings_follows[place] ? 0 : line;
+        zone_line = s_settings_follows[place] ? 0 : zone_line;
     }
 
     /* Its own kind may be on the other side. */
@@ -4087,6 +4205,8 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_no_record[place] = 0;
     s_settings_follows[place] = 0;
     s_settings_alone[place] = 0;
+    s_settings_eases[place] = 0;
+    s_settings_state[place] = 0;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings), or placed with
      * none: they are empty, for the caller to fill. */
@@ -4991,7 +5111,9 @@ void func_L23_004CF590(int body, int state, gaddr moby) {
 /* The hero's frame, `own` the loaded level's. */
 static void hero_frame(void (*own)(void)) {
     body_check();
-    scale_hit(GREF(gaddr, HERO_MOBY));
+    /* He looks at the hit he waits with himself, without damage_queue_get: a friend's stray shot would knock
+     * him back and hurt him. Asked for here, one that he is spared is gone. */
+    func_L01_00447490(GREF(gaddr, HERO_MOBY), -1, 1);
 
     if (s_body == 0 || s_running >= 0) {
         own();

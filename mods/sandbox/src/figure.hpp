@@ -10,9 +10,16 @@
 
 namespace sandbox {
 
-// Moby `oclass` of a level as it stands at the start of an animation, all of it; none where the level has no model
+// A moment of one of a class's sequences, or of one of `lender`'s, a class of the same build.
+struct Stance {
+    int sequence = 0, key = 0, lender = 0;
+};
+// How moby `oclass` is while it does nothing, as far as is known: else as its first sequence starts.
+Stance rest_of(int oclass);
+
+// Moby `oclass` of a level as it is at `stance`, all of it; none where the level has no model
 // of it. `palette`: which of its class's palettes it is in, 0 for its own.
-std::optional<annihilation::Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette = 0);
+std::optional<annihilation::Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette = 0, const Stance& stance = {});
 annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height, int palette = 0);
 
 }  // namespace sandbox

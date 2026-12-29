@@ -55,17 +55,45 @@ void take(const json::Value& from, const char* key, float* to, std::size_t count
         for (std::size_t i = 0; i < count; ++i) to[i] = static_cast<float>(annihilation::in(*list, i).as_double());
 }
 
-// Ratchet's model comes without his animations: his arms, which it has straight out, down and a little bent.
+// Some come with their arms straight out and with no animation, their own or anybody's: down, and a little bent.
 struct Turned {
     std::size_t joint;
     float turn[4];
 };
-constexpr int kRatchet = 0;
-constexpr Turned kAtRest[] = {{53, {0.53f, 0, 0, 0.848f}}, {54, {0, 0, 0.26f, 0.966f}}, {73, {-0.53f, 0, 0, 0.848f}}, {74, {0, 0, -0.26f, 0.966f}}};
+struct Arms {
+    int oclass;
+    Turned turns[4];
+};
+constexpr Arms kArms[] = {
+    {0, {{53, {0.53f, 0, 0, 0.848f}}, {54, {0, 0, 0.26f, 0.966f}}, {73, {-0.53f, 0, 0, 0.848f}}, {74, {0, 0, -0.26f, 0.966f}}}},     // Ratchet
+    {7994, {{53, {0.53f, 0, 0, 0.848f}}, {54, {0, 0, 0.26f, 0.966f}}, {73, {-0.53f, 0, 0, 0.848f}}, {74, {0, 0, -0.26f, 0.966f}}}},  // and in Infernox
+    {7103, {{60, {-0.5f, 0, 0, 0.866f}}, {62, {0, 0, -0.5f, 0.866f}}, {76, {0.5f, 0, 0, 0.866f}}, {78, {0, 0, 0.5f, 0.866f}}}},      // the Movie Director
+};
 
-// Where each joint of the skin has what hangs on it, at the first key of an animation; `root`: where its hips are, the
-// first joint that more than one hangs on.
-std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec& root) {
+// How each class is when it is at rest, where that is not how its first sequence starts: many begin with one of being
+// put away, of a jump or of an attack. `lender`: the class of the same build whose sequence it is, for the ones that come
+// without: a scene or the class whose look it is moves them.
+struct Rest {
+    int oclass;
+    Stance stance;
+};
+constexpr Rest kRests[] = {
+    // Unfolded, awake or in the air.
+    {6953, {2, 0}}, {7559, {2, 0}}, {6792, {2, 0}}, {6618, {2, 0}}, {7157, {2, 0}}, {5731, {2, 0}}, {6619, {3, 0}}, {7194, {3, 0}}, {7731, {3, 0}}, {7306, {1, 0}}, {6801, {1, 0}},
+    {6554, {4, 0}}, {6555, {4, 0}}, {6556, {4, 0}},
+    // Neither at the ready nor on the way somewhere.
+    {6559, {1, 0}}, {5646, {2, 0}}, {6503, {4, 0}}, {7007, {1, 0}}, {6504, {1, 0}}, {7006, {1, 0}}, {6505, {1, 0}}, {7005, {1, 0}}, {7176, {2, 0}}, {6523, {6, 0}},
+    {7129, {1, 0}}, {7946, {1, 0}}, {6601, {2, 0}}, {7940, {1, 0}}, {7074, {1, 0}}, {7941, {1, 0}}, {5947, {2, 0}},
+    {87, {1, 0}}, {7121, {3, 0}}, {5849, {2, 10}}, {7029, {1, 0}}, {7014, {2, 0}}, {6468, {7, 0}}, {6816, {2, 0}}, {7123, {2, 0}}, {7795, {1, 0}}, {6951, {10, 0}}, {7186, {1, 0}}, {7013, {7, 0}},
+    // As somebody else stands.
+    {7563, {0, 0, 5993}}, {7564, {0, 0, 6494}}, {7560, {0, 0, 6610}}, {7561, {0, 0, 6590}}, {7562, {0, 0, 6589}}, {7075, {0, 0, 6969}}, {7943, {0, 0, 6969}},
+    {7896, {0, 0, 5821}}, {7072, {0, 0, 5821}}, {7898, {0, 0, 6317}}, {7944, {0, 0, 6317}}, {6491, {0, 0, 5978}}, {7063, {7, 0, 6468}}, {7661, {0, 0, 7109}}, {7662, {0, 0, 7343}},
+    {6322, {1, 0, 87}}, {8043, {1, 0, 87}}, {6642, {7, 0, 7013}}, {7122, {0, 0, 7012}},
+};
+
+// Where each joint of the skin has what hangs on it, at key `key` of an animation or its last; `root`: where its hips are,
+// the first joint that more than one hangs on.
+std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, std::size_t key, const Arms* arms, Vec& root) {
     std::vector<Joint> joints;
     std::vector<int> parents;
     const json::Value& nodes = annihilation::in(glb.head, "nodes");
@@ -76,8 +104,6 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec
         take(node, "scale", joint.size, 3);
         joints.push_back(joint);
     }
-    for (const Turned& each : kAtRest)
-        if (at_rest && each.joint < joints.size()) std::copy(std::begin(each.turn), std::end(each.turn), joints[each.joint].turn);
     parents.assign(joints.size(), -1);
     for (std::size_t i = 0; i < joints.size(); ++i)
         if (const json::Value* children = nodes[i].find("children"))
@@ -99,7 +125,9 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec
             std::size_t count = 0;
             // Turns are in shorts, 32767 for one.
             if (annihilation::in(annihilation::in(annihilation::in(glb.head, "accessors"), annihilation::count_of(output)), "componentType").as_int64() == kShorts) {
-                const std::uint8_t* from = annihilation::list_of(glb, output, (numbers + 1) / 2, kShorts, count);
+                const std::size_t words = (numbers + 1) / 2;
+                const std::uint8_t* from = annihilation::list_of(glb, output, words, kShorts, count);
+                if (count > 0) from += std::min(key, count - 1) * words * 4;
                 for (std::size_t i = 0; i < numbers && count > 0; ++i) {
                     std::int16_t part;
                     std::memcpy(&part, from + i * 2, 2);
@@ -108,9 +136,12 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec
                 continue;
             }
             const std::uint8_t* from = annihilation::list_of(glb, output, numbers, kFloats, count);
-            if (count > 0) std::memcpy(to, from, numbers * 4);
+            if (count > 0) std::memcpy(to, from + std::min(key, count - 1) * numbers * 4, numbers * 4);
         }
     }
+    if (arms)
+        for (const Turned& each : arms->turns)
+            if (each.joint < joints.size()) std::copy(std::begin(each.turn), std::end(each.turn), joints[each.joint].turn);
     std::vector<Matrix> placed(joints.size(), kNone);
     std::vector<int> done(joints.size(), 0);
     const std::function<void(std::size_t)> place = [&](std::size_t i) {
@@ -146,8 +177,7 @@ std::vector<Matrix> pose_of(const Glb& glb, std::size_t which, bool at_rest, Vec
     return made;
 }
 
-void bend(const Glb& glb, Mesh& mesh, std::size_t which, bool at_rest, Vec& root) {
-    const std::vector<Matrix> joints = pose_of(glb, which, at_rest, root);
+void bend(const Glb& glb, Mesh& mesh, const std::vector<Matrix>& joints) {
     std::size_t next = 0;
     for (const json::Value& part : annihilation::in(annihilation::in(annihilation::in(glb.head, "meshes"), std::size_t{0}), "primitives").elements()) {
         const json::Value& has = annihilation::in(part, "attributes");
@@ -185,17 +215,70 @@ float reach(const Mesh& mesh) {
 constexpr std::size_t kPosesTried = 4;
 constexpr float kFolded = 0.45f;  // against how it was made: put away, as a weapon is while nobody holds it
 
-std::optional<Mesh> stand(const std::filesystem::path& file, bool at_rest, Vec& root) {
+// Where the skin's joints are as it was made.
+std::vector<Vec> joints_of(const Glb& glb) {
+    std::size_t count = 0;
+    const std::uint8_t* back = annihilation::list_of(glb, annihilation::in(annihilation::in(annihilation::in(glb.head, "skins"), std::size_t{0}), "inverseBindMatrices"), 16, kFloats, count);
+    std::vector<Vec> places;
+    for (std::size_t i = 0; i < count; ++i) {
+        Matrix m;
+        std::memcpy(m.data(), back + i * 64, 64);
+        const Vec x{m[0], m[1], m[2]}, y{m[4], m[5], m[6]}, z{m[8], m[9], m[10]}, t{m[12], m[13], m[14]};
+        const float whole = dot(x, cross(y, z));
+        if (std::fabs(whole) < 1.0e-12f) throw annihilation::Broken{};
+        places.push_back({-dot(t, cross(y, z)) / whole, -dot(t, cross(z, x)) / whole, -dot(t, cross(x, y)) / whole});
+    }
+    return places;
+}
+
+// The lender's joints for each of its own: the one at the same place, or the nearest.
+std::vector<Matrix> borrow(const std::vector<Matrix>& theirs, const std::vector<Vec>& their_places, const std::vector<Vec>& places) {
+    std::vector<Matrix> made;
+    for (std::size_t i = 0; i < places.size(); ++i) {
+        // Of several at one place, the one that has its number.
+        std::size_t best = std::min(i, their_places.size() - 1);
+        for (std::size_t k = 0; k < their_places.size(); ++k)
+            if (length(their_places[k] - places[i]) < length(their_places[best] - places[i]) - 1.0e-4f) best = k;
+        made.push_back(best < theirs.size() ? theirs[best] : kNone);
+    }
+    return made;
+}
+
+// Which of the file's animations is the class's own sequence `number`, which their names have: the empty ones are not there.
+std::size_t animation_of(const json::Value* all, int number) {
+    char name[16];
+    std::snprintf(name, sizeof name, "seq_%02d", number);
+    for (std::size_t i = 0; all && i < all->size(); ++i)
+        if (annihilation::in((*all)[i], "name").text().rfind(name, 0) == 0) return i;
+    return 0;
+}
+
+std::optional<Mesh> stand(const std::filesystem::path& file, const std::filesystem::path& lender, const Stance& stance, const Arms* arms, Vec& root) {
     const auto glb = annihilation::open_glb(file, true);
     if (!glb) return std::nullopt;
     const auto plain = annihilation::mesh_of(*glb, 0, file.parent_path());
     if (!plain || !glb->head.contains("skins")) return plain;
+    if (!lender.empty()) {
+        if (const auto theirs = annihilation::open_glb(lender, true)) {
+            Mesh mesh = *plain;
+            try {
+                const std::vector<Vec> places = joints_of(*theirs);
+                if (places.empty()) throw annihilation::Broken{};
+                bend(*glb, mesh, borrow(pose_of(*theirs, animation_of(theirs->head.find("animations"), stance.sequence), static_cast<std::size_t>(stance.key), nullptr, root), places, joints_of(*glb)));
+                return mesh;
+            } catch (const annihilation::Broken&) {
+            } catch (const json::Error&) {
+            }
+        }
+        return stand(file, {}, {}, arms, root);
+    }
     const json::Value* all = glb->head.find("animations");
     const float whole = reach(*plain);
-    for (std::size_t i = 0; i < std::min(kPosesTried, at_rest ? 1 : all ? all->size() : 0); ++i) {
+    const std::size_t first = animation_of(all, stance.sequence);
+    for (std::size_t i = first; i < std::min(first + kPosesTried, arms ? 1 : all ? all->size() : 0); ++i) {
         Mesh mesh = *plain;
         try {
-            bend(*glb, mesh, i, at_rest, root);
+            bend(*glb, mesh, pose_of(*glb, i, i == first ? static_cast<std::size_t>(stance.key) : 0, arms, root));
         } catch (const annihilation::Broken&) {
             break;
         } catch (const json::Error&) {
@@ -240,17 +323,26 @@ void join(Mesh& legs, const Mesh& upper, const Vec& at) {
 
 }  // namespace
 
-std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette) {
+Stance rest_of(int oclass) {
+    for (const Rest& each : kRests)
+        if (each.oclass == oclass) return each.stance;
+    return {};
+}
+
+std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette, const Stance& stance) {
     char name[48];
     std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
     try {
         Vec root;
-        auto mesh = stand(levels / name, oclass == kRatchet, root);
+        const auto arms = std::find_if(std::begin(kArms), std::end(kArms), [oclass](const Arms& each) { return each.oclass == oclass; });
+        char lender[48] = "";
+        if (stance.lender) std::snprintf(lender, sizeof lender, "level_%02d/mobys/moby_%d.glb", annihilation::look_level(stance.lender, level), stance.lender);
+        auto mesh = stand(levels / name, stance.lender ? levels / lender : std::filesystem::path{}, stance, arms == std::end(kArms) ? nullptr : arms, root);
         if (mesh) dye(*mesh, oclass, palette);
         if (const int upper = mesh ? annihilation::upper_of(oclass) : 0) {
             std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, upper);
             Vec its;
-            if (auto other = stand(levels / name, false, its)) {
+            if (auto other = stand(levels / name, {}, {}, nullptr, its)) {
                 // The two halves of the multiplayer's are not made in one measure: their classes' scales make up for it.
                 if (oclass == annihilation::kTeamRanger) {
                     for (Vec& at : mesh->corners) at = at * kTeamLegs;
@@ -268,7 +360,7 @@ std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, i
 }
 
 annihilation::Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height, int palette) {
-    const auto mesh = figure_of(levels, oclass, level, palette);
+    const auto mesh = figure_of(levels, oclass, level, palette, rest_of(oclass));
     // The game's mobys look along their own x: from before them, and to their right.
     return mesh ? annihilation::portrait_of(*mesh, width, height, 2.6f) : annihilation::Picture{};
 }

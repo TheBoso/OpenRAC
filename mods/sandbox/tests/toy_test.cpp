@@ -7,6 +7,7 @@
 
 #include "catalogue.hpp"
 #include "check.hpp"
+#include "figure.hpp"
 #include "folder.hpp"
 #include "toy.hpp"
 #include "walk.hpp"
@@ -218,9 +219,20 @@ void walks() {
     CHECK(down.places().size() > 60);
 }
 
+// Whoever stands as somebody else does in the pictures has one to take it from, who stands by themself.
+void rests() {
+    for (const int oclass : annihilation::classes()) {
+        const Stance stance = rest_of(oclass);
+        CHECK(stance.sequence >= 0 && stance.key >= 0);
+        if (stance.lender) CHECK(stance.lender != oclass && !rest_of(stance.lender).lender && !annihilation::levels_with(stance.lender).empty());
+    }
+    CHECK(rest_of(7072).lender == 5821 && rest_of(5821).sequence == 0);
+}
+
 }  // namespace
 
 int main() {
+    rests();
     walks();
     wars();
     codes();

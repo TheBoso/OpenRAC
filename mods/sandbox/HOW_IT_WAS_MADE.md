@@ -253,10 +253,16 @@ What was learned:
 - The mouse belongs to the game during play. Free it while the menu is open (`capture_mouse(false)`) and give it
   back as it was before.
 
-**Pictures** are the slow part. A thread reads the model from the levels OpenRAC extracted, poses it at the first
-frame of an animation (a T-pose looks wrong), draws it in software, and hands over at most two a tick. What is
+**Pictures** are the slow part. A thread reads the model from the levels OpenRAC extracted, poses it as it is
+at rest, draws it in software, and hands over at most two a tick. What is
 wanted is listed anew each tick from what is on screen, so scrolling past something does not hold up the rest. The port allows a limited number of images: the longest
 unseen one goes.
+
+At rest is mostly how the first sequence starts, and for one in three it is not: a turret is folded, a slug is on its
+way, a scene's character has a T-pose. Those are in a table (`kRests` in `figure.cpp`). Draw every sequence of every
+creature on one sheet, choose by eye, and look at the result once more. One without an animation of its own (another look
+of somebody, a figure of a scene) stands as a class of the same build does: each of its joints takes the matrix of the
+other's joint that is at the same place in the bind pose, so the number of joints need not be the same.
 
 ## 8. Making something and having it work
 
@@ -500,6 +506,7 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | Crash on quitting | The mod gave things back after the sound and front end were gone. Mods are unloaded first now |
 | An SDK call always says no | Your game does not have it: see `by-area.md` |
 | All creatures stand with their arms out in the pictures | An animation's turns were stored as 16 bit integers, and only floats were read |
+| Some are folded up, mid-attack or in a T-pose in the pictures | Their first sequence is not their idle one, or they have none: `kRests` |
 | Crash as you walk up to something | It is a trigger, and its code changes the hero |
 | Crash in the hero's own code after he used something imported | His pose buffers or joint springs were left pointing into the other program |
 | The camera stays behind when he gets into something | The level has no such camera |

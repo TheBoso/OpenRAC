@@ -1524,6 +1524,19 @@ public:
                && m_api->moby_follow(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL answers it).
+    bool has_moby_fight_all() const {
+        return m_api->api_minor >= 43
+               && m_api->size >= offsetof(openrac_api, moby_fight_all) + sizeof(void*);
+    }
+
+    // Since 1.43: the moby in `slot` fights whoever is nearest while `on`, the hero or another,
+    // whatever side either is on. False when the game cannot.
+    bool moby_fight_all(int slot, bool on) const {
+        return has_moby_fight_all()
+               && m_api->moby_fight_all(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
     // `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE
     // clears it. False when refused.

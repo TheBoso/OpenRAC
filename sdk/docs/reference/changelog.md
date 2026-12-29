@@ -24,6 +24,8 @@ The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place
 
 How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL (moby_damage_set).
 
+An enemy fights whoever is nearest, the hero or another, on Up Your Arsenal PAL (moby_fight_all).
+
 A friend that a mod made comes along with the hero, on Up Your Arsenal PAL (moby_follow).
 
 A moby of another level's follows that level's own paths, zones and volumes, moved to where the mod has that level, on Up Your Arsenal PAL (moby_home).
@@ -48,7 +50,7 @@ The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPE
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`.
 
 ## 1.42
 

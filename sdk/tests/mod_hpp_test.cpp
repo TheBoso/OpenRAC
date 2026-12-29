@@ -3388,6 +3388,28 @@ int main() {
         }
     }
 
+    // Interface 1.43: one that fights everybody, and not asked for where the port lacks the call.
+    {
+        static int asked = -1;
+        api.moby_fight_all = [](openrac_mod*, int slot, int on) {
+            asked = on;
+            return static_cast<int>(slot == 7 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN);
+        };
+        CHECK(mod.has_moby_fight_all() && mod.moby_fight_all(7, true) && asked == 1);
+        CHECK(mod.moby_fight_all(7, false) && asked == 0 && !mod.moby_fight_all(8, true));
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 42;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_fight_all));
+            }
+            asked = -1;
+            CHECK(!mod.has_moby_fight_all() && !mod.moby_fight_all(7, true) && asked == -1);
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

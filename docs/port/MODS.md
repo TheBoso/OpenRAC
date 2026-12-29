@@ -1046,6 +1046,9 @@ into the port: nothing of it crosses the boundary.
 - `mod.has_moby_follow()` (1.43, Up Your Arsenal PAL) and `mod.moby_follow(slot, on)`: a friend made by
   `moby_spawn_from` goes to the hero, as it goes for an enemy but without hurting him, and the place it
   fights in moves to where the hero is.
+- `mod.has_moby_fight_all()` (1.43, Up Your Arsenal PAL) and `mod.moby_fight_all(slot, on)`: one of the
+  level's own enemies, or one made by `moby_spawn_from`, fights whoever is nearest, the hero or another,
+  whatever side either is on.
 - `mod.has_picture_fill()` (1.43) and `mod.picture_fill(on)`: the picture is as wide as the window,
   whatever shape the player set for it, for a mod that has tools of its own over it. Give it back
   when they close; the level's end does too.

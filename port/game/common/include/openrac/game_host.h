@@ -1296,6 +1296,9 @@ typedef struct openrac_game_play {
     /* The moby in `slot`, put on the hero's side by moby_spawn_from, goes to the hero while `enabled`
      * (openrac_api.moby_follow): 0 when it does, -1 for no such moby. NULL for a game without it. */
     int32_t (*moby_follow)(int32_t slot, int32_t enabled);
+    /* The moby in `slot` fights whoever is nearest while `enabled`, on any side
+     * (openrac_api.moby_fight_all): 0 when it does, -1 for no such moby. NULL for a game without it. */
+    int32_t (*moby_fight_all)(int32_t slot, int32_t enabled);
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */
     void (*camera_ear)(const float position[3]);

@@ -3948,6 +3948,15 @@ typedef struct openrac_api {
      * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no such moby). From
      * the mod's tick callbacks. Since 1.43. */
     int (*moby_follow)(openrac_mod* mod, int slot, int enabled);
+
+    /* moby_fight_all: 1: the moby in `slot`, one of the level's own or made by moby_spawn_from,
+     * fights whoever is nearest, whatever side either is on: the hero, or another that is signed up
+     * to be looked for (the levels' enemy_roster_add; many do so by themselves). What it hits is
+     * hurt, and so is it by whoever hits it. 0: it is as it was. One that only stands at home, or
+     * fights nobody, does so still. It lasts until the moby is gone or the level is left. Returns
+     * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no moby). From the
+     * mod's tick callbacks. Since 1.43. */
+    int (*moby_fight_all)(openrac_mod* mod, int slot, int enabled);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

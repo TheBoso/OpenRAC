@@ -265,6 +265,8 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `int moby_maker(int slot) const` | Since 1.43: the slot of the moby made by moby_spawn_from() whose code made the one in `slot`, -1 for none. |
 | `bool has_moby_follow() const` | Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL answers it). |
 | `bool moby_follow(int slot, bool on) const` | Since 1.43: the moby in `slot`, a friend made by moby_spawn_from(), goes to the hero while `on` and not at an enemy, and its place moves there. False when the game cannot. |
+| `bool has_moby_fight_all() const` | Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL answers it). |
+| `bool moby_fight_all(int slot, bool on) const` | Since 1.43: the moby in `slot` fights whoever is nearest while `on`, the hero or another, whatever side either is on. False when the game cannot. |
 | `bool weapon_look(int item, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.29: every shot of weapon `item` (and what it makes) drawn with `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE clears it. False when refused. |
 | `bool moby_status(int slot, std::uint32_t status, int ticks) const` | Since 1.29: the moby in `slot` frozen or slowed (OPENRAC_MOBY_STATUS_*) for `ticks` game ticks; OPENRAC_MOBY_STATUS_NONE ends it. False when refused. |
 | `openrac_gaddr weapon_record(int item) const` | Since 1.29: the game address of weapon `item`'s record in the level's weapon table, 0 for none. The level's load writes it again. |

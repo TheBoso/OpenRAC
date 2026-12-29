@@ -259,3 +259,4 @@
 257	picture_fill	2040	int (*)(openrac_mod *, int)
 258	moby_maker	2048	int (*)(openrac_mod *, int)
 259	moby_follow	2056	int (*)(openrac_mod *, int, int)
+260	moby_fight_all	2064	int (*)(openrac_mod *, int, int)

@@ -128,6 +128,7 @@ int32_t rac3_moby_damage(int32_t slot, float times);
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);
 int32_t rac3_moby_maker(int32_t slot);
 int32_t rac3_moby_follow(int32_t slot, int32_t enabled);
+int32_t rac3_moby_fight_all(int32_t slot, int32_t enabled);
 
 /* NTSC-U: its levels' class tables are not listed yet (k_levels), so nothing is imported. */
 #if !RAC3_PAL
@@ -160,6 +161,12 @@ int32_t rac3_moby_maker(int32_t slot) {
 }
 
 int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
+    (void)slot;
+    (void)enabled;
+    return -1;
+}
+
+int32_t rac3_moby_fight_all(int32_t slot, int32_t enabled) {
     (void)slot;
     (void)enabled;
     return -1;
@@ -277,6 +284,7 @@ uint32_t rac3_program_loads(void); /* program.c */
 #define HERO_CALL (UPDATE_DONE + 32u)              /* the hero's frame in another body */
 #define NATIVE_UPDATE (UPDATE_DONE + 48u)          /* a loaded level's own class, made here */
 #define VISIT (UPDATE_DONE + 64u) /* another host file's work (rac3_foreign_visit) */
+#define FIGHT_ALL_UPDATE (UPDATE_DONE + 80u) /* a moby of the level's own that fights everybody */
 
 /* The classes' data: some 200 KB each, so for as many as the level has slots for. Then the port's
  * memory, by use: the live mobys' settings, then the arena. */
@@ -462,12 +470,18 @@ enum {
  * of those asks: the enemies. */
 #define ENEMIES_LOOK_FOR 1
 #define HEROS_LOOK_FOR 3
+#define HERO_HEALTH 0x001A7430u
+/* How far one that fights everybody looks, at the least. */
+#define SIGHT_OF_ALL 60.0f
 /* The byte of an enemy's health record that the Infector sets. */
 #define RECORD_INFECTED 0x2Fu
 /* Who can be looked for (enemy_roster_add): how many, the mobys and the side of each. */
 #define L1_ROSTER_COUNT 0x001D6774u
 #define L1_ROSTER 0x001EFFE8u
 #define L1_ROSTER_SIDES 0x001F01E8u
+/* And those signed up for the next frame. */
+#define L1_ROSTER_NEXT_COUNT 0x001D6778u
+#define L1_ROSTER_NEXT 0x001F00E8u
 #define ROSTER 64
 /* The hero: where the hero stands, where shots at the hero go, and the hero's moby. */
 #define HERO_POSITION 0x001A4C60u
@@ -649,6 +663,19 @@ static uint32_t s_settings_update[SETTINGS_SLOTS];
 static uint8_t s_settings_turns[SETTINGS_SLOTS];
 static uint8_t s_settings_finds[SETTINGS_SLOTS];
 static uint8_t s_settings_runs[SETTINGS_SLOTS];
+
+/* By place in the moby table, of one that fights everybody (openrac_api.moby_fight_all): its class (a
+ * moby of another class that comes in its place does not), whom it is after now, whether it looks for
+ * whom to fight and how many times it ran without showing so (as above), and the update of one of the
+ * level's own, which FIGHT_ALL_UPDATE runs. */
+static struct {
+    gaddr prey, update;
+    int16_t oclass;
+    uint8_t given, finds, runs;
+} s_fight_all[MOBYS_NOTED];
+
+static int s_fight_all_given; /* whether any was, in the program loaded */
+
 /* By place in the moby table: how many times its own damage the hits of a moby do, and its class (a
  * moby of another class that comes in its place has its own). */
 static struct {
@@ -1933,6 +1960,77 @@ static gaddr fired_by(gaddr moby) {
     return table_place(named) != MOBYS_NOTED ? named : s_moby_maker[place];
 }
 
+/* Returns whether `moby` fights everybody. */
+static int fights_all(gaddr moby) {
+    const uint32_t slot = s_fight_all_given ? table_place(moby) : MOBYS_NOTED;
+
+    return slot != MOBYS_NOTED && s_fight_all[slot].given
+           && s_fight_all[slot].oclass == GREF(int16_t, moby + MOBY_OCLASS);
+}
+
+/* The one behind `moby` that fights everybody: itself, or who fired it. 0 for none. */
+static gaddr fights_all_behind(gaddr moby) {
+    for (int k = 0; k < FIRED_BY && s_fight_all_given && table_place(moby) != MOBYS_NOTED; ++k) {
+        if (fights_all(moby)) {
+            return moby;
+        }
+
+        moby = fired_by(moby);
+    }
+
+    return 0;
+}
+
+/* How far `other` is from `moby`, squared. */
+static float away_from(gaddr moby, gaddr other) {
+    float away = 0.0f;
+
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        const float by =
+            GREF(float, other + MOBY_POS + axis * 4u) - GREF(float, moby + MOBY_POS + axis * 4u);
+
+        away += by * by;
+    }
+
+    return away;
+}
+
+/* Whom `moby` is after, that fights everybody: the nearest of the hero and of all that can be looked for.
+ * It stays with the one it has until another is a good deal nearer. 0 for nobody. */
+static gaddr nearest_of_all(gaddr moby, gaddr before) {
+    enum {
+        STAYS = 2
+    };
+
+    const int32_t count = GREF(int32_t, OPENRAC_LDATA(1, L1_ROSTER_COUNT));
+    const gaddr mobys = OPENRAC_LDATA(1, L1_ROSTER);
+    const gaddr hero = GREF(gaddr, HERO_MOBY);
+    gaddr nearest = GREF(int32_t, HERO_HEALTH) > 0 ? hero : 0;
+    float least = nearest != 0 ? away_from(moby, nearest) : 0.0f;
+    float kept = nearest != 0 && nearest == before ? least : -1.0f;
+
+    for (int32_t k = 0; k < count && k < ROSTER; ++k) {
+        const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
+
+        if (other == 0 || other == moby || GREF(uint8_t, other + MOBY_STATE) >= STATE_DEAD) {
+            continue;
+        }
+
+        const float away = away_from(moby, other);
+
+        if (nearest == 0 || away < least) {
+            nearest = other;
+            least = away;
+        }
+
+        if (other == before) {
+            kept = away;
+        }
+    }
+
+    return kept >= 0.0f && kept < least * STAYS ? before : nearest;
+}
+
 /* Returns whether the hero is nobody to `moby`, or to the one that fired it. */
 static int sees_no_hero(gaddr moby) {
     /* A shot has no settings. */
@@ -1959,6 +2057,28 @@ enum { STANDS_NOT, STANDS_THERE, STANDS_IN };
 static int needs_stand_in(gaddr moby) {
     enum { RUNS_TO_SHOW = 30 };
     const uint32_t place = settings_place(moby);
+    const gaddr all = fights_all_behind(moby);
+
+    /* One that fights everybody. The hero is one of them: he stands for himself when he is the nearest. */
+    if (all != 0) {
+        const uint32_t slot = table_place(all);
+
+        if (all == moby) {
+            s_fight_all[slot].prey = nearest_of_all(moby, s_fight_all[slot].prey);
+
+            if (s_fight_all[slot].runs < RUNS_TO_SHOW) {
+                ++s_fight_all[slot].runs;
+            }
+        }
+
+        if (s_fight_all[slot].prey == 0 || s_fight_all[slot].prey == GREF(gaddr, HERO_MOBY)) {
+            return STANDS_NOT;
+        }
+
+        return all == moby && (s_fight_all[slot].finds || s_fight_all[slot].runs < RUNS_TO_SHOW)
+                   ? STANDS_THERE
+                   : STANDS_IN;
+    }
 
     /* A shot of such an enemy's. */
     if (place == SETTINGS_SLOTS) {
@@ -1995,13 +2115,16 @@ static void stand_in_for_hero(gaddr moby, StoodIn* was, int how) {
     memcpy(was->hits, G(OPENRAC_LDATA(1, L1_DAMAGE_QUEUE)), sizeof was->hits);
 
     const uint32_t place = settings_place(moby);
+    const gaddr all = fights_all_behind(moby);
 
-    /* It goes to the hero himself. */
-    if (place < SETTINGS_SLOTS && s_settings_follows[place]) {
+    if (all != 0) {
+        nearest = s_fight_all[table_place(all)].prey;
+    } else if (place < SETTINGS_SLOTS && s_settings_follows[place]) {
+        /* It goes to the hero himself. */
         return;
     }
 
-    for (int32_t k = 0; k < count && k < ROSTER; ++k) {
+    for (int32_t k = 0; all == 0 && k < count && k < ROSTER; ++k) {
         const gaddr other = GREF(gaddr, mobys + (gaddr)k * 4u);
 
         if (other == 0 || other == moby || GREF(int32_t, sides + (gaddr)k * 4u) != foes
@@ -2064,7 +2187,7 @@ static void run_update(gaddr function, gaddr moby) {
                      && (current == NO_WAY_OFF_A || current == NO_WAY_OFF_B);
     StoodIn was;
     const int outer = s_stands_in, how = outer ? STANDS_NOT : needs_stand_in(moby);
-    const int from_hero = how != STANDS_NOT && !sees_no_hero(moby);
+    const int from_hero = how != STANDS_NOT && !sees_no_hero(moby) && fights_all_behind(moby) == 0;
     const gaddr updating = s_updating;
 
     if (how != STANDS_NOT) {
@@ -2089,6 +2212,23 @@ static void run_update(gaddr function, gaddr moby) {
         s_stands_in = outer;
         stand_back(&was, from_hero);
     }
+}
+
+/* The update of one of the level's own that fights everybody, or did until now. */
+static void fight_all_update(gaddr moby) {
+    const uint32_t slot = table_place(moby);
+    const gaddr update = slot != MOBYS_NOTED ? s_fight_all[slot].update : 0;
+
+    if (update == 0) {
+        return;
+    }
+
+    if (!fights_all(moby)) {
+        s_fight_all[slot].update = 0;
+        GREF(uint32_t, moby + MOBY_UPDATE) = update;
+    }
+
+    run_update(update, moby);
 }
 
 /* The place of the settings of `moby`, or of the one that fired it. */
@@ -2791,6 +2931,8 @@ static void forget_old_program(void) {
     s_done_count = 0;
     s_sides_taken = 0;
     s_damage_given = 0;
+    s_fight_all_given = 0;
+    memset(s_fight_all, 0, sizeof s_fight_all);
     s_hero_owed = 0.0f;
     memset(s_damage, 0, sizeof s_damage);
     memset(s_damage_done, 0, sizeof s_damage_done);
@@ -3530,6 +3672,47 @@ int func_L01_00456C98(
         height = height > s_sight ? height : s_sight;
     }
 
+    /* Whoever is nearest, on any side: for as long as this looks, all are on the one that is looked for.
+     * The hero is left out while another is nearer, and stands where he does (stand_in_for_hero). */
+    if (fights_all(seeker)) {
+        const uint32_t slot = table_place(seeker);
+        const gaddr sides = OPENRAC_LDATA(1, L1_ROSTER_SIDES), prey = s_fight_all[slot].prey;
+        int32_t was[ROSTER];
+
+        s_fight_all[slot].finds = 1;
+
+        if (zone != -1 || radius > 0.0f) {
+            zone = -1;
+            radius = radius > SIGHT_OF_ALL ? radius : SIGHT_OF_ALL;
+            height = height > SIGHT_OF_ALL ? height : SIGHT_OF_ALL;
+        }
+
+        memcpy(was, G(sides), sizeof was);
+
+        for (uint32_t k = 0; k < ROSTER; ++k) {
+            GREF(int32_t, sides + k * 4u) = ENEMIES_LOOK_FOR;
+        }
+
+        const int found = func_L01_00456C98__game(
+            seeker,
+            zone,
+            from,
+            any_state,
+            prey != 0 && prey != GREF(gaddr, HERO_MOBY) && !s_stands_in,
+            0,
+            ENEMIES_LOOK_FOR,
+            zone_line,
+            radius,
+            height,
+            scale,
+            line,
+            no_bonus
+        );
+
+        memcpy(G(sides), was, sizeof was);
+        return found;
+    }
+
     const uint32_t own = settings_place(seeker);
     /* The loaded level's own classes only where the hero is nobody to them, or a friend. */
     const uint32_t place =
@@ -3586,6 +3769,19 @@ void func_L01_00456BD0(gaddr moby, int side) {
 
     if (place < SETTINGS_SLOTS && s_settings_side[place] != SIDE_OWN) {
         side = s_settings_side[place] == SIDE_HEROS ? ENEMIES_LOOK_FOR : HEROS_LOOK_FOR;
+    }
+
+    /* One that fights everybody is there once: a mod signs up those that do not do it themselves, and
+     * there is room for no more than so many. */
+    if (moby != 0 && fights_all(moby)) {
+        const int32_t count = GREF(int32_t, OPENRAC_LDATA(1, L1_ROSTER_NEXT_COUNT));
+        const gaddr mobys = OPENRAC_LDATA(1, L1_ROSTER_NEXT);
+
+        for (int32_t k = 0; k < count && k < ROSTER; ++k) {
+            if (GREF(gaddr, mobys + (gaddr)k * 4u) == moby) {
+                return;
+            }
+        }
     }
 
     func_L01_00456BD0__game(moby, side);
@@ -3708,10 +3904,11 @@ int32_t rac3_moby_damage(int32_t slot, float times) {
 gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
     scale_hit(moby);
 
+    const int sides = s_sides_taken || s_fight_all_given;
     const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE)
-                      + (s_sides_taken && moby != 0 ? GREF(uint8_t, moby + MOBY_HIT) : 0u) * HIT_SIZE;
+                      + (sides && moby != 0 ? GREF(uint8_t, moby + MOBY_HIT) : 0u) * HIT_SIZE;
 
-    if (!s_sides_taken || moby == 0 || GREF(uint8_t, moby + MOBY_HIT) >= HITS
+    if (!sides || moby == 0 || GREF(uint8_t, moby + MOBY_HIT) >= HITS
         || GREF(gaddr, hit + HIT_VICTIM) != moby) {
         return func_L01_00447490__game(moby, mask, keep);
     }
@@ -3722,7 +3919,13 @@ gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
     const uint32_t flags = GREF(uint32_t, hit + HIT_FLAGS);
     int spared = 0;
 
-    if (side == SIDE_HEROS) {
+    /* What one that fights everybody hits is hurt by it, and so is it by all: but not by what it fired
+     * itself, nor the hero by his own. */
+    if (fights_all(moby) || fights_all_behind(by) != 0) {
+        if (by != 0 && by != moby && fired_by(by) != moby) {
+            GREF(uint32_t, hit + HIT_FLAGS) = flags | HIT_FROM_HERO | HIT_FROM_ENEMY;
+        }
+    } else if (side == SIDE_HEROS) {
         const int heros = by == hero || fired_by(by) == hero
                           || (flags & (HIT_FROM_HERO | HIT_FROM_ENEMY)) == HIT_FROM_HERO;
 
@@ -4222,6 +4425,47 @@ int32_t rac3_moby_maker(int32_t slot) {
     return (int32_t)((s_moby_maker[slot] - first) / MOBY_SIZE);
 }
 
+/* openrac_game_play's moby_fight_all. */
+int32_t rac3_moby_fight_all(int32_t slot, int32_t enabled) {
+    /* Other levels' classes are forgotten with the program, and so are these. */
+    if (level_row(openrac_game_loaded_overlay()) < 0 || s_running >= 0) {
+        return -1;
+    }
+
+    forget_old_program();
+
+    const gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
+
+    if (slot < 0 || slot >= MOBYS_NOTED || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
+        return -1;
+    }
+
+    if (!enabled) {
+        s_fight_all[slot].given = 0;
+        return 0;
+    }
+
+    if (!fights_all(moby)) {
+        s_fight_all[slot].prey = 0;
+        s_fight_all[slot].finds = 0;
+        s_fight_all[slot].runs = 0;
+        s_fight_all[slot].oclass = GREF(int16_t, moby + MOBY_OCLASS);
+        s_fight_all[slot].given = 1;
+        s_fight_all_given = 1;
+    }
+
+    /* The game runs the level's own itself. One that does not run now is left so. */
+    const gaddr update = GREF(uint32_t, moby + MOBY_UPDATE);
+
+    if (update != 0 && update != FOREIGN_UPDATE && update != NATIVE_UPDATE && update != UPDATE_DONE
+        && update != FIGHT_ALL_UPDATE) {
+        s_fight_all[slot].update = update;
+        GREF(uint32_t, moby + MOBY_UPDATE) = FIGHT_ALL_UPDATE;
+    }
+
+    return 0;
+}
+
 #define HERO_OWN_MOBY 0x001A57D8u /* Ratchet's, whatever body he has */
 
 /* openrac_game_play's moby_follow. */
@@ -4283,7 +4527,6 @@ int32_t rac3_moby_follow(int32_t slot, int32_t enabled) {
 
 #define HERO_GIANT_HEALTH 0x001A6664u /* giant Clank's own */
 #define HERO_BODY_KIND 0x001A71C4u
-#define HERO_HEALTH 0x001A7430u
 #define HERO_UNTOUCHED 0x001A4DBCu /* frames until he can be hit again, and those after a hit */
 #define UNTOUCHED_FOR 64
 #define HERO_DEATH_WAIT 0x001A4DFEu /* frames from the end of his death to the level starting over */
@@ -4783,7 +5026,7 @@ static void register_stand_ins(void) {
         LATER_NAMES(0), LATER_NAMES(1), LATER_NAMES(2), LATER_NAMES(3),
         LATER_NAMES(4), LATER_NAMES(5), LATER_NAMES(6), LATER_NAMES(7),
     };
-    openrac_fn_entry entries[LATER_MAX + 6];
+    openrac_fn_entry entries[LATER_MAX + 7];
 
     /* Each has its address, 16 bytes apart. */
     for (int k = 0; k < LATER_MAX; ++k) {
@@ -4810,7 +5053,10 @@ static void register_stand_ins(void) {
     entries[LATER_MAX + 5].address = VISIT;
     entries[LATER_MAX + 5].fn = (openrac_host_fn)run_visit;
     entries[LATER_MAX + 5].name = "foreign_visit";
-    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 6);
+    entries[LATER_MAX + 6].address = FIGHT_ALL_UPDATE;
+    entries[LATER_MAX + 6].fn = (openrac_host_fn)fight_all_update;
+    entries[LATER_MAX + 6].name = "foreign_fight_all_update";
+    openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, LATER_MAX + 7);
 }
 
 #endif

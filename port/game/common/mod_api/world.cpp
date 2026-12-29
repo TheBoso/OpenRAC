@@ -725,6 +725,16 @@ int api_moby_follow(openrac_mod* mod, int slot, int enabled) {
                                                                 : OPENRAC_HOOK_UNKNOWN;
 }
 
+// openrac_api.moby_fight_all. Since 1.43.
+int api_moby_fight_all(openrac_mod* mod, int slot, int enabled) {
+    if (mod == nullptr || slot < 0 || g_play == nullptr || g_play->moby_fight_all == nullptr) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    return g_play->moby_fight_all(slot, enabled != 0 ? 1 : 0) == 0 ? OPENRAC_HOOK_OK
+                                                                   : OPENRAC_HOOK_UNKNOWN;
+}
+
 }  // namespace openrac::mods::detail
 
 extern "C" void openrac_game_class_imported(int oclass, int level) {

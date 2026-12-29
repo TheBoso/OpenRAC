@@ -290,7 +290,13 @@ other's joint that is at the same place in the bind pose, so the number of joint
 8. **Bounds.** Update its bounding ball once by hand, or it is not drawn and not picked until it moves.
 
 A class that only works beside a script of its level is marked "only stands there" and put up as a figure. That is
-better than one that is broken, and the menu says so.
+better than one that is broken, and the menu says so. But read what it waits for before you give up on it. The Phoenix's
+VR training bots were figures for a while: they start switched off, a spawner platform calls a function of theirs to send
+them out, and the course's controller has to grant each attack. The port calls that function, with a stand-in controller
+that always says yes (`k_pooled` in `foreign_class.c`), as it does for the arena's robots. That was all they needed.
+
+Let each fight one that stands still, too. Some attacks are too short for that, since at home the player always moves:
+the VR bot with the flame stopped 3.5 units away and its flame is 2 long (`step_in` in `wake.cpp`).
 
 **Sides**: enemies are native. Friends need the search wrapped (section 5). "Calm" is an enemy that the hero is
 nobody to. Friends are also entered in the game's list of who can be a target, each tick, or enemies ignore them.

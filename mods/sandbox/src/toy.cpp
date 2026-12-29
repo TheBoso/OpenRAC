@@ -60,7 +60,6 @@ constexpr int kFigures[] = {
     5923,  // Claw Spawner
     6403,  // Flying Knife
     6470,  // Robo-Crab
-    6522, 6523, 6524,  // the Crash-Tests
     6554, 6555, 6556,  // the Biobliterator
     6594,  // Armoured Aquatos Mutant
     6618,  // Beam Turret Tower

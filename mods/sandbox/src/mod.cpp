@@ -687,7 +687,7 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("sandbox", "0.5.2", load)
+OPENRAC_MOD_CPP("sandbox", "0.5.3", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);

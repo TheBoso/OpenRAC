@@ -817,6 +817,7 @@ void Toybox::run() {
         if (!things_[i].stood.lives()) continue;
         if (things_[i].wake_in > 0) wake(things_[i]);
         else if (things_[i].wake_in < 0 && ++things_[i].wake_in == 0) freeze({things_[i].id, -1}, true);
+        else annihilation::step_in(mod_.memory(), moby(things_[i].slot));
         if (annihilation::Bosses::lands_crew(things_[i].stood.toy.oclass)) land_crew(i);
     }
     bosses_.tick();

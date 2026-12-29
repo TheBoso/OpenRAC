@@ -19,7 +19,7 @@ constexpr float kChest = 1.0f, kBeside = 3.0f;   // as near as in the multiplaye
 }  // namespace
 
 // One of neither team goes for everybody, unless it is told whose side it is on.
-bool Toybox::against_all(const Stood& one) { return one.how.side == Side::Enemy && Online::is(one.toy.oclass) && Online::against_all(one.toy.look); }
+bool Toybox::against_all(const Stood& one) const { return world_.chaos || one.how.side == Side::Enemy && Online::is(one.toy.oclass) && Online::against_all(one.toy.look); }
 
 bool Toybox::runs(const Thing& thing) const { return thing.wake_in == 0 && thing.fetched == 0 && !thing.arrives && stopped_.count(thing.slot) == 0; }
 
@@ -47,7 +47,7 @@ Online::World Toybox::among_them() {
 Online::Target Toybox::nearest(int slot, const Vec& from, float reach) const {
     Online::Target best;
     const Thing* const self = in_slot(slot);
-    if (!self || self->stood.how.side == Side::Calm) return best;
+    if (!self || (self->stood.how.side == Side::Calm && !world_.chaos)) return best;
     const Side side = self->stood.how.side;
     const bool all = against_all(self->stood);
     const auto offer = [&](int other, const Vec& middle, float room) {
@@ -67,10 +67,10 @@ Online::Target Toybox::nearest(int slot, const Vec& from, float reach) const {
     const auto& memory = mod_.memory();
     openrac_pose hero{};
     hero.size = sizeof hero;
-    if (side == Side::Enemy && memory.read<std::int32_t>(kHealth) > 0 && mod_.hero_pose(hero))
+    if ((side == Side::Enemy || world_.chaos) && memory.read<std::int32_t>(kHealth) > 0 && mod_.hero_pose(hero))
         offer(static_cast<int>((memory.read<gaddr>(kHeroMoby) - moby(0)) / annihilation::kMobySize), Vec{hero.position[0], hero.position[1], hero.position[2] + kChest}, kChest);
     for (const Thing& other : things_) {
-        if (&other == self || !other.stood.lives() || other.stood.how.side == Side::Calm || !other.fights || other.fetched > 0 || other.arrives || gone(other)) continue;
+        if (&other == self || !other.stood.lives() || (other.stood.how.side == Side::Calm && !world_.chaos) || !other.fights || other.fetched > 0 || other.arrives || gone(other)) continue;
         if (all || against_all(other.stood) || other.stood.how.side != side) offer_moby(other.slot);
     }
     if (side == Side::Friend || all)
@@ -123,7 +123,7 @@ void Toybox::run_online() {
     int place = 0;
     for (const Thing& thing : things_) {
         if (!thing.stood.lives() || !Online::travels(thing.stood.toy.oclass)) continue;
-        const bool goes = there && follows(thing) && runs(thing);
+        const bool goes = there && !world_.chaos && follows(thing) && runs(thing);
         online_.lead(thing.slot, goes ? &hero : nullptr, place);
         if (goes) ++place;
     }

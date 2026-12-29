@@ -9,6 +9,7 @@
 
 #include "shelf.hpp"
 #include "toy.hpp"
+#include "war.hpp"
 
 namespace sandbox {
 
@@ -27,6 +28,9 @@ public:
 
     std::set<std::string> favourites() const;
     void set_favourites(const std::set<std::string>& codes) const;
+    // Warfare's setup, or what it is at first.
+    Warfare warfare() const;
+    void set_warfare(const Warfare& war) const;
 
 private:
     std::filesystem::path folder_;

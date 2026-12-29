@@ -1,4 +1,5 @@
 // What a scene's file holds, the codes of the things in it, and the folder they are in.
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -8,6 +9,7 @@
 #include "check.hpp"
 #include "folder.hpp"
 #include "toy.hpp"
+#include "walk.hpp"
 
 using namespace sandbox;
 
@@ -130,7 +132,97 @@ void teams() {
 
 }  // namespace
 
+namespace {
+
+template <class Fn>
+bool throws(Fn&& run) {
+    try {
+        run();
+    } catch (const std::runtime_error&) {
+        return true;
+    }
+    return false;
+}
+
+void wars() {
+    const Warfare usual = usual_war();
+    CHECK(usual.who.size() == 4 && !usual.on);
+    Warfare war = read_warfare(warfare_text(usual));
+    CHECK(war == usual);
+    war.on = true;
+    war.least = 40;
+    war.most = 60;
+    war.alive = 50;
+    war.every = 0.25f;
+    war.who[0].side = Side::Calm;
+    war.who[1].weight = 0;
+    // A game never begins with one.
+    Warfare read = read_warfare(warfare_text(war));
+    CHECK(!read.on);
+    read.on = true;
+    CHECK(read == war);
+    // By their weights, and never one of none.
+    std::vector<int> times(war.who.size());
+    for (int i = 0; i < 1000; ++i) ++times[static_cast<std::size_t>(war.draw(static_cast<float>(i) / 1000.0f) - war.who.data())];
+    CHECK(times[1] == 0 && times[0] > 590 && times[0] < 610 && times[2] > 190 && times[2] < 210 && war.share(60) == 60);
+    CHECK(war.draw(1.0f) && !Warfare{}.draw(0.5f));
+    for (Fighter& each : war.who) each.weight = 0;
+    CHECK(!war.draw(0.0f) && war.share(0) == 0);
+    // What somebody else has written.
+    CHECK(throws([] { read_warfare("nothing"); }) && throws([] { read_warfare("[]"); }) && throws([] { read_warfare("{\"sandbox\": 1}"); }));
+    read = read_warfare("{\"warfare\": 1, \"max_alive\": 9999, \"interval\": -5, \"min_radius\": 70, \"max_radius\": 5, \"npcs\": [{\"what\": \"one99999:1\"}, 5, {\"what\": \"blk0\"}, {\"what\": \"one5821:1\", \"weight\": 5000, \"faction\": 3}, {\"what\": \"one5821:1\"}]}");
+    CHECK(read.alive == kAliveMost && read.every == kWarEveryLeast && read.least == 70 && read.most == 70);
+    CHECK(read.who.size() == 1 && read.who[0].weight == kWeightMost && read.who[0].side == Side::Enemy);
+}
+
+// A floor with lava on one side, a gap with an island behind it, a wall with a way round it, a pit and a tower.
+void walks() {
+    const auto floor = [](const Vec& at, float up, float down) -> std::optional<Vec> {
+        if (at.y > 9 || std::fabs(at.x) > 30 || at.y < -30 || (at.x > 11 && at.x < 15)) return std::nullopt;
+        float z = 0;
+        if (at.x < -9 && at.x > -15) z = -20;
+        if (std::fabs(at.x) < 3 && at.y < -20) z = 12;
+        if (z > at.z + up || z < at.z - down) return std::nullopt;
+        return Vec{at.x, at.y, z};
+    };
+    const auto clear = [](const Vec& from, const Vec& to) { return !((from.y > -6) != (to.y > -6) && std::fabs(from.x) < 5); };
+    Walk walk;
+    CHECK(!walk.whole() && walk.places().empty());
+    int ticks = 0;
+    while (!walk.whole() && ++ticks < 500) walk.tick({0, 0, 0}, 6, 25, floor, clear);
+    CHECK(walk.whole() && ticks > 1);
+    bool behind_wall = false;
+    for (const Vec& at : walk.places()) {
+        CHECK(at.y <= 9 && at.x <= 11 && at.x >= -9 && at.z == 0 && length(at) <= 25.1f);
+        behind_wall |= at.y < -8 && std::fabs(at.x) < 3;
+    }
+    CHECK(behind_wall && walk.places().size() > 60);
+
+    // The hero in the air over the island: only that, until he is back.
+    for (int i = 0; i < 500; ++i) walk.tick({22, 0, 10}, 4, 25, floor, clear);
+    CHECK(!walk.places().empty());
+    for (const Vec& at : walk.places()) CHECK(at.x >= 15);
+    // Over nothing at all it keeps what it had.
+    const std::size_t before = walk.places().size();
+    for (int i = 0; i < 50; ++i) walk.tick({22, 40, 0}, 4, 25, floor, clear);
+    CHECK(walk.places().size() == before);
+
+    // On a small tower no walk leads on, and a drop does.
+    const auto steps = [](const Vec& at, float up, float down) -> std::optional<Vec> {
+        const float z = std::fabs(at.x) < 3 && std::fabs(at.y) < 3 ? 6.0f : 0.0f;
+        if (z > at.z + up || z < at.z - down) return std::nullopt;
+        return Vec{at.x, at.y, z};
+    };
+    Walk down;
+    for (int i = 0; i < 500; ++i) down.tick({0, 0, 6}, 10, 20, steps, [](const Vec&, const Vec&) { return true; });
+    CHECK(down.places().size() > 60);
+}
+
+}  // namespace
+
 int main() {
+    walks();
+    wars();
     codes();
     teams();
     scenes();

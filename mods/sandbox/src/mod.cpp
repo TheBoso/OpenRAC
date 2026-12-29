@@ -10,6 +10,7 @@
 #include <optional>
 #include <string>
 #include <tuple>
+#include <utility>
 
 #include "armoury.hpp"
 #include "brush.hpp"
@@ -42,6 +43,7 @@ constexpr int kSettles = 45;                     // ticks of play, before a scen
 constexpr float kStickSpeed = 15.0f;
 constexpr float kLooks = 45.0f, kPoints = 120.0f, kAhead = 7.0f, kTooNear = 3.0f;
 constexpr int kBolts = 100000;
+constexpr int kKeptAfter = 60;
 
 // HID usages (openrac/keys.h).
 constexpr int kKeyA = 0x04, kKeyOne = 0x1E, kKeyEnter = 0x28, kKeyEscape = 0x29, kKeyBackspace = 0x2A, kKeySpace = 0x2C, kKeyMinus = 0x2D,
@@ -103,6 +105,9 @@ struct State {
     bool travelled = false;
     std::optional<sandbox::Scene> to_come;    // once its level is there
     bool arms_known = false, planets_known = false;
+
+    bool war = false, chaos = false, still = false;   // as they were in the last tick
+    int war_kept_in = 0;                              // ticks until its setup is written to its file
 
     std::string notice;
     int notice_ticks = 0;
@@ -256,7 +261,11 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
         case Do::Undo: return undo();
         case Do::RemoveLives: return removed(state.box->remove(Which::Lives));
         case Do::RemovePieces: return removed(state.box->remove(Which::Pieces));
-        case Do::RemoveAll: return removed(state.box->remove(Which::All));
+        case Do::RemoveAll:
+            // Or more would come at once.
+            state.menu->stop_war();
+            removed(state.box->remove(Which::All));
+            return state.box->set_warfare(state.menu->war());
         case Do::Heal: return state.box->heal();
         case Do::Bolts:
             state.mod->bolts(kBolts);
@@ -282,6 +291,10 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
         case Do::Hero: return say(state.guise->wear(order.number));
         case Do::Respawn: return state.box->set_spawner({order.number, -1}, order.item.toy, order.how, *order.spawns);
         case Do::Unspawn: return state.box->remove({order.number, -1});
+        case Do::War:
+            // A slider that is pulled says so with each tick.
+            state.war_kept_in = kKeptAfter;
+            return state.box->set_warfare(state.menu->war());
         case Do::Favourites: return state.folder->set_favourites(state.shelf->favourites());
     }
 }
@@ -476,6 +489,23 @@ void arrive() {
     state.shelf->set_level(play.level);
 }
 
+// What goes on or off for the whole level is said.
+void tell_tools() {
+    const sandbox::WorldWishes& wishes = state.menu->world();
+    const auto changed = [](bool& was, bool is, const char* name) {
+        if (std::exchange(was, is) != is) say(std::string(name) + (is ? " enabled" : " disabled"));
+    };
+    if (std::exchange(state.still, wishes.still) != wishes.still) say(wishes.still ? "All AI disabled" : "All AI enabled");
+    changed(state.chaos, wishes.chaos, "Chaos");
+    changed(state.war, state.menu->war().on, "Warfare");
+    if (state.war_kept_in == 0 || --state.war_kept_in > 0) return;
+    try {
+        state.folder->set_warfare(state.menu->war());
+    } catch (const std::exception& wrong) {
+        state.mod->warn(std::string("warfare.json: ") + wrong.what());
+    }
+}
+
 // A battledrone joins the squad as in the multiplayer: beside it, at the press of a button.
 void offer_squad(bool pressed) {
     state.recruit = state.mode == Mode::None && !elsewhere() ? state.box->recruit() : sandbox::Toybox::Pick{};
@@ -561,6 +591,8 @@ void frame() {
         facts.level = state.level;
         facts.things = state.box->count();
         facts.hero = state.guise->now();
+        facts.fighters = state.box->fighters();
+        facts.cramped = state.box->cramped();
         facts.has = [](const sandbox::Arm& arm) { return state.armoury->has(arm) ? state.armoury->level(arm) : 0; };
         state.menu->show_hints(state.pad, state.menu_name, state.undo_name);
         state.menu->tick(hands, facts, state.slate);
@@ -590,7 +622,9 @@ void frame() {
     const sandbox::WorldWishes& wishes = state.menu->world();
     sandbox::Toybox::World& world = state.box->world();
     world.unhurt = wishes.unhurt;
-    world.frozen = wishes.frozen;
+    world.still = wishes.still;
+    world.chaos = wishes.chaos;
+    tell_tools();
     world.slow = 1.0f / static_cast<float>(1 << wishes.slow);
     state.box->tick();
     state.armoury->tick(wishes.ammo);
@@ -642,6 +676,7 @@ void load(openrac::Mod& mod) {
     state.armoury = std::make_unique<sandbox::Armoury>(mod);
     state.guise = std::make_unique<sandbox::Guise>(mod);
     state.menu = std::make_unique<sandbox::SpawnMenu>(*state.shelf, state.brush->letters());
+    state.menu->set_war(state.folder->warfare());
     state.hand = std::make_unique<sandbox::Hand>(*state.box, state.brush->letters());
     mod.on_overlay(&draw);
     mod.on_pad(&on_pad);
@@ -652,7 +687,7 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("sandbox", "0.3.0", load)
+OPENRAC_MOD_CPP("sandbox", "0.5.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);

@@ -128,6 +128,9 @@ the list).
 | `hand.*` | Picking up, and the list on a right click | As it is |
 | `toybox.*` | The heart: makes, runs and removes | The structure; every offset is per game |
 | `spawner.cpp` | Places that go on making things | As it is |
+| `war.*`, `warfare.cpp` | Warfare: the list, and who comes when | As it is; what no one can stand on is per game |
+| `walk.*` | Where the player could walk to, for somebody to appear there | As it is |
+| `chaos.cpp` | Everybody against everybody | The idea; the engine has to know it |
 | `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
 | `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
 | `guise.*` | Who the player is, and being him again after a death or a trip | The structure; the hero's states are per game |
@@ -392,6 +395,31 @@ on an undo, leave them out of a save, and put only the spawner back after a deat
 Time begins when there is room for one, not when one was made: a full spawner whose time has long run out would answer
 each kill at once. Its pad is an object; its words over it can be pointed at, since what it made stands in front of the pad.
 
+### Warfare, and ground to stand on
+
+`war.hpp` is the list with no game in it: who, for whom, a weight, how many, how often, how near. `warfare.cpp` makes
+one by the same call as a click in the menu, and notes that it is Warfare's (`Thing::war`): to take them all away when it
+ends, to leave them out of a save, and to take away whoever is left far behind.
+
+A random place around the player with a floor under it is not good enough: that floor may be the bottom of a pit, the sea,
+or a roof. So `walk.cpp` looks for it as somebody on foot would: from the ground under the player in steps of 2 units to
+the four sides, each with a floor no more than 1.8 higher or 2.2 lower and nothing solid in between. What it reaches is where
+one can come from. On a small platform that is too little, and it looks again with leaps. It takes 48 steps a tick, so
+nobody notices, and begins anew when the player has moved 5 units.
+
+What a floor is made of is in the word before the place of the last hit (its low five bits), and the slope two vectors
+after it. Water, lava, quicksand, slides, deep liquids and what hurts are no floor, nor is what lies near
+`level_death_height`. Before somebody comes there has to be room over the head and floor on all four sides.
+
+It was checked on eighteen levels with 50 at once and nobody thinking: none was in the water and none fell.
+
+### Chaos
+
+Sides are in the engine: who is in the list of targets for whom, and whose hits count. `moby_fight_all` is one call for
+one moby: it looks for the nearest of all, and all hits on it and by it count. An enemy that only knows the hero gets
+somebody else's place for the time of its update, in the hero's stead. `chaos.cpp` only calls it for each creature there
+is, each time a new one comes, and takes it back at the end.
+
 ### Creatures of the multiplayer
 
 What runs them in the multiplayer cannot be run in the campaign: a creature there is told what to do in messages
@@ -476,6 +504,9 @@ When something odd happens in the 40th entry, run the 40th alone, then with the 
 | Crash in the hero's own code after he used something imported | His pose buffers or joint springs were left pointing into the other program |
 | The camera stays behind when he gets into something | The level has no such camera |
 | A list that grows for ever, then a crash | A moby with a slot past the lists that the game empties each frame |
+| Crash after some seconds with many shooters about, never in the same place | A plain number in the code (0x1E0021) was taken for an address in the word of the moby table's start. So the start was 0 in the imported program, and each shot it made was written over something else |
+| A shot of an import crashes when it is drawn | The level has the same shot with code of its own, which was given the address of a table in the other program |
+| "No ground there" on some planets, with ground in plain sight | `coll_line` finds nothing along a line that goes below 0. End the line there |
 | No room after 250 kinds | Real limit, per visit. Say so in the menu; do not crash |
 
 ## 15. Plans for the other games

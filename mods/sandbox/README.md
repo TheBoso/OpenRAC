@@ -15,12 +15,15 @@ from any level. A mod for OpenRAC.
 - **Planets**: travel to any of them.
 - **Saves**: save what you spawned as a scene, load it later, or share it as text.
 - **Vehicles**: the hovership, the turboslider and the mounted turret, on any planet.
-- **Spawners**: spawn points with an interval, a maximum alive, a total limit and more.
+- **Spawners**: spawn points with a faction, an interval, a maximum alive, a total limit and more.
+- **Warfare**: a list of NPCs with factions and weights that keep spawning around you and fight.
+- **Chaos**: every creature attacks every other creature, and you.
+- **Disable all AI**: every creature stops thinking.
 - **Play as** Clank or Giant Clank, on any planet.
 
 ## Install
 
-It needs an OpenRAC with mod interface **1.43** that has `moby_spawn_from`, and your own PAL disc. Add the
+It needs an OpenRAC with mod interface **1.43** that has `moby_fight_all`, and your own PAL disc. Add the
 mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on. It gets on with Annihilation
 Creator from its version 0.9.5: the menu stays shut while the editor is open.
 
@@ -42,9 +45,22 @@ Click an item to spawn it where you look, or drag it out of the menu to place it
 options: as an ally, with AI disabled, ten at once, at double size, or add it to your favourites. The tabs are
 at the top, the categories and planets on the left. You can walk around while the menu is open.
 
-The panel on the right has the spawn settings: side ("Default" makes Rangers allies and the rest enemies),
-size, health, damage and amount. Below it are the world settings: god mode, infinite ammo, freeze all and game
-speed. At the bottom are undo and the remove buttons.
+The panel on the right has the spawn settings: faction ("Default" makes Rangers allies and the rest enemies),
+size, health, damage and amount. Below it are the world settings: god mode, infinite ammo, disable all
+AI, chaos and game speed. At the bottom are undo and the remove buttons.
+
+### Utilities
+
+The **Utilities** tab has a list of tools on the left. Click one to open it:
+
+| Tool | |
+|---|---|
+| **Spawner** | Place spawn points |
+| **Warfare** | NPCs spawn around you and fight |
+| **Chaos** | Every creature attacks every other creature |
+| **Disable AI** | Every creature stops thinking |
+| **Vehicles** | Hovership, turboslider, mounted turret |
+| **Play as** | Ratchet, Clank or Giant Clank |
 
 ### Playing as another character
 
@@ -75,9 +91,9 @@ A left click fires as well. Each has its own health, which the game shows at the
 ### Multiplayer creatures
 
 On the **Creatures** tab, under **Multiplayer**. They have the health, damage, speed and range they have in
-multiplayer. All sides, spawn settings and spawners work with them.
+multiplayer. All factions, spawn settings and utilities work with them.
 
-| Creature | Default side | |
+| Creature | Default faction | |
 |---|---|---|
 | Roller Ball | Enemy | Rolls at the nearest target and explodes. Explodes by itself after about five seconds |
 | Roller Ball Spawner | Enemy | Makes one roller ball at a time. Can be destroyed |
@@ -93,11 +109,12 @@ Any number can join. To dismiss one, hold C, right click it and choose **Stop fo
 
 ### Spawners
 
-On the **Utilities** tab, under **Spawners**, choose what to spawn: a creature, an object or a crate. Click it to
+On the **Utilities** tab, under **Spawner**, choose what to spawn: a creature, an object or a crate. Click it to
 place the spawner where you look, or drag it there. The settings are on the right:
 
 | Setting | |
 |---|---|
+| **Faction** | Whether what it spawns is an **Enemy**, an **Ally** or **Neutral** |
 | **Spawn interval** | Seconds between spawns |
 | **Max alive** | It waits while this many are alive |
 | **Per spawn** | How many spawn at once |
@@ -106,10 +123,40 @@ place the spawner where you look, or drag it there. The settings are on the righ
 | **Activation range** | It only works while you are this close, or **Always** |
 | **Enabled**, **Show pad** | Turns it off, and hides its pad |
 
-The spawn settings below that are the side, size, health and damage of what it spawns.
+The spawn settings below that are the size, health and damage of what it spawns.
 
 Hold C and right click a spawner to edit, enable or disable, duplicate or delete it, or to remove what it
 spawned. Spawners are saved with a scene, what they spawned is not.
+
+### Warfare
+
+On the **Utilities** tab, under **Warfare**, make a list of NPCs: open **Enemies**, **Bosses**, **Allies** or
+**Multiplayer** at the top and click the ones to add. Under **NPC list**, each has a faction and a weight. The
+weight is how often it is chosen; the percentage beside it is its chance. Then turn on **Enabled**.
+
+| Setting | |
+|---|---|
+| **Max alive** | No more than this many are alive at once |
+| **Spawn interval** | Seconds between spawns |
+| **Per spawn** | How many spawn at once |
+| **Min radius**, **Max radius** | How far from you they spawn |
+
+They only spawn on ground that can be reached on foot from where you stand: not in water or lava, not on steep
+slopes, not over a drop and not behind walls. "No room within this radius" means that there is no such ground
+there. NPCs you leave far behind are removed, and new ones spawn near you.
+
+Turning **Enabled** off removes everything Warfare spawned. So does **Remove all**. The list and the settings are
+saved in `warfare.json`, beside the scenes. It is never enabled when you start the game.
+
+### Chaos and Disable all AI
+
+Both are also in the panel on the right of the other tabs, under **World**.
+
+**Chaos** makes every creature ignore factions: enemies attack enemies, allies attack allies, and all of them
+attack you. It works on the planet's own creatures and on those you spawned. Turn it off and the factions apply
+again.
+
+**Disable all AI** stops every creature where it stands. They can still be damaged. Turn it off and they carry on.
 
 ### Followers
 
@@ -123,7 +170,7 @@ in the air, and stay behind where there is no ground beside you.
 
 Hold C and drag to move an object. The wheel rotates it, Shift + wheel raises or lowers it, Ctrl + wheel scales
 it. The level's own crates, enemies and machines can be moved too. Right click for the options: delete,
-freeze, duplicate, change side, bring to me, teleport to.
+freeze, duplicate, change faction, bring to me, teleport to.
 
 ## Good to know
 

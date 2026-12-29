@@ -13,6 +13,7 @@
 #include "letters.hpp"
 #include "shelf.hpp"
 #include "slate.hpp"
+#include "war.hpp"
 
 namespace sandbox {
 
@@ -31,7 +32,7 @@ struct Hands {
 };
 
 struct Order {
-    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero, Respawn, Unspawn };
+    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero, Respawn, Unspawn, War };
     Do what;
     Item item;
     How how;
@@ -43,7 +44,9 @@ struct Order {
 enum class Noise { None, Move, Choose, Back };
 
 struct WorldWishes {
-    bool unhurt = false, ammo = false, frozen = false;
+    bool unhurt = false, ammo = false;
+    bool still = false;                 // nobody thinks
+    bool chaos = false;                 // everybody fights everybody
     int slow = 0;                       // 0 as it is, then half as fast, a quarter, an eighth
 };
 
@@ -53,6 +56,8 @@ struct Facts {
     std::size_t things = 0;
     int hero = 0;                         // who the player is
     std::function<int(const Arm&)> has;   // a weapon's level, 0 for one the hero does not have
+    int fighters = 0;                     // of Warfare: how many are there
+    bool cramped = false;                 // and that nobody finds a place so far from the hero
 };
 
 // Lines at the pointer, for what can be done with one thing. The menu's, and the hand's (hand.cpp).
@@ -111,9 +116,14 @@ public:
     // As the next one of it is to be.
     How how(const Item& item) const;
     WorldWishes& world() { return world_; }
+    // Order::Do::War says that it has changed.
+    const Warfare& war() const { return war_; }
+    void set_war(Warfare war) { war_ = std::move(war); }
+    void stop_war() { war_.on = false; }
     Tab tab() const { return tab_; }
     void set_tab(Tab tab);
     void set_category(std::size_t category);
+    std::size_t category_now() const { return category(); }
     void show_hints(bool pad, std::string menu_key, std::string undo_key) {
         pad_ = pad;
         menu_key_ = std::move(menu_key);
@@ -136,7 +146,21 @@ private:
     void draw_sliders(float x, float& y, float w, How& how, bool& usual, const Item& item, bool spawner);
     void draw_world(float x, float& y, float w);
     void draw_spawner(float x, float& y, float w, Spawning& spawns);
-    bool spawner_page() const { return shelf_.spawns(tab_, category()); }
+    void draw_war(float x, float& y, float w);
+    void draw_fighters(float x, float y, float w, float h);
+    void draw_switch(float x, float y, float w, Tool which);
+    void draw_stocks(float x, float y, float w);
+    void draw_factions(float x, float& y, float w, How& how, bool& usual, const Toy& toy);
+    // Whether it was pressed a second time, for what cannot be undone.
+    bool sure_button(const char* id, float x, float y, float w, const std::string& text);
+    std::optional<Tool> tool() const { return shelf_.tool(tab_, category()); }
+    bool spawner_page() const { return tool() == Tool::Spawner; }
+    bool war_page() const { return tool() == Tool::Warfare; }
+    Shelf::For finds_for() const { return spawner_page() ? Shelf::For::Spawner : war_page() ? Shelf::For::Warfare : Shelf::For::Player; }
+    // What is on the page to choose from, none for Warfare's own list.
+    std::optional<Stock> stock() const;
+    void enlist(const Toy& toy, std::optional<Side> side = std::nullopt);
+    void toggle_fighter(const Item& item);
     void draw_tip(const Item& item);
     void take_item(const Item& item, bool pointed);
     void ask_item(const Item& item);
@@ -153,7 +177,7 @@ private:
     Tab tab_ = Tab::Creatures;
     std::map<Tab, std::size_t> category_;
     std::string wanted_, searched_;
-    bool searched_spawns_ = false;
+    Shelf::For searched_for_ = Shelf::For::Player;
     std::vector<Item> found_;
     struct Roll {
         float to = 0, at = 0;
@@ -165,6 +189,8 @@ private:
     std::optional<Stood> edit_;      // the spawner that is being changed
     int edit_number_ = 0;
     WorldWishes world_;
+    Warfare war_;
+    std::map<Tool, int> stock_;      // -1: Warfare's own list
     std::vector<Order> orders_;
     Noise noise_ = Noise::None;
     Lines lines_;
@@ -175,7 +201,8 @@ private:
     float grip_from_ = 0;
     std::string pointed_;            // the tile, and for how long
     int pointed_ticks_ = 0;
-    int sure_ = 0;                   // ticks for a second press on what cannot be undone
+    std::string sure_of_;            // what waits for a second press, and for how many ticks
+    int sure_ = 0;
     int blink_ = 0;
     std::vector<Zone> zones_;
     Zone grid_{};

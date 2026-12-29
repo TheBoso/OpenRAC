@@ -20,6 +20,8 @@ using annihilation::Shared;
 
 constexpr gaddr kBall = 0x00, kScale = 0x2C, kDrawn = 0x31, kParent = 0xB8;
 constexpr std::uint16_t kUnseen = 0x01, kTakesHits = 0x20;
+// The ring of hits, whom each is for, and which of them waits for a moby.
+constexpr gaddr kRing = 0x001ECE80, kHitSize = 0x40, kHitCount = 64, kHitVictim = 0x38, kWaitingHit = 0xA8;
 constexpr gaddr kMostHealth = 4;                // of a damage record, what is left comes first
 constexpr gaddr kHeroMoby = 0x001A71A0;         // the hero's moby
 constexpr gaddr kRatchet = 0x001A57D8;          // and Ratchet's, which is there unseen while he is somebody else
@@ -78,9 +80,9 @@ Toybox::Toybox(openrac::Mod& mod, annihilation::Scenery& scenery)
     // Their places are the level's own.
     const Vec origin{};
     annihilation::Track::set_origin(&origin);
-    const auto hero = [&mod](int, openrac_pose& pose) { return mod.hero_pose(pose); };
-    bosses_.look_for(hero);
-    turncoats_.look_for(hero);
+    const auto whom = [this](int slot, openrac_pose& pose) { return prey(slot, pose); };
+    bosses_.look_for(whom);
+    turncoats_.look_for(whom);
 }
 
 gaddr Toybox::moby(int slot) const { return moby_in(mod_, slot); }
@@ -122,6 +124,7 @@ std::string Toybox::make(const Stood& stood, int group) {
     Thing thing;
     thing.id = ++last_id_;
     thing.group = group;
+    thing.war = group == kWarGroup;
     thing.stood = stood;
     // It is made to be got on.
     if (rides(stood.toy)) thing.stood.how.runs = true;
@@ -177,8 +180,11 @@ std::string Toybox::live(Thing& thing) {
     else if (ally && fights) from.flags = OPENRAC_SPAWN_FROM_FRIENDLY;
     if (how.side == Side::Calm) from.flags |= OPENRAC_SPAWN_FROM_NO_HERO;
     from.flags |= OPENRAC_SPAWN_FROM_ALONE;
+    // A war is not fought in one place.
+    float reach[3];
+    for (int i = 0; i < 3; ++i) reach[i] = kReach[i] * (thing.war ? 2.0f : 1.0f);
     std::copy(middle, middle + 3, from.centre);
-    std::copy(kReach, kReach + 3, from.extent);
+    std::copy(reach, reach + 3, from.extent);
     if (!Online::is(oclass)) {
         from.look = toy.look;
         from.look_level = annihilation::look_level(toy.look, toy.level);
@@ -216,15 +222,15 @@ std::string Toybox::live(Thing& thing) {
     if (Turncoats::is(oclass)) {
         Turncoats::Ground ground{};
         std::copy(middle, middle + 3, ground.centre);
-        std::copy(kReach, kReach + 3, ground.extent);
+        std::copy(reach, reach + 3, ground.extent);
         ground.reach = kRoams;
         turncoats_.add(slot, how.side != Side::Enemy, how.health ? how.health : annihilation::default_health(oclass, toy.level, how.side != Side::Enemy), ground);
         thing.health = 0;
     } else if (how.health) {
         set_health(slot, how.health);
     }
-    bosses_.add(slot, oclass, ally, middle, kReach, kRoams);
-    thing.part = annihilation::give_part(mod_, slot, oclass, from.scale, middle, kReach);
+    bosses_.add(slot, oclass, ally, middle, reach, kRoams);
+    thing.part = annihilation::give_part(mod_, slot, oclass, from.scale, middle, reach);
     thing.wake_in = kWakeTicks;
     if (Bosses::lands_crew(oclass)) {
         thing.wake_in = kComesIn;
@@ -337,8 +343,8 @@ void Toybox::kill_made(Fn&& which) {
 std::string Toybox::undo() {
     let_go();
     waiting_.clear();
-    if (things_.empty()) return "";
-    // The last that was put in: a spawner goes on making things of an earlier one.
+    // The last that was put in: a spawner goes on making things of an earlier one, and Warfare is not undone.
+    if (std::all_of(things_.begin(), things_.end(), [](const Thing& each) { return each.war; })) return "";
     const auto last = std::max_element(things_.begin(), things_.end(), [](const Thing& a, const Thing& b) { return a.group < b.group; });
     const int group = last->group;
     const bool spawner = last->stood.spawns.has_value();
@@ -384,7 +390,7 @@ std::vector<Stood> Toybox::all() const {
     std::vector<Stood> list;
     // What a spawner made it makes again.
     for (const Thing& thing : things_)
-        if (const auto one = thing.from < 0 ? stood({thing.id, -1}) : std::nullopt) list.push_back(*one);
+        if (const auto one = thing.from < 0 && !thing.war ? stood({thing.id, -1}) : std::nullopt) list.push_back(*one);
     list.insert(list.end(), waiting_.begin(), waiting_.end());
     return list;
 }
@@ -713,9 +719,24 @@ void Toybox::freeze(const Pick& pick, bool on) {
     for (const int slot : slots(pick)) stop(slot, [on](Stopped& each) { each.itself = on; });
 }
 
-// The enemies the level has by itself as well.
+// Whether there is anything in one of the level's own that could be called so.
+bool Toybox::thinks(int slot) const {
+    const std::string kind = annihilation::class_kind(class_in(slot));
+    return kind == "Enemy" || kind == "Boss" || kind == "Character" || annihilation::find_ally(class_in(slot)) || annihilation::is_online(class_in(slot));
+}
+
+// A hit waits for it, or its last one has it die: that is no thought.
+bool Toybox::hurt(int slot) const {
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
+    if (const gaddr hit = memory.read<std::uint8_t>(at + kWaitingHit); hit < kHitCount && memory.read<gaddr>(annihilation::here(mod_, kRing) + hit * kHitSize + kHitVictim) == at) return true;
+    const gaddr record = vars && (memory.read<std::uint16_t>(at + kMode) & kTakesHits) ? memory.read<gaddr>(vars) : 0;
+    return record && memory.read<std::int16_t>(record + kMostHealth) > 0 && memory.read<float>(record) <= 0;
+}
+
+// The level's own as well. They can be hurt all the same: for that each runs for a tick.
 void Toybox::hold_everybody() {
-    if (!world_.frozen) {
+    if (!world_.still) {
         std::vector<int> all;
         for (const auto& each : stopped_)
             if (each.second.everybody) all.push_back(each.first);
@@ -724,17 +745,21 @@ void Toybox::hold_everybody() {
     }
     const auto hold = [&](int slot) {
         const auto known = stopped_.find(slot);
+        if (hurt(slot)) {
+            if (known != stopped_.end() && known->second.everybody) stop(slot, [](Stopped& each) { each.everybody = false; });
+            return;
+        }
         if (known == stopped_.end() || !known->second.everybody || known->second.oclass != class_in(slot)) stop(slot, [](Stopped& each) { each.everybody = true; });
     };
     std::vector<int> ours;
     for (const Thing& thing : things_)
         for (const int slot : slots({thing.id, -1})) {
             ours.push_back(slot);
-            if (thing.stood.lives() && thing.wake_in == 0) hold(slot);
+            if (thing.stood.lives() && thing.wake_in == 0 && !thing.arrives && !only_stands(thing.stood.toy)) hold(slot);
         }
     const gaddr first = moby(0), end = annihilation::every_mobys_end(mod_);
     for (int slot = 0; first + static_cast<gaddr>(slot) * annihilation::kMobySize < end; ++slot)
-        if (!dead(slot) && annihilation::class_kind(class_in(slot)) == std::string("Enemy") && std::find(ours.begin(), ours.end(), slot) == ours.end()) hold(slot);
+        if (!dead(slot) && thinks(slot) && std::find(ours.begin(), ours.end(), slot) == ours.end()) hold(slot);
 }
 
 // ---- each tick ---------------------------------------------------------------------------------------------
@@ -793,9 +818,10 @@ void Toybox::run() {
     }
     bosses_.tick();
     turncoats_.tick();
-    if (ticks_ % kFoesEvery == 0 && (online_.any() || std::any_of(things_.begin(), things_.end(), follows))) look_for_foes();
+    if (ticks_ % kFoesEvery == 0 && (world_.chaos || online_.any() || std::any_of(things_.begin(), things_.end(), follows))) look_for_foes();
     follow_hero();
     run_online();
+    if (world_.chaos) return;
     const bool friends = std::any_of(things_.begin(), things_.end(), [](const Thing& t) { return t.stood.lives() && t.stood.how.side == Side::Friend; });
     const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
     if (!add) return;
@@ -840,8 +866,10 @@ void Toybox::tick() {
     paused_ = false;
     if (settled) run_spawners();
     run();
-    if (world_.frozen || were_frozen_) hold_everybody();
-    were_frozen_ = world_.frozen;
+    if (settled) run_warfare();
+    if (settled) run_chaos();
+    if (world_.still || were_still_) hold_everybody();
+    were_still_ = world_.still;
     track_.tick();
     if (ticks_ % 6 == 0) {
         std::vector<Vec> about;
@@ -863,7 +891,7 @@ void Toybox::forget(To to) {
             if (follows(thing)) along_.push_back(thing.stood);
     if (to == To::Same) {
         for (const Thing& thing : things_)
-            if (thing.from < 0) back.push_back(thing.stood);
+            if (thing.from < 0 && !thing.war) back.push_back(thing.stood);
         back.insert(back.end(), waiting_.begin(), waiting_.end());
     }
     queue(std::move(back));
@@ -873,12 +901,18 @@ void Toybox::forget(To to) {
     stopped_.clear();
     held_.clear();
     here_ = 0;
-    were_frozen_ = false;
+    were_still_ = false;
+    in_chaos_ = false;
+    loose_.clear();
+    war_next_ = war_room_ = 0;
+    walk_.clear();
     slowed_ = 1;
     bosses_.clear();
     blows_.clear();
     turncoats_.clear();
     online_.clear();
+    turncoats_.fight_all(false);
+    online_.fight_all(false);
     track_.clear();
 }
 

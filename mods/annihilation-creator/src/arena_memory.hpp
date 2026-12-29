@@ -2,6 +2,8 @@
 // the decomp's.
 #pragma once
 
+#include <cmath>
+
 #include <openrac/mod.hpp>
 
 #include "shared.hpp"
@@ -16,6 +18,7 @@ inline constexpr gaddr kStartSelected = 0x003C0F40;    // arena_start_selected_c
 inline constexpr gaddr kCollHit = 0x001E8C20;          // annihilation_collision_hit_position
 inline constexpr gaddr kCollMoby = 0x001E8C18;         // and the moby that was hit, 0 for the level
 inline constexpr int kSolid = 0x02;                    // of its flags: all there is to stand on
+inline constexpr float kSide = 0.01f;                  // of the box all of a level is in
 inline constexpr gaddr kLights = 0x001EF940;           // the lights on its mobys: sets of 0x40 bytes
 inline constexpr int kHeroIdle = 0;
 
@@ -34,15 +37,19 @@ inline constexpr gaddr kCourseSlot = 0, kControllerSlot = 4, kSelected = 0x38, k
 enum { kCourseFading = 2, kCourseRunning = 3 };
 inline constexpr int kLost = 0, kWonNoBolts = -1;
 
-// Where the line between the two first meets something, in `hit`. False when nothing is in between.
+// Where the line between the two first meets something, in `hit`. False when nothing is in between. The game finds
+// nothing at all along a line that leaves the level's box, which begins at 0: such a line ends at its side.
 inline bool first_hit(openrac::Mod& mod, const float (&from)[3], const float (&to)[3], int flags, gaddr but, float (&hit)[3]) {
     const auto& memory = mod.memory();
     const auto line = shared<int (*)(gaddr, gaddr, int, gaddr, int)>(mod, Shared::CollLine);
     const gaddr ends = mod.guest_block("away", 32);
     if (!line || !ends) return false;
+    float part = 1.0f;
+    for (int i = 0; i < 3; ++i)
+        if (from[i] > kSide && to[i] < kSide) part = std::fmin(part, (from[i] - kSide) / (from[i] - to[i]));
     for (gaddr i = 0; i < 4; ++i) {
         memory.write<float>(ends + i * 4, i < 3 ? from[i] : 1.0f);
-        memory.write<float>(ends + 16 + i * 4, i < 3 ? to[i] : 1.0f);
+        memory.write<float>(ends + 16 + i * 4, i < 3 ? from[i] + (to[i] - from[i]) * part : 1.0f);
     }
     if (!line(ends, ends + 16, flags, but, 0)) return false;
     for (gaddr i = 0; i < 3; ++i) hit[i] = memory.read<float>(here(mod, kCollHit) + i * 4);

@@ -22,11 +22,11 @@ find_package(OpenRACMod 1.43 REQUIRED)
 set(shared "${CMAKE_CURRENT_LIST_DIR}/../annihilation-creator/src")
 
 # What needs neither the game nor the SDK.
-set(model src/figure.cpp src/folder.cpp src/letters.cpp src/shelf.cpp src/spawnmenu.cpp src/toy.cpp)
+set(model src/figure.cpp src/folder.cpp src/letters.cpp src/shelf.cpp src/spawnmenu.cpp src/toy.cpp src/walk.cpp src/war.cpp)
 foreach(name area builder catalogue challenge course disc json marks missions model music pixels residents scenery)
   list(APPEND model ${shared}/${name}.cpp)
 endforeach()
-set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/follow.cpp src/guise.cpp src/hand.cpp src/portraits.cpp src/spawner.cpp src/squad.cpp src/toybox.cpp)
+set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/chaos.cpp src/follow.cpp src/guise.cpp src/hand.cpp src/portraits.cpp src/spawner.cpp src/squad.cpp src/toybox.cpp src/warfare.cpp)
 foreach(name blows bosses clipboard online part shared track turncoats wake)
   list(APPEND game ${shared}/${name}.cpp)
 endforeach()

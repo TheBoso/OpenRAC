@@ -33,6 +33,9 @@ constexpr float kInAlls[] = {0, 1, 2, 3, 5, 10, 15, 20, 30, 50, 100, 200, 500, 9
 constexpr float kRounds[] = {0, 1, 2, 3, 4, 5, 6, 8, 10, 12, 15, 20, 30, 40};
 constexpr float kNears[] = {0, 5, 10, 15, 20, 30, 40, 60, 80, 100, 150, 200};
 constexpr int kAtOnceMost = 10;
+// Of Warfare.
+constexpr float kWarEverys[] = {0.25f, 0.5f, 1, 1.5f, 2, 3, 4, 5, 8, 10, 15, 20, 30};
+constexpr float kWarNears[] = {3, 5, 8, 10, 12, 15, 20, 25, 30, 40, 50, 60, 80};
 
 std::string number_text(double value) {
     char text[32];
@@ -146,7 +149,7 @@ void SpawnMenu::edit(int number, const Stood& spawner) {
         for (std::size_t i = 0; i < all.size(); ++i)
             if (all[i].sort == Category::Sort::Kind && all[i].which == which) set_category(i);
     };
-    if (!spawner_page()) page(kSpawnEnemies);
+    if (!spawner_page()) page(static_cast<int>(Tool::Spawner));
     edit_ = spawner;
     edit_number_ = number;
 }
@@ -166,9 +169,11 @@ void SpawnMenu::set_tab(Tab tab) {
     typing_ = false;
 }
 
-// Until one is chosen, all of them; scenery is by planet only, and the one the player is on comes first.
+// Until one is chosen, all of them, and the first tool; scenery is by planet only, and the one the player is on comes
+// first.
 std::size_t SpawnMenu::category() const {
     if (const auto known = category_.find(tab_); known != category_.end()) return known->second;
+    if (tab_ == Tab::Utility) return 1;
     if (tab_ != Tab::Scenery) return 0;
     const std::vector<Category>& all = shelf_.categories(tab_);
     for (std::size_t i = 0; i < all.size(); ++i)
@@ -191,6 +196,31 @@ bool SpawnMenu::hot(float x, float y, float w, float h) {
     return over(x, y, w, h) && grip_.empty();
 }
 
+std::optional<Stock> SpawnMenu::stock() const {
+    const auto which = tool();
+    if (!which) return std::nullopt;
+    const auto known = stock_.find(*which);
+    const int number = known != stock_.end() ? known->second : *which == Tool::Warfare ? -1 : 0;
+    return number < 0 ? std::nullopt : std::optional<Stock>(static_cast<Stock>(number));
+}
+
+// It takes part from now on, or for another side.
+void SpawnMenu::enlist(const Toy& toy, std::optional<Side> side) {
+    if (const auto known = war_.find(toy); known != war_.who.end()) {
+        if (side) known->side = *side;
+    } else if (war_.who.size() < kFightersMost) {
+        war_.who.push_back({toy, side ? *side : usual_side(toy), 50});
+    }
+    order(Order::Do::War);
+}
+
+void SpawnMenu::toggle_fighter(const Item& item) {
+    const auto known = war_.find(item.toy);
+    if (known == war_.who.end()) return enlist(item.toy);
+    war_.who.erase(known);
+    order(Order::Do::War);
+}
+
 How SpawnMenu::how(const Item& item) const {
     How how = how_;
     if (usual_) how.side = usual_side(item.toy);
@@ -210,6 +240,10 @@ void SpawnMenu::take_item(const Item& item, bool pointed) {
     noise_ = Noise::Choose;
     switch (item.what) {
         case Item::What::Toy:
+            if (war_page()) {
+                toggle_fighter(item);
+                break;
+            }
             if (edit_ && !pointed) {
                 edit_->toy = item.toy;
                 order_edit();
@@ -245,7 +279,14 @@ void SpawnMenu::ask_item(const Item& item) {
                                   order(Order::Do::Put, item);
                                   orders_.back().spawns = spawns_;
                               }};
-    if (item.what == Item::What::Toy && spawner_page()) {
+    const auto side = [&](const char* text, Side of) { lines.push_back({text, [this, item, of] { enlist(item.toy, of); }}); };
+    if (item.what == Item::What::Toy && war_page()) {
+        side("Add to Warfare as enemy", Side::Enemy);
+        if (!annihilation::sides_with_nobody(item.toy.oclass)) side("Add to Warfare as ally", Side::Friend);
+        side("Add to Warfare as neutral", Side::Calm);
+        if (war_.find(item.toy) != war_.who.end()) lines.push_back({"Remove from Warfare", [this, item] { toggle_fighter(item); }});
+        with("Spawn one", [](How& how) { how.count = 1; });
+    } else if (item.what == Item::What::Toy && spawner_page()) {
         lines.push_back({"Create spawner", [this, item] {
                              order(Order::Do::Put, item);
                              orders_.back().spawns = spawns_;
@@ -265,6 +306,7 @@ void SpawnMenu::ask_item(const Item& item) {
         with("Spawn with AI disabled", [](How& how) { how.still = true; });
         with("Spawn 10", [](How& how) { how.count = 10; });
         lines.push_back(spawner);
+        lines.push_back({"Add to Warfare", [this, item] { enlist(item.toy); }});
     } else if (item.what == Item::What::Toy) {
         if (rides(item.toy)) {
             with("Spawn", [](How&) {});
@@ -446,6 +488,7 @@ void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) 
         if (const int level = facts_->has ? facts_->has(shelf_.arms()[static_cast<std::size_t>(item.number)]) : 0) mark = shelf_.arms()[static_cast<std::size_t>(item.number)].levels > 1 ? "V" + std::to_string(level) : "Owned";
     if (item.what == Item::What::Planet && item.number == facts_->level) mark = "Current";
     if (item.what == Item::What::Hero && item.number == facts_->hero) mark = "Active";
+    if (item.what == Item::What::Toy && war_page() && war_.find(item.toy) != war_.who.end()) mark = "Added";
     if (!mark.empty()) slate_->text(x + 6, y + 5, kSmall, Face::Narrow, kCalm, mark);
     if (!here) return;
     if (pointed_ != item.code + item.name) {
@@ -464,16 +507,27 @@ void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) 
 }
 
 void SpawnMenu::draw_grid(float x, float y, float w, float h) {
-    if (wanted_ != searched_ || spawner_page() != searched_spawns_) {
+    if (wanted_ != searched_ || finds_for() != searched_for_) {
         searched_ = wanted_;
-        searched_spawns_ = spawner_page();
-        found_ = shelf_.find(wanted_, spawner_page());
+        searched_for_ = finds_for();
+        found_ = shelf_.find(wanted_, searched_for_);
         rolls_["grid"] = {};
     }
     const bool search = !wanted_.empty();
-    const std::vector<Item>& all = search ? found_ : shelf_.items(tab_, category());
+    const auto which = tool();
+    if (which && !search && (*which == Tool::Chaos || *which == Tool::StopAi)) return draw_switch(x, y, w, *which);
+    if (which && (*which == Tool::Spawner || *which == Tool::Warfare)) {
+        draw_stocks(x, y, w);
+        y += 34;
+        h -= 34;
+        if (!search && !stock()) return draw_fighters(x, y, w, h);
+    }
+    const auto from = which && (*which == Tool::Spawner || *which == Tool::Warfare) ? stock() : std::nullopt;
+    const std::vector<Item>& all = search ? found_ : from ? shelf_.stock(*from) : shelf_.items(tab_, category());
     const std::string count = std::to_string(all.size());
-    const std::string title = search ? count + (all.size() == 1 ? " result for \"" : " results for \"") + wanted_ + "\"" : (spawner_page() ? edit_ ? "Spawns: " : "Spawners: " : "") + shelf_.categories(tab_)[category()].name;
+    const std::string title = search ? count + (all.size() == 1 ? " result for \"" : " results for \"") + wanted_ + "\""
+                              : from ? (edit_ ? "Change to: " : *which == Tool::Spawner ? "Spawner: " : "Add to Warfare: ") + std::string(stock_name(*from))
+                                     : shelf_.categories(tab_)[category()].name;
     slate_->text(x, y + 4, kTitle, Face::Wide, kText, letters_.fit(title, w - 80, kTitle, Face::Wide));
     if (!search) slate_->text(x + w - letters_.measure(count, kPlain, Face::Narrow) - 4, y + 6, kPlain, Face::Narrow, kDim, count);
     y += 30;
@@ -561,7 +615,8 @@ bool SpawnMenu::tick_box(float x, float& y, float w, const char* text, bool& val
     for (const float line : {y + 4, y + 18}) slate_->fill(x + 3, line, 15, 1, kEdge);
     for (const float line : {x + 3, x + 17}) slate_->fill(line, y + 4, 1, 15, kEdge);
     if (value) slate_->fill(x + 6, y + 7, 9, 9, kText);
-    slate_->text(x + 27, y + 4, kPlain, Face::Narrow, here || value ? kBright : kText, text);
+    const float size = std::clamp(kPlain * (w - 29) / std::max(1.0f, letters_.measure(text, kPlain, Face::Narrow)), kLeast, kPlain);
+    slate_->text(x + 27, y + 4 + (kPlain - size) * 10, size, Face::Narrow, here || value ? kBright : kText, letters_.fit(text, w - 27, size, Face::Narrow));
     y += 24;
     if (!here || !hands_->left_down) return false;
     value = !value;
@@ -587,18 +642,25 @@ bool SpawnMenu::slider(const char* id, float x, float& y, float w, const char* t
     return false;
 }
 
-// Whose side they are on, how big, how strong, and what they do. `usual`: the side is as the game has it.
+// `usual`: the side is as the game has it.
+void SpawnMenu::draw_factions(float x, float& y, float w, How& how, bool& usual, const Toy& toy) {
+    constexpr const char* sides[] = {"Default", "Enemy", "Ally", "Neutral"};
+    const float quarter = (w - 12) / 4;
+    slate_->text(x + 3, y - 1, kPlain, Face::Narrow, kText, "Faction");
+    y += 17;
+    for (int i = 0; i < 4; ++i)
+        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, sides[i], i == 0 ? usual : !usual && static_cast<int>(how.side) == i - 1)) {
+            usual = i == 0;
+            how.side = i ? static_cast<Side>(i - 1) : usual_side(toy);
+        }
+    y += 32;
+}
+
+// Whose side they are on, how big, how strong, and what they do. A spawner's page has the side at its top.
 void SpawnMenu::draw_sliders(float x, float& y, float w, How& how, bool& usual, const Item& item, bool spawner) {
     // Of one spawner only what does something for what it makes.
     const bool any = !edit_, lives = any || item.toy.lives, object = any || !item.toy.lives;
-    const float quarter = (w - 12) / 4;
-    constexpr const char* sides[] = {"Default", "Enemy", "Ally", "Neutral"};
-    for (int i = 0; i < 4 && lives; ++i)
-        if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, sides[i], i == 0 ? usual : !usual && static_cast<int>(how.side) == i - 1)) {
-            usual = i == 0;
-            how.side = i ? static_cast<Side>(i - 1) : usual_side(item.toy);
-        }
-    if (lives) y += 32;
+    if (lives && !spawner) draw_factions(x, y, w, how, usual, item.toy);
     // Twice as much for each step to the right, and a little hold in the middle.
     const float least = std::log(kScaleLeast), most = std::log(kScaleMost);
     float part = (std::log(how.scale) - least) / (most - least);
@@ -635,24 +697,28 @@ void SpawnMenu::draw_spawner(float x, float& y, float w, Spawning& spawns) {
     if (slider("round", x, y, w, "Spawn radius", spawns.round > 0 ? number_text(spawns.round) + " m" : "0 m", part)) spawns.round = at_part(kRounds, part);
     part = part_of(kNears, spawns.near);
     if (slider("near", x, y, w, "Activation range", spawns.near > 0 ? number_text(spawns.near) + " m" : "Always", part)) spawns.near = at_part(kNears, part);
-    tick_box(x, y, w, "Enabled", spawns.on);
-    tick_box(x, y, w, "Show pad", spawns.seen);
+    float beside = y;
+    tick_box(x, beside, w / 2, "Enabled", spawns.on);
+    tick_box(x + w / 2, y, w / 2, "Show pad", spawns.seen);
     y += 8;
 }
 
 void SpawnMenu::draw_world(float x, float& y, float w) {
     const float quarter = (w - 12) / 4;
     heading(x, y, w, "World");
-    tick_box(x, y, w, "God mode", world_.unhurt);
-    tick_box(x, y, w, "Infinite ammo", world_.ammo);
-    tick_box(x, y, w, "Freeze all", world_.frozen);
+    const float half = (w - 4) / 2;
+    float beside = y;
+    tick_box(x, beside, half, "God mode", world_.unhurt);
+    tick_box(x + half + 4, y, half, "Infinite ammo", world_.ammo);
+    beside = y;
+    tick_box(x, beside, half, "Disable all AI", world_.still);
+    tick_box(x + half + 4, y, half, "Chaos", world_.chaos);
     constexpr const char* speeds[] = {"1", "1/2", "1/4", "1/8"};
     slate_->text(x + 3, y + 3, kPlain, Face::Narrow, kText, "Game speed");
     y += 22;
     for (int i = 0; i < 4; ++i)
         if (button(x + static_cast<float>(i) * (quarter + 4), y, quarter, speeds[i], world_.slow == i)) world_.slow = i;
     y += 30;
-    const float half = (w - 4) / 2;
     if (button(x, y, half, "Restore health")) order(Order::Do::Heal);
     if (button(x + half + 4, y, half, "Add bolts")) order(Order::Do::Bolts);
     y += 34;
@@ -660,19 +726,149 @@ void SpawnMenu::draw_world(float x, float& y, float w) {
     std::snprintf(text, sizeof text, "Spawned: %zu", facts_->things);
     heading(x, y, w, text);
     if (button(x, y, half, pad_ || undo_key_.empty() ? "Undo" : "Undo (" + undo_key_ + ")")) order(Order::Do::Undo);
-    if (button(x + half + 4, y, half, sure_ > 0 ? "Confirm?" : "Remove all", sure_ > 0)) {
-        if (sure_ > 0) order(Order::Do::RemoveAll);
-        sure_ = sure_ > 0 ? 0 : kSureFor;
-    }
+    if (sure_button("all", x + half + 4, y, half, "Remove all")) order(Order::Do::RemoveAll);
     y += 30;
     if (button(x, y, half, "Remove creatures")) order(Order::Do::RemoveLives);
     if (button(x + half + 4, y, half, "Remove objects")) order(Order::Do::RemovePieces);
+}
+
+bool SpawnMenu::sure_button(const char* id, float x, float y, float w, const std::string& text) {
+    const bool asked = sure_ > 0 && sure_of_ == id;
+    if (!button(x, y, w, asked ? "Confirm?" : text, asked)) return false;
+    sure_of_ = id;
+    sure_ = asked ? 0 : kSureFor;
+    return asked;
+}
+
+// ---- the tools ---------------------------------------------------------------------------------------------
+
+// What a spawner is to make, or who is to be in a war: by kind.
+void SpawnMenu::draw_stocks(float x, float y, float w) {
+    const bool war = war_page();
+    const int first = war ? -1 : 0, end = war ? kNpcKinds : kStocks;
+    const auto now = stock();
+    const float each = (w - 4 * static_cast<float>(end - first - 1)) / static_cast<float>(end - first);
+    for (int i = first; i < end; ++i) {
+        const std::string name = i < 0 ? "NPC list (" + std::to_string(war_.who.size()) + ")" : stock_name(static_cast<Stock>(i));
+        const bool on = wanted_.empty() && (now ? static_cast<int>(*now) == i : i < 0);
+        if (!button(x + static_cast<float>(i - first) * (each + 4), y, each, name, on)) continue;
+        stock_[*tool()] = i;
+        rolls_["grid"] = {};
+        wanted_.clear();
+        typing_ = false;
+        noise_ = Noise::Move;
+    }
+}
+
+// A tool that is only on or off.
+void SpawnMenu::draw_switch(float x, float y, float w, Tool which) {
+    const bool chaos = which == Tool::Chaos;
+    bool& on = chaos ? world_.chaos : world_.still;
+    const std::string name = chaos ? "Chaos" : "Disable AI";
+    constexpr const char* about[2][3] = {
+        {"All creatures stop thinking: they stand still and do not attack.", "This includes creatures you spawned and this planet's own.", "They can still be damaged."},
+        {"Factions are ignored: every creature attacks every other creature, and you.", "This includes creatures you spawned and this planet's own.", "Factions are restored when you disable it."}};
+    grid_ = {};
+    slate_->text(x, y + 4, kTitle, Face::Wide, kText, name);
+    slate_->fill(x, y + 24, w, 1, kThin);
+    y += 38;
+    for (const char* line : about[chaos]) {
+        const float size = std::clamp(kPlain * (w - 6) / std::max(1.0f, letters_.measure(line, kPlain, Face::Narrow)), kLeast, kPlain);
+        slate_->text(x + 3, y, size, Face::Narrow, kText, line);
+        y += 22;
+    }
+    y += 12;
+    tick_box(x, y, 160, "Enabled", on);
+}
+
+void SpawnMenu::draw_fighters(float x, float y, float w, float h) {
+    constexpr float high = 74.0f, picture = 66.0f;
+    grid_ = {x, y, w, h};
+    row_ = high + 6;
+    if (war_.who.empty()) {
+        grid_ = {};
+        for (const char* line : {"The NPC list is empty.", "Open Enemies, Bosses, Allies or Multiplayer above and click the ones to add."}) {
+            const float size = std::clamp(kPlain * (w - 6) / std::max(1.0f, letters_.measure(line, kPlain, Face::Narrow)), kLeast, kPlain);
+            slate_->text(x + 3, y + 10, size, Face::Narrow, kText, line);
+            y += 22;
+        }
+        return;
+    }
+    const Warfare before = war_;
+    Roll& roll = rolls_["grid"];
+    if (over(x, y, w, h)) roll.to -= hands_->wheel * row_;
+    const float at = scroll_bar("grid", x + w - kBarWide, y, h, row_ * static_cast<float>(war_.who.size()) - 6, roll.to, roll.at);
+    const float wide = w - kBarWide - 6;
+    slate_->within(y, y + h);
+    int gone = -1;
+    for (std::size_t i = 0; i < war_.who.size(); ++i) {
+        const float top = y - at + row_ * static_cast<float>(i);
+        // One that is not all to be seen cannot be used.
+        if (top + high <= y || top >= y + h) continue;
+        const bool whole = top >= y - 1 && top + high <= y + h + 1;
+        Fighter& each = war_.who[i];
+        slate_->fill(x, top, wide, high, kWell);
+        for (const float line : {top, top + high - 1}) slate_->fill(x, line, wide, 1, kThin);
+        slate_->icon(x + 4, top + 4, picture, picture, code_of(each.toy));
+        const float left = x + picture + 14, room = wide - picture - 22;
+        std::string name = name_of(each.toy);
+        if (each.toy.look)
+            if (const auto* look = annihilation::find_look(each.toy.oclass, each.toy.look)) name += std::string(", ") + look->name;
+        slate_->text(left, top + 9, kPlain, Face::Narrow, kBright, letters_.fit(name, room - 74, kPlain, Face::Narrow));
+        if (!whole) continue;
+        if (button(left + room - 64, top + 5, 64, "Delete")) gone = static_cast<int>(i);
+        constexpr const char* sides[] = {"Enemy", "Ally", "Neutral"};
+        const float side = std::min(66.0f, room * 0.16f);
+        for (int k = 0; k < 3; ++k)
+            if (button(left + static_cast<float>(k) * (side + 3), top + 38, side, sides[k], static_cast<int>(each.side) == k)) each.side = static_cast<Side>(k);
+        float line = top + 34, part = static_cast<float>(each.weight) / kWeightMost;
+        const float from = left + 3 * (side + 3) + 10;
+        const std::string id = "weight" + std::to_string(i);
+        if (slider(id.c_str(), from, line, left + room - from, "Weight", std::to_string(each.weight) + "  (" + std::to_string(war_.share(each.weight)) + "%)", part)) each.weight = static_cast<int>(std::lround(part * 20)) * (kWeightMost / 20);
+    }
+    slate_->anywhere();
+    if (gone >= 0) war_.who.erase(war_.who.begin() + gone);
+    if (!(war_ == before)) order(Order::Do::War);
+}
+
+void SpawnMenu::draw_war(float x, float& y, float w) {
+    const Warfare before = war_;
+    heading(x, y, w, "Warfare settings");
+    tick_box(x, y, w, "Enabled", war_.on);
+    float part = part_of(kAlives, static_cast<float>(war_.alive));
+    if (slider("war alive", x, y, w, "Max alive", std::to_string(war_.alive), part)) war_.alive = static_cast<int>(at_part(kAlives, part));
+    part = part_of(kWarEverys, war_.every);
+    if (slider("war every", x, y, w, "Spawn interval", number_text(war_.every) + " s", part)) war_.every = at_part(kWarEverys, part);
+    part = static_cast<float>(war_.at_once - 1) / static_cast<float>(kAtOnceMost - 1);
+    if (slider("war once", x, y, w, "Per spawn", std::to_string(war_.at_once), part)) war_.at_once = 1 + static_cast<int>(std::lround(part * static_cast<float>(kAtOnceMost - 1)));
+    part = part_of(kWarNears, war_.least);
+    if (slider("war least", x, y, w, "Min radius", number_text(war_.least) + " m", part)) {
+        war_.least = at_part(kWarNears, part);
+        war_.most = std::max(war_.most, war_.least);
+    }
+    part = part_of(kWarNears, war_.most);
+    if (slider("war most", x, y, w, "Max radius", number_text(war_.most) + " m", part)) {
+        war_.most = at_part(kWarNears, part);
+        war_.least = std::min(war_.least, war_.most);
+    }
+    const bool nobody = std::none_of(war_.who.begin(), war_.who.end(), [](const Fighter& each) { return each.weight > 0; });
+    const std::string now = nobody ? "The NPC list is empty" : !war_.on ? "Disabled" : facts_->cramped ? "No room within this radius" : "Alive: " + std::to_string(facts_->fighters);
+    slate_->text(x + 3, y + 5, kPlain, Face::Narrow, war_.on && !nobody && !facts_->cramped ? kCalm : kDim, letters_.fit(now, w - 104, kPlain, Face::Narrow));
+    if (sure_button("war", x + w - 96, y, 96, "Clear list")) war_.who.clear();
+    y += 34;
+    if (!(war_ == before)) order(Order::Do::War);
 }
 
 void SpawnMenu::draw_settings(float x, float y, float w, float h) {
     x += kPad;
     y += 14;
     w -= 2 * kPad;
+    if (war_page()) {
+        draw_war(x, y, w);
+        return draw_world(x, y, w);
+    }
+    // What only changes the world, or the hero, has nothing to do with what is spawned.
+    if (const auto which = tool(); which && wanted_.empty() && (*which == Tool::Chaos || *which == Tool::StopAi || *which == Tool::PlayAs)) return draw_world(x, y, w);
     if (!spawner_page()) {
         heading(x, y, w, "Spawn settings");
         draw_sliders(x, y, w, how_, usual_, {}, false);
@@ -680,6 +876,7 @@ void SpawnMenu::draw_settings(float x, float y, float w, float h) {
     }
     if (!edit_) {
         heading(x, y, w, "Spawner settings");
+        draw_factions(x, y, w, how_, usual_, {});
         draw_spawner(x, y, w, spawns_);
         heading(x, y, w, "Spawn settings");
         return draw_sliders(x, y, w, how_, usual_, {}, true);
@@ -688,9 +885,10 @@ void SpawnMenu::draw_settings(float x, float y, float w, float h) {
     Item item;
     item.toy = edit_->toy;
     heading(x, y, w, "Edit spawner");
+    bool usual = false;
+    if (edit_->toy.lives) draw_factions(x, y, w, edit_->how, usual, edit_->toy);
     draw_spawner(x, y, w, *edit_->spawns);
     heading(x, y, w, letters_.fit(name_of(edit_->toy), w, kTitle, Face::Wide).c_str());
-    bool usual = false;
     draw_sliders(x, y, w, edit_->how, usual, item, true);
     if (!(edit_->how == before.how) || !(*edit_->spawns == *before.spawns)) order_edit();
     const float half = (w - 4) / 2, foot = kTop + h - 38;
@@ -720,7 +918,7 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
         if (hands.enter) {
             typing_ = false;
             if (!wanted_.empty())
-                if (const std::vector<Item> found = shelf_.find(wanted_, spawner_page()); !found.empty()) take_item(found.front(), false);
+                if (const std::vector<Item> found = shelf_.find(wanted_, finds_for()); !found.empty()) take_item(found.front(), false);
         }
     }
     if (hands.escape && !lines_.on()) {
@@ -739,7 +937,7 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
         noise_ = Noise::Move;
     }
     // A tile that is pulled goes along, and the menu makes way for the world.
-    if (pressed_ && !dragging_ && held_.what == Item::What::Toy && std::hypot(hands.x - pressed_x_, hands.y - pressed_y_) > kDragsFrom) dragging_ = true;
+    if (pressed_ && !dragging_ && held_.what == Item::What::Toy && !war_page() && std::hypot(hands.x - pressed_x_, hands.y - pressed_y_) > kDragsFrom) dragging_ = true;
     if (pressed_ && !hands.left) {
         take_item(held_, dragging_);
         pressed_ = dragging_ = false;
@@ -760,8 +958,11 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
     const float grid = kEdgeX + kPad + side + kGap;
     draw_grid(grid, kTop + 14, middle - kPad - grid, kFoot - kTop - 28);
-    const bool who = tab_ == Tab::Utility && category() == 0 && wanted_.empty();
-    const std::string hint = edit_ ? std::string(pad_ ? "X" : "Click") + ": change what it spawns    " + (pad_ ? "Triangle" : menu_key_) + ": close"
+    const auto which = tool();
+    const bool who = which == Tool::PlayAs && wanted_.empty(), set = wanted_.empty() && (which == Tool::Chaos || which == Tool::StopAi || (which == Tool::Warfare && !stock()));
+    const std::string hint = set ? pad_ ? "X: select    L1 R1: tabs    L2 R2: scroll    Circle: grab mode    Triangle: close" : "Click: select    Scroll: list" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
+                             : which == Tool::Warfare ? pad_ ? "X: add or remove    Square: options    L1 R1: tabs    L2 R2: scroll    Triangle: close" : "Click: add or remove    Right click: options" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
+                             : edit_ ? std::string(pad_ ? "X" : "Click") + ": change what it spawns    " + (pad_ ? "Triangle" : menu_key_) + ": close"
                              : who ? pad_ ? "X: select    L1 R1: tabs    Circle: grab mode    Triangle: close" : "Click: select" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
                              : pad_ ? "X: spawn    Square: options    L1 R1: tabs    L2 R2: scroll    Circle: grab mode    Triangle: close"
                                     : "Click: spawn    Drag: place    Right click: options" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close");

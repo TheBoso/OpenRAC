@@ -236,7 +236,7 @@ float Online::random(float from, float to) { return std::uniform_real_distributi
 
 void Online::look(One& one, float reach, int every) {
     if ((one.age + one.slot) % every == 0) {
-        one.target = one.setup.calm ? Target{} : world_.look(one.slot, one.at, reach);
+        one.target = one.setup.calm && !fight_all_ ? Target{} : world_.look(one.slot, one.at, reach);
         // What it meets may be the one it looks for.
         Vec hit = one.target.at;
         line(one, one.at + Vec{0, 0, 1.0f}, one.target.at, kLevelOnly, &hit);
@@ -386,7 +386,8 @@ void Online::see_to_shots() {
             if (memory.read<std::uint8_t>(victim + kPending) == (at - ring) / kHitSize) memory.write<std::uint8_t>(victim + kPending, 0xFF);
             continue;
         }
-        if (what != kShot || (from->setup.flags & OPENRAC_SPAWN_FROM_FRIENDLY)) continue;
+        // In a fight of all against all it is of both kinds once the hero has had it.
+        if (what != kShot || (fight_all_ ? (flags & kHostile) != 0 : (from->setup.flags & OPENRAC_SPAWN_FROM_FRIENDLY) != 0)) continue;
         memory.write<std::uint32_t>(at + kHitFlags, (flags & ~kFriendly) | kHostile);
         if (memory.read<std::uint8_t>(hero + kPending) == 0xFF)
             memory.write<std::uint8_t>(hero + kPending, static_cast<std::uint8_t>((at - ring) / kHitSize));

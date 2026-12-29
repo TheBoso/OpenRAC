@@ -100,7 +100,7 @@ bool Toybox::spawn(int spawner) {
 void Toybox::run_spawners() {
     openrac_pose hero{};
     hero.size = sizeof hero;
-    if (world_.frozen || !mod_.hero_pose(hero)) return;
+    if (world_.still || !mod_.hero_pose(hero)) return;
     std::vector<int> due;
     for (Thing& thing : things_) {
         if (!thing.stood.spawns || !thing.stood.spawns->on) continue;

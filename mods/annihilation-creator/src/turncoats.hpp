@@ -46,6 +46,8 @@ public:
     void tick();
     // The shot a Ranger's gun makes, to be read in with him, and its level.
     static constexpr int kShot = 0x19C5, kShotLevel = 4;
+    // None of them has a side for as long as this is on, the allies neither: `look_for` says whom each is after.
+    void fight_all(bool on);
     // The arena has removed them: what is left of them goes too.
     void remove();
     // The level they were in is gone.
@@ -56,6 +58,8 @@ private:
         int slot;
         bool ranger;
         bool friendly;            // the hero's ally
+        bool ally;                // whether he is when all is as it was
+        std::uint32_t colour = 0; // and an ally's own
         float health;
         int most;                 // what it began with
         bool started = false;
@@ -97,6 +101,8 @@ private:
     std::vector<Turncoat> all_;
     using Hit = std::array<std::uint32_t, 16>;
     std::array<Hit, 64> seen_{};          // the ring of hits as it was
+    std::array<Hit, 64> counted_{};       // those taken account of while all fight all
+    bool fight_all_ = false;
 };
 
 }  // namespace annihilation

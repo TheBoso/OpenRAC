@@ -65,6 +65,8 @@ public:
     // It is taken away: a Ranger's upper half is the caller's to take (catalogue.hpp's upper_of).
     void remove(int slot);
     void clear() { all_.clear(); }
+    // None of them has a side for as long as this is on: `look` says whom each goes for.
+    void fight_all(bool on) { fight_all_ = on; }
     bool any() const { return !all_.empty(); }
 
 private:
@@ -138,6 +140,7 @@ private:
     std::mt19937 random_;
     std::list<One> all_;
     int zaps_ = 0;
+    bool fight_all_ = false;
 };
 
 }  // namespace annihilation

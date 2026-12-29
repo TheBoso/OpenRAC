@@ -3,6 +3,7 @@
 #pragma once
 
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -19,8 +20,12 @@ const char* tab_name(Tab tab);
 // Who the player can be, by OPENRAC_HERO_BODY_*.
 inline constexpr int kHeroes = 3;
 const char* hero_name(int body);
-// The Utilities' pages, by a category's `which`. From Spawners on they are of what a spawner is to make.
-enum Utility { kPlayAs, kVehicles, kSpawnEnemies, kSpawnBosses, kSpawnFriends, kSpawnObjects, kSpawnCrates };
+// The Utilities' tools, by a category's `which`.
+enum class Tool { Spawner, Warfare, Chaos, StopAi, Vehicles, PlayAs };
+// What a tool can be given to work with. Warfare takes those who live, the first kNpcKinds.
+enum class Stock { Enemies, Bosses, Allies, Multiplayer, Objects, Crates };
+inline constexpr int kStocks = 6, kNpcKinds = 4;
+const char* stock_name(Stock stock);
 
 struct Item {
     enum class What { Toy, Arm, Arms, Planet, Scene, Save, Paste, Hero };
@@ -54,10 +59,12 @@ public:
 
     const std::vector<Category>& categories(Tab tab);
     const std::vector<Item>& items(Tab tab, std::size_t category);
-    // All that is called so, but for scenery, which has no names. `spawned`: only what a spawner can make.
-    std::vector<Item> find(const std::string& text, bool spawned = false);
-    // Whether a click on that page puts in a spawner.
-    bool spawns(Tab tab, std::size_t category);
+    // All that is called so, but for scenery, which has no names. For a tool: only what it can work with.
+    enum class For { Player, Spawner, Warfare };
+    std::vector<Item> find(const std::string& text, For whom = For::Player);
+    // The tool of a page, none for one of another tab's.
+    std::optional<Tool> tool(Tab tab, std::size_t category);
+    const std::vector<Item>& stock(Stock stock);
 
     void set_arms(std::vector<Arm> arms);
     const std::vector<Arm>& arms() const { return arms_; }
@@ -78,6 +85,7 @@ private:
     std::map<Tab, std::vector<Category>> categories_;
     std::map<std::pair<Tab, std::size_t>, std::vector<Item>> items_;
     std::map<Tab, std::vector<Item>> everything_;
+    std::map<Stock, std::vector<Item>> stocks_;
     std::vector<Arm> arms_;
     std::vector<Saved> scenes_;
     std::set<std::string> favourites_;

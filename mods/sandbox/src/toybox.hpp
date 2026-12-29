@@ -7,6 +7,7 @@
 #include <openrac/mod.hpp>
 #include <optional>
 #include <random>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -17,6 +18,8 @@
 #include "toy.hpp"
 #include "track.hpp"
 #include "turncoats.hpp"
+#include "walk.hpp"
+#include "war.hpp"
 
 namespace sandbox {
 
@@ -93,8 +96,15 @@ public:
     // The hero beside it, facing it. False when there is no room.
     bool go_to(const Pick& pick) const;
 
+    // Somebody of a list goes on coming to where the hero is, and all of them go when it ends (warfare.cpp).
+    void set_warfare(const Warfare& war);
+    int fighters() const;
+    bool cramped() const;           // there is no place to come to
+
     struct World {
-        bool unhurt = false, frozen = false;
+        bool unhurt = false;
+        bool still = false;         // nobody thinks
+        bool chaos = false;         // everybody fights everybody (chaos.cpp)
         float slow = 1;
     };
     World& world() { return world_; }
@@ -126,6 +136,7 @@ private:
         int fetched = 0;            // ticks since it began to fade, 0: it does not
         bool arrives = false;       // it came to this level with the hero, or out of a spawner, and is not seen yet
         int from = -1;              // the spawner that made it
+        bool war = false;           // Warfare put it in
         // Of a spawner: ticks to the next, and how many so far.
         int next_in = 0, made = 0;
         struct Half {
@@ -175,7 +186,7 @@ private:
     bool come(Thing& thing, const openrac_pose* hero);
     void look_for_foes();
     bool runs(const Thing& thing) const;
-    static bool against_all(const Stood& one);
+    bool against_all(const Stood& one) const;
     // For the multiplayer's creatures (online.hpp).
     annihilation::Online::World among_them();
     annihilation::Online::Target nearest(int slot, const Vec& from, float reach) const;
@@ -191,6 +202,16 @@ private:
     void run_spawners();
     bool spawn(int spawner);
     Vec spawn_place(const Stood& spawner);
+    int end_warfare();
+    std::optional<Vec> footing(const Vec& at, float up, float down, bool level_only) const;
+    std::optional<Vec> war_place(const Vec& hero);
+    bool war_spawn(const Vec& hero);
+    void run_warfare();
+    bool fights_at_home(int slot) const;
+    void run_chaos();
+    bool prey(int slot, openrac_pose& pose) const;
+    bool thinks(int slot) const;
+    bool hurt(int slot) const;
     void run();
     // Looks for ground as if what is in hand were not there: it would find the thing itself.
     bool line(const Vec& from, const Vec& to, int flags, Vec& hit) const;
@@ -224,7 +245,13 @@ private:
     std::map<int, Stopped> stopped_;   // by slot
     std::vector<int> held_;
     World world_;
-    bool were_frozen_ = false;
+    bool were_still_ = false;
+    static constexpr int kWarGroup = 0;  // before all others
+    Warfare war_;
+    Walk walk_;
+    int war_next_ = 0, war_room_ = 0;    // ticks to the next, and how often there was no room for one
+    bool in_chaos_ = false;
+    std::set<int> loose_;                // who fights everybody now
     float slowed_ = 1;
     int last_id_ = -1, last_group_ = 0;
     unsigned ticks_ = 0;

@@ -113,4 +113,14 @@ void Folder::set_favourites(const std::set<std::string>& codes) const {
     write(folder_ / "favourites.json", json::dump(all, 2) + "\n");
 }
 
+Warfare Folder::warfare() const {
+    try {
+        return read_warfare(text_of(folder_ / "warfare.json"));
+    } catch (const std::exception&) {
+        return usual_war();
+    }
+}
+
+void Folder::set_warfare(const Warfare& war) const { write(folder_ / "warfare.json", warfare_text(war)); }
+
 }  // namespace sandbox

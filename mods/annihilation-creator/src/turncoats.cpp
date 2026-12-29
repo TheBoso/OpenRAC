@@ -112,7 +112,7 @@ void Turncoats::add(int slot, bool friendly, int health, const Ground& ground) {
     const int oclass = memory.read<std::uint16_t>(at + kOclass);
     if (vars == 0 || !is(oclass)) return;
     all_.erase(std::remove_if(all_.begin(), all_.end(), [slot](const Turncoat& each) { return each.slot == slot; }), all_.end());
-    all_.push_back({slot, oclass == kRanger, friendly, static_cast<float>(health), health});
+    all_.push_back({slot, oclass == kRanger, friendly && !fight_all_, friendly, memory.read<std::uint32_t>(at + kColour), static_cast<float>(health), health});
     all_.back().ground = ground;
     forget_hits(at);
     if (!friendly) memory.write<std::uint32_t>(at + kColour, kRed);
@@ -135,6 +135,31 @@ void Turncoats::add(int slot, bool friendly, int health, const Ground& ground) {
     memory.write<float>(vars + kAimYaw, memory.read<float>(at + kYaw));
     memory.write<float>(vars + kDamage, kTurretDamage);
     memory.write<std::uint8_t>(at + kState, kTurretOff);
+}
+
+void Turncoats::fight_all(bool on) {
+    if (on == fight_all_) return;
+    for (Turncoat& each : all_)
+        if (each.comes) come(each.slot, nullptr);
+    fight_all_ = on;
+    const auto& memory = mod_.memory();
+    for (Turncoat& each : all_) {
+        if (!each.ally || gone(each)) continue;
+        each.friendly = !on;
+        each.hit = each.next_hit = 0;
+        each.was = -1;
+        if (!each.ranger) {
+            memory.write<std::uint32_t>(moby(each.slot) + kColour, each.colour);
+            continue;
+        }
+        if (each.twist != 0.0f) twist(each, 0.0f);
+        // On a walk of the mod's own, which an ally does not have.
+        if (!on && each.started && memory.read<std::uint8_t>(moby(each.slot) + kState) == kRunning) {
+            const gaddr vars = memory.read<gaddr>(moby(each.slot) + kVars);
+            memory.write<std::uint32_t>(vars + kWalkerFlags, memory.read<std::uint32_t>(vars + kWalkerFlags) & ~1u);
+            set_state(moby(each.slot), kChoosing, kFights);
+        }
+    }
 }
 
 gaddr Turncoats::upper_half(int slot) const {
@@ -190,14 +215,24 @@ void Turncoats::hits() {
         const bool ours = by != 0 && memory.read<std::uint16_t>(by + kOclass) == kShot && find(memory.read<gaddr>(by + kOwner));
         // What their shots hit of the hero's allies is hit by an enemy too.
         if (!hit && victim != hero && !ours) continue;
-        if (hit && !ours) {
+        // Where all fight all the game itself knows whom a hit is for, and it stays of both kinds.
+        const bool spared = ours && !fight_all_;
+        if (fight_all_) {
+            if (!hit && (victim != hero || (flags & kHostile))) continue;
+            Hit now;
+            for (gaddr i = 0; i < now.size(); ++i) now[i] = i == kHitFlags / 4 ? 0 : memory.read<std::uint32_t>(at + i * 4);
+            Hit& before = counted_[(at - ring) / kHitSize];
+            if (hit && now == before) continue;
+            before = now;
+        }
+        if (hit && !spared) {
             // The turret never asks for its hits, and the Ranger may not have yet.
             if (memory.read<std::uint8_t>(victim + kPending) == (at - ring) / kHitSize)
                 if (const auto get = shared<gaddr (*)(gaddr, int, int)>(mod_, Shared::QueueGet)) get(victim, 0, 1);
             hit->health -= memory.read<float>(at + kHitDamage);
             hit->flash = kFlashTicks;
         }
-        if (hit ? ours || !hit->ranger : !ours) {
+        if (hit ? spared || !hit->ranger : !ours) {
             // The turret has no use for its hits, and they do not hurt each other. What else hits the
             // hero is not for here.
             if (!hit) continue;
@@ -268,7 +303,7 @@ void Turncoats::turret(Turncoat& each) {
     if (each.health <= 0) ++each.dying;
     if (each.flash > 0) --each.flash;
     const bool white = each.flash > 0 || each.dying / 3 % 2 != 0;
-    mod_.memory().write<std::uint32_t>(moby(each.slot) + kColour, white ? kWhite : kRed);
+    mod_.memory().write<std::uint32_t>(moby(each.slot) + kColour, white ? kWhite : each.ally ? each.colour : kRed);
     if (each.dying >= kDyingTicks) mod_.moby_kill(each.slot);
 }
 
@@ -286,8 +321,8 @@ void Turncoats::ranger(Turncoat& each) {
         memory.write<std::int16_t>(vars + kMostHealth, static_cast<std::int16_t>(std::ceil(std::max(each.health, 0.0f))));
         return;
     }
-    if (!each.friendly) memory.write<std::uint32_t>(at + kColour, kRed);
-    if (each.torso && !each.friendly) memory.write<std::uint32_t>(each.torso + kColour, kRed);
+    if (!each.ally) memory.write<std::uint32_t>(at + kColour, kRed);
+    if (each.torso && !each.ally) memory.write<std::uint32_t>(each.torso + kColour, kRed);
     int state = memory.read<std::uint8_t>(at + kState);
     if (!each.started) {
         // Set up by now, he stands until his turn.
@@ -443,7 +478,9 @@ void Turncoats::see_to_shots() {
         if (memory.read<std::uint16_t>(at + kOclass) != kShot || memory.read<std::uint8_t>(at + kState) >= 0x80) continue;
         const gaddr vars = memory.read<gaddr>(at + kVars), owner = memory.read<gaddr>(at + kOwner);
         if (vars == 0) continue;
-        if (find(owner))
+        if (const Turncoat* const from = find(owner); from && from->ally)
+            continue;
+        else if (from)
             for (gaddr i = 0; i < 4; ++i) memory.write<std::uint32_t>(vars + kShotColours + i * 4, kShotRed[i]);
         else if (std::any_of(all_.begin(), all_.end(), [&](const Turncoat& each) { return each.friendly && moby(each.slot) == owner; })) {
             // One for show has no damage yet, and goes over its target's head.

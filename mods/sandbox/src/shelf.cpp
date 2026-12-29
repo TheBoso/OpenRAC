@@ -121,6 +121,11 @@ const char* tab_name(Tab tab) {
     return names[static_cast<std::size_t>(tab)];
 }
 
+const char* stock_name(Stock stock) {
+    constexpr const char* names[kStocks] = {"Enemies", "Bosses", "Allies", "Multiplayer", "Objects", "Crates"};
+    return names[static_cast<std::size_t>(stock)];
+}
+
 const char* hero_name(int body) {
     constexpr const char* names[] = {"Ratchet", "Clank", "Giant Clank"};
     return body >= 0 && body < kHeroes ? names[body] : "?";
@@ -130,14 +135,9 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
     std::vector<Category>& list = categories_[tab];
     if (!list.empty()) return list;
     if (tab == Tab::Utility) {
-        list.push_back({"Play as", Sort::Kind, kPlayAs});
-        list.push_back({"Vehicles", Sort::Kind, kVehicles});
-        list.push_back({"Spawners", Sort::Heading, 0});
-        list.push_back({"Enemies", Sort::Kind, kSpawnEnemies});
-        list.push_back({"Bosses", Sort::Kind, kSpawnBosses});
-        list.push_back({"Allies", Sort::Kind, kSpawnFriends});
-        list.push_back({"Objects", Sort::Kind, kSpawnObjects});
-        list.push_back({"Crates", Sort::Kind, kSpawnCrates});
+        constexpr const char* names[] = {"Spawner", "Warfare", "Chaos", "Disable AI", "Vehicles", "Play as"};
+        list.push_back({"Tools", Sort::Heading, 0});
+        for (int i = 0; i < static_cast<int>(std::size(names)); ++i) list.push_back({names[i], Sort::Kind, i});
         return list;
     }
     if (tab != Tab::Scenery) list.push_back({"All", Sort::All, 0});
@@ -250,25 +250,11 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
         return list;
     }
     if (tab == Tab::Utility) {
-        const auto of = [this](Tab from, int kind) {
-            std::vector<Item> all = fill(from, {"", Sort::Kind, kind});
-            all.erase(std::remove_if(all.begin(), all.end(), [](const Item& item) { return !can_spawn(item); }), all.end());
-            return all;
-        };
-        switch (category.which) {
-            case kPlayAs: return everything(tab);
-            case kVehicles:
-                for (const int oclass : vehicles()) add_class(list, oclass, 0);
-                return list;
-            case kSpawnEnemies: return of(Tab::Creatures, 0);
-            case kSpawnBosses: return of(Tab::Creatures, 1);
-            case kSpawnFriends: return of(Tab::Creatures, kAllies);
-            case kSpawnCrates: return of(Tab::Objects, kCrates);
-            default:
-                for (int kind = kCrates + 1; kind < static_cast<int>(std::size(kObjects)); ++kind)
-                    for (Item& item : of(Tab::Objects, kind)) list.push_back(std::move(item));
-                return list;
-        }
+        const Tool which = static_cast<Tool>(category.which);
+        if (which == Tool::PlayAs) return everything(tab);
+        if (which == Tool::Vehicles)
+            for (const int oclass : vehicles()) add_class(list, oclass, 0);
+        return list;
     }
     if (category.sort == Sort::All) return everything(tab);
     if (category.sort == Sort::Favourites) {
@@ -334,12 +320,34 @@ const std::vector<Item>& Shelf::items(Tab tab, std::size_t category) {
     return items_[{tab, category}] = category < all.size() ? fill(tab, all[category]) : std::vector<Item>{};
 }
 
-bool Shelf::spawns(Tab tab, std::size_t category) {
+std::optional<Tool> Shelf::tool(Tab tab, std::size_t category) {
+    if (tab != Tab::Utility) return std::nullopt;
     const std::vector<Category>& all = categories(tab);
-    return tab == Tab::Utility && category < all.size() && all[category].sort == Sort::Kind && all[category].which >= kSpawnEnemies;
+    if (category >= all.size() || all[category].sort != Sort::Kind) return std::nullopt;
+    return static_cast<Tool>(all[category].which);
 }
 
-std::vector<Item> Shelf::find(const std::string& text, bool spawned) {
+const std::vector<Item>& Shelf::stock(Stock stock) {
+    std::vector<Item>& all = stocks_[stock];
+    if (!all.empty()) return all;
+    const auto add = [&](Tab from, int kind) {
+        for (Item& item : fill(from, {"", Sort::Kind, kind}))
+            if (can_spawn(item)) all.push_back(std::move(item));
+    };
+    switch (stock) {
+        case Stock::Enemies: add(Tab::Creatures, 0); break;
+        case Stock::Bosses: add(Tab::Creatures, 1); break;
+        case Stock::Allies: add(Tab::Creatures, kAllies); break;
+        case Stock::Multiplayer: add(Tab::Creatures, kOnline); break;
+        case Stock::Crates: add(Tab::Objects, kCrates); break;
+        case Stock::Objects:
+            for (int kind = kCrates + 1; kind < static_cast<int>(std::size(kObjects)); ++kind) add(Tab::Objects, kind);
+            break;
+    }
+    return all;
+}
+
+std::vector<Item> Shelf::find(const std::string& text, For whom) {
     std::vector<std::string> words(1);
     for (const char c : small(text)) {
         if (c != ' ') words.back() += c;
@@ -350,7 +358,7 @@ std::vector<Item> Shelf::find(const std::string& text, bool spawned) {
     if (words.empty()) return {};
     for (const Tab tab : {Tab::Creatures, Tab::Objects, Tab::Weapons, Tab::Planets, Tab::Saves, Tab::Utility})
         for (const Item& item : everything(tab)) {
-            if (spawned && !can_spawn(item)) continue;
+            if (whom != For::Player && (!can_spawn(item) || (whom == For::Warfare && !item.toy.lives))) continue;
             const std::string name = small(item.name), all = name + " " + (item.what == Item::What::Arm ? "" : small(item.note));
             if (!std::all_of(words.begin(), words.end(), [&all](const std::string& word) { return all.find(word) != std::string::npos; })) continue;
             // Those that begin so are first, and those that only are of such a place or kind last.

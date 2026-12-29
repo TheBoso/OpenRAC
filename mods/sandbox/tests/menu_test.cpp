@@ -70,10 +70,29 @@ struct Desk {
         CHECK(there);
         return there ? press(right) : std::vector<Order>{};
     }
+    // One of the kinds over the tiles: other things are called so too.
+    void click_stock(Stock stock) {
+        tick();
+        bool there = false;
+        for (const Slate::Mark& mark : slate.marks())
+            if (mark.what == Slate::What::Text && mark.text == stock_name(stock) && mark.xy[0] > 230 && mark.xy[1] > 70 && mark.xy[1] < 110) {
+                hands.x = mark.xy[0] + 3;
+                hands.y = mark.xy[1] + 6;
+                there = true;
+            }
+        CHECK(there);
+        press();
+        tick();
+    }
     // The first tile.
     void to_tile() {
         hands.x = 300;
         hands.y = 150;
+    }
+    // On a page that has the kinds over them.
+    void to_tool_tile() {
+        hands.x = 300;
+        hands.y = 190;
     }
 };
 
@@ -234,7 +253,8 @@ void heroes() {
     Desk desk;
     CHECK(!desk.has("Active"));
     desk.click("Utilities");
-    CHECK(desk.has("Active") && desk.shelf.items(Tab::Utility, 0).size() == static_cast<std::size_t>(kHeroes));
+    desk.click("Play as");
+    CHECK(desk.has("Active") && desk.shelf.items(Tab::Utility, desk.menu.category_now()).size() == static_cast<std::size_t>(kHeroes));
     for (int body = 0; body < kHeroes; ++body) {
         const auto orders = desk.click(hero_name(body), body == 2);
         CHECK(orders.size() == 1 && orders[0].what == Do::Hero && orders[0].number == body);
@@ -251,12 +271,19 @@ void heroes() {
 
 void spawners() {
     Desk desk;
+    // The first of the tools.
     desk.click("Utilities");
-    desk.click("Enemies");
+    CHECK(desk.has("Faction") && desk.has("Spawner: Enemies"));
     CHECK(desk.has("Spawner settings") && desk.has("Spawn settings") && !desk.has("World"));
-    desk.to_tile();
+    desk.to_tool_tile();
     auto orders = desk.press();
-    CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns && *orders[0].spawns == Spawning{});
+    CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns && *orders[0].spawns == Spawning{} && orders[0].how.side == Side::Enemy);
+    // Whose side they are on.
+    desk.click("Ally");
+    desk.to_tool_tile();
+    orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].how.side == Side::Friend && orders[0].spawns);
+    desk.click("Default");
     // How the next ones are.
     float x, y;
     CHECK(desk.find("Max alive", x, y));
@@ -264,14 +291,23 @@ void spawners() {
     desk.hands.y = y + 20;
     desk.press();
     desk.click("Enabled");
-    desk.to_tile();
+    desk.to_tool_tile();
     orders = desk.press();
     CHECK(orders.size() == 1 && orders[0].spawns && orders[0].spawns->alive == kAliveMost && !orders[0].spawns->on);
     // Only what can be made is found there.
-    for (const Item& item : desk.shelf.find("a", true)) CHECK(can_spawn(item));
-    CHECK(desk.shelf.find("a", true).size() > 50 && desk.shelf.find("marcadia", true).size() < desk.shelf.find("marcadia").size());
-    for (const int which : {3, 4, 5, 6, 7}) CHECK(desk.shelf.spawns(Tab::Utility, static_cast<std::size_t>(which)) && !desk.shelf.items(Tab::Utility, static_cast<std::size_t>(which)).empty());
-    CHECK(!desk.shelf.spawns(Tab::Utility, 0) && !desk.shelf.spawns(Tab::Utility, 1) && !desk.shelf.spawns(Tab::Creatures, 3));
+    using For = Shelf::For;
+    for (const Item& item : desk.shelf.find("a", For::Spawner)) CHECK(can_spawn(item));
+    for (const Item& item : desk.shelf.find("a", For::Warfare)) CHECK(can_spawn(item) && item.toy.lives);
+    CHECK(desk.shelf.find("a", For::Warfare).size() > 50 && desk.shelf.find("crate", For::Warfare).size() < desk.shelf.find("crate", For::Spawner).size());
+    CHECK(desk.shelf.find("marcadia", For::Spawner).size() < desk.shelf.find("marcadia").size());
+    for (int i = 0; i < kStocks; ++i) {
+        const Stock stock = static_cast<Stock>(i);
+        CHECK(!desk.shelf.stock(stock).empty());
+        for (const Item& item : desk.shelf.stock(stock)) CHECK(can_spawn(item) && item.toy.lives == (i < kNpcKinds));
+        desk.click_stock(stock);
+        CHECK(desk.has(std::string("Spawner: ") + stock_name(stock)));
+    }
+    CHECK(!desk.shelf.tool(Tab::Creatures, 3) && !desk.shelf.tool(Tab::Utility, 0) && desk.shelf.tool(Tab::Utility, 1) == Tool::Spawner);
     // One that is there.
     Stood one{somebody(0x16BD, 1), {}, {1, 2, 3}, 0, Spawning{}};
     one.spawns->every = 30;
@@ -281,7 +317,8 @@ void spawners() {
     CHECK(desk.tick().empty() && desk.has("Edit spawner") && desk.has("30 s") && desk.menu.editing() == 12);
     orders = desk.click("Ally");
     CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && orders[0].number == 12 && orders[0].how.side == Side::Friend && orders[0].spawns->every == 30 && orders[0].item.toy == one.toy);
-    desk.to_tile();
+    desk.click_stock(Stock::Bosses);
+    desk.to_tool_tile();
     orders = desk.press();
     CHECK(orders.size() == 1 && orders[0].what == Do::Respawn && !(orders[0].item.toy == one.toy) && orders[0].how.side == Side::Friend);
     orders = desk.click("Delete");
@@ -294,7 +331,97 @@ void spawners() {
     desk.press(true);
     orders = desk.click("Create spawner");
     CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns);
-    CHECK(desk.shelf.items(Tab::Utility, 1).size() == vehicles().size());
+    desk.click("Utilities");
+    desk.click("Vehicles");
+    CHECK(desk.shelf.items(Tab::Utility, desk.menu.category_now()).size() == vehicles().size());
+}
+
+void warfare() {
+    Desk desk;
+    desk.click("Utilities");
+    desk.click("Warfare");
+    CHECK(desk.has("NPC list (0)") && desk.has("Warfare settings") && desk.has("World") && desk.has("The NPC list is empty"));
+    // Who is clicked takes part, and no longer when clicked again.
+    desk.click_stock(Stock::Enemies);
+    desk.to_tool_tile();
+    auto orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].what == Do::War && desk.menu.war().who.size() == 1 && desk.menu.war().who[0].side == Side::Enemy);
+    desk.tick();
+    CHECK(desk.has("Added") && desk.has("NPC list (1)"));
+    orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].what == Do::War && desk.menu.war().who.empty());
+    desk.press();
+    // It cannot be pulled out.
+    desk.hands.left = desk.hands.left_down = true;
+    desk.tick();
+    desk.hands.x += 200;
+    desk.tick();
+    CHECK(!desk.menu.dragging());
+    desk.hands.left = false;
+    desk.tick();
+    desk.menu.set_war({});
+    desk.click_stock(Stock::Allies);
+    desk.to_tool_tile();
+    desk.press();
+    CHECK(desk.menu.war().who.size() == 1 && desk.menu.war().who[0].side == Side::Friend);
+    desk.press(true);
+    orders = desk.click("Add to Warfare as neutral");
+    CHECK(orders.size() == 1 && desk.menu.war().who.size() == 1 && desk.menu.war().who[0].side == Side::Calm);
+    // The list: another side, another weight, and gone.
+    desk.click("NPC list");
+    orders = desk.click("Enemy");
+    CHECK(orders.size() == 1 && orders[0].what == Do::War && desk.menu.war().who[0].side == Side::Enemy);
+    float x, y;
+    desk.tick();
+    CHECK(desk.find("Weight", x, y));
+    desk.hands.x = 1000;
+    desk.hands.y = y + 20;
+    desk.hands.x = x + 20;
+    desk.hands.left = desk.hands.left_down = true;
+    desk.tick();
+    desk.hands.x = 1200;
+    desk.tick();
+    desk.hands.left = false;
+    desk.tick();
+    CHECK(desk.menu.war().who[0].weight == kWeightMost && desk.has("100  (100%)"));
+    orders = desk.click("Delete");
+    CHECK(orders.size() == 1 && desk.menu.war().who.empty());
+    // On and off, and a radius that is never the wrong way round.
+    orders = desk.click("Enabled");
+    CHECK(orders.size() == 1 && orders[0].what == Do::War && desk.menu.war().on);
+    desk.click("Enabled");
+    CHECK(!desk.menu.war().on);
+    desk.tick();
+    CHECK(desk.find("Min radius", x, y));
+    desk.hands.x = 1240;
+    desk.hands.y = y + 20;
+    desk.press();
+    CHECK(desk.menu.war().least == kWarNearMost && desk.menu.war().most == kWarNearMost);
+    // From anywhere, and all at once away.
+    desk.click("Creatures");
+    desk.to_tile();
+    desk.press(true);
+    CHECK(desk.click("Add to Warfare").size() == 1 && desk.menu.war().who.size() == 1);
+    desk.click("Utilities");
+    desk.click("Clear list");
+    CHECK(desk.menu.war().who.size() == 1);
+    CHECK(desk.click("Confirm?").size() == 1 && desk.menu.war().who.empty());
+}
+
+void switches() {
+    Desk desk;
+    desk.click("Utilities");
+    desk.click("Chaos");
+    CHECK(desk.has("Factions are ignored"));
+    desk.click("Enabled");
+    CHECK(desk.menu.world().chaos && !desk.menu.world().still);
+    desk.click("Disable AI");
+    desk.click("Enabled");
+    CHECK(desk.menu.world().still);
+    // The same from any page.
+    desk.click("Creatures");
+    desk.click("Disable all AI");
+    CHECK(!desk.menu.world().still && desk.menu.world().chaos);
 }
 
 void anything() {
@@ -325,6 +452,9 @@ void anything() {
             if (order.what == Do::Put) CHECK(toy_of(order.item.code) && *toy_of(order.item.code) == order.item.toy);
             if (order.what == Do::Give || order.what == Do::Raise) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.arms().size());
             if (order.spawns) CHECK(order.spawns->every >= kEveryLeast && order.spawns->every <= kEveryMost && order.spawns->alive >= 1 && order.spawns->alive <= kAliveMost && order.spawns->in_all <= kInAllMost && order.spawns->round <= kRoundMost && order.spawns->near <= kNearMost && order.spawns->at_once <= kCountMost);
+            const Warfare& war = desk.menu.war();
+            CHECK(war.least >= kWarNearLeast && war.least <= war.most && war.most <= kWarNearMost && war.alive >= 1 && war.alive <= kAliveMost && war.every >= kWarEveryLeast && war.every <= kWarEveryMost && war.who.size() <= kFightersMost);
+            for (const Fighter& each : war.who) CHECK(each.toy.lives && each.weight >= 0 && each.weight <= kWeightMost);
             if (order.what == Do::Hero) CHECK(order.number >= 0 && order.number < kHeroes);
             if (order.what == Do::Load || order.what == Do::Erase || order.what == Do::Copy) CHECK(static_cast<std::size_t>(order.item.number) < desk.shelf.scenes().size());
         }
@@ -342,6 +472,8 @@ int main() {
     by_pad();
     heroes();
     spawners();
+    warfare();
+    switches();
     anything();
     return result("menu_test");
 }

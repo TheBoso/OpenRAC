@@ -60,11 +60,11 @@ void Toybox::look_for_foes() {
     for (const Thing& thing : things_) {
         if (!thing.stood.lives()) continue;
         ours.push_back(thing.slot);
-        if (thing.stood.how.side == Side::Enemy && !gone(thing)) foes_.push_back({thing.slot, place({thing.id, -1}), false});
+        if ((thing.stood.how.side == Side::Enemy || world_.chaos) && !gone(thing)) foes_.push_back({thing.slot, place({thing.id, -1}), false});
     }
     const gaddr first = moby(0), end = annihilation::every_mobys_end(mod_);
     for (int slot = 0; first + static_cast<gaddr>(slot) * annihilation::kMobySize < end; ++slot)
-        if (!dead(slot) && annihilation::class_kind(class_in(slot)) == std::string("Enemy") && std::find(ours.begin(), ours.end(), slot) == ours.end() && wild(slot)) foes_.push_back({slot, place({-1, slot}), true});
+        if (!dead(slot) && fights_at_home(slot) && std::find(ours.begin(), ours.end(), slot) == ours.end() && wild(slot)) foes_.push_back({slot, place({-1, slot}), true});
 }
 
 void Toybox::follow_hero() {
@@ -85,7 +85,7 @@ void Toybox::follow_hero() {
             continue;
         }
         const auto stopped = stopped_.find(thing.slot);
-        const bool goes = follows(thing) && thing.wake_in == 0 && stopped == stopped_.end();
+        const bool goes = !world_.chaos && follows(thing) && thing.wake_in == 0 && stopped == stopped_.end();
         if (goes) walk(thing, hero);
         else if (thing.comes) come(thing, nullptr);
     }

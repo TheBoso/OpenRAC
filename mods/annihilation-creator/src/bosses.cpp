@@ -276,8 +276,10 @@ void Bosses::take_off(Boss& boss, const float (&centre)[3]) {
     const gaddr vars = memory.read<gaddr>(hull + kVars), flight = memory.read<gaddr>(pilot + kVars);
     const gaddr shape = memory.read<gaddr>(hull + 0x24), record = memory.read<gaddr>(vars);
     memory.write<gaddr>(flight + kHull, hull);
-    memory.write<gaddr>(flight + kHullConfig, kVeldinConfig);
-    memory.write<gaddr>(flight + kHullClass, kVeldinClass);
+    // A level with dropships of its own runs its own code for this one, and has these two elsewhere.
+    const bool native = has_class(kDropship, mod_.loaded_level());
+    memory.write<gaddr>(flight + kHullConfig, native ? mod_.relocate_level(kPilotLevel, kVeldinConfig) : kVeldinConfig);
+    memory.write<gaddr>(flight + kHullClass, native ? mod_.relocate_level(kPilotLevel, kVeldinClass) : kVeldinClass);
     memory.write<std::int32_t>(flight + kNoFight, 0);
     memory.write<std::uint16_t>(hull + kMode, static_cast<std::uint16_t>((memory.read<std::uint16_t>(hull + kMode) & 0xFF3C) |
                                                                           (memory.read<std::uint16_t>(shape + 0x44) & 0x1000)));

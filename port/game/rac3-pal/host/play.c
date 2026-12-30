@@ -521,6 +521,14 @@ static int save_check(const uint8_t* save, uint32_t size) {
            && rac3_level_names[level] != NULL;
 }
 
+/* Nothing of the card's state is a party's here: the saves of a game that was not loaded from the card
+ * ask the player for a slot, as at home, and what the card filter makes of a write is settled as its
+ * file is opened (lib/mc.c), so there is none to wait for. */
+static int card_session(int on) {
+    (void)on;
+    return 1;
+}
+
 /* The card folder's name, filled in by rac3_install_play_host. */
 static char save_folder[32];
 /* The world this game's disc belongs to, filled in by rac3_install_play_host. */
@@ -552,6 +560,11 @@ static openrac_game_play play = {
     .save_slots = RAC3_SAVE_SLOTS,
     .save_info = save_info,
     .save_check = save_check,
+    .card_session = card_session,
+    .card_filter = openrac_game_card_filter,
+    .card_slot = openrac_game_card_slot,
+    .card_write = openrac_game_card_write,
+    .card_saves = openrac_game_card_saves,
     .world_family = world_family,
     .hero_pose = hero_pose,
     .start = start,

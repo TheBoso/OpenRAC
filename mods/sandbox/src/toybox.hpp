@@ -14,6 +14,7 @@
 
 #include "blows.hpp"
 #include "bosses.hpp"
+#include "gunners.hpp"
 #include "online.hpp"
 #include "toy.hpp"
 #include "track.hpp"
@@ -190,6 +191,7 @@ private:
     bool against_all(const Stood& one) const;
     // For the multiplayer's creatures (online.hpp).
     annihilation::Online::World among_them();
+    Gunners::World for_gunners();
     annihilation::Online::Target nearest(int slot, const Vec& from, float reach) const;
     int send(int slot, int oclass, const Vec& at, float yaw);
     void run_online();
@@ -228,6 +230,7 @@ private:
     annihilation::Bosses bosses_;
     annihilation::Turncoats turncoats_;
     annihilation::Online online_;
+    Gunners gunners_;
     annihilation::Track track_;
     std::vector<Thing> things_;
     std::vector<Made> made_;

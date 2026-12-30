@@ -76,7 +76,7 @@ annihilation::Track::Store store_of(openrac::Mod& mod) {
 }  // namespace
 
 Toybox::Toybox(openrac::Mod& mod, annihilation::Scenery& scenery)
-    : mod_(mod), scenery_(scenery), blows_(mod), bosses_(mod), turncoats_(mod), online_(mod, among_them()), track_(mod, scenery, store_of(mod)) {
+    : mod_(mod), scenery_(scenery), blows_(mod), bosses_(mod), turncoats_(mod), online_(mod, among_them()), gunners_(mod, for_gunners()), track_(mod, scenery, store_of(mod)) {
     // Their places are the level's own.
     const Vec origin{};
     annihilation::Track::set_origin(&origin);
@@ -160,7 +160,7 @@ std::string Toybox::live(Thing& thing) {
     const How& how = thing.stood.how;
     const int oclass = toy.oclass;
     // Bosses too, which fight beside nobody in the arena.
-    const bool ally = how.side == Side::Friend, fights = annihilation::fights_beside(oclass) || annihilation::sides_with_nobody(oclass);
+    const bool ally = how.side == Side::Friend, fights = annihilation::fights_beside(oclass) || annihilation::sides_with_nobody(oclass) || is_manned(toy);
     thing.fights = fights || !ally;
     openrac_spawn_from from{};
     from.oclass = oclass;
@@ -176,7 +176,7 @@ std::string Toybox::live(Thing& thing) {
     from.yaw = thing.stood.yaw;
     const float scale = how.scale * Bosses::size(oclass) * Online::size(oclass);
     from.scale = scale == 1.0f ? 0.0f : scale;
-    if (Turncoats::is(oclass)) from.flags = how.side == Side::Enemy ? OPENRAC_SPAWN_FROM_HOSTILE : 0u;
+    if (Turncoats::is(oclass) || (is_manned(toy) && !ally)) from.flags = how.side == Side::Enemy ? OPENRAC_SPAWN_FROM_HOSTILE : 0u;
     else if (Online::is(oclass) && how.side == Side::Enemy && !Online::against_all(toy.look)) from.flags = OPENRAC_SPAWN_FROM_HOSTILE;
     else if (ally && fights) from.flags = OPENRAC_SPAWN_FROM_FRIENDLY;
     if (how.side == Side::Calm) from.flags |= OPENRAC_SPAWN_FROM_NO_HERO;
@@ -215,6 +215,16 @@ std::string Toybox::live(Thing& thing) {
         setup.size = how.scale;
         setup.calm = how.side == Side::Calm;
         online_.add(slot, oclass, setup);
+        thing.health = 0;
+        thing.wake_in = 1;
+        return "";
+    }
+    if (is_manned(toy)) {
+        if (!gunners_.add(slot, how, from)) {
+            mod_.moby_kill(slot);
+            thing.slot = -1;
+            return "This level has no room for " + name_of(toy) + ".";
+        }
         thing.health = 0;
         thing.wake_in = 1;
         return "";
@@ -302,6 +312,7 @@ void Toybox::kill(Thing& thing) {
     annihilation::take_part(mod_, thing.slot, thing.stood.toy.oclass, thing.part);
     blows_.set(thing.slot, thing.stood.toy.oclass, 1.0f);
     online_.remove(thing.slot);
+    gunners_.remove(thing.slot);
     if (here) mod_.moby_kill(thing.slot);
     stopped_.erase(thing.slot);
 }
@@ -519,6 +530,8 @@ std::vector<int> Toybox::slots(const Pick& pick) const {
     if (slot < 0) return list;
     list.push_back(slot);
     if (const int half = upper(slot); half >= 0) list.push_back(half);
+    if (thing && is_manned(thing->stood.toy))
+        for (const int half : gunners_.crew(slot)) list.push_back(half);
     if (thing && thing->part >= 0 && !dead(thing->part)) list.push_back(thing->part);
     return list;
 }
@@ -780,6 +793,10 @@ void Toybox::wake(Thing& thing) {
         return;
     }
     if (--thing.wake_in > 0) return;
+    if (is_manned(thing.stood.toy)) {
+        if (thing.stood.how.still) freeze({thing.id, -1}, true);
+        return;
+    }
     const int oclass = thing.stood.toy.oclass;
     if (thing.fights) annihilation::wake(memory, moby(thing.slot), oclass);
     if (!annihilation::Bosses::flies(oclass)) annihilation::let_over_rims(memory, moby(thing.slot));
@@ -822,10 +839,13 @@ void Toybox::run() {
     }
     bosses_.tick();
     turncoats_.tick();
-    if (ticks_ % kFoesEvery == 0 && (world_.chaos || online_.any() || std::any_of(things_.begin(), things_.end(), is_friend))) look_for_foes();
+    gunners_.tick();
+    if (ticks_ % kFoesEvery == 0 && (world_.chaos || online_.any() || gunners_.any() || std::any_of(things_.begin(), things_.end(), is_friend))) look_for_foes();
     follow_hero();
     run_online();
     if (world_.chaos) return;
+    for (Thing& thing : things_)
+        if (thing.stood.lives() && gunners_.wrecked(thing.slot)) thing.fights = false;
     const bool friends = std::any_of(things_.begin(), things_.end(), is_friend);
     const auto add = shared<void (*)(gaddr, int)>(mod_, Shared::RosterAdd);
     if (!add) return;
@@ -915,8 +935,10 @@ void Toybox::forget(To to) {
     blows_.clear();
     turncoats_.clear();
     online_.clear();
+    gunners_.clear();
     turncoats_.fight_all(false);
     online_.fight_all(false);
+    gunners_.fight_all(false);
     track_.clear();
 }
 

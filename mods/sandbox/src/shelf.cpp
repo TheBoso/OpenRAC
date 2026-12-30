@@ -92,6 +92,13 @@ void add_class(std::vector<Item>& to, int oclass, int level) {
     }
 }
 
+// The turret with a Ranger at it is no class of its own. `level` as above.
+void add_manned(std::vector<Item>& to, int level) {
+    const std::vector<int> levels = levels_with(kMannedTurret);
+    if (levels.empty() || (level && !annihilation::has_class(kMannedTurret, level))) return;
+    to.push_back(item_of(somebody(kMannedTurret, level ? level : levels.front()), "Ally. A mounted turret with a Galactic Ranger at it. " + where(levels)));
+}
+
 void add_blocks(std::vector<Item>& to, const PieceKind* from, std::size_t count) {
     for (std::size_t i = 0; i < count; ++i) to.push_back(item_of(block(from[i]), annihilation::piece_info(from[i]).note));
 }
@@ -171,6 +178,7 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
     if (tab == Tab::Creatures) {
         for (const annihilation::Ally& ally : annihilation::allies())
             if (ally.fights) add_class(all, ally.oclass, 0);
+        add_manned(all, 0);
         for (const int oclass : annihilation::classes())
             if (const auto* ally = annihilation::find_ally(oclass); creature(oclass) && !(ally && ally->fights)) add_class(all, oclass, 0);
         for (const int oclass : annihilation::online_classes()) add_class(all, oclass, 0);
@@ -268,7 +276,7 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
         // One from another planet than the usual.
         for (const std::string& code : favourites_) {
             const auto toy = code.rfind("one", 0) == 0 || code.rfind("obj", 0) == 0 ? toy_of(code) : std::nullopt;
-            if (!toy || creature(toy->oclass) != (tab == Tab::Creatures) || (tab != Tab::Creatures && tab != Tab::Objects)) continue;
+            if (!toy || (creature(toy->oclass) || is_manned(*toy)) != (tab == Tab::Creatures) || (tab != Tab::Creatures && tab != Tab::Objects)) continue;
             if (std::none_of(list.begin(), list.end(), [&code](const Item& item) { return item.code == code; })) list.push_back(item_of(*toy, std::string(class_kind(toy->oclass)) + ". " + level_name(toy->level)));
         }
         return list;
@@ -291,13 +299,16 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     if (category.sort == Sort::Planet) {
         for (const int oclass : annihilation::classes())
             if (std::strcmp(class_kind(oclass), "Unseen") != 0 && creature(oclass) == (tab == Tab::Creatures)) add_class(list, oclass, category.which);
+        if (tab == Tab::Creatures) add_manned(list, category.which);
         return list;
     }
     const Kind& kind = tab == Tab::Creatures ? kCreatures[category.which] : kObjects[category.which];
     if (tab == Tab::Objects && category.which == kBlocks) add_blocks(list, kBlockKinds, std::size(kBlockKinds));
     if (tab == Tab::Objects && category.which == kCrates) add_blocks(list, kCrateKinds, std::size(kCrateKinds));
-    if (tab == Tab::Creatures && category.which == kAllies)
+    if (tab == Tab::Creatures && category.which == kAllies) {
+        add_manned(list, 0);
         for (const annihilation::Ally& ally : annihilation::allies()) add_class(list, ally.oclass, ally.level);
+    }
     if (tab == Tab::Creatures && (category.which == kAllies || category.which == kOnline)) {
         std::vector<Item> online;
         for (const int oclass : annihilation::online_classes()) add_class(online, oclass, 0);
@@ -361,9 +372,9 @@ std::vector<Item> Shelf::find(const std::string& text, For whom) {
             if (whom != For::Player && (!can_spawn(item) || (whom == For::Warfare && !item.toy.lives))) continue;
             const std::string name = small(item.name), all = name + " " + (item.what == Item::What::Arm ? "" : small(item.note));
             if (!std::all_of(words.begin(), words.end(), [&all](const std::string& word) { return all.find(word) != std::string::npos; })) continue;
-            // Those that begin so are first, and those that only are of such a place or kind last.
+            // The one of that very name is first, then those that begin so, and those that only are of such a place or kind last.
             const std::size_t at = name.find(words[0]);
-            found.emplace_back(at == 0 ? 0 : at != std::string::npos && name[at - 1] == ' ' ? 1 : at != std::string::npos ? 2 : 3, item);
+            found.emplace_back(name == small(text) ? -1 : at == 0 ? 0 : at != std::string::npos && name[at - 1] == ' ' ? 1 : at != std::string::npos ? 2 : 3, item);
         }
     std::stable_sort(found.begin(), found.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<Item> list;

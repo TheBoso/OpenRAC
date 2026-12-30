@@ -41,6 +41,7 @@ constexpr int kFireFromAfar[] = {
     7109,  // Courtney Gears
     7243,  // Gun Emplacement
     7343,  // Doctor Nefarious's likenesses
+    kMannedTurret,
 };
 bool walks(int oclass) { return std::find(std::begin(kFireFromAfar), std::end(kFireFromAfar), oclass) == std::end(kFireFromAfar); }
 
@@ -70,7 +71,7 @@ void Toybox::look_for_foes() {
     std::vector<int> ours;
     for (const Thing& thing : things_) {
         if (!thing.stood.lives()) continue;
-        ours.push_back(thing.slot);
+        for (const int slot : slots({thing.id, -1})) ours.push_back(slot);
         if ((thing.stood.how.side == Side::Enemy || world_.chaos) && !gone(thing)) foes_.push_back({thing.slot, place({thing.id, -1}), false});
     }
     const gaddr first = moby(0), end = annihilation::every_mobys_end(mod_);

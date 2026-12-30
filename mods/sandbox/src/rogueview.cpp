@@ -93,36 +93,7 @@ std::pair<float, float> RunScreen::next(float x, float y, int step_x, int step_y
 
 // ---- in the level ------------------------------------------------------------------------------------------
 
-// A red edge of the size of the blast, the ground within it filling from the middle, and the shot on its way there.
-void RunScreen::marks(const annihilation::Eye& eye, const RunView& view) {
-    constexpr int kParts = 28, kTail = 7;
-    const float width = hands_->width;
-    for (const RunView::Mark& each : view.marks) {
-        const auto on = [&each](int i, float round) {
-            const float turn = static_cast<float>(i) * 6.2831853f / kParts;
-            return each.at + Vec{std::cos(turn) * round, std::sin(turn) * round, 0.12f};
-        };
-        float mx, my, x, y, x1, y1, x2, y2, x3, y3;
-        const bool middle = eye.shows(each.at + Vec{0, 0, 0.12f}, width, mx, my);
-        for (int i = 0; i < kParts; ++i) {
-            if (eye.shows(on(i, each.round), width, x, y) && eye.shows(on(i + 1, each.round), width, x1, y1) && eye.shows(on(i, each.round * 0.9f), width, x2, y2) && eye.shows(on(i + 1, each.round * 0.9f), width, x3, y3))
-                slate_->quad(x, y, x1, y1, x2, y2, x3, y3, 0xFF3820D8);
-            if (middle && eye.shows(on(i, each.round * each.part * 0.9f), width, x, y) && eye.shows(on(i + 1, each.round * each.part * 0.9f), width, x1, y1)) slate_->quad(x, y, x1, y1, mx, my, mx, my, 0xFF50203C);
-        }
-        const float high = std::max(5.0f, length(each.at - each.from) * 0.35f);
-        for (int i = 0; i < kTail; ++i) {
-            const float part = each.part - static_cast<float>(i) * 0.02f;
-            if (part < 0) break;
-            const Vec at = each.from + (each.at - each.from) * part + Vec{0, 0, 1.0f - part + high * 4 * part * (1 - part)};
-            if (!eye.shows(at, width, x, y)) continue;
-            const float wide = std::clamp(300.0f / std::max(4.0f, length(at - eye.at)), 2.0f, 22.0f) * (1 - static_cast<float>(i) / (kTail + 1));
-            slate_->quad(x, y - wide, x + wide, y, x - wide, y, x, y + wide, i == 0 ? 0xFFF0B0FF : with(0xFF7028FF, 0.85f - 0.11f * static_cast<float>(i)));
-        }
-    }
-}
-
 void RunScreen::world(const annihilation::Eye& eye, const RunView& view) {
-    marks(eye, view);
     const float width = hands_->width;
     // Where the run's own panels are: a name of something in the level is not to be read through one.
     const auto covered = [width](float x, float y) { return (x > width - kEdgeX - 250 && y > 70 && y < 400) || (x < 330 && y < 270) || (x < 480 && y > kScreenHigh - 100); };
@@ -255,7 +226,7 @@ void RunScreen::items(const Run& run, float x, float y, float w, float size, int
 }
 
 // His gadget. His health, his bolts and what he holds are the game's own to show.
-void RunScreen::foot(const RunView& view, bool pad) {
+void RunScreen::foot(const RunView& view) {
     const Run& run = *view.run;
     if (run.gadget == Gadget::None) return;
     const float x = kEdgeX, y = kScreenHigh - 74;
@@ -269,7 +240,7 @@ void RunScreen::foot(const RunView& view, bool pad) {
     } else {
         slate_->fill(x, y + 48, 50, 2, kGood);
     }
-    if (!pad && !view.gadget_key.empty()) slate_->text(x + 3, y + 2, kSmall, Face::Narrow, kText, view.gadget_key);
+    if (!view.gadget_key.empty()) slate_->text(x + 3, y + 2, kSmall, Face::Narrow, kText, view.gadget_key);
 }
 
 void RunScreen::bosses(const RunView& view) {
@@ -468,7 +439,7 @@ RunScreen::Answer RunScreen::tick(const Hands& hands, bool pad, const annihilati
     const bool page = sheet || !view.choice.empty();
     if (!page) world(eye, view);
     corner(view);
-    foot(view, pad);
+    foot(view);
     if (!page) {
         bosses(view);
         toasts(view);

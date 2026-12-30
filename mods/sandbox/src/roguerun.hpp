@@ -74,7 +74,6 @@ private:
         int crit = -1000;
         float poison = 0;                    // still to come
         int ticks = 0, life = 0;             // of an ally that does not stay
-        int next = 0, rounds = 0;            // when it fires at the ground, and how often it has
         int lost = 0;                        // ticks it has been due to die and has not
         int astray = 0;                      // ticks it has been too far off to do anything
     };
@@ -108,12 +107,6 @@ private:
         Vec at;
         float damage = 0, round = 0, size = 1;
         int id = -1;                         // where this one is by then
-    };
-    struct Shell {                           // one of theirs on its way: the ground says where it comes down
-        Vec from, at;
-        int in = 0, of = 1;                  // ticks
-        float round = 3, damage = 0;
-        int by = -1;
     };
     struct Seen {
         rogue::RunView::Number number;
@@ -161,10 +154,6 @@ private:
     void watch();
     void died(Unit& one);
     void powers(Unit& one, const Vec& hero);
-    void shell(const Unit& by, const Vec& at, float round, int in, float part);
-    void barrage(Unit& boss, const Vec& hero);
-    void threaten(Unit& one, const Vec& hero);
-    void land(const Vec& hero);
     int alive() const;
     void call_ally(int life);
     void say(const Vec& at, std::string text, std::uint32_t colour, float size = 0.8f, int ticks = 50);
@@ -213,8 +202,6 @@ private:
     std::vector<Stand> stands_;
     std::deque<Choice> choices_;
     std::vector<Later> later_;
-    std::vector<Shell> shells_;
-    Vec last_seen_, goes_;                   // where he was, and how he moves in a tick
     std::vector<Seen> seen_;
     std::vector<rogue::RunView::Toast> toasts_;
     rogue::Director director_;

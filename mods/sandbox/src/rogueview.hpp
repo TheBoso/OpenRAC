@@ -66,12 +66,6 @@ struct RunView {
     std::vector<Bar> bars;
     std::vector<Number> numbers;
     std::vector<Label> labels;
-    // Something is about to come down there: the ground it will hit, and how near that is, from 0 to 1.
-    struct Mark {
-        annihilation::Vec at, from;
-        float round = 1, part = 0;
-    };
-    std::vector<Mark> marks;
     annihilation::Vec circle;              // the ground the teleporter charges from
     float circle_round = 0;                // 0 for none
 
@@ -122,9 +116,8 @@ private:
     void right(float edge, float y, float size, Face face, std::uint32_t colour, const std::string& text);
     float words(float x, float y, float w, float size, std::uint32_t colour, const std::string& text, int most);   // on lines: where the next begins
     void world(const annihilation::Eye& eye, const RunView& view);
-    void marks(const annihilation::Eye& eye, const RunView& view);
     void corner(const RunView& view);
-    void foot(const RunView& view, bool pad);
+    void foot(const RunView& view);
     void bosses(const RunView& view);
     void toasts(const RunView& view);
     void title(const RunView& view);

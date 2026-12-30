@@ -183,7 +183,7 @@ all weapons and gadgets and are sent to a random planet. On each planet:
    |---|---|
    | **Chest**, **Large chest**, **Legendary chest** | An item. The dearer the chest, the better |
    | **Weapon crate** | Choose one of three: a new weapon, or an upgrade of one you have |
-   | **Gadget crate** | A gadget, for **G** (R3) |
+   | **Gadget crate** | A gadget, for **G** (**R3** on a pad, the right stick pressed in; RS on an Xbox one) |
    | **Cursed chest** | A strong item with a price of its own. No bolts |
    | **Slot machine** | Pay, and perhaps win an item |
    | **Blood bank** | 40% of your health for bolts |
@@ -207,7 +207,6 @@ without a limit, 6 gadgets, 7 kits and 18 challenges that unlock more of them. W
   somebody gave you.
 - **Elites** glow. Blazing ones burn, Frozen ones slow you, Charged ones discharge, Vampiric ones heal, and Omega
   ones do it all.
-- A red circle on the ground is where a shell lands. Leave it.
 - Tap **Q** (L3) during a run to see your items and weapons, or to abandon the run.
 - Your own weapons, bolts, health and experience are put aside before the run and given back after it. The game
   does not save during a run, so closing it in the middle leaves your save as it was before.

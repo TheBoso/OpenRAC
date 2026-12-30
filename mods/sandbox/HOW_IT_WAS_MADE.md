@@ -521,8 +521,16 @@ Things to know before you build it elsewhere:
   health is only a carrier for the run's. At its end it gets a real hit that kills it, so it dies as it always does.
 - **The player's death.** The hook on taking damage keeps his real health up until the run says that he is dead. Then
   the game's own death runs, and `player.death_done` holds back the reload while the summary is read.
-- **Bosses without their arena.** Most only know their own room. They get shells and barrages from the mod, with a red
-  circle where each will land, so that every boss is a fight on any ground.
+- **Everybody fights with what the game gave them.** Shells that the mod lobbed at the player, for those who could not
+  reach him and for every boss, were tried and taken out again: they came from nowhere, and told him nothing about who
+  he was fighting.
+- **Bosses without their arena.** Some raise their own health as they start, for the arena, in a number of 16 bits. Give
+  them theirs after that. Before, it ran over at some healths, and the boss fought on while nothing could hit it.
+- **Bosses without their partner.** Scorpio and the Twins fight as a pair at home: at two and at one third of its health
+  one jumps out of the fight, untouchable, until the other sends it back. Alone, nobody does, so the mod does. Look at
+  what a boss waits for at each part of its fight, and fight it to its end, not only until it takes damage.
+- **What outlives who made it.** A shell of the Twins looks at her again while it is in the air. She is never gone at
+  home; here she is, and her memory was somebody else's by then: a crash. Such things go with her.
 - **What a level does by itself**: missions, doors, scenes, ships that take the hero away. Each planet had to be
   tried by itself to see what comes.
 

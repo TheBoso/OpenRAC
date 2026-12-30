@@ -621,12 +621,22 @@ void run_page(const sandbox::Hands& hands) {
     if (answer.close || (hands.escape && !state.run->asks())) set_mode(Mode::None);
 }
 
+// As the port names the button on the pad that is in use: R3 on one of Sony's, RS on an Xbox one.
+std::string gadget_button() {
+    if (!state.gadget_pad) return "";
+    // For Sony's it gives a character of the game's font, and for the keyboard a key.
+    int kind = 0;
+    const std::string label = state.mod->button_label(state.gadget_pad, &kind);
+    if (!label.empty() && kind == OPENRAC_BUTTONS_LETTERS) return label;
+    return state.gadget_pad == OPENRAC_PAD_L3 ? "L3" : state.gadget_pad == OPENRAC_PAD_R3 ? "R3" : "Select";
+}
+
 void tick_run(bool use) {
     sandbox::RogueRun::Keys keys;
     keys.use = use;
     keys.gadget = std::exchange(state.gadget, false);
     keys.page = state.mode != Mode::None;
-    keys.gadget_name = state.gadget_name;
+    keys.gadget_name = state.pad ? gadget_button() : state.gadget_name;
     const bool was = state.run->on(), asked = state.run_asks;
     state.run->tick(keys);
     play_noise(state.run->take_noise());

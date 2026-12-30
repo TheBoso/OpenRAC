@@ -44,11 +44,6 @@ constexpr int kAstrayFor = 7 * 60;
 constexpr float kLeft = 95.0f;                   // and are taken away again
 constexpr int kNextEach = 6, kTriesMost = 24;
 constexpr int kHitAgain = 8;                     // ticks: a hit of the same moby before that is not one
-// What they fire at the ground: a boss every so often, and others only once they have not hit him for a time.
-constexpr int kBarrage = 330, kBarrageAngry = 230, kPatience = 6 * 60, kLobEach = 260, kAfterShell = 22;
-constexpr std::ptrdiff_t kLobsAtOnce = 3;
-constexpr std::size_t kShellsMost = 40;
-constexpr float kLobs = 34.0f;
 constexpr float kAllyHealth = 90.0f;
 constexpr int kRanger = 0x1A92, kRangerLevel = 4;
 constexpr int kBeaconFor = 30 * 60;
@@ -167,7 +162,6 @@ void RogueRun::clear_things() {
     stands_.clear();
     choices_.clear();
     later_.clear();
-    shells_.clear();
     seen_.clear();
     to_place_.clear();
     starts_.clear();
@@ -825,89 +819,6 @@ void RogueRun::powers(Unit& one, const Vec& hero) {
     }
 }
 
-// ---- what comes down ----------------------------------------------------------------------------------------
-
-void RogueRun::shell(const Unit& by, const Vec& at, float round, int in, float part) {
-    const auto floor = box_.ground(at, 4.0f, 12.0f);
-    if (!floor || shells_.size() >= kShellsMost) return;
-    shells_.push_back({by.at + Vec{0, 0, 1.5f}, *floor, in, in, round, run_->damage_of(by.foe, by.elite) * part, by.id});
-}
-
-// A boss fires at the ground beside all that it does by itself. How is a matter of its kind, one after the other, and it
-// is at it more often once it has lost half of its health.
-void RogueRun::barrage(Unit& boss, const Vec& hero) {
-    const bool angry = boss.last < boss.most * 0.5f;
-    const float pace = 1.0f - 0.05f * static_cast<float>(std::min(6, run_->stage - 1));
-    boss.next = static_cast<int>(static_cast<float>(angry ? kBarrageAngry : kBarrage) * pace);
-    const float kind = chance_.between(0.0f, 6.2831853f);
-    const Vec way = hero - boss.at;
-    const float far = std::max(1.0f, std::hypot(way.x, way.y));
-    const Vec ahead{way.x / far, way.y / far, 0}, aside{-ahead.y, ahead.x, 0};
-    switch ((static_cast<int>(boss.foe.family) + boss.rounds++) % 4) {
-        case 0:                              // where he is going
-            for (int i = 0; i < (angry ? 5 : 3); ++i) shell(boss, hero + goes_ * static_cast<float>(40 + i * 24), 3.2f, 62 + i * 24, 0.8f);
-            break;
-        case 1:                              // all round him, and the way out is the middle
-            for (int i = 0; i < 8; ++i) shell(boss, hero + Vec{std::cos(kind + static_cast<float>(i) * 0.7854f), std::sin(kind + static_cast<float>(i) * 0.7854f), 0} * 7.0f, 3.0f, 80 + (angry ? 0 : i * 3), 0.8f);
-            if (angry) shell(boss, hero, 3.4f, 125, 0.8f);
-            break;
-        case 2:                              // a line from it to him and beyond
-            for (int i = 0; i < 8; ++i) {
-                const float out = 4.0f + static_cast<float>(i) * std::max(3.5f, (far + 6) / 8);
-                const Vec on = Vec{boss.at.x, boss.at.y, boss.at.z + (hero.z - boss.at.z) * std::min(1.0f, out / far)} + ahead * out;
-                for (int side = angry ? -1 : 0; side <= (angry ? 1 : 0); ++side) shell(boss, on + aside * (static_cast<float>(side) * (2.0f + static_cast<float>(i))), 2.6f, 50 + i * 7, 0.8f);
-            }
-            break;
-        default:                             // wherever
-            for (int i = 0; i < (angry ? 14 : 9); ++i) {
-                const float turn = chance_.between(0.0f, 6.2831853f), out = chance_.between(1.5f, 12.5f);
-                shell(boss, hero + Vec{std::cos(turn) * out, std::sin(turn) * out, 0}, 2.8f, 60 + i * 9, 0.7f);
-            }
-    }
-}
-
-// Who has not got to hurt him for some time, for want of a way to him or of a clear shot, lobs one over.
-void RogueRun::threaten(Unit& one, const Vec& hero) {
-    if (still() || one.ally || !one.ready || one.last <= 0.2f) return;
-    const float far = length(hero - one.at);
-    if (one.boss) {
-        if (one.next == 0) one.next = kBarrage / 2;
-        if (--one.next <= 0) barrage(one, hero);
-        return;
-    }
-    if (ticks_ - one.hit < kPatience || far > kLobs) {
-        one.next = 0;
-        return;
-    }
-    if (one.next == 0) one.next = 1 + chance_.below(kLobEach);
-    if (--one.next > 0) return;
-    one.next = kLobEach;
-    const auto theirs = std::count_if(shells_.begin(), shells_.end(), [this](const Shell& each) { const Unit* const by = unit(each.by); return !by || !by->boss; });
-    if (theirs >= kLobsAtOnce) return;
-    const float turn = chance_.between(0.0f, 6.2831853f);
-    shell(one, hero + goes_ * 30.0f + Vec{std::cos(turn), std::sin(turn), 0} * 0.8f, one.foe.rank == Rank::Small ? 1.9f : one.foe.rank == Rank::Medium ? 2.4f : 3.2f, 70, 0.8f);
-}
-
-void RogueRun::land(const Vec& hero) {
-    const Vec step = hero - last_seen_;
-    last_seen_ = hero;
-    // Not a teleport of his.
-    goes_ = length(step) < 1.5f ? goes_ * 0.9f + Vec{step.x, step.y, 0} * 0.1f : Vec{};
-    for (std::size_t i = 0; i < shells_.size();) {
-        if (--shells_[i].in > 0) {
-            ++i;
-            continue;
-        }
-        const Shell one = shells_[i];
-        shells_.erase(shells_.begin() + static_cast<std::ptrdiff_t>(i));
-        annihilation::explode(mod_, one.at + Vec{0, 0, 0.5f}, std::clamp(one.round * 0.28f, 0.5f, 1.4f));
-        if (std::hypot(hero.x - one.at.x, hero.y - one.at.y) < one.round && std::fabs(hero.z - one.at.z) < 2.2f && !unhurt()) {
-            safe_for_ = std::max(safe_for_, kAfterShell);
-            take(one.damage, unit(one.by));
-        }
-    }
-}
-
 void RogueRun::watch() {
     const auto pose = hero();
     if (!pose) return;
@@ -944,7 +855,6 @@ void RogueRun::watch() {
                 wound(one, now, kPoison);
             }
             powers(one, me);
-            threaten(one, me);
             // It has been told to die, and does not.
             if (one.last <= 0.2f && ++one.lost > 90) {
                 annihilation::explode(mod_, one.at, 1.0f);
@@ -1074,7 +984,7 @@ void RogueRun::use(Stand& stand) {
             run_->gadget_wait = 0;
             const GadgetInfo& what = info(run_->gadget);
             profile_.found.insert(what.id);
-            tell(what.icon, std::string("Gadget: ") + what.name, what.text, 0x60C0FFFF, 6);
+            tell(what.icon, std::string("Gadget: ") + what.name, what.text + (gadget_name_.empty() ? "" : " Press " + gadget_name_ + " to use it."), 0x60C0FFFF, 6);
             break;
         }
         case Site::Ally:
@@ -1406,7 +1316,6 @@ void RogueRun::tick(const Keys& keys) {
     }
     watch();
     if (!waits) {
-        land(me);
         send_next();
         if (phase_ != Phase::Cleared)
             if (const auto next = director_.tick(*run_, 1.0f / kTicks, alive(), phase_ == Phase::Charging, send_); next && frozen_for_ == 0)
@@ -1527,7 +1436,6 @@ void RogueRun::show() {
         label.can = can;
         view_.labels.push_back(std::move(label));
     }
-    for (const Shell& each : shells_) view_.marks.push_back({each.at, each.from, each.round, 1.0f - static_cast<float>(each.in) / static_cast<float>(each.of)});
     for (std::size_t i = 0; i < seen_.size();) {
         Seen& each = seen_[i];
         if (++each.ticks >= each.most) {

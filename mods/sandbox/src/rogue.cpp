@@ -252,7 +252,6 @@ const std::vector<Foe>& bosses() {
         {0x1A18, 7, "Scorpio", R::Boss, F::Arena, 600, 420, 22},
         {0x1A1C, 7, "The Twins", R::Boss, F::Arena, 600, 380, 20},
         {0x1BC5, 21, "Courtney Gears", R::Boss, F::Robots, 600, 420, 20, 2},
-        {0x1699, 14, "Giant Megabot", R::Boss, F::Robots, 600, 440, 24, 1, 1.7f},
         {0x18A2, 4, "Giant Mecha-Tyhrranoid", R::Boss, F::Tyhrranoids, 600, 400, 22, 1, 2.2f},
         {0x1B39, 13, "Tyhrranoid Tyrant", R::Boss, F::Tyhrranoids, 600, 440, 24, 1, 1.8f},
         {0x199F, 8, "Giant Mutant", R::Boss, F::Beasts, 600, 420, 22, 1, 2.0f},

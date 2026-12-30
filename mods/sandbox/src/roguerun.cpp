@@ -31,6 +31,7 @@ constexpr int kHudStays = 60;
 constexpr std::uint32_t kMostText = 0x90006, kMostTextSize = 16;  // of the health bar: "/100"
 constexpr gaddr kHeroXp = 0x00142694, kXpFrom = 0x001A7498, kXpTo = 0x001A7494;  // in parts of 32, and between which two it is
 constexpr int kSettles = 40;                     // ticks until the level has put its own in
+constexpr int kTravelsMost = 1800;                // ticks the game may go on refusing to travel
 constexpr int kScripted = 100, kWaitsMost = 900;  // the hero's states from here on are a scene's; ticks to wait for one to be over
 constexpr std::size_t kStartsMost = 30, kPlacesWell = 450, kPlacesLeast = 90;
 constexpr float kFarWell = 70.0f;
@@ -1343,6 +1344,10 @@ void RogueRun::tick(const Keys& keys) {
     if (phase_ == Phase::Departing || phase_ == Phase::Returning) {
         // It may not have been able to go at once.
         if (phase_ticks_ % 60 == 0) mod_.play_travel(goal_);
+        if (phase_ticks_ > kTravelsMost) {
+            if (phase_ == Phase::Departing) end("Could not travel to " + planet_);
+            else return drop("");
+        }
         return show();
     }
     if (phase_ == Phase::Surveying) {

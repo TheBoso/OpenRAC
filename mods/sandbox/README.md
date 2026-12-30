@@ -200,5 +200,10 @@ It shares the sources of [Annihilation Creator](../annihilation-creator), which 
     cmake --build build/sandbox
     python sdk/tools/package_mod.py build/sandbox/package/sandbox
 
+On a second Windows computer that has this repository and a play folder with its own disc, one command builds the
+game and both mods and puts them there. It installs what is missing to build with first:
+
+    python mods/sandbox/tools/build_and_install.py <play folder>
+
 With `-DSANDBOX_BUILD_TESTS=ON`, `ctest` runs the tests that need no game. No game data is in the mod: the
 pictures in the menu are made from your own disc's as you scroll.

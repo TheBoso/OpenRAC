@@ -445,6 +445,8 @@ enum {
 #define L1_SHRUB_BOUNDS 0x001E0DC8u
 #define L1_TERRAIN 0x001E0E90u
 #define L1_TIE_BOUNDS 0x001E0ED4u
+#define L1_FOG 0x001DF9E4u /* its colour, two distances and two strengths */
+#define L1_FOG_SIZE 0x14u
 #define L1_MODELLESS_COUNT 0x001E0004u   /* the classes with none */
 #define L1_CLASS_DATA 0x001FD180u        /* by slot: the class's data */
 #define L1_CLASS_UPDATES 0x001FD540u     /* its update */
@@ -4362,7 +4364,8 @@ static void carry_tables(void) {
      * (a moby it makes, of a class imported there and then), the hits waiting for a moby, the
      * layers of a moby's animation and the poses kept for its blends, the mobys that can be aimed
      * at, those that are dying, the grid an attack finds the hero by and a shot of the hero's the
-     * moby, what its effects are drawn from, which particles are in use, and its lights. */
+     * moby, what its effects are drawn from, which particles are in use, its lights, and the fog
+     * that a blast's flash goes back to. */
     static const struct {
         gaddr address;
         uint32_t size;
@@ -4395,6 +4398,7 @@ static void carry_tables(void) {
         {L1_SHRUB_BOUNDS, 4u},
         {L1_TERRAIN, 4u},
         {L1_TIE_BOUNDS, 4u},
+        {L1_FOG, L1_FOG_SIZE},
         {L1_TARGET_CLAIMS, 0x200u},
         {L1_PROJECTILE_CURVES, 0x1000u},
     };

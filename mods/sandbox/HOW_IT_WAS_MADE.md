@@ -130,6 +130,11 @@ the list).
 | `spawner.cpp` | Places that go on making things | As it is |
 | `war.*`, `warfare.cpp` | Warfare: the list, and who comes when | As it is; what no one can stand on is per game |
 | `walk.*` | Where the player could walk to, for somebody to appear there | As it is |
+| `rogue.*` | Roguelike Mode's rules: items, weapons, enemies, prices, luck, unlocks. No game, no SDK | As it is; the lists of weapons, enemies and planets are per game |
+| `rogueview.*`, `roguepage.cpp` | What a run shows, and its page in the menu | As it is |
+| `survey.*` | All the ground there is to walk on, for chests and enemies | As it is |
+| `roguerun.*`, `summon.cpp` | A run in the running game | The structure; death, hits and travel are per game |
+| `loadout.*` | Takes the player's things and gives them back | The idea; every address is per game |
 | `chaos.cpp` | Everybody against everybody | The idea; the engine has to know it |
 | `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
 | `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
@@ -470,6 +475,42 @@ classes only, and does it for imported ones now.
 
 What teleports in is faded in by an effect that not every level has: the museum has none, and there it was never
 seen. Look for a function in each level before you count on it, and say what happens where it is missing.
+
+### Roguelike Mode
+
+A run is Risk of Rain's idea in this game: everything the player has is put aside, and what he finds from then on adds
+up without a limit, against enemies that grow with the time. It is in two halves. `rogue.cpp` is all the rules and
+needs no game, so `rogue_test` can check it by the thousand. `roguerun.cpp` puts them
+into the game.
+
+**What makes each run another one** is all drawn from one seed: the planets, the five families enemies come from, the
+bosses, the twists, the places, what each chest has. Each purpose has dice of its own, made from the seed, the planet's
+number and the purpose. So one more shot fired does not change what the next chest holds, and a seed told to a friend is
+the same run.
+
+Things to know before you build it elsewhere:
+
+- **The ground.** No level says where one can walk. `survey.cpp` starts where the hero stands and goes on in steps of
+  2.5 metres, over what he can jump and only where the way back works too. What is placed on that is always reachable.
+  A few levels start him on a small island of their own: then the places where the level's own creatures stand are tried, and
+  the largest ground wins.
+- **Everything is stripped, and the save has to be safe.** The game saves by itself, so a save in the middle of a run
+  would keep the empty pockets. `card_filter` keeps every write away for as long as a run is on. That is the first thing to have.
+- **The game's own display stays as it is.** Its health, bolts, ammo and experience bars are used, by writing what they
+  read (`show_health`, `show_progress`), and only what the game has nothing for is drawn beside them. An own health bar
+  in another place was tried and taken out again.
+- **Damage.** The game's hits are left to happen, and `on_moby_hit` gives each one another number. A creature's own
+  health is only a carrier for the run's. At its end it gets a real hit that kills it, so it dies as it always does.
+- **The player's death.** The hook on taking damage keeps his real health up until the run says that he is dead. Then
+  the game's own death runs, and `player.death_done` holds back the reload while the summary is read.
+- **Bosses without their arena.** Most only know their own room. They get shells and barrages from the mod, with a red
+  circle where each will land, so that every boss is a fight on any ground.
+- **What a level does by itself**: missions, doors, scenes, ships that take the hero away. Each planet had to be
+  tried by itself to see what comes.
+
+Two bugs of OpenRAC itself were found by doing this again and again: a light that went out took a random list of the
+memory with it, and a blast's flash left another level's fog. A mode that makes thousands of creatures is a good test
+of an engine: run a planet twenty times, not once.
 
 ## 13. Testing without a window
 

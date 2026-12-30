@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "letters.hpp"
+#include "rogue.hpp"
 #include "shelf.hpp"
 #include "slate.hpp"
 #include "war.hpp"
@@ -32,7 +33,7 @@ struct Hands {
 };
 
 struct Order {
-    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero, Respawn, Unspawn, War };
+    enum class Do { Put, Give, Raise, Travel, Undo, RemoveLives, RemovePieces, RemoveAll, Heal, Bolts, Arms, Save, Load, Erase, Copy, Paste, Favourites, Hero, Respawn, Unspawn, War, Rogue, RogueSeed, Run };
     Do what;
     Item item;
     How how;
@@ -116,6 +117,9 @@ public:
     // As the next one of it is to be.
     How how(const Item& item) const;
     WorldWishes& world() { return world_; }
+    // The record of Roguelike Mode, with how the next run is to be: Order::Do::Rogue says that this has changed.
+    const rogue::Profile& rogue() const { return rogue_; }
+    void set_rogue(rogue::Profile profile) { rogue_ = std::move(profile); }
     // Order::Do::War says that it has changed.
     const Warfare& war() const { return war_; }
     void set_war(Warfare war) { war_ = std::move(war); }
@@ -150,6 +154,13 @@ private:
     void draw_fighters(float x, float y, float w, float h);
     void draw_switch(float x, float y, float w, Tool which);
     void draw_stocks(float x, float y, float w);
+    // Roguelike Mode's page (roguepage.cpp).
+    void draw_rogue(float x, float y, float w, float h);
+    void draw_new_run(float x, float y, float w, float h);
+    void draw_challenges(float x, float y, float w, float h);
+    void draw_logbook(float x, float y, float w, float h);
+    void draw_record(float x, float y, float w, float h);
+    void line_of(float x, float y, float w, float size, std::uint32_t colour, const std::string& text);   // smaller where it does not fit
     void draw_factions(float x, float& y, float w, How& how, bool& usual, const Toy& toy);
     // Whether it was pressed a second time, for what cannot be undone.
     bool sure_button(const char* id, float x, float y, float w, const std::string& text);
@@ -190,6 +201,8 @@ private:
     int edit_number_ = 0;
     WorldWishes world_;
     Warfare war_;
+    rogue::Profile rogue_;
+    int rogue_page_ = 0;
     std::map<Tool, int> stock_;      // -1: Warfare's own list
     std::vector<Order> orders_;
     Noise noise_ = Noise::None;

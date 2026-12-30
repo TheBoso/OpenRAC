@@ -20,6 +20,16 @@ public:
     // It is the hero's from now on, and in hand.
     void give(const Arm& arm) const;
     void raise(const Arm& arm, int to) const;
+    // The same, with what is in his hand staying there and its ammo as it is.
+    void set_level(const Arm& arm, int to) const;
+    // How far it is on the way to its next level, for the game's own bar under the ammo.
+    void show_progress(const Arm& arm, float part) const;
+    // Of the weapons in the list, by its item: nullptr for none of them.
+    const Arm* find(int item) const;
+    int held() const;                    // the item in his hand
+    int ammo(const Arm& arm) const;
+    int most_ammo(const Arm& arm) const; // 0 for one that needs none
+    void set_ammo(const Arm& arm, int to) const;
     // All that the hero has is full again.
     void fill() const;
     // Fills it again before it is empty.

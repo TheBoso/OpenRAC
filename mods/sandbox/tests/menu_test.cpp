@@ -461,6 +461,58 @@ void anything() {
     }
 }
 
+void roguelike() {
+    using namespace rogue;
+    Desk desk;
+    desk.click("Utilities");
+    desk.click("Roguelike Mode");
+    desk.tick();
+    CHECK(desk.has("Start run") && desk.has("Kit") && !desk.has("Overcharge"));
+    auto orders = desk.click("Start run");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Run);
+    // How the next one is to be is kept as soon as it is chosen.
+    orders = desk.click("Hard");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Rogue && desk.menu.rogue().setup.difficulty == Difficulty::Hard);
+    CHECK(desk.has("Win on Hard to unlock Overcharge"));
+    orders = desk.click("Daily");
+    CHECK(orders.size() == 1 && desk.menu.rogue().setup.seeded == Setup::Seed::Daily);
+    desk.click("Custom");
+    orders = desk.click("Paste");
+    CHECK(orders.size() == 1 && orders[0].what == Do::RogueSeed && orders[0].number == 0);
+    orders = desk.click("New");   // the page's name comes first
+    desk.tick();
+    // What is locked cannot be chosen.
+    CHECK(desk.has("Locked"));
+    orders = desk.click("Locked");
+    CHECK(orders.empty() && desk.menu.rogue().setup.kit == Kit::Cadet && desk.has("Ranger. To unlock: "));
+
+    Profile profile = desk.menu.rogue();
+    profile.overcharge = 3;
+    for (const Unlock& each : unlocks()) profile.done.insert(each.id);
+    Past past;
+    past.seed = 77;
+    past.won = true;
+    past.planets = 6;
+    profile.last = {past};
+    desk.menu.set_rogue(profile);
+    desk.tick();
+    CHECK(desk.has("Overcharge") && !desk.has("Locked"));
+    orders = desk.click("Ranger");
+    CHECK(orders.size() == 1 && desk.menu.rogue().setup.kit == Kit::Ranger);
+    desk.click("Challenges");
+    desk.tick();
+    CHECK(desk.has("Challenges: " + std::to_string(unlocks().size()) + " of "));
+    desk.click("Items");
+    desk.tick();
+    CHECK(desk.has("Found: 0 of ") && desk.has("Legendary") && desk.has("Gadgets"));
+    desk.click("Record");
+    desk.tick();
+    CHECK(desk.has("Victory") && desk.has("Planet 6"));
+    orders = desk.click("Use seed");
+    desk.tick();
+    CHECK(orders.size() == 1 && desk.menu.rogue().setup.seeded == Setup::Seed::Fixed && desk.menu.rogue().setup.seed == 77 && desk.has("Start run"));
+}
+
 }  // namespace
 
 int main() {
@@ -474,6 +526,7 @@ int main() {
     spawners();
     warfare();
     switches();
+    roguelike();
     anything();
     return result("menu_test");
 }

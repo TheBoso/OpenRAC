@@ -514,6 +514,7 @@ void SpawnMenu::draw_grid(float x, float y, float w, float h) {
     const bool search = !wanted_.empty();
     const auto which = tool();
     if (which && !search && (*which == Tool::Chaos || *which == Tool::StopAi)) return draw_switch(x, y, w, *which);
+    if (which == Tool::Roguelike && !search) return draw_rogue(x, y, w, h);
     if (which && (*which == Tool::Spawner || *which == Tool::Warfare)) {
         draw_stocks(x, y, w);
         y += 34;
@@ -948,16 +949,18 @@ void SpawnMenu::tick(const Hands& hands, const Facts& facts, Slate& slate) {
     }
     const bool narrow = hands.width < kNarrow;
     const float settings = narrow ? kSettingsNarrow : kSettingsWide, side = narrow ? kSideNarrow : kSideWide;
-    const float right = hands.width - kEdgeX, middle = right - settings - kGap;
+    // A run has nothing to do with what is spawned, and its page takes all the room.
+    const bool run = tool() == Tool::Roguelike && wanted_.empty();
+    const float right = hands.width - kEdgeX, middle = run ? right : right - settings - kGap;
     draw_tabs();
     draw_panel(slate, kEdgeX, kTop, middle - kEdgeX, kFoot - kTop);
-    draw_panel(slate, middle + kGap, kTop, settings, kFoot - kTop);
+    if (!run) draw_panel(slate, middle + kGap, kTop, settings, kFoot - kTop);
     draw_side(kEdgeX + kPad, kTop + 16, side, kFoot - kTop - 30);
-    draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
+    if (!run) draw_settings(middle + kGap, kTop, settings, kFoot - kTop);
     const float grid = kEdgeX + kPad + side + kGap;
     draw_grid(grid, kTop + 14, middle - kPad - grid, kFoot - kTop - 28);
     const auto which = tool();
-    const bool who = which == Tool::PlayAs && wanted_.empty(), set = wanted_.empty() && (which == Tool::Chaos || which == Tool::StopAi || (which == Tool::Warfare && !stock()));
+    const bool who = which == Tool::PlayAs && wanted_.empty(), set = wanted_.empty() && (run || which == Tool::Chaos || which == Tool::StopAi || (which == Tool::Warfare && !stock()));
     const std::string hint = set ? pad_ ? "X: select    L1 R1: tabs    L2 R2: scroll    Circle: grab mode    Triangle: close" : "Click: select    Scroll: list" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
                              : which == Tool::Warfare ? pad_ ? "X: add or remove    Square: options    L1 R1: tabs    L2 R2: scroll    Triangle: close" : "Click: add or remove    Right click: options" + (menu_key_.empty() ? "" : "    " + menu_key_ + ": close")
                              : edit_ ? std::string(pad_ ? "X" : "Click") + ": change what it spawns    " + (pad_ ? "Triangle" : menu_key_) + ": close"

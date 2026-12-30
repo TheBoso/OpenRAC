@@ -101,6 +101,25 @@ public:
     int fighters() const;
     bool cramped() const;           // there is no place to come to
 
+    // For a mode that fills the level itself (summon.cpp): the thing's number, -1 where there is no room.
+    int summon(const Stood& one, bool fades);
+    bool ready(int id) const;       // it has come and is at work
+    int slot_of(int id) const;
+    std::vector<int> bodies(int id) const { return slots({id, -1}); }   // the mobys it is made of
+    int whose(int slot) const;      // which of them it is, or fired it: -1 for none
+    // Of one that can be hurt; below 0 for none that can.
+    float health(int id) const;
+    void set_health(int id, float health) const;
+    void feel_next(int id) const;
+    std::optional<Vec> foothold(const Vec& at, float up, float down) const;
+    bool clear_between(const Vec& from, const Vec& to) const;
+    bool room_at(const Vec& at, float round) const;
+    std::vector<Vec> placed() const;
+    bool place_hero(const Vec& at, float yaw) const;
+    float lowest() const;           // who is under that has fallen out of the level
+    int clear_level(bool missions = false);              // the level's own enemies, allies, vendors and missions go, or only the last: how many those were
+    annihilation::Blows& blows() { return blows_; }
+
     struct World {
         bool unhurt = false;
         bool still = false;         // nobody thinks
@@ -161,6 +180,7 @@ private:
     };
 
     openrac::gaddr moby(int slot) const;
+    openrac::gaddr record(int id) const;
     int class_in(int slot) const;
     bool dead(int slot) const;
     const Thing* find(int id) const;

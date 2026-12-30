@@ -18,6 +18,9 @@ constexpr gaddr kRowSize = 0xF0, kName = 0x04, kClass = 0x10, kNote = 0x3E, kMos
 constexpr gaddr kRows = 0x001425C0;      // item_weapon_rows: which row a weapon is at now
 constexpr gaddr kAmmo = 0x001427F0;      // item_ammo
 constexpr gaddr kOwned = 0x00142CA0;     // item_owned
+constexpr gaddr kXp = 0x00142DE0;        // item_xp, in parts of 32
+constexpr gaddr kXpUntil = 0x68;         // of a row: all the experience to leave that level
+constexpr gaddr kHeld = 0x001A5E08;      // the item in the hero's hand
 constexpr int kWrench = 9, kLevelsMost = 8, kClassMost = 0x3000;
 constexpr int kTidy = 600;               // letters of a description, at most
 
@@ -83,6 +86,32 @@ void Armoury::raise(const Arm& arm, int to) const {
     if (arm.levels < 2) return;
     mod_.memory().write<std::uint8_t>(kRows + static_cast<gaddr>(arm.item), static_cast<std::uint8_t>(arm.item + std::clamp(to, 1, arm.levels) - 1));
     give(arm);
+}
+
+void Armoury::set_level(const Arm& arm, int to) const {
+    if (arm.levels > 1) mod_.memory().write<std::uint8_t>(kRows + static_cast<gaddr>(arm.item), static_cast<std::uint8_t>(arm.item + std::clamp(to, 1, arm.levels) - 1));
+}
+
+void Armoury::show_progress(const Arm& arm, float part) const {
+    const auto& memory = mod_.memory();
+    const int at = level(arm);
+    const auto until = [&](int one) { return memory.read<std::int32_t>(row(arm.item + one - 1) + kXpUntil); };
+    const int from = at > 1 ? until(at - 1) : 0, to = until(at);
+    if (to > from) memory.write<std::int32_t>(kXp + static_cast<gaddr>(arm.item) * 4, static_cast<std::int32_t>((static_cast<float>(from) + static_cast<float>(to - from) * std::clamp(part, 0.0f, 1.0f)) * 32.0f));
+}
+
+const Arm* Armoury::find(int item) const {
+    const auto at = std::find_if(all_.begin(), all_.end(), [item](const Arm& each) { return each.item == item; });
+    return at == all_.end() ? nullptr : &*at;
+}
+
+int Armoury::held() const { return mod_.memory().read<std::int32_t>(kHeld); }
+int Armoury::ammo(const Arm& arm) const { return mod_.memory().read<std::int32_t>(kAmmo + static_cast<gaddr>(arm.item) * 4); }
+void Armoury::set_ammo(const Arm& arm, int to) const { mod_.memory().write<std::int32_t>(kAmmo + static_cast<gaddr>(arm.item) * 4, to); }
+
+int Armoury::most_ammo(const Arm& arm) const {
+    const int most = mod_.memory().read<std::uint16_t>(row(arm.item + level(arm) - 1) + kMostAmmo);
+    return most == 0xFFFF ? 0 : most;
 }
 
 void Armoury::fill() const {

@@ -21,7 +21,7 @@ const char* tab_name(Tab tab);
 inline constexpr int kHeroes = 3;
 const char* hero_name(int body);
 // The Utilities' tools, by a category's `which`.
-enum class Tool { Spawner, Warfare, Chaos, StopAi, Vehicles, PlayAs };
+enum class Tool { Spawner, Warfare, Chaos, StopAi, Vehicles, PlayAs, Roguelike };
 // What a tool can be given to work with. Warfare takes those who live, the first kNpcKinds.
 enum class Stock { Enemies, Bosses, Allies, Multiplayer, Objects, Crates };
 inline constexpr int kStocks = 6, kNpcKinds = 4;

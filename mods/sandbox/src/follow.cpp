@@ -157,11 +157,9 @@ std::optional<Vec> Toybox::beside(const openrac_pose& hero, float room, int id) 
 bool Toybox::go_to(const Pick& pick) const {
     openrac_pose hero{};
     hero.size = sizeof hero;
-    const auto teleport = shared<void (*)(gaddr, gaddr, int, int)>(mod_, Shared::HeroTeleport);
-    const gaddr goal = mod_.guest_block("goal", 32);
     Vec middle;
     float room = 0;
-    if (!teleport || !goal || !mod_.hero_pose(hero) || !ball(pick, middle, room)) return false;
+    if (!mod_.hero_pose(hero) || !ball(pick, middle, room)) return false;
     const Vec at = place(pick);
     // The ground under one that flies. As if it stood with its back to the hero, for the near side comes first.
     const auto floor = ground(at, 1.0f, 60.0f);
@@ -171,12 +169,7 @@ bool Toybox::go_to(const Pick& pick) const {
     std::copy(parts, parts + 3, hero.position);
     hero.rotation[2] = back;
     const auto to = beside(hero, std::min(room, 6.0f), pick.id);
-    if (!to) return false;
-    const auto& memory = mod_.memory();
-    const float all[8] = {to->x, to->y, to->z, 1.0f, 0.0f, 0.0f, std::atan2(at.y - to->y, at.x - to->x), 0.0f};
-    for (gaddr i = 0; i < 8; ++i) memory.write<float>(goal + i * 4, all[i]);
-    teleport(goal, goal + 16, annihilation::level7::kHeroIdle, 1);
-    return true;
+    return to && place_hero(*to, std::atan2(at.y - to->y, at.x - to->x));
 }
 
 // Out of where it is and in beside the hero, in a blue light. False while there is no place for it.

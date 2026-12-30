@@ -20,10 +20,12 @@ from any level. A mod for OpenRAC.
 - **Chaos**: every creature attacks every other creature, and you.
 - **Disable all AI**: every creature stops thinking.
 - **Play as** Clank or Giant Clank, on any planet.
+- **Roguelike Mode**: lose everything, land on a random planet, loot, upgrade, beat the boss, travel on.
 
 ## Install
 
-It needs an OpenRAC with mod interface **1.43** that has `moby_fight_all`, and your own PAL disc. Add the
+It needs an OpenRAC with mod interface **1.43** that has `moby_fight_all`, and your own PAL disc.
+Roguelike Mode also needs `on_moby_hit` and `card_filter` for Up Your Arsenal. Add the
 mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on. It gets on with Annihilation
 Creator from its version 0.9.5: the menu stays shut while the editor is open.
 
@@ -62,6 +64,7 @@ The **Utilities** tab has a list of tools on the left. Click one to open it:
 | **Disable AI** | Every creature stops thinking |
 | **Vehicles** | Hovership, turboslider, mounted turret |
 | **Play as** | Ratchet, Clank or Giant Clank |
+| **Roguelike Mode** | A run over random planets, with items, upgrades and bosses |
 
 ### Playing as another character
 
@@ -158,6 +161,50 @@ attack you. It works on the planet's own creatures and on those you spawned. Tur
 again.
 
 **Disable all AI** stops every creature where it stands. They can still be damaged. Turn it off and they carry on.
+
+### Roguelike Mode
+
+On the **Utilities** tab, open **Roguelike Mode**, choose a difficulty and a kit, and press **Start run**. You lose
+all weapons and gadgets and are sent to a random planet. On each planet:
+
+1. Fight, and collect bolts. Enemies keep coming, and get stronger the longer the run lasts: the bar at the top
+   right shows the difficulty.
+2. Spend the bolts. Stand beside something and press **R** (Triangle):
+
+   | | |
+   |---|---|
+   | **Chest**, **Large chest**, **Legendary chest** | An item. The dearer the chest, the better |
+   | **Weapon crate** | Choose one of three: a new weapon, or an upgrade of one you have |
+   | **Gadget crate** | A gadget, for **G** (R3) |
+   | **Cursed chest** | A strong item with a price of its own. No bolts |
+   | **Slot machine** | Pay, and perhaps win an item |
+   | **Blood bank** | 40% of your health for bolts |
+   | **Ally beacon** | An ally for the rest of the planet |
+   | **Combat challenge** | Defeat a wave for an item |
+   | **Trophy of the mountain** | One more boss, and one more item |
+
+3. Find the **Teleporter** and start it. The boss comes. Beat it, and stay within the circle until the
+   teleporter is charged.
+4. Choose your reward and travel on. Items and weapons stay with you.
+
+Clear 5 planets to win: Doctor Nefarious waits on the fifth. Then finish the run, or continue for as long as you
+last. When you die, the run is over.
+
+**No two runs are the same.** The planet, its enemies, the boss, where everything stands, what the chests hold and the
+planet's twist (Horde, Volatile, Double trouble and more) are different each time. There are 44 items, which add up
+without a limit, 6 gadgets, 7 kits and 18 challenges that unlock more of them. Winning on Hard unlocks
+**Overcharge**, eight more steps of difficulty.
+
+- **Seed**: Random is a new run each time. Daily is the same run for everybody that day. Custom takes a seed that
+  somebody gave you.
+- **Elites** glow. Blazing ones burn, Frozen ones slow you, Charged ones discharge, Vampiric ones heal, and Omega
+  ones do it all.
+- A red circle on the ground is where a shell lands. Leave it.
+- Tap **Q** (L3) during a run to see your items and weapons, or to abandon the run.
+- Your own weapons, bolts, health and experience are put aside before the run and given back after it. The game
+  does not save during a run, so closing it in the middle leaves your save as it was before.
+- The rest of the menu is not available during a run.
+- Unlocks and records are saved in `roguelike.json`, beside the scenes.
 
 ### Followers
 

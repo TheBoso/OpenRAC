@@ -138,6 +138,8 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
         constexpr const char* names[] = {"Spawner", "Warfare", "Chaos", "Disable AI", "Vehicles", "Play as"};
         list.push_back({"Tools", Sort::Heading, 0});
         for (int i = 0; i < static_cast<int>(std::size(names)); ++i) list.push_back({names[i], Sort::Kind, i});
+        list.push_back({"Modes", Sort::Heading, 0});
+        list.push_back({"Roguelike Mode", Sort::Kind, static_cast<int>(Tool::Roguelike)});
         return list;
     }
     if (tab != Tab::Scenery) list.push_back({"All", Sort::All, 0});

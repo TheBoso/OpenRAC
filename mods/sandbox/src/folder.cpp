@@ -123,4 +123,18 @@ Warfare Folder::warfare() const {
 
 void Folder::set_warfare(const Warfare& war) const { write(folder_ / "warfare.json", warfare_text(war)); }
 
+rogue::Profile Folder::rogue() const {
+    const fs::path file = folder_ / "roguelike.json";
+    std::error_code error;
+    if (!fs::exists(file, error)) return {};
+    try {
+        return rogue::read_profile(text_of(file));
+    } catch (const std::exception&) {
+        fs::rename(file, folder_ / "roguelike-unreadable.json", error);
+        return {};
+    }
+}
+
+void Folder::set_rogue(const rogue::Profile& profile) const { write(folder_ / "roguelike.json", rogue::profile_text(profile)); }
+
 }  // namespace sandbox

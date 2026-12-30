@@ -51,6 +51,8 @@ int Toybox::fighters() const {
     return static_cast<int>(std::count_if(things_.begin(), things_.end(), [this](const Thing& each) { return each.war && !gone(each); }));
 }
 
+float Toybox::lowest() const { return mod_.memory().read<float>(mod_.relocate_level(1, kDeathHeight)); }
+
 bool Toybox::cramped() const { return war_room_ >= kCramped; }
 
 // Ground one can walk on. The game says what a face is made of, and how low the level goes.
@@ -64,7 +66,7 @@ std::optional<Vec> Toybox::footing(const Vec& at, float up, float down, bool lev
     // Not of length one.
     const Vec normal{memory.read<float>(hit + kHitNormal), memory.read<float>(hit + kHitNormal + 4), memory.read<float>(hit + kHitNormal + 8)};
     if (!(normal.z >= kSteepest * length(normal))) return std::nullopt;
-    if (floor->z < memory.read<float>(mod_.relocate_level(1, kDeathHeight)) + kOverDeath) return std::nullopt;
+    if (floor->z < lowest() + kOverDeath) return std::nullopt;
     return floor;
 }
 
@@ -124,7 +126,7 @@ void Toybox::run_warfare() {
             Vec hit;
             return !line(from, to, kSolid, hit);
         });
-    const float lowest = mod_.memory().read<float>(mod_.relocate_level(1, kDeathHeight));
+    const float lowest = this->lowest();
     // One who fell out of the level goes as well.
     const auto lost = [&](const Vec& at) { return length(at - hero) > war_.most + kLeftBehind || at.z < lowest; };
     if (ticks_ % kLookEvery == 0)

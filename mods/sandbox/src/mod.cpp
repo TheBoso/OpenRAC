@@ -20,6 +20,7 @@
 #include "guise.hpp"
 #include "hand.hpp"
 #include "portraits.hpp"
+#include "roguerun.hpp"
 #include "scenery.hpp"
 #include "shared.hpp"
 #include "shelf.hpp"
@@ -62,7 +63,7 @@ struct Tap {
     bool ours = false;      // what is there came with this press
 };
 
-enum class Mode { None, Menu, Hand };
+enum class Mode { None, Menu, Hand, Run };
 
 struct State {
     openrac::Mod* mod = nullptr;
@@ -76,14 +77,17 @@ struct State {
     std::unique_ptr<sandbox::Guise> guise;
     std::unique_ptr<sandbox::SpawnMenu> menu;
     std::unique_ptr<sandbox::Hand> hand;
+    std::unique_ptr<sandbox::RogueRun> run;
+    std::unique_ptr<sandbox::rogue::RunScreen> screen;
     const CreatorService* creator = nullptr;
     sandbox::Slate slate;
 
     Mode mode = Mode::None;
     Tap menu_key, hand_key;
-    int search_key = 0, undo_key = 0;
-    std::string menu_name, undo_name, hand_name;
-    std::uint32_t menu_pad = 0;
+    int search_key = 0, undo_key = 0, gadget_key = 0;
+    std::string menu_name, undo_name, hand_name, gadget_name;
+    std::uint32_t menu_pad = 0, gadget_pad = 0;
+    bool run_asks = false;                   // it had a page for the player at the last tick
 
     // The pad, as its last report had it.
     std::uint32_t held = 0, pressed = 0;      // and since the last tick
@@ -112,6 +116,9 @@ struct State {
     std::string notice;
     int notice_ticks = 0;
     sandbox::Toybox::Pick recruit;            // a battledrone that would join
+    bool gadget = false;                      // asked for since the last tick of the run
+    bool untold = false;                      // the run has not been told of this level yet
+    unsigned scene_ticks = 0;
 } state;
 
 void say(std::string text) {
@@ -142,6 +149,7 @@ void set_mode(Mode mode, bool search = false) {
             state.portraits->ahead(std::move(planets));
         }
     }
+    if (mode == Mode::Run && state.mode != Mode::Run) play_noise(Noise::Choose);
     if (mode == Mode::Hand && state.mode != Mode::Hand) play_noise(Noise::Move);
     if (mode != Mode::None && state.mode == Mode::None) {
         state.x = state.brush->width() / 2;
@@ -239,6 +247,35 @@ void undo() {
     play_noise(what.empty() ? Noise::Back : Noise::Choose);
 }
 
+// Of a custom run: another one, or the one that is on the clipboard.
+void set_seed(bool any) {
+    sandbox::rogue::Setup setup = state.menu->rogue().setup;
+    if (any) {
+        setup.seed = sandbox::rogue::Dice(setup.seed + static_cast<std::uint64_t>(state.played) + 1).next() % sandbox::rogue::kSeeds;
+    } else {
+        const auto read = sandbox::rogue::read_seed(annihilation::clipboard_text());
+        if (!read) return say("There is no seed on the clipboard.");
+        setup.seed = *read;
+    }
+    state.run->set_setup(setup);
+    state.menu->set_rogue(state.run->profile());
+}
+
+// The world is the run's alone.
+void start_run() {
+    state.menu->stop_war();
+    state.box->set_warfare(state.menu->war());
+    state.menu->world() = {};
+    state.war = state.chaos = state.still = false;
+    state.guise->leave();
+    state.box->remove(sandbox::Toybox::Which::All);
+    state.to_come.reset();
+    state.run->set_setup(state.menu->rogue().setup);
+    if (const std::string wrong = state.run->start(state.level); !wrong.empty()) return say(wrong);
+    state.travelled = true;
+    set_mode(Mode::None);
+}
+
 void carry_out(const Order& order, const sandbox::Hands& hands) {
     using Do = Order::Do;
     using Which = sandbox::Toybox::Which;
@@ -295,6 +332,9 @@ void carry_out(const Order& order, const sandbox::Hands& hands) {
             // A slider that is pulled says so with each tick.
             state.war_kept_in = kKeptAfter;
             return state.box->set_warfare(state.menu->war());
+        case Do::Rogue: return state.run->set_setup(state.menu->rogue().setup);
+        case Do::RogueSeed: return set_seed(order.number != 0);
+        case Do::Run: return start_run();
         case Do::Favourites: return state.folder->set_favourites(state.shelf->favourites());
     }
 }
@@ -343,8 +383,14 @@ void on_pad(int port, std::uint8_t* report, int size) {
     }
     const bool ours = state.mode != Mode::None;
     // The game's own use of the button waits.
-    if (!ours && state.recruit) report[1] |= static_cast<std::uint8_t>(OPENRAC_PAD_TRIANGLE >> 8);
-    if (ours || state.swallow || state.keep_from_game) {
+    if (!ours && (state.recruit || !state.run->view().prompt.empty())) report[1] |= static_cast<std::uint8_t>(OPENRAC_PAD_TRIANGLE >> 8);
+    // R3 opens the map, which Select does too.
+    if (!ours && state.run->on()) {
+        report[0] |= static_cast<std::uint8_t>(state.gadget_pad & 0xFF);
+        report[1] |= static_cast<std::uint8_t>(state.gadget_pad >> 8);
+    }
+    const bool held = state.run->busy();
+    if (ours || held || state.swallow || state.keep_from_game) {
         if (!ours && !state.keep_from_game && down == 0) state.swallow = false;
         clear(report, size, !(ours && state.menu->typing()));
     }
@@ -389,6 +435,8 @@ sandbox::Hands pad_hands() {
         if (hands.step_x || hands.step_y) std::tie(state.x, state.y) = state.menu->next(state.x, state.y, hands.step_x, hands.step_y);
         hands.page = has(state.pressed, OPENRAC_PAD_R1) - has(state.pressed, OPENRAC_PAD_L1);
     }
+    if (state.mode == Mode::Run)
+        if (const int x = has(steps, OPENRAC_PAD_RIGHT) - has(steps, OPENRAC_PAD_LEFT), y = has(steps, OPENRAC_PAD_DOWN) - has(steps, OPENRAC_PAD_UP); x || y) std::tie(state.x, state.y) = state.screen->next(state.x, state.y, x, y);
     const float far = std::hypot(state.stick_x, state.stick_y);
     state.x = std::clamp(state.x + state.stick_x * far * kStickSpeed, 0.0f, hands.width - 1);
     state.y = std::clamp(state.y + state.stick_y * far * kStickSpeed, 0.0f, kScreenHigh - 1);
@@ -418,7 +466,7 @@ void follow(Tap& tap, Mode mode, const openrac::Input& input) {
         return;
     }
     // What is being done is not cut off.
-    if (tap.ours && tap.ticks > kTap && state.mode == mode && !(mode == Mode::Menu ? state.menu->typing() || state.menu->dragging() : state.hand->busy())) set_mode(Mode::None);
+    if (tap.ours && tap.ticks > kTap && state.mode == mode && !(mode == Mode::Menu ? state.menu->typing() || state.menu->dragging() : mode == Mode::Hand && state.hand->busy())) set_mode(Mode::None);
     if (tap.ticks <= kTap || state.mode != mode) tap.ours = false;
 }
 
@@ -431,8 +479,14 @@ void read_keys(const openrac::Input& input) {
     for (int usage = kKeyA; usage < OPENRAC_KEY_COUNT && !used; ++usage) used = input.held(usage) || input.pressed(usage);
     state.quiet = used ? 0 : state.quiet + 1;
     if (used) state.pad = false;
-    for (const int key : {state.menu_key.key, state.hand_key.key, state.search_key, state.undo_key})
+    for (const int key : {state.menu_key.key, state.hand_key.key, state.search_key, state.undo_key, state.run->on() ? state.gadget_key : 0})
         if (key && input.held(key)) state.keep_from_game = true;
+    if (state.run->on()) {
+        // The one page there is in a run, and what is put to the player stays until he has chosen.
+        if (state.gadget_key && input.pressed(state.gadget_key)) state.gadget = true;
+        if (!state.run->asks() && !state.run->busy()) follow(state.menu_key, Mode::Run, input);
+        return;
+    }
     const bool typing = state.mode == Mode::Menu && state.menu->typing();
     if (!typing) {
         follow(state.menu_key, Mode::Menu, input);
@@ -448,6 +502,14 @@ void read_keys(const openrac::Input& input) {
 void read_pad() {
     if (state.quiet > kPadAfter && (state.held || state.stick_x != 0 || state.stick_y != 0)) state.pad = true;
     if (!state.pad) return;
+    if (state.run->on()) {
+        if (state.gadget_pad && (state.pressed & state.gadget_pad)) state.gadget = true;
+        if (state.menu_pad && (state.pressed & state.menu_pad) && !state.run->asks() && !state.run->busy()) {
+            set_mode(state.mode == Mode::None ? Mode::Run : Mode::None);
+            state.pressed = 0;
+        }
+        return;
+    }
     if (state.menu_pad && (state.pressed & state.menu_pad)) {
         set_mode(state.mode == Mode::None ? Mode::Menu : Mode::None);
         state.pressed = 0;
@@ -479,18 +541,20 @@ void arrive() {
     if (play.loads == state.loads) return;
     const bool again = play.level == state.level && !state.travelled;
     state.loads = play.loads;
+    state.untold = true;
     state.level = play.level;
     state.travelled = false;
     state.played = 0;
     set_mode(Mode::None);
     const auto& levels = annihilation::campaign_levels();
     using To = sandbox::Toybox::To;
-    state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
+    state.box->forget(state.run->on() ? To::Nowhere : again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
     state.shelf->set_level(play.level);
 }
 
 // What goes on or off for the whole level is said.
 void tell_tools() {
+    if (state.run->on()) return;
     const sandbox::WorldWishes& wishes = state.menu->world();
     const auto changed = [](bool& was, bool is, const char* name) {
         if (std::exchange(was, is) != is) say(std::string(name) + (is ? " enabled" : " disabled"));
@@ -508,7 +572,7 @@ void tell_tools() {
 
 // A battledrone joins the squad as in the multiplayer: beside it, at the press of a button.
 void offer_squad(bool pressed) {
-    state.recruit = state.mode == Mode::None && !elsewhere() ? state.box->recruit() : sandbox::Toybox::Pick{};
+    state.recruit = state.mode == Mode::None && !elsewhere() && !state.run->on() ? state.box->recruit() : sandbox::Toybox::Pick{};
     if (state.recruit && pressed) {
         say(state.box->enlist(state.recruit));
         state.recruit = {};
@@ -542,6 +606,36 @@ void draw_notice() {
     state.slate.text(x, y, size, sandbox::Face::Narrow, 0xFFFFFF00 | alpha, text);
 }
 
+// What the run has to show, and what the player answers.
+void run_page(const sandbox::Hands& hands) {
+    const auto answer = state.screen->tick(hands, state.pad, eye(), state.run->view(), state.mode == Mode::Run && !state.run->asks(), state.slate);
+    play_noise(state.screen->take_noise());
+    if (state.mode != Mode::Run) return;
+    if (answer.card >= 0) state.run->choose(answer.card);
+    if (answer.skip) state.run->skip();
+    if (answer.leave) {
+        state.run->leave();
+        state.travelled = true;
+    }
+    if (answer.abandon) state.run->abandon();
+    if (answer.close || (hands.escape && !state.run->asks())) set_mode(Mode::None);
+}
+
+void tick_run(bool use) {
+    sandbox::RogueRun::Keys keys;
+    keys.use = use;
+    keys.gadget = std::exchange(state.gadget, false);
+    keys.page = state.mode != Mode::None;
+    keys.gadget_name = state.gadget_name;
+    const bool was = state.run->on(), asked = state.run_asks;
+    state.run->tick(keys);
+    play_noise(state.run->take_noise());
+    if (was) state.menu->set_rogue(state.run->profile());
+    if (state.run->asks() && state.mode != Mode::Run) set_mode(Mode::Run);
+    else if ((asked && !state.run->asks() && state.mode == Mode::Run) || state.run->busy()) set_mode(Mode::None);
+    state.run_asks = state.run->asks();
+}
+
 void draw_pointer() {
     const float x = state.x, y = state.y;
     for (const bool shadow : {true, false}) {
@@ -556,8 +650,17 @@ void frame() {
     if (!state.mod->has_input()) return;
     const auto input = state.mod->input();
     arrive();
+    const int phase = state.mod->play_status().phase;
+    if (state.untold && (phase == OPENRAC_PLAY_PLAYING || phase == OPENRAC_PLAY_SCENE)) {
+        state.untold = false;
+        state.run->arrive(state.level);
+    }
     if (!playing()) {
         if (state.mode != Mode::None) set_mode(Mode::None);
+        state.run->pause(phase);
+        // The scenes of a planet and the way there are not what a run is for.
+        if (state.run->on() && phase == OPENRAC_PLAY_SCENE && ++state.scene_ticks % 45 == 1) state.mod->play_skip();
+        if (state.run->busy()) run_page({state.brush->width()});
         state.box->pause();
         state.recruit = {};
         state.menu->take_noise();
@@ -584,8 +687,13 @@ void frame() {
         read_pad();
     }
     const sandbox::Hands hands = state.pad ? pad_hands() : mouse_hands(input);
-    offer_squad((state.pressed & OPENRAC_PAD_TRIANGLE) != 0);
+    const bool use = (state.pressed & OPENRAC_PAD_TRIANGLE) != 0;
+    offer_squad(use);
     state.pressed = 0;
+    if (state.run->on()) {
+        tick_run(use);
+        run_page(hands);
+    }
     if (state.mode == Mode::Menu) {
         sandbox::Facts facts;
         facts.level = state.level;
@@ -621,8 +729,8 @@ void frame() {
     draw_notice();
     const sandbox::WorldWishes& wishes = state.menu->world();
     sandbox::Toybox::World& world = state.box->world();
-    world.unhurt = wishes.unhurt;
-    world.still = wishes.still;
+    world.unhurt = wishes.unhurt || state.run->unhurt();
+    world.still = wishes.still || state.run->still();
     world.chaos = wishes.chaos;
     tell_tools();
     world.slow = 1.0f / static_cast<float>(1 << wishes.slow);
@@ -637,6 +745,8 @@ void draw(void*, const openrac_overlay* overlay) {
     state.brush->look(overlay, eye());
     state.brush->paint(overlay, state.slate, *state.portraits);
     if (state.recruit) draw_offer(overlay);
+    if (const auto& button = state.screen->button(); button.high > 0 && state.run->on())
+        overlay->text(overlay->context, button.x * annihilation::kOverlayWide / state.brush->width(), button.y * annihilation::kOverlayHigh / kScreenHigh, button.high * annihilation::kOverlayHigh / kScreenHigh, 0xFFFFFFFF, OPENRAC_UI_TRIANGLE);
 }
 
 std::uint32_t button_named(const std::string& name) {
@@ -654,6 +764,7 @@ void load(openrac::Mod& mod) {
     state.hand_key.key = key("grab_key");
     state.search_key = key("search_key");
     state.undo_key = key("undo_key");
+    state.gadget_key = key("gadget_key");
     // "KeyQ" is Q to the player.
     const auto name = [&mod](const char* of) {
         const std::string text = mod.setting<std::string>(of);
@@ -662,7 +773,9 @@ void load(openrac::Mod& mod) {
     state.menu_name = name("menu_key");
     state.undo_name = name("undo_key");
     state.hand_name = name("grab_key");
+    state.gadget_name = name("gadget_key");
     state.menu_pad = button_named(mod.setting<std::string>("menu_pad"));
+    state.gadget_pad = button_named(mod.setting<std::string>("gadget_pad"));
     const auto levels = std::filesystem::u8path(mod.levels_folder()), own = std::filesystem::u8path(mod.data_dir());
     state.brush = std::make_unique<sandbox::Brush>(mod);
     if (!state.brush->works()) throw openrac::Error("this OpenRAC cannot show the menu");
@@ -678,7 +791,11 @@ void load(openrac::Mod& mod) {
     state.menu = std::make_unique<sandbox::SpawnMenu>(*state.shelf, state.brush->letters());
     state.menu->set_war(state.folder->warfare());
     state.hand = std::make_unique<sandbox::Hand>(*state.box, state.brush->letters());
-    mod.on_overlay(&draw);
+    state.run = std::make_unique<sandbox::RogueRun>(mod, *state.box, *state.armoury, *state.folder);
+    state.menu->set_rogue(state.run->profile());
+    state.screen = std::make_unique<sandbox::rogue::RunScreen>(state.brush->letters());
+    // Over the scenes too: a planet's title is there while its own begins.
+    if (!mod.on_overlay_phases(&draw, nullptr, OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_SCENE)) mod.on_overlay(&draw);
     mod.on_pad(&on_pad);
     mod.on_tick_boundary([](auto) { frame(); });
     if (mod.has_services()) mod.on_mods_loaded([] { state.creator = state.mod->service<CreatorService>("annihilation-creator/screen"); });
@@ -687,7 +804,7 @@ void load(openrac::Mod& mod) {
 
 }  // namespace
 
-OPENRAC_MOD_CPP("sandbox", "0.5.3", load)
+OPENRAC_MOD_CPP("sandbox", "0.6.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);

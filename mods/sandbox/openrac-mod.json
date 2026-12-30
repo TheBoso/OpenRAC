@@ -2,14 +2,14 @@
   "format": 2,
   "id": "sandbox",
   "name": "Sandbox",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "author": "TheBoso",
   "description": "A spawn menu for any planet: spawn any creature, object or scenery from any level, as enemies, allies or props. Grab and move them, set up spawners and battles, give yourself any weapon, travel to any planet, and save scenes to share.",
   "license": "MIT",
   "homepage": "https://github.com/TheBoso/OpenRAC",
   "api": "1.43",
   "games": { "rac3": ["pal"] },
-  "hooks": ["rac3.player.take_damage"],
+  "hooks": ["rac3.level.give_items", "rac3.moby.record_death", "rac3.player.death_done", "rac3.player.take_damage", "rac3.weapon.level_up", "rac3.weapon.take_ammo"],
   "settings": [
     { "key": "menu_key", "name": "Spawn menu", "type": "keybind", "default": "KeyQ", "binds": 1,
       "description": "Hold to show the menu, or tap to keep it open." },
@@ -19,6 +19,14 @@
       "description": "Hold to select objects: drag to move, wheel to rotate, right click for options." },
     { "key": "undo_key", "name": "Undo", "type": "keybind", "default": "KeyZ", "binds": 1,
       "description": "Removes the last thing you spawned." },
+    { "key": "gadget_key", "name": "Roguelike: use gadget", "type": "keybind", "default": "KeyG", "binds": 1,
+      "description": "Uses the gadget you have found, in Roguelike Mode." },
+    { "key": "gadget_pad", "name": "Roguelike: use gadget (pad)", "type": "choice", "default": "r3",
+      "choices": [
+        { "value": "l3", "name": "L3" }, { "value": "r3", "name": "R3" }, { "value": "select", "name": "Select" },
+        { "value": "none", "name": "None" }
+      ],
+      "description": "The gamepad button for the same. During a run it does nothing else: Select still opens the map." },
     { "key": "menu_pad", "name": "Spawn menu (pad)", "type": "choice", "default": "l3",
       "choices": [
         { "value": "l3", "name": "L3" }, { "value": "r3", "name": "R3" }, { "value": "select", "name": "Select" },

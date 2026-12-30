@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "rogue.hpp"
 #include "shelf.hpp"
 #include "toy.hpp"
 #include "war.hpp"
@@ -31,6 +32,9 @@ public:
     // Warfare's setup, or what it is at first.
     Warfare warfare() const;
     void set_warfare(const Warfare& war) const;
+    // Roguelike Mode's record. One that cannot be read is put aside, not written over.
+    rogue::Profile rogue() const;
+    void set_rogue(const rogue::Profile& profile) const;
 
 private:
     std::filesystem::path folder_;

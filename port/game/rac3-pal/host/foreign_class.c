@@ -463,6 +463,12 @@ enum {
 /* The layers of the mobys' animation (0x400 bytes), and right after them the 16 poses kept while a
  * moby blends from one that is no keyframe (0x800 bytes each), and a vector of each. */
 #define L1_ANIMATION_LAYERS 0x001F4740u
+#define LAYERS 16u
+#define LAYER_SIZE 0x40u
+#define LAYER_STATE 0x04u /* 0: free */
+#define LAYER_NEXT 0x1Cu  /* the moby's next one */
+#define MOBY_LAYERS 0x50u /* its first layer, and to MOBY_LAYERS_END what else its animation points at */
+#define MOBY_LAYERS_END 0x60u
 #define L1_POSES 0x001F4B40u
 #define POSES 16u
 #define POSE_SIZE 0x800u
@@ -1740,6 +1746,44 @@ static void relink_poses(void) {
     }
 }
 
+/* In the program running: the layers of the mobys' animation are carried over, and each program has them
+ * at an address of its own. A moby's list of them, which the one that ran before it had at `from`, is
+ * named here again: the list's start and each layer's next. */
+static void relink_layers(gaddr from) {
+    const gaddr to = OPENRAC_LDATA(1, L1_ANIMATION_LAYERS);
+    int used = 0;
+
+    if (from == to) {
+        return;
+    }
+
+    for (uint32_t i = 0; i < LAYERS; ++i) {
+        const gaddr layer = to + i * LAYER_SIZE;
+
+        if (GREF(uint8_t, layer + LAYER_STATE) == 0) {
+            continue;
+        }
+
+        used = 1;
+
+        if (GREF(gaddr, layer + LAYER_NEXT) - from < LAYERS * LAYER_SIZE) {
+            GREF(gaddr, layer + LAYER_NEXT) += to - from;
+        }
+    }
+
+    if (!used) {
+        return;
+    }
+
+    const gaddr end = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS_END));
+
+    for (gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)); moby < end; moby += MOBY_SIZE) {
+        if (GREF(gaddr, moby + MOBY_LAYERS) - from < LAYERS * LAYER_SIZE) {
+            GREF(gaddr, moby + MOBY_LAYERS) += to - from;
+        }
+    }
+}
+
 /* Before the foreign program leaves: notes moby `moby` when it is an arc of lightning it made. */
 static void note_arc(gaddr moby) {
     const gaddr vars = GREF(uint32_t, moby + MOBY_SETTINGS);
@@ -2739,8 +2783,6 @@ static void run_call(const Call* call) {
 #define HERO_RATCHET 0x001A57D8u
 #define HERO_BACK_CLANK 0x001A5ED4u
 #define HERO_HELD_ITEM 0x001A5DE0u
-#define MOBY_LAYERS 0x50u /* to MOBY_LAYERS_END: what its animation points at */
-#define MOBY_LAYERS_END 0x60u
 
 static int is_vehicle(int oclass) {
     return oclass == 0x107E || oclass == 0x1A17 || oclass == 0x107C || oclass == CLASS_TURRET;
@@ -2811,6 +2853,7 @@ static int run_foreign(int level, const Call* calls, int count) {
         return 0;
     }
 
+    const gaddr layers = OPENRAC_LDATA(1, L1_ANIMATION_LAYERS);
     const gaddr aside[HERO_PARTS] = {HERO_VISITS, HERO_VISITS + 0x8000u};
     gaddr here[HERO_PARTS], there[HERO_PARTS];
     int vehicle = 0;
@@ -2865,7 +2908,9 @@ static int run_foreign(int level, const Call* calls, int count) {
     set_sounds(level);
     enter_interfaces(level);
     relink_poses();
+    relink_layers(layers);
     relink_lights();
+    const gaddr foreign_layers = OPENRAC_LDATA(1, L1_ANIMATION_LAYERS);
     uint32_t draws[DRAW_LISTS];
 
     read_draw_counts(draws);
@@ -2900,6 +2945,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     }
 
     relink_poses();
+    relink_layers(foreign_layers);
     relink_lights();
     relink_arcs();
     return 1;

@@ -120,6 +120,9 @@ int rac3_level_mode(uint32_t* mode); /* tools.c */
 int32_t rac3_moby_spawn_from(const openrac_game_spawn_from* spawn); /* foreign_class.c */
 int32_t rac3_hero_body(int32_t body);                               /* foreign_class.c */
 int32_t rac3_moby_damage(int32_t slot, float times);                /* foreign_class.c */
+void rac3_post_hit(
+    gaddr victim, gaddr attacker, uint32_t mask, float damage, const float position[3], const float velocity[3]
+); /* foreign_class.c */
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);         /* foreign_class.c */
 int32_t rac3_moby_maker(int32_t slot);                              /* foreign_class.c */
 int32_t rac3_moby_follow(int32_t slot, int32_t enabled);            /* foreign_class.c */
@@ -586,6 +589,9 @@ static openrac_game_play play = {
     .moby_spawn_from = rac3_moby_spawn_from,
     .hero_body = rac3_hero_body,
     .moby_damage = rac3_moby_damage,
+#if RAC3_PAL
+    .post_hit = rac3_post_hit,
+#endif
     .moby_home = rac3_moby_home,
     .moby_maker = rac3_moby_maker,
     .moby_follow = rac3_moby_follow,

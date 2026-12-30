@@ -128,6 +128,9 @@ int func_L23_004E3428__game(int state, int animate);
 
 int32_t rac3_hero_body(int32_t body);
 int32_t rac3_moby_damage(int32_t slot, float times);
+void rac3_post_hit(
+    gaddr victim, gaddr attacker, uint32_t mask, float damage, const float position[3], const float velocity[3]
+);
 int32_t rac3_moby_home(int32_t slot, const float moved[3]);
 int32_t rac3_moby_maker(int32_t slot);
 int32_t rac3_moby_follow(int32_t slot, int32_t enabled);
@@ -460,6 +463,7 @@ enum {
 #define L1_MOBYS 0x001E001Cu             /* the moby table: its start and its end */
 #define L1_MOBYS_END 0x001E0024u
 #define L1_DAMAGE_QUEUE 0x001EEC80u
+#define L1_QUEUE_NEXT 0x001EAA14u /* and its next place, which the game writes a hit to */
 /* The layers of the mobys' animation (0x400 bytes), and right after them the 16 poses kept while a
  * moby blends from one that is no keyframe (0x800 bytes each), and a vector of each. */
 #define L1_ANIMATION_LAYERS 0x001F4740u
@@ -4044,6 +4048,74 @@ static void scale_hit(gaddr moby) {
     s_damage_done[at].damage = damage;
 }
 
+/* The hits of the queue that need not be told to a mod (openrac_api.on_moby_hit): it was, or they are its
+ * own. And the queue's next place as it was then. */
+static uint8_t s_hit_told[HITS];
+static uint32_t s_hits_seen;
+
+/* What was written to the queue since is new. */
+static void follow_queue(void) {
+    const uint32_t next = GREF(uint32_t, OPENRAC_LDATA(1, L1_QUEUE_NEXT)) % HITS;
+
+    for (; s_hits_seen != next; s_hits_seen = (s_hits_seen + 1u) % HITS) {
+        s_hit_told[s_hits_seen] = 0;
+    }
+}
+
+/* Tells the mods of the hit `moby` waits with, once, as it is about to feel it: whatever queued it, all come
+ * by here. A mod that takes it back may have posted another in its place, which `moby` feels at once. */
+static void tell_hit(gaddr moby) {
+    follow_queue();
+
+    const uint32_t at = openrac_game_moby_hit != NULL && moby != 0 ? GREF(uint8_t, moby + MOBY_HIT) : HITS;
+    const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE) + at * HIT_SIZE;
+
+    if (at >= HITS || s_hit_told[at] || GREF(gaddr, hit + HIT_VICTIM) != moby || table_place(moby) == MOBYS_NOTED) {
+        return;
+    }
+
+    const uint32_t by = table_place(GREF(gaddr, hit + HIT_ATTACKER));
+    float position[3], push[3];
+
+    memcpy(position, G(hit), sizeof position);
+    memcpy(push, G(hit + 0x10u), sizeof push);
+    s_hit_told[at] = 1;
+    /* One the mod posts now is not added to it. */
+    GREF(uint8_t, moby + MOBY_HIT) = 0xFF;
+
+    if (openrac_game_moby_hit(
+            (int32_t)table_place(moby), by == MOBYS_NOTED ? -1 : (int32_t)by,
+            GREF(uint32_t, hit + HIT_FLAGS), GREF(float, hit + HIT_DAMAGE), position, push
+        ) == 0
+        && GREF(uint8_t, moby + MOBY_HIT) == 0xFF) {
+        GREF(uint8_t, moby + MOBY_HIT) = (uint8_t)at;
+    }
+}
+
+/* openrac_game_play's post_hit. */
+void rac3_post_hit(
+    gaddr victim, gaddr attacker, uint32_t mask, float damage, const float position[3], const float velocity[3]
+) {
+    GFRAME(vectors, 32);
+
+    for (uint32_t c = 0; c < 4; ++c) {
+        GREF(float, vectors + 4u * c) = c < 3 ? position[c] : 1.0f;
+        GREF(float, vectors + 0x10u + 4u * c) = c < 3 ? velocity[c] : 0.0f;
+    }
+
+    follow_queue();
+    /* damage_queue_add. */
+    func_L01_00446A70(victim, (int)attacker, (int)mask, vectors, vectors + 0x10u, damage);
+
+    const uint32_t next = GREF(uint32_t, OPENRAC_LDATA(1, L1_QUEUE_NEXT)) % HITS;
+
+    /* A weaker one than what it already waits with took no place. */
+    if (next != s_hits_seen) {
+        s_hit_told[s_hits_seen] = 1;
+        s_hits_seen = next;
+    }
+}
+
 /* openrac_game_play's moby_damage. */
 int32_t rac3_moby_damage(int32_t slot, float times) {
     const gaddr moby = GREF(gaddr, OPENRAC_LDATA(1, L1_MOBYS)) + (gaddr)slot * MOBY_SIZE;
@@ -4078,6 +4150,7 @@ int32_t rac3_moby_damage(int32_t slot, float times) {
  * it nor the hero is hurt by its own side. */
 gaddr func_L01_00447490(gaddr moby, int mask, int keep) {
     scale_hit(moby);
+    tell_hit(moby);
 
     const int sides = s_sides_taken || s_fight_all_given;
     const gaddr hit = OPENRAC_LDATA(1, L1_DAMAGE_QUEUE)

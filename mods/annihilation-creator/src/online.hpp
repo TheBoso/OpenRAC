@@ -15,6 +15,9 @@
 
 namespace annihilation {
 
+// An explosion there, with or without what it does to who is near, by the moby `whose`.
+void explode(openrac::Mod& mod, const Vec& at, float size, float damage = 0, float radius = 0, openrac::gaddr whose = 0);
+
 class Online {
 public:
     // Whom one goes for, its middle, and how far it reaches from that.
@@ -118,7 +121,6 @@ private:
     void hits(One& one);
     float hit_on(One& one, int slot) const;
     void die(One& one);
-    void explode(const One& one, const Vec& at, float size, float damage, float radius) const;
     void shoot(const One& one, const Vec& from, const Vec& to, float damage, const std::uint32_t (&colours)[4]);
     void zap(const One& one, const Vec& to, float damage);
     void see_to_shots();

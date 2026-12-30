@@ -287,19 +287,19 @@ void Online::hits(One& one) {
     if (one.torso >= 0) memory.write<std::uint32_t>(moby(one.torso) + kColour, colour);
 }
 
-// As a roller ball's (ball_bot_net_messages), with or without what it does to who is near.
-void Online::explode(const One& one, const Vec& at, float size, float damage, float radius) const {
+// As a roller ball's (ball_bot_net_messages).
+void explode(openrac::Mod& mod, const Vec& at, float size, float damage, float radius, gaddr whose) {
     using Explosion = int (*)(gaddr, int, int, int, int, int, int, int, float, float, float, float, int, int, int, int, int, int, int, int, int, int, int, int,
                               int, int, int, int, int, int);
-    const auto& memory = mod_.memory();
-    const auto spawn = shared<Explosion>(mod_, Shared::Explosion);
-    const gaddr place = mod_.guest_block("point", 16);
+    const auto& memory = mod.memory();
+    const auto spawn = shared<Explosion>(mod, Shared::Explosion);
+    const gaddr place = mod.guest_block("point", 16);
     if (!spawn || !place) return;
     const float parts[] = {at.x, at.y, at.z, 1.0f};
     for (gaddr i = 0; i < 4; ++i) memory.write<float>(place + i * 4, parts[i]);
     const auto made = static_cast<gaddr>(spawn(place, 0, 10, 4, 5, 5, 10, 0, size, 3.0f, damage, radius, 0, 1, 0, 0, 1, 0, damage > 0 ? 1 : 0x1010000, 0,
                                                0x388EF7, 0x63F7, 0x407FFF, 0x20FF, 0x8FFF, 0x3064FF, 0x7F60A0FF, 0x280000FF, 0x3064FF, 0));
-    if (made) memory.write<gaddr>(made + kOwner, moby(one.slot));
+    if (made && whose) memory.write<gaddr>(made + kOwner, whose);
 }
 
 void Online::die(One& one) {
@@ -309,7 +309,7 @@ void Online::die(One& one) {
     one.ticks = 0;
     const bool ball = one.oclass == kRollerBall, machine = one.oclass == kRollerBallSpawner || one.oclass == kShockDroidSpawner;
     const float size = std::max(1.0f, one.setup.size);
-    explode(one, one.at + Vec{0, 0, ball ? kBallMiddle : 0.8f}, (machine ? 1.4f : 0.8f) * size, ball ? kBallDamage : 0.0f, kBallReach * size);
+    explode(mod_, one.at + Vec{0, 0, ball ? kBallMiddle : 0.8f}, (machine ? 1.4f : 0.8f) * size, ball ? kBallDamage : 0.0f, kBallReach * size, moby(one.slot));
     sound(one, ball ? 4 : one.oclass == kSquadDrone ? 11 : one.oclass == kShockDroid ? 1 : one.oclass == kTeamRanger ? 3 : 2);
     if (one.torso >= 0) mod_.moby_kill(one.torso);
     one.torso = -1;

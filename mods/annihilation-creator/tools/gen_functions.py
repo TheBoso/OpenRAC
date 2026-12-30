@@ -70,6 +70,9 @@ SHARED = [
     ("ClassSound", "func_L01_004AAC98", "class_sound_play"),
     ("SpherePush", "func_L01_003FB640", "coll_sphere_push"),
     ("Point", "func_003C2F58", "moby_point_position"),
+    ("BoltsShow", "func_003E54E0", "hud_bolts_show"),
+    ("HealthShow", "func_003E4D10", "hud_health_show"),
+    ("SetText", "func_L01_00516FD8", "gui_element_set_text"),
 ]
 
 

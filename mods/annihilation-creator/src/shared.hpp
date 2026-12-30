@@ -28,6 +28,9 @@ enum class Shared {
     ClassSound,     // (which of the class's, flags, moby, class)
     SpherePush,     // (middle, flags, but this moby, radius)
     Point,          // (moby, point, to): where one of its points is
+    BoltsShow,      // (frames): the game's own counter, for so long
+    HealthShow,     // (frames): its health bar
+    SetText,        // (one of the elements of its menus and HUD, text)
     Count,
 };
 

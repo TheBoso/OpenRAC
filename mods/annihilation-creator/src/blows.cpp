@@ -16,7 +16,7 @@ constexpr gaddr kClass = 0xAA;
 
 Blows::Blows(openrac::Mod& mod) : mod_(mod) {
     mod.hook<openrac::rac3::Hero_TakeDamage>([this](auto original, std::int32_t damage) {
-        if (!spared_) original(damage);
+        if (!spared_ && !(hurts_ && hurts_(damage))) original(damage);
     });
 }
 

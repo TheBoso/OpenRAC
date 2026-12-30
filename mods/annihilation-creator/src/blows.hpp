@@ -3,8 +3,10 @@
 // keeps them in.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <openrac/mod.hpp>
+#include <utility>
 
 namespace annihilation {
 
@@ -17,6 +19,8 @@ public:
     void clear();
     // Whether the hero is hurt at all.
     void spare_hero(bool spared) { spared_ = spared; }
+    // Asked with what the game would take from him: true for one that is seen to already.
+    void on_hero_hurt(std::function<bool(int)> fn) { hurts_ = std::move(fn); }
     // Before each of the game's frames, with the arena loaded.
     void tick();
 
@@ -27,6 +31,7 @@ private:
     };
     openrac::Mod& mod_;
     std::map<int, Fighter> fighters_;   // by slot, those that do not hit as they do at home
+    std::function<bool(int)> hurts_;
     bool spared_ = false, told_ = false;
 };
 

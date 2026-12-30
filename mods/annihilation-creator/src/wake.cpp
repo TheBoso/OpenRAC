@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "shared.hpp"
+
 namespace annihilation {
 namespace {
 
@@ -91,6 +93,24 @@ void let_over_rims(const openrac::Memory& memory, gaddr moby) {
     memory.write<float>(walker + kSlope, kUpright);
 }
 
+// arena_boss_update and jumping_boss_update: at two and at one third of its health each jumps out of the fight, cannot be
+// hit, and waits until its partner says that it is its turn again. One without a partner would wait for ever.
+void call_back(const openrac::Memory& memory, gaddr moby, int oclass) {
+    constexpr int kScorpio = 0x1A18, kTwin = 0x1A1C, kScorpioWaits = 14, kTwinWaits = 22;
+    constexpr gaddr kTold = 0xBC;
+    constexpr std::uint8_t kYourTurn = 3;
+    if (oclass != kScorpio && oclass != kTwin) return;
+    const int state = memory.read<std::uint8_t>(moby + kState);
+    // A Twin's jump goes 20 times its way left over its length up: a short one took her out of sight for good.
+    constexpr int kTwinFlies = 20;
+    constexpr gaddr kJumpLength = 0x314;
+    constexpr float kShortest = 20.0f;
+    if (const gaddr vars = memory.read<gaddr>(moby + kVars); oclass == kTwin && state == kTwinFlies && vars != 0 && !(memory.read<float>(vars + kJumpLength) >= kShortest))
+        memory.write<float>(vars + kJumpLength, kShortest);
+    if (state != (oclass == kScorpio ? kScorpioWaits : kTwinWaits)) return;
+    if (memory.read<std::uint8_t>(moby + kTold) < kYourTurn) memory.write<std::uint8_t>(moby + kTold, kYourTurn);
+}
+
 // sprayer_enemy_update: it stops up to 3.5 units from whom it is after and its flame is 2 long, so it only ever
 // reaches who comes to it. At home that is the hero, who is never still. Two of them, or one and somebody who
 // stands, would spray at the air for ever. While it has hit nothing it goes on, as its own walking takes it.
@@ -98,7 +118,9 @@ void step_in(const openrac::Memory& memory, gaddr moby) {
     constexpr int kSprayer = 0x197A, kSprays = 6;
     constexpr gaddr kOclass = 0xAA, kPosition = 0x10, kAfter = 0x130, kSeesOne = 0x144, kStopsShort = 0x184, kVelocity = 0x1F0, kHasHit = 0x310;
     constexpr float kUsual = 0.5f, kNearer = 1.0f, kFrom = 4.2f, kTo = 2.1f, kSpeed = 0.04f;
-    if (memory.read<std::uint16_t>(moby + kOclass) != kSprayer) return;
+    const int oclass = memory.read<std::uint16_t>(moby + kOclass);
+    call_back(memory, moby, oclass);
+    if (oclass != kSprayer) return;
     const int state = memory.read<std::uint8_t>(moby + kState);
     const gaddr vars = memory.read<gaddr>(moby + kVars);
     if (state < kSprays || state >= 0x80 || vars == 0) return;
@@ -113,9 +135,24 @@ void step_in(const openrac::Memory& memory, gaddr moby) {
     memory.write<float>(vars + kVelocity + 4, y / away * kSpeed);
 }
 
+void clear_shells(openrac::Mod& mod) {
+    constexpr int kTwin = 0x1A1C, kShell = 0x1C81, kGone = 0x80;
+    constexpr gaddr kOclass = 0xAA, kThrower = 0xB8;
+    const auto& memory = mod.memory();
+    const gaddr first = moby_in(mod, 0), end = every_mobys_end(mod);
+    const auto is = [&](gaddr moby, int oclass) { return memory.read<std::uint16_t>(moby + kOclass) == oclass && memory.read<std::uint8_t>(moby + kState) < kGone; };
+    for (gaddr moby = first; moby < end; moby += kMobySize) {
+        if (!is(moby, kShell)) continue;
+        const gaddr thrower = memory.read<gaddr>(moby + kThrower);
+        if (thrower < first || thrower >= end || !is(thrower, kTwin)) mod.moby_kill(static_cast<int>((moby - first) / kMobySize));
+    }
+}
+
 void hover(const openrac::Memory& memory, gaddr moby, float up) {
     if (const gaddr vars = memory.read<gaddr>(moby + kVars)) memory.write<float>(vars + kSaucerHover, up);
 }
+
+bool raises_own_health(int oclass) { return oclass == 0x1A18 || oclass == 0x1A1C || oclass == 0x1A1F; }
 
 float hovers(int oclass) { return oclass == kSaucer ? kSaucerUp : 0.0f; }
 

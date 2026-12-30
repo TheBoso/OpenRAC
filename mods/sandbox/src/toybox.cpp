@@ -40,6 +40,7 @@ constexpr int kWakeTicks = 3, kStillTicks = 20, kComesIn = 9;
 constexpr float kApart = 2.2f, kTurnApart = 2.4f;     // of several at once: a spiral
 constexpr float kShipOut = 40.0f, kShipUp = 26.0f, kStopUp = 7.0f;
 constexpr int kCrew = 4, kCrewClass = 0x16BD, kCrewLevel = 1, kNextOut = 40;
+constexpr int kTwin = 0x1A1C;
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
 constexpr int kEach = 3;                              // a tick, of a scene
 constexpr int kSleepsMost = 120;
@@ -237,7 +238,7 @@ std::string Toybox::live(Thing& thing) {
         ground.reach = kRoams;
         turncoats_.add(slot, how.side != Side::Enemy, how.health ? how.health : annihilation::default_health(oclass, toy.level, how.side != Side::Enemy), ground);
         thing.health = 0;
-    } else if (how.health) {
+    } else if (how.health && !annihilation::raises_own_health(oclass)) {
         set_health(slot, how.health);
     }
     bosses_.add(slot, oclass, ally, middle, reach, kRoams);
@@ -828,6 +829,38 @@ void Toybox::land_crew(std::size_t index) {
 
 bool Toybox::is_friend(const Thing& thing) { return thing.stood.lives() && thing.stood.how.side == Side::Friend; }
 
+// jumping_boss_leap_around: a Twin jumps to 20 units from whom she is after, which the arena has room for on all sides.
+// Elsewhere that can be over nothing, or where she stands already. She is given ground to come down on, across from her
+// first, then nearer to him.
+void Toybox::land_twin(int slot) const {
+    constexpr int kGathers = 19;
+    constexpr gaddr kGoesTo = 0x2F0, kAfter = 0x190;
+    constexpr float kLeast = 8.0f, kStep = 6.0f;
+    const auto& memory = mod_.memory();
+    const gaddr at = moby(slot), vars = memory.read<gaddr>(at + kVars);
+    if (vars == 0 || memory.read<std::uint8_t>(at + kState) != kGathers) return;
+    const auto vec = [&](gaddr from) { return Vec{memory.read<float>(from), memory.read<float>(from + 4), memory.read<float>(from + 8)}; };
+    const auto lands = [&](const Vec& to, const Vec& from) {
+        const auto floor = ground(to, kStep, kStep);
+        return floor && std::hypot(to.x - from.x, to.y - from.y) >= kLeast ? floor : std::nullopt;
+    };
+    const Vec from = vec(at + kPosition);
+    if (lands(vec(vars + kGoesTo), from)) return;
+    const gaddr after = memory.read<gaddr>(vars + kAfter);
+    const Vec middle = after ? vec(after + kPosition) : from;
+    const float across = std::atan2(middle.y - from.y, middle.x - from.x);
+    for (const float far : {20.0f, 14.0f, 9.0f})
+        for (int i = 0; i < 8; ++i) {
+            const float way = across + static_cast<float>(i % 2 ? -(i + 1) / 2 : i / 2) * 45.0f * kDegree;
+            const auto floor = lands(middle + Vec{std::cos(way) * far, std::sin(way) * far, 0}, from);
+            if (!floor) continue;
+            memory.write<float>(vars + kGoesTo, floor->x);
+            memory.write<float>(vars + kGoesTo + 4, floor->y);
+            memory.write<float>(vars + kGoesTo + 8, floor->z);
+            return;
+        }
+}
+
 // All that the arena does for its fighters.
 void Toybox::run() {
     for (std::size_t i = 0; i < things_.size(); ++i) {
@@ -835,6 +868,7 @@ void Toybox::run() {
         if (things_[i].wake_in > 0) wake(things_[i]);
         else if (things_[i].wake_in < 0 && ++things_[i].wake_in == 0) freeze({things_[i].id, -1}, true);
         else annihilation::step_in(mod_.memory(), moby(things_[i].slot));
+        if (things_[i].stood.toy.oclass == kTwin) land_twin(things_[i].slot);
         if (annihilation::Bosses::lands_crew(things_[i].stood.toy.oclass)) land_crew(i);
     }
     bosses_.tick();
@@ -887,6 +921,7 @@ void Toybox::tick() {
         if (lost && paused_ && follows(thing)) along_.push_back(thing.stood);
         if (lost || (thing.stood.lives() && place({thing.id, -1}).z < thing.stood.at.z - kFallen)) drop(i);
     }
+    annihilation::clear_shells(mod_);
     paused_ = false;
     if (settled) run_spawners();
     run();

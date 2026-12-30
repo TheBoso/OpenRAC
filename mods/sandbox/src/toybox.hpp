@@ -203,6 +203,7 @@ private:
     void set_health(int slot, int health) const;
     void wake(Thing& thing);
     void land_crew(std::size_t index);
+    void land_twin(int slot) const;
     void follow_hero();
     void walk(Thing& thing, const openrac_pose& hero);
     bool come(Thing& thing, const openrac_pose* hero);

@@ -490,7 +490,7 @@ int Arena::make(const Group& group, const float (&position)[3], bool ally, const
     if (Turncoats::is(group.oclass)) turncoats_.add(slot, ally, group.health ? group.health : default_health(group.oclass, group.level, ally), ground);
     if (!Turncoats::is(group.oclass)) {
         fighters_.back().health = group.health;
-        if (group.health) set_health(moby(slot), group.health);
+        if (group.health && !raises_own_health(group.oclass)) set_health(moby(slot), group.health);
     }
     bosses_.add(slot, group.oclass, ally, ground.centre, ground.extent, ground.reach);
     arm(fighters_.back(), from.scale);
@@ -996,6 +996,7 @@ void Arena::count_fighters() {
                            return true;
                        }),
         fighters_.end());
+    clear_shells(mod_);
 }
 
 void Arena::remove_fighters() {

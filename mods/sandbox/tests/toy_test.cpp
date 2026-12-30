@@ -229,9 +229,18 @@ void rests() {
     CHECK(rest_of(7072).lender == 5821 && rest_of(5821).sequence == 0);
 }
 
+// The same turret is a vehicle for the hero or a Ranger's post: only the second is somebody, and the Ranger's side is the hero's.
+void manned() {
+    const auto post = toy_of("one6869:4"), ride = toy_of("obj6869:4");
+    CHECK(post && is_manned(*post) && name_of(*post) == "Ranger Turret" && usual_ally(*post));
+    CHECK(ride && !is_manned(*ride) && name_of(*ride) != "Ranger Turret");
+    CHECK(post && toy_of(code_of(*post)) && *toy_of(code_of(*post)) == *post);
+}
+
 }  // namespace
 
 int main() {
+    manned();
     rests();
     walks();
     wars();

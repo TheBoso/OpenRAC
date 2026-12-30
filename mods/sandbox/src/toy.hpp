@@ -44,6 +44,9 @@ Toy scenery(ScenerySort sort, int number, int level);
 std::string name_of(const Toy& toy);
 // Who fights beside the hero unless told otherwise.
 bool usual_ally(const Toy& toy);
+// The turret of the vehicles with a Galactic Ranger at it, who lives (gunners.hpp).
+inline constexpr int kMannedTurret = 0x1AD5;
+bool is_manned(const Toy& toy);
 // Something the hero can get on and drive or fire: it is always at work, and `how_to_ride` says how.
 bool rides(const Toy& toy);
 const char* how_to_ride(int oclass);

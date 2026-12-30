@@ -7,6 +7,7 @@ from any level. A mod for OpenRAC.
   neutral. Enemies fight allies, on any planet.
 - **Multiplayer creatures**: roller balls, shock droids and their spawners, squad battledrones and the three teams'
   Rangers, on any planet.
+- **Ranger Turret**: a mounted turret with a Galactic Ranger at it, as an ally or an enemy, on any planet.
 - **Followers**: allies that follow you, fight nearby enemies, and teleport to you when they are too far away
   or stuck. They come with you to the next planet, too.
 - **Objects**: characters, vehicles, machines and crates from every level, active or inactive.
@@ -91,6 +92,13 @@ On the **Utilities** tab, under **Vehicles**. They stay where you spawn them unt
 | Mounted turret | Step onto it | Look to aim | Circle | Triangle |
 
 A left click fires as well. Each has its own health, which the game shows at the top.
+
+### Ranger Turret
+
+The mounted turret with a Galactic Ranger at it, as in the Marcadia missions. On the **Creatures** tab, under
+**Allies**. It is an ally by default and shoots enemies within 60 units that it has a clear line to. As an enemy its
+Ranger is red, and it shoots you and your allies. It does not walk: as a follower, it teleports to you. You cannot
+get in; for that, spawn the one under Vehicles.
 
 ### Multiplayer creatures
 

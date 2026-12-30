@@ -136,6 +136,7 @@ the list).
 | `roguerun.*`, `summon.cpp` | A run in the running game | The structure; death, hits and travel are per game |
 | `loadout.*` | Takes the player's things and gives them back | The idea; every address is per game |
 | `chaos.cpp` | Everybody against everybody | The idea; the engine has to know it |
+| `gunners.*` | The turret with a Ranger at it: his two halves, whom it shoots, its bolts | Per game, all of it |
 | `follow.cpp` | Friends who come along | The structure; the fade effect is per game |
 | `armoury.*` | Weapons, levels, ammo | The idea; tables are per game |
 | `guise.*` | Who the player is, and being him again after a death or a trip | The structure; the hero's states are per game |
@@ -418,6 +419,23 @@ on an undo, leave them out of a save, and put only the spawner back after a deat
 
 Time begins when there is room for one, not when one was made: a full spawner whose time has long run out would answer
 each kill at once. Its pad is an object; its words over it can be pointed at, since what it made stands in front of the pad.
+
+### A Ranger at a turret
+
+At home a Ranger who is told to by the mission walks to the turret and gets on. His code and the mission's are one, and
+only that level has them. So `gunners.cpp` keeps the turret's own code and makes up the rest:
+
+- **The turret believes in a gunner.** It asks a moby for a target, by an index into the table of mobys. A block of
+  ours, as long as a moby and lying at a whole number of mobys from the table, answers. The turret then aims, fires,
+  takes hits and blows up by itself.
+- **The Ranger is a picture.** Two mobys without an update or hits, in the pose that the mission's has, put on the
+  turret's point 4 each tick. The numbers were measured on the mission's own.
+- **Its two barrels shoot side by side**, at home at a crowd. At one enemy both went past. Each new bolt is sent from its
+  barrel at the target.
+- **As an enemy** it has to be told what hits it, since its code lets go of all that comes from the hero's side: the hit
+  is changed in the queue before the turret reads it.
+- A slot of the table that was another moby's a moment ago can still have hits waiting for it. A new turret died of them
+  before they were cleared.
 
 ### Warfare, and ground to stand on
 

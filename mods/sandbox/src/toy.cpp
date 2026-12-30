@@ -45,7 +45,7 @@ constexpr Ride kRides[] = {
     {0x107E, "Triangle to enter and exit. Cross: up, Square: down, R1 or Circle: fire"},
     {0x1A17, "Triangle to enter and exit. Cross: accelerate, Square: brake, L1: hop, R1 or Circle: fire"},
     {0x107C, "Triangle to enter and exit. Cross: accelerate, Square: brake, L1: hop, R1 or Circle: fire"},
-    {0x1AD5, "Step on it to enter, Triangle to exit. Look to aim, Circle: fire"},
+    {kMannedTurret, "Step on it to enter, Triangle to exit. Look to aim, Circle: fire"},
 };
 
 // They wait out of sight for what sends them out at home, or are one of the parts of something bigger.
@@ -72,8 +72,11 @@ constexpr int kFigures[] = {
 
 }  // namespace
 
+bool is_manned(const Toy& toy) { return toy.lives && toy.oclass == kMannedTurret; }
+
 bool usual_ally(const Toy& toy) {
     if (!toy.lives) return false;
+    if (is_manned(toy)) return true;
     const annihilation::Ally* const ally = annihilation::find_ally(toy.oclass);
     return (ally && ally->fights) || toy.oclass == annihilation::kSquadDrone || (toy.oclass == annihilation::kTeamRanger && toy.look == annihilation::kBlueTeam);
 }
@@ -127,7 +130,10 @@ Toy scenery(ScenerySort sort, int number, int level) {
     return toy;
 }
 
-std::string name_of(const Toy& toy) { return toy.lives ? annihilation::class_name(toy.oclass) : annihilation::piece_name(toy.piece); }
+std::string name_of(const Toy& toy) {
+    if (is_manned(toy)) return "Ranger Turret";
+    return toy.lives ? annihilation::class_name(toy.oclass) : annihilation::piece_name(toy.piece);
+}
 std::string name_of(const Stood& stood) { return stood.spawns ? "Spawner: " + name_of(stood.toy) : name_of(stood.toy); }
 
 std::string code_of(const Toy& toy) {

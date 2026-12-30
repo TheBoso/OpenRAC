@@ -44,6 +44,16 @@ Online::World Toybox::among_them() {
     return world;
 }
 
+Gunners::World Toybox::for_gunners() {
+    Gunners::World world;
+    world.look = [this](int slot, const Vec& from, float reach) { return nearest(slot, from, reach); };
+    world.runs = [this](int slot) {
+        const Thing* const thing = in_slot(slot);
+        return thing && runs(*thing);
+    };
+    return world;
+}
+
 Online::Target Toybox::nearest(int slot, const Vec& from, float reach) const {
     Online::Target best;
     const Thing* const self = in_slot(slot);

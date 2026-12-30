@@ -34,6 +34,7 @@ void Toybox::run_chaos() {
         loose_.clear();
         turncoats_.fight_all(false);
         online_.fight_all(false);
+        gunners_.fight_all(false);
         foes_.clear();
         return;
     }
@@ -41,6 +42,7 @@ void Toybox::run_chaos() {
         in_chaos_ = true;
         turncoats_.fight_all(true);
         online_.fight_all(true);
+        gunners_.fight_all(true);
         look_for_foes();
     }
     // The level's program takes so many, and those nearest to being of use come first.

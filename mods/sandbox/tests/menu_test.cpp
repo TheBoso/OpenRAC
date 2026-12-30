@@ -154,6 +154,8 @@ void searching() {
     desk.hands.enter = true;
     const auto orders = desk.tick();
     CHECK(orders.size() == 1 && orders[0].what == Do::Travel && orders[0].number == found[0].number);
+    const auto post = desk.shelf.find("ranger turret");
+    CHECK(!post.empty() && post[0].name == "Ranger Turret" && is_manned(post[0].toy));
     CHECK(desk.shelf.find("no such thing").empty() && desk.shelf.find("  ").empty());
     // Escape leaves the search first and then the menu.
     desk.hands.escape = true;

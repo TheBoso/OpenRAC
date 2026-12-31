@@ -66,6 +66,14 @@ lastVersion: string | null,
  */
 discordRpc: boolean, 
 /**
+ * "Playing online" was answered (OnlineIntro.svelte): asked once, on a new installation only.
+ */
+onlineAsked: boolean, 
+/**
+ * A profile made on this installation starts visible to friends, as the player answered.
+ */
+appearOnline: boolean, 
+/**
  * Look for a new launcher when it starts (default true). Off, it looks only when asked
  * (Settings, "Check now"); an update is never installed without the player's click.
  */

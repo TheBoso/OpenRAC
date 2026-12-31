@@ -8,7 +8,12 @@ launcher keeps the lists, signs the changes and talks to the hub
 
 - 32 friends, 64 blocked keys, 16 players in a clan, 32 favourite and 32 recent
   servers, 32 recent players, 64 voice settings.
-- Invisible is the default. It clears last seen and pauses Discord.
+- The hub makes every profile invisible. It clears last seen and pauses Discord.
+- A new installation asks once, in **Playing online** (`OnlineIntro.svelte`),
+  whether to show friends when you are online and whether to show in Discord.
+  Both start switched on. A profile made after a yes becomes visible right away
+  (`desk.rs`, `greet`). Installations from before the question keep their
+  settings and are not asked.
 - An invitation lasts ten minutes. It names a server and may name a room:
   `game.example.org:7770 ABC234`. ` rac4` at the end is Deadlocked, no game is
   Up Your Arsenal, so older hubs keep working.
@@ -20,7 +25,8 @@ launcher keeps the lists, signs the changes and talks to the hub
 
 ## Discord
 
-**Settings > General > Show in Discord** is off by default. Switching it on
+**Settings > General > Show in Discord** is off until the player chooses it
+there or in **Playing online**. Switching it on
 leaves your profile's privacy alone. Guests can share right away. With a
 profile, sharing waits until the hub confirms you are visible to friends.
 The launcher explains when your profile is locked, its privacy is unknown

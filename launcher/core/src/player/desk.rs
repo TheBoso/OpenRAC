@@ -5,6 +5,7 @@
 //! PHASE BUSY SERIAL RESULT NAME TAG CODED OTHERS SITE NETWORK. SERIAL grows with every finished
 //! step, and RESULT is "ok" or the word for what went wrong with the last (`account.rs`).
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError, Weak};
 
 use zeroize::Zeroizing;
@@ -68,6 +69,8 @@ pub struct Desk {
     player: Mutex<Player>,
     shown: Mutex<Shown>,
     visibility: Mutex<Option<Visibility>>,
+    /// Whether a profile made here starts visible to friends (Config::appear_online).
+    greets: AtomicBool,
 }
 
 /// A step the game asked for.
@@ -191,6 +194,21 @@ impl Desk {
         Ok(())
     }
 
+    /// Says whether a profile made from now on starts visible to friends. The hub makes every
+    /// profile invisible.
+    pub fn show_new_profiles(&self, show: bool) {
+        self.greets.store(show, Ordering::Relaxed);
+    }
+
+    /// Shows a profile that was just made to friends, when the player chose that at the start.
+    /// Without an answer from the hub it stays invisible, and the game's Privacy page says so.
+    fn greet(&self) {
+        if self.greets.load(Ordering::Relaxed) {
+            lock(&self.player).meet(Request::poll());
+            let _ = self.appear_online();
+        }
+    }
+
     /// Opens the profile in `file` for the hub at `host` and `port`, and reads its record there.
     pub fn open(self: &Arc<Self>, file: &Path, host: &str, port: u16) {
         let (file, host) = (file.to_owned(), host.to_owned());
@@ -262,11 +280,16 @@ impl Desk {
         // A guest has nothing to refresh.
         let result = if step.name == "refresh" && player.active.is_none() { Ok(()) } else { step.run(&mut player) };
         self.publish(&player);
+        let made = step.name == "create" && result.is_ok();
         end.1 = result.err().unwrap_or_else(|| "ok".into());
         drop(end);
         // Friends may take longer, and nobody waits for them.
         if step.name == "refresh" || step.name == "unlock" {
             player.meet(Request::poll());
+        }
+        drop(player);
+        if made {
+            self.greet();
         }
     }
 
@@ -438,6 +461,15 @@ fn test_appear_online_follows_the_hub_reply_and_the_game_can_hide_again() {
             desk.appear_online().unwrap();
             assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Visible);
             assert!(desk.appear_online().is_err());
+            // A new profile stays hidden unless the player chose otherwise at the start.
+            let hide = desk.social("change2 visible 30 0", OnlineGame::default()).unwrap();
+            assert_eq!(hide().as_deref(), Some("ok "));
+            assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Invisible);
+            desk.greet();
+            assert!(events.try_recv().is_err());
+            desk.show_new_profiles(true);
+            desk.greet();
+            assert_eq!(events.try_iter().last(), Some(ProfileVisibility::Visible));
             let hide = desk.social("change2 visible 30 0", OnlineGame::default()).unwrap();
             assert_eq!(hide().as_deref(), Some("ok "));
             assert_eq!(events.try_recv().unwrap(), ProfileVisibility::Invisible);

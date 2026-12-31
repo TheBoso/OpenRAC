@@ -2452,6 +2452,7 @@ fn open_profile(state: &AppState) {
     let Some(config_file) = &state.config_file else { return };
     let config = state.config.lock().unwrap().clone();
     let file = config_file.with_file_name("player.key");
+    state.player.show_new_profiles(config.appear_online);
     state.player.open(&file, config.multiplayer_server_host.trim(), config.multiplayer_server_port);
 }
 

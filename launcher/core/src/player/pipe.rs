@@ -197,6 +197,7 @@ pub fn serve(
     let game = OnlineGame::ALL.into_iter().find(|game| socket(path, *game) == path).ok_or("Unknown game.")?;
     let config = crate::config::load(&path.with_file_name("launcher.json"));
     let vault = path.with_file_name("player.key");
+    desk.show_new_profiles(config.appear_online);
     desk.open(&vault, config.multiplayer_server_host.trim(), config.multiplayer_server_port);
     GameSigner::new(desk.clone(), &config.multiplayer_key).with_game(game).with_prompt(prompt).listen(path)
 }

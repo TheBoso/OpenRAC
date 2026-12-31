@@ -445,6 +445,9 @@ let config: Config = {
     : null,
   lastVersion: null,
   discordRpc: previewParams.has("discord"),
+  // ?onlineintro: a new installation, which is asked about showing the player online.
+  onlineAsked: !previewParams.has("onlineintro"),
+  appearOnline: false,
   checkUpdates: true,
   // ?modupdates: the mods are looked at when the launcher starts, and the lock-strafe has an update.
   // Off otherwise, so its prompt does not cover every page of the preview.

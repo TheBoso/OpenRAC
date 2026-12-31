@@ -10,6 +10,7 @@
   import LaunchScreen from "$components/LaunchScreen.svelte";
   import ModSetReview from "$components/ModSetReview.svelte";
   import ModUpdateModal from "$components/ModUpdateModal.svelte";
+  import OnlineIntro from "$components/OnlineIntro.svelte";
   import Snowfall from "$components/Snowfall.svelte";
   import Toasts from "$components/Toasts.svelte";
   import UpdateScreen from "$components/UpdateScreen.svelte";
@@ -314,6 +315,7 @@
 <ModSetReview />
 <DeepLinkInstall />
 <InstallPlaceDialog />
+<OnlineIntro />
 
 <style>
   .loading {

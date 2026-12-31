@@ -288,6 +288,11 @@ def read_mines(log: Path) -> dict[tuple[int, int], dict]:
     return out
 
 
+def thrown(log: Path) -> int:
+    """The mines this console's own player threw, as this console showed them."""
+    return sum(mine["own"] for mine in read_mines(log).values())
+
+
 def mines(thrower: Path, other: Path) -> dict[str, float]:
     """How OTHER's console showed the mines thrown on THROWER's."""
     real = {key: mine for key, mine in read_mines(thrower).items() if mine["own"]}

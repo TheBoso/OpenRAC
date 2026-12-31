@@ -364,7 +364,6 @@ static int set_delay(int pad, int delay) {
 static float enqueue(int box, int type, int stamp, int gadget, int slot, int message) {
     const int count = GREF(uint8_t, box + GADGET_COUNT);
 
-    (void)gadget;
     (void)slot;
 
     if (count < 10) {
@@ -377,6 +376,7 @@ static float enqueue(int box, int type, int stamp, int gadget, int slot, int mes
         }
 
         GREF(int32_t, event + GADGET_EVENT_TIME) = stamp;
+        GREF(int16_t, event) = (int16_t)gadget;
         GREF(uint8_t, event + 3) = (uint8_t)type;
         GREF(gaddr, box + GADGET_HEAD) = event;
         GREF(uint8_t, box + GADGET_COUNT)++;
@@ -417,6 +417,21 @@ static void check_events(void) {
 
     GREF(gaddr, BOX + GADGET_HEAD) = 0;
     GREF(uint8_t, BOX + GADGET_COUNT) = 0;
+
+    /* The hero has to see a glove's shot before the glove takes it, so it is not due on this tick. */
+    const int gloves[] = {MINE_GLOVE, HOLOSHIELD_GLOVE};
+
+    for (int i = 0; i < 2; i++) {
+        CHECK(fix_gadget_event(40, BOX, 8, -1, gloves[i], 0, 0, enqueue) == 3.5f);
+
+        const gaddr thrown = GREF(gaddr, BOX + GADGET_HEAD);
+
+        CHECK(GREF(int32_t, thrown + GADGET_EVENT_TIME) == 10001);
+        CHECK(GREF(int32_t, thrown + GADGET_MESSAGE + GADGET_EVENT_TIME) == 10100);
+        GREF(gaddr, BOX + GADGET_HEAD) = 0;
+        GREF(uint8_t, BOX + GADGET_COUNT) = 0;
+    }
+
     receive_event(2, 10090);
     receive_event(1, 10060);
     receive_event(2, 10060);
@@ -440,7 +455,7 @@ static void check_events(void) {
         receive_event(1, 10000);
     }
 
-    CHECK(GREF(uint8_t, BOX + GADGET_COUNT) == 10 && drops == 1 && enqueues == 11);
+    CHECK(GREF(uint8_t, BOX + GADGET_COUNT) == 10 && drops == 1 && enqueues == 13);
 }
 
 /* ---- Shots that wait while the weapon changes ---- */

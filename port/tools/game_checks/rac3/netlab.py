@@ -439,6 +439,8 @@ def judge(case: Case, result: dict, out: Path) -> dict:
             problems.append("no shot was seen")
         problems += [f"weapon {w} never {'morphed' if w == MORPH else 'hurt'} the guest" for w in case.weapons
                      if not case.swing and not hits.get(w, {}).get("morphs" if w == MORPH else "damage")]
+        if MINES in case.weapons and not nettrace.thrown(logs["host"]):
+            problems.append("no mine left the thrower's hand on its own console")
     if case.flags:
         found = result["flags"] = nettrace.flags(logs["host"], logs["guest"])
         if "mode=ctf" not in logs["host"].read_text(errors="replace"):

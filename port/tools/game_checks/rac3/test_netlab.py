@@ -250,6 +250,10 @@ class CompareTest(unittest.TestCase):
             other.write_text(mine(1, (1100, 9100), 0, 5.5) + mine(3, (3100, 4000), 0, 9) + mine(9, (20000,), 0, 0))
             self.assertEqual(nettrace.mines(thrower, other),
                              {"thrown": 3, "missing": 1, "gone_early": 1, "stayed": 0, "off": 0.5})
+            self.assertEqual(nettrace.thrown(thrower), 3)
+            # A mine that stays in the hand was not thrown.
+            thrower.write_text(mine(0, (1000, 9000), 1, 5, rest=0))
+            self.assertEqual(nettrace.thrown(thrower), 0)
 
     def test_shots_that_lost_their_weapon(self):
         with tempfile.TemporaryDirectory() as folder:

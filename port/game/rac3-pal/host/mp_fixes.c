@@ -1365,6 +1365,13 @@ static struct {
     int32_t press, came;
 } g_flux[RAC3_ROOM_MAX];
 
+/* The two gloves throw with the hero's arm. The hero looks for a shot that is due and starts the throw
+ * (hero_attack_input_mp, 39:0065D0A0), and the glove takes the shot out of the box in its own update
+ * later in the same tick. A shot already due at the press is taken before the hero saw it, and nothing
+ * is thrown. */
+#define MINE_GLOVE 6
+#define HOLOSHIELD_GLOVE 12
+
 static void flux_shot_came(gaddr player, int32_t now) {
     const int slot = GREF(int32_t, player + PLAYER_SLOT);
 
@@ -1473,8 +1480,12 @@ static float fix_gadget_event(
             GREF(int32_t, event + GADGET_EVENT_TIME) = time - SHOT_EARLY_MS;
         } else if (lead > 0 && GREF(int32_t, event + GADGET_EVENT_TIME) > now) {
             /* The player's own weapon acts at the press. The message keeps the stamp it was sent
-             * with, so the other consoles still play the shot in step with this player's body. */
-            GREF(int32_t, event + GADGET_EVENT_TIME) = now;
+             * with, so the other consoles still play the shot in step with this player's body.
+             * A glove's shot is due on the next tick. */
+            const int thrown = GREF(int16_t, event);
+
+            GREF(int32_t, event + GADGET_EVENT_TIME) =
+                now + (thrown == MINE_GLOVE || thrown == HOLOSHIELD_GLOVE);
         }
 
         insert_gadget_event(box, event);

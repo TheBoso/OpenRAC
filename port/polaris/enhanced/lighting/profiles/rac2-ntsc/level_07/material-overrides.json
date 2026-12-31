@@ -1,0 +1,59 @@
+{
+  "version": 1,
+  "presets": {
+    "light-emission": {
+      "emission": {
+        "use_base_texture": true,
+        "runtime_intensity": 2.0,
+        "bake_intensity": 20.0,
+        "bake_mode": "texture",
+        "vertex_colour": false
+      },
+      "surface": {
+        "diffuse_scale": 0
+      }
+    }
+  },
+  "overrides": [
+    {
+      "id": "tie-3256-0095-emission",
+      "match": {
+        "model": "tie_3256.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0095.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "tie-3088-0068-emission",
+      "match": {
+        "model": "tie_3088.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0068.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "tie-3064-0042-emission",
+      "match": {
+        "model": "tie_3064.glb",
+        "material_slot": 2,
+        "texture_path": "textures/tie_0042.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    },
+    {
+      "id": "tie-3245-0095-emission",
+      "match": {
+        "model": "tie_3245.glb",
+        "material_slot": 5,
+        "texture_path": "textures/tie_0095.png",
+        "pass": "colour"
+      },
+      "preset": "light-emission"
+    }
+  ]
+}

@@ -339,6 +339,7 @@ const summary = summaryFile as RawSummary;
 
 // ---- made-up state -------------------------------------------------------------------
 
+// ?oldfolder: an older OpenRAC folder is chosen, which holds games back that the launcher can play.
 const previewParams = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const platform: Platform = onAndroid
   ? "android"
@@ -873,6 +874,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
     missingArtifact: state !== "planned" && artifactMissing,
     developer: action.developer ?? false,
     warning: action.warning ?? null,
+    oldFolder: action.id === "play" && state === "planned" && previewParams.has("oldfolder"),
   };
 }
 

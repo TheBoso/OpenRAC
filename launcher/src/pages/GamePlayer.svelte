@@ -36,6 +36,7 @@
   import { arrive, reduced } from "$lib/motion";
   import {
     isBuilt,
+    OLD_FOLDER,
     playerAct,
     playerState,
     playerVersion,
@@ -342,12 +343,16 @@
           <!-- Every game has this page; one without a port yet says so, and how far it is. -->
           <section class="panel coming" aria-labelledby="coming-title" in:fly|global={arrive(90)}>
             <h2 id="coming-title">Not playable yet</h2>
-            <p class="muted">
-              OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
-              when it is ready{setUp
-                ? "; your setup is already done."
-                : ". You can run Setup now, so it is ready too."}
-            </p>
+            {#if action("play")?.oldFolder}
+              <p>{OLD_FOLDER}</p>
+            {:else}
+              <p class="muted">
+                OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
+                when it is ready{setUp
+                  ? "; your setup is already done."
+                  : ". You can run Setup now, so it is ready too."}
+              </p>
+            {/if}
             {#if v.progress}
               <div class="progress">
                 <span class="grow">Code rebuilt so far</span>

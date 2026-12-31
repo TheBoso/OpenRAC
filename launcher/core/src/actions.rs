@@ -137,6 +137,10 @@ pub struct Action {
     /// builds the part from the disc. Never in actions.json.
     #[serde(skip)]
     pub from_copy: bool,
+    /// Only the chosen OpenRAC folder holds this game back: the installed launcher can play it
+    /// (installed_copy.rs). Never in actions.json.
+    #[serde(skip)]
+    pub old_folder: bool,
 }
 
 /// What an action works on. A game has two builds, and the launcher keeps them apart.
@@ -289,6 +293,8 @@ pub struct ActionView {
     pub developer: bool,
     /// Confirmed before it starts (`Action::warning`).
     pub warning: Option<String>,
+    /// The chosen OpenRAC folder holds the game back (`Action::old_folder`).
+    pub old_folder: bool,
 }
 
 /// An action turned into a command line.
@@ -339,6 +345,7 @@ pub fn load(root: &Path) -> Result<ActionFile, String> {
     let mut file = load_own(root)?;
     if !standalone(root) {
         if let Some(copy) = crate::installed_copy::find() {
+            crate::installed_copy::explain_held_back(&mut file, &copy);
             crate::installed_copy::apply(&mut file, root, &copy);
         }
     }
@@ -533,6 +540,7 @@ impl Action {
                 && !self.artifact_path(ctx).is_ok_and(|p| p.exists()),
             developer: self.developer,
             warning: self.warning.clone(),
+            old_folder: self.old_folder,
         }
     }
 

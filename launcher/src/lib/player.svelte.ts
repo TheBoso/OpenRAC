@@ -89,6 +89,10 @@ export function isPlaying(v: VersionView): boolean {
   return jobOf(v, PLAY_ACTIONS) !== null;
 }
 
+/** Why a game that this launcher can play is held back (core/src/installed_copy.rs). */
+export const OLD_FOLDER =
+  "Your OpenRAC folder is older than this launcher and holds this game back. Update that folder, or turn off Developer tools in Settings.";
+
 const action = (v: VersionView, id: string): ActionView | null =>
   v.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
 
@@ -381,11 +385,13 @@ function ownState(game: GameView, v: VersionView): PlayerState {
       icon: "disc",
       hint: notInApp
         ? `${noBuildHint} You can run Setup now.`
-        : planned
-          ? "Not playable yet. You can run Setup now, so it is ready later."
-          : found
-            ? `${found.inFolder ? "Found in your games folder" : "Your disc image"}: ${fileName(found.path)}`
-            : "Choose the image (.iso or .chd) of your own disc. OpenRAC never downloads a game.",
+        : play?.oldFolder
+          ? OLD_FOLDER
+          : planned
+            ? "Not playable yet. You can run Setup now, so it is ready later."
+            : found
+              ? `${found.inFolder ? "Found in your games folder" : "Your disc image"}: ${fileName(found.path)}`
+              : "Choose the image (.iso or .chd) of your own disc. OpenRAC never downloads a game.",
       primary: !planned,
       status: planned ? "Not playable yet" : "No setup yet",
       tone: planned ? "info" : "warn",
@@ -398,7 +404,7 @@ function ownState(game: GameView, v: VersionView): PlayerState {
       kind: "unavailable",
       label: "Not playable yet",
       icon: "play",
-      hint: "Setup done. The PC port is not ready yet.",
+      hint: play?.oldFolder ? OLD_FOLDER : "Setup done. The PC port is not ready yet.",
       disabled: true,
       status: "Not playable yet",
       tone: "info",

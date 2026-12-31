@@ -6,6 +6,7 @@ import {
   hasPort,
   isBuilt,
   isPlaying,
+  OLD_FOLDER,
   playerState,
   rebuildSteps,
   updateStep,
@@ -150,6 +151,14 @@ describe("a game that is not ready yet", () => {
     expect(state).toMatchObject({ kind: "unavailable", disabled: true });
     expect(state.label).toBe("Not playable yet");
     expect(hasPort(v)).toBe(false);
+  });
+
+  it("says when an older OpenRAC folder holds it back", () => {
+    const held = versionWith([
+      step("play", { state: "planned", done: true, runnable: false, oldFolder: true }),
+    ]);
+
+    expect(playerState(gameOf(held), held).hint).toBe(OLD_FOLDER);
   });
 
   it("says nothing more when it is there to be found", () => {

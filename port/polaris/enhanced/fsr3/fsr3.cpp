@@ -341,6 +341,8 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     view.size = size;
 
     if (!plain) {
+        // Reuse the horizontal Halton sample to rotate the AO rays once per displayed frame.
+        frame.input.gtao_slice_offset = dispatch.jitter[0];
         frame.input.camera.unjittered_projection = camera.projection;
         // Halton jitter is in [-0.5, 0.5) render pixels. The bound is independent of phase.
         frame.input.camera.temporal_jitter_margin = {1.f / float(size[0]), 1.f / float(size[1])};
@@ -398,6 +400,7 @@ bool Fsr3::begin(
 
     frame.input.camera.unjittered_projection.reset();
     frame.input.camera.temporal_jitter_margin = {};
+    frame.input.gtao_slice_offset = 0;
 
     vk::set_texture_lod_bias(0.0f);
 

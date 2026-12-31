@@ -206,7 +206,9 @@ struct Settings {
     bool live_map_backdrop = true;
 #endif
     // Ambient occlusion's tuning, used while gtao is on.
-    renderer::GtaoSettings gtao_settings;
+    renderer::GtaoSettings gtao_settings{
+        kHandheldDefaults ? renderer::GtaoQuality::Medium : renderer::GtaoQuality::VeryHigh
+    };
     // Enhanced rendering at all (port/polaris/enhanced; the launcher's Mods entry): read at start, Vulkan
     // only. Off, nothing of it is made and the game draws as a build without it.
     bool enhanced_rendering = false;
@@ -321,7 +323,7 @@ struct Settings {
 
         // Off keeps the last quality, so turning occlusion on again restores it.
         if (gtao) {
-            gtao_settings.quality = static_cast<renderer::GtaoQuality>(choice - 1);
+            gtao_settings.apply_quality(static_cast<renderer::GtaoQuality>(choice - 1));
         }
     }
 

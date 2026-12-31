@@ -113,7 +113,7 @@ constexpr PresetValues kPresets[] = {
      renderer::TemporalQuality::Balanced,
      renderer::ShadowQuality::Medium,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::Medium,
@@ -126,7 +126,7 @@ constexpr PresetValues kPresets[] = {
      renderer::TemporalQuality::Quality,
      renderer::ShadowQuality::High,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::VeryHigh,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::High,
@@ -137,17 +137,18 @@ constexpr PresetValues kPresets[] = {
      true},
 };
 
-// Returns whether `settings` has the preset's options other than the render scale and detail.
-bool matches_preset_quality(const Settings& settings, const PresetValues& values) {
-    return settings.temporal_quality == values.temporal && settings.shadow_quality == values.shadows
+// Options shared by current and legacy presets. Cinematic used Medium AO before Very High.
+bool matches_preset_options(const Settings& settings, const PresetValues& values) {
+    return settings.render_scale == values.render_scale && settings.effects_detail == values.detail
+           && settings.early_lighting_quality == renderer::EarlyLightingQuality::Normal
+           && settings.temporal_quality == values.temporal
+           && settings.shadow_quality == values.shadows
            && settings.shadow_filter == values.shadow_filter
-           && settings.gtao_settings.quality == values.occlusion
            && settings.motion_blur == values.motion_blur
            && settings.texture_filter == values.textures
            && settings.bounced_light == values.bounced_light
            && settings.agx_preview == values.colour_correction
-           && settings.gtao == values.ambient_occlusion && settings.modern_water == values.water
-           && settings.reflection_probes == values.reflections;
+           && settings.gtao == values.ambient_occlusion && settings.modern_water == values.water;
 }
 
 // The options of the presets a file from before effects_detail could hold (Low, Medium and High,
@@ -173,14 +174,14 @@ constexpr OlderPreset kOlderPresets[] = {
     {renderer::TemporalQuality::Balanced,
      renderer::ShadowQuality::Medium,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::Medium},
     {renderer::TemporalQuality::Quality,
      renderer::ShadowQuality::High,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::High},
@@ -208,7 +209,7 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     temporal_quality = values.temporal;
     shadow_quality = values.shadows;
     shadow_filter = values.shadow_filter;
-    gtao_settings.quality = values.occlusion;
+    gtao_settings.apply_quality(values.occlusion);
     motion_blur = values.motion_blur;
     texture_filter = values.textures;
     effects_detail = values.detail;
@@ -226,8 +227,7 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
 }
 
 EnhancedPreset Settings::enhanced_preset() const {
-    // Every preset sets early lighting to Normal, so any other quality is a mix of the player's.
-    if (early_lighting_quality != renderer::EarlyLightingQuality::Normal) {
+    if (gtao_settings.radius != renderer::GtaoSettings{}.radius) {
         return EnhancedPreset::Custom;
     }
 
@@ -239,8 +239,8 @@ EnhancedPreset Settings::enhanced_preset() const {
         const bool distance_matches =
             n != static_cast<int>(EnhancedPreset::Classic) || original_draw_distance();
 
-        if (render_scale == values.render_scale && effects_detail == values.detail
-            && distance_matches && matches_preset_quality(*this, values)) {
+        if (distance_matches && reflection_probes == values.reflections
+            && gtao_settings.quality == values.occlusion && matches_preset_options(*this, values)) {
             return static_cast<EnhancedPreset>(n);
         }
     }
@@ -545,7 +545,6 @@ constexpr const char* kDisplayMode[] = {"windowed", "borderless"};
 constexpr const char* kAspect[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "window", "custom"};
 constexpr const char* kHud[] = {"centre", "edges"};
 constexpr const char* kPictureBars[] = {"black", "blurred"};
-constexpr const char* kGtaoQuality[] = {"low", "performance", "quality"};
 constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
@@ -1048,11 +1047,14 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
     } else if (key == "gtao") {
         known = parse_bool(value, s.gtao);
     } else if (key == "gtao_quality") {
-        known = parse(value, kGtaoQuality, s.gtao_settings.quality);
-    } else if (key == "gtao_slices") {
-        known = parse_int(value, 1, 12, s.gtao_settings.slices);
-    } else if (key == "gtao_steps") {
-        known = parse_int(value, 4, 24, s.gtao_settings.steps);
+        // Older files called the two middle levels Performance and Quality.
+        if (value == "performance") {
+            s.gtao_settings.quality = renderer::GtaoQuality::Medium;
+        } else if (value == "quality") {
+            s.gtao_settings.quality = renderer::GtaoQuality::High;
+        } else {
+            known = parse(value, renderer::kGtaoQualityKeys, s.gtao_settings.quality);
+        }
     } else if (key == "gtao_half_resolution") {
         known = parse_bool(value, s.gtao_settings.half_resolution);
     } else if (key == "gtao_hi_z") {
@@ -1317,10 +1319,12 @@ void settle_older_file(Settings& s, const FileKeys& seen, const std::filesystem:
         }
     }
 
-    // A file from before reflection_probes keeps Cinematic as Cinematic; the rest draw without.
+    // Infer reflections from the old Cinematic options, keeping the player's saved radius.
     if (!seen.has_reflection_probes) {
-        s.reflection_probes = true;
-        s.reflection_probes = s.enhanced_preset() == EnhancedPreset::Cinematic;
+        const auto& cinematic = kPresets[static_cast<int>(EnhancedPreset::Cinematic)];
+        s.reflection_probes = matches_preset_options(s, cinematic)
+                              && (s.gtao_settings.quality == cinematic.occlusion
+                                  || s.gtao_settings.quality == renderer::GtaoQuality::Medium);
     }
 
     // An older file waited for the display only at the display frame rate.
@@ -1491,6 +1495,8 @@ void load(const std::filesystem::path& file) {
         }
     }
 
+    // Sampling sliders are temporary debug controls. Only the quality survives a restart.
+    s.gtao_settings.reset_sampling();
     settle_older_file(s, seen, file);
 
     g_gain = gain_now();
@@ -1624,12 +1630,13 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
 // write_picture.
 void write_picture_effects(std::ostream& out, const Settings& s) {
     out << "gtao = " << (s.gtao ? 1 : 0) << "\n"
-        << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
-        << "gtao_slices = " << s.gtao_settings.slices << "\n"
-        << "gtao_steps = " << s.gtao_settings.steps << "\n"
+        << "gtao_quality = "
+        << renderer::kGtaoQualityKeys[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_half_resolution = " << (s.gtao_settings.half_resolution ? 1 : 0) << "\n"
-        << "gtao_hi_z = " << (s.gtao_settings.hi_z ? 1 : 0) << "\n"
-        << "gtao_radius = " << s.gtao_settings.radius << "\n"
+        << "gtao_hi_z = " << (s.gtao_settings.hi_z ? 1 : 0)
+        << "\n"
+        // Keep the preset radius exact even when the game rounds towards zero.
+        << "gtao_radius = " << std::format("{}", s.gtao_settings.radius) << "\n"
         << "gtao_strength = " << s.gtao_settings.strength << "\n"
         << "texture_filter = " << kTextureFilter[static_cast<int>(s.texture_filter)] << "\n"
         << "effects_detail = " << kEffectsDetail[static_cast<int>(s.effects_detail)] << "\n"

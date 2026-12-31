@@ -493,10 +493,9 @@ std::optional<Item> enhanced_quality_item(Id id, std::uint8_t /*where*/) {
         case Id::OcclusionQuality: {
             it.shown = enhanced_on();
             const int quality = set.occlusion_quality_choice();
-            constexpr const char* kNames[] = {"Off", "Low", "Performance", "Quality"};
-            it.value = kNames[quality];
+            it.value = renderer::kGtaoChoices[quality];
             it.can_lower = quality > 0;
-            it.can_raise = quality < static_cast<int>(renderer::GtaoQuality::Quality) + 1;
+            it.can_raise = quality < static_cast<int>(renderer::GtaoQuality::Count);
             return it;
         }
         // The hierarchy is relevant only while enhanced ambient occlusion is enabled.
@@ -1475,7 +1474,7 @@ std::optional<bool> enhanced_quality_act(Id id, int by) {
                 std::clamp(
                     set.occlusion_quality_choice() + by,
                     0,
-                    static_cast<int>(renderer::GtaoQuality::Quality) + 1
+                    static_cast<int>(renderer::GtaoQuality::Count)
                 )
             );
             changed();

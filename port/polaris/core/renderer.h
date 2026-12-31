@@ -278,6 +278,8 @@ struct FrameInput {
     bool gtao = false;
     // The ambient occlusion's settings.
     GtaoSettings gtao_settings;
+    // Rotation in fractions of the angle between GTAO slices, zero without temporal jitter.
+    float gtao_slice_offset = 0;
     // The shapes that cast shadow volumes.
     std::span<const ShadowCapsule> shadow_capsules;
     // The direction the shadow volumes are extruded along.

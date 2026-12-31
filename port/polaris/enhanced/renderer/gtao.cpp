@@ -5,9 +5,7 @@
 
 #include "polaris/enhanced/renderer/gtao.h"
 
-#include <algorithm>
 #include <stdexcept>
-#include <utility>
 
 #include "common/breadcrumbs.h"
 #include "common/log.h"
@@ -23,31 +21,33 @@
 #include "renderer_shaders.h"
 
 namespace openrac::renderer {
-bool Gtao::prepare_program(int scale, bool normals, bool performance, bool hi_z) {
+bool Gtao::prepare_program(int scale, bool normals, const GtaoSettings& options) {
     std::string error;
 
+    const auto preset = options.custom_sampling() ? std::nullopt : std::optional{options.quality};
+    m_kernel = preset ? static_cast<unsigned>(*preset) : kCustom;
     m_program = unsigned(scale - 1) + (normals ? 2u : 0u);
-    // Hi-Z is specialised independently, so the no-Hi-Z shader retains its original sampling cost.
-    const unsigned evaluation = m_program + (hi_z ? kProgramVariants : 0u);
-    Shader& kernel = performance ? m_evaluate_performance[evaluation] : m_evaluate[evaluation];
+    m_evaluation = m_program + (options.hi_z ? kProgramVariants : 0u);
+    Shader& kernel = m_evaluate[m_kernel][m_evaluation];
 
-    // The variant's programs are built on first use.
-    if (!kernel.id() || !m_composite[m_program].id()) {
-        auto [evaluate, composite] =
-            enhanced::recipe_sources::gtao(scale, normals, performance, hi_z);
+    auto& filter = m_composite[m_program];
 
-        // A failed build turns GTAO off for the session.
-        if ((!kernel.id()
-             && !kernel.build_compute(
-                 performance ? "GTAO performance horizons" : "GTAO horizons", evaluate, error
-             ))
-            || (!m_composite[m_program].id()
-                && !m_composite[m_program]
-                        .build("GTAO filter", shaders::gtao_vert, composite, error))) {
-            log::error("GTAO: {}", error);
-            m_failed = true;
-            return false;
-        }
+    if ((!kernel.id()
+         && !kernel.build_compute(
+             preset ? "GTAO horizons" : "GTAO custom horizons",
+             enhanced::recipe_sources::gtao_horizons(scale, normals, preset, options.hi_z),
+             error
+         ))
+        || (!filter.id()
+            && !filter.build(
+                "GTAO filter",
+                shaders::gtao_vert,
+                enhanced::recipe_sources::gtao_filter(scale, normals),
+                error
+            ))) {
+        log::error("GTAO: {}", error);
+        m_failed = true;
+        return false;
     }
 
     return true;
@@ -138,9 +138,7 @@ bool Gtao::render(
             !apply_to_colour && !evaluate_only,
             !direct_depth && !scratch
         )
-        || !prepare_program(
-            scale, target.normal_texture != 0, options.quality != GtaoQuality::Quality, options.hi_z
-        )) {
+        || !prepare_program(scale, target.normal_texture != 0, options)) {
         renderer::gpu::set_target(target);
         return false;
     }
@@ -224,10 +222,8 @@ void Gtao::release() {
     m_ao_width = m_ao_height = 0;
     m_visibility.release();
 
-    // Release both sets of evaluation programs.
-    for (auto* programs : {&m_evaluate, &m_evaluate_performance}) {
-        // Every scale of the set.
-        for (auto& program : *programs) {
+    for (auto& programs : m_evaluate) {
+        for (auto& program : programs) {
             program.release();
         }
     }

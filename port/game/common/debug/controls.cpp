@@ -505,8 +505,7 @@ void water_controls() {
     }
 }
 
-// Draws GTAO's controls: its quality, its resolution, its directions and steps, its radius and
-// strength, and a button that resets them. A change is saved and marked for the window to apply.
+// Directions and steps affect this session only. The renderer reads them directly each frame.
 bool gtao_controls(settings::Settings& graphics, const settings::Settings& defaults) {
     auto& options = graphics.gtao_settings;
     const auto& base = defaults.gtao_settings;
@@ -514,9 +513,13 @@ bool gtao_controls(settings::Settings& graphics, const settings::Settings& defau
     bool changed = checkbox("Half resolution", &options.half_resolution, base.half_resolution);
 
     changed |= checkbox("Hierarchical depth (Hi-Z)", &options.hi_z, base.hi_z);
-    changed |= slider_int("Directions", &options.slices, {1, 12}, "%d", clamp, base.slices);
-    changed |= slider_int("Steps per side", &options.steps, {4, 24}, "%d", clamp, base.steps);
-    changed |= slider_float("Radius", &options.radius, {0.05f, 8.f}, "%.2f", clamp, base.radius);
+
+    const auto sampling = options.sampling_defaults();
+
+    changed |= slider_int("Directions", &options.slices, {1, 12}, "%d", clamp, sampling.slices);
+    changed |= slider_int("Steps per side", &options.steps, {4, 24}, "%d", clamp, sampling.steps);
+
+    changed |= slider_float("Radius", &options.radius, {0.05f, 8.f}, "%.2fx", clamp, base.radius);
     changed |= slider_float(
         "Strength multiplier", &options.strength, {0.f, 3.f}, "%.2fx", clamp, base.strength
     );
@@ -875,7 +878,11 @@ bool occlusion_controls(settings::Settings& graphics, const settings::Settings& 
     int quality = graphics.occlusion_quality_choice();
 
     bool changed = combo(
-        "Quality", &quality, "Off\0Low\0Performance\0Quality\0", defaults.occlusion_quality_choice()
+        "Quality",
+        &quality,
+        renderer::kGtaoChoices,
+        static_cast<int>(renderer::GtaoQuality::Count) + 1,
+        defaults.occlusion_quality_choice()
     );
 
     if (changed) {

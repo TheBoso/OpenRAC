@@ -45,23 +45,19 @@ export const mockEnhanced: EnhancedView = {
           "Soft blurs shadow edges with a wide filter. Fast costs less and leaves them harder.",
       },
       {
-        key: "gtao",
-        name: "Ambient occlusion",
-        type: "bool",
-        default: true,
-        value: true,
-        description: "Soft shade in corners and under objects.",
-      },
-      {
         key: "gtao_quality",
-        name: "Occlusion quality",
+        name: "Ambient occlusion",
         type: "choice",
-        default: "performance",
-        value: "performance",
+        default: "very-high",
+        value: "very-high",
+        description:
+          "Soft shade in corners and under objects. Very High defaults to eight directions and twelve steps per side.",
         choices: [
+          { value: "off", name: "Off" },
           { value: "low", name: "Low" },
-          { value: "performance", name: "Performance" },
-          { value: "quality", name: "Quality" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+          { value: "very-high", name: "Very High" },
         ],
       },
       {

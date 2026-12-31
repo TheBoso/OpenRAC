@@ -99,7 +99,7 @@ void check_scene_quality(
         CHECK(frame.create(width, height, error, samples));
         renderer::FrameInput input;
 
-        input.gtao_settings.quality = quality;
+        input.gtao_settings.apply_quality(quality);
         input.gtao_settings.hi_z = hi_z;
         input.camera.view = renderer::look_along({4, -6, 4}, {-4, 6, -3.5f}, {0, 0, 1});
         input.camera.projection =
@@ -190,7 +190,7 @@ void check_scene_quality(
         );
         CHECK(wall ? darkened > 20 : darkened == 0);
 
-        // No frame-index jitter or history: identical static scenes stay identical.
+        // Without temporal reconstruction, advancing the game tick leaves the pattern fixed.
         for (int n = 0; n < 5; ++n) {
             input.frame += 11;
             renderer.render(input, {frame.id(), width, height});
@@ -207,17 +207,41 @@ void check_scene_quality(
         CHECK(frame.read_rgba() == ao);
         // Switching an existing renderer must select the other compiled horizon
         // shader immediately, and switching back must restore the exact image.
-        input.gtao_settings.quality = quality == renderer::GtaoQuality::Performance
-                                          ? renderer::GtaoQuality::Quality
-                                          : renderer::GtaoQuality::Performance;
+        input.gtao_settings.apply_quality(
+            quality == renderer::GtaoQuality::Medium ? renderer::GtaoQuality::High
+                                                     : renderer::GtaoQuality::Medium
+        );
         renderer.render(input, {frame.id(), width, height});
         modes_differ |= frame.read_rgba() != ao;
-        input.gtao_settings.quality = quality;
+        input.gtao_settings.apply_quality(quality);
         renderer.render(input, {frame.id(), width, height});
         CHECK(frame.read_rgba() == ao);
 
-        // The wall case checks zero strength.
+        // Only the temporal sample should rotate the rays, even at a fixed game tick.
         if (wall && samples == 1) {
+            input.gtao_slice_offset = 0.25f;
+            renderer.render(input, {frame.id(), width, height});
+            CHECK(frame.read_rgba() != ao);
+            input.gtao_slice_offset = 0;
+            renderer.render(input, {frame.id(), width, height});
+            CHECK(frame.read_rgba() == ao);
+
+            // Very High starts at 8 by 12 but uses the same controls as High.
+            input.gtao_settings.apply_quality(renderer::GtaoQuality::VeryHigh);
+            renderer.render(input, {frame.id(), width, height});
+            const auto very_high = frame.read_rgba();
+
+            input.gtao_settings.slices = 3;
+            input.gtao_settings.steps = 5;
+            renderer.render(input, {frame.id(), width, height});
+            const auto custom = frame.read_rgba();
+
+            CHECK(custom != very_high);
+            input.gtao_settings.quality = renderer::GtaoQuality::High;
+            renderer.render(input, {frame.id(), width, height});
+            CHECK(frame.read_rgba() == custom);
+            input.gtao_settings.apply_quality(quality);
+
             input.gtao_settings.strength = 0.0f;
             renderer.render(input, {frame.id(), width, height});
             CHECK(frame.read_rgba() == plain);
@@ -245,7 +269,7 @@ void check_scene_quality(
             CHECK(full.size() == plain.size());
             CHECK(full != plain);
             input.gtao_settings = renderer::GtaoSettings{};
-            input.gtao_settings.quality = quality;
+            input.gtao_settings.apply_quality(quality);
             input.gtao_settings.hi_z = hi_z;
             renderer.render(input, {frame.id(), width, height});
             CHECK(frame.read_rgba() == ao);
@@ -285,7 +309,11 @@ void check_scene(bool wall, int samples) {
     timing.lap("setup");
 
     // Each quality.
-    for (auto quality : {renderer::GtaoQuality::Performance, renderer::GtaoQuality::Quality}) {
+    for (auto quality :
+         {renderer::GtaoQuality::Low,
+          renderer::GtaoQuality::Medium,
+          renderer::GtaoQuality::High,
+          renderer::GtaoQuality::VeryHigh}) {
         check_scene_quality(renderer, wall, samples, quality, false);
         check_scene_quality(renderer, wall, samples, quality, true);
     }
@@ -915,17 +943,28 @@ void lazy_quality_programs() {
     renderer::render_opt::set(renderer::render_opt::Opt::PipelinePrewarm, false);
     const auto before = vk::submission_counters().pipelines_created;
 
-    input.gtao_settings.quality = renderer::GtaoQuality::Quality;
+    input.gtao_settings.apply_quality(renderer::GtaoQuality::High);
     CHECK(ao.render(input, target, false, true));
     CHECK(vk::submission_counters().pipelines_created == before + 1);
     CHECK(ao.render(input, target, false, true));
     CHECK(vk::submission_counters().pipelines_created == before + 1);
-    input.gtao_settings.quality = renderer::GtaoQuality::Performance;
+    input.gtao_settings.apply_quality(renderer::GtaoQuality::Medium);
     CHECK(ao.render(input, target, false, true));
     CHECK(vk::submission_counters().pipelines_created == before + 2);
-    input.gtao_settings.quality = renderer::GtaoQuality::Quality;
+    input.gtao_settings.apply_quality(renderer::GtaoQuality::High);
     CHECK(ao.render(input, target, false, true));
     CHECK(vk::submission_counters().pipelines_created == before + 2);
+    // Both refinement modes share one custom shader and return to their cached presets.
+    input.gtao_settings.slices = 3;
+    CHECK(ao.render(input, target, false, true));
+    CHECK(vk::submission_counters().pipelines_created == before + 3);
+    input.gtao_settings.apply_quality(renderer::GtaoQuality::Medium);
+    input.gtao_settings.steps = 5;
+    CHECK(ao.render(input, target, false, true));
+    CHECK(vk::submission_counters().pipelines_created == before + 3);
+    input.gtao_settings.reset_sampling();
+    CHECK(ao.render(input, target, false, true));
+    CHECK(vk::submission_counters().pipelines_created == before + 3);
     ao.release();
     renderer::render_opt::set(renderer::render_opt::Opt::PipelinePrewarm, prewarm);
 }

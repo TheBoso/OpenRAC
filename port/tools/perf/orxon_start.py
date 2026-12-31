@@ -21,6 +21,10 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'regress'))
 import routes
 
+# Use the renderer's fixed Medium preset. Older captures used eight steps and radius 1.25.
+GTAO = {'quality': 'medium', 'directions': 4, 'steps_per_side': 6, 'radius': 0.9,
+        'half_resolution': True}
+
 
 def starting_inventory():
     """The rac1-ntsc "give all" writes as an OPENRAC_WRITE value, so Orxon starts with full gear."""
@@ -127,14 +131,19 @@ def main():
                         help='Use combined opaque and general static shaders instead of specialised variants')
     parser.add_argument('--sky-intensity', type=float, default=1.5,
                         help='Must match the supplied bake; recorded in run.json')
+    parser.add_argument('--probe-rays', type=int, default=1024,
+                        help='Fixed rays per probe, or 0 to use the level profile for adaptive bakes')
     args = parser.parse_args()
+    if args.probe_rays and args.probe_rays < 16:
+        parser.error('--probe-rays must be 0 or at least 16')
     if min(args.runs, args.warmup, args.samples) < 1:
         parser.error('runs, warmup and samples must be positive')
     for name in ('exe', 'data', 'levels', 'probes', 'out'):
         setattr(args, name, getattr(args, name).resolve())
     args.out.mkdir(parents=True, exist_ok=False)
     record = {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()}
-    record.update({'level': 10, 'window': [2256, 1470], 'aspect': '4:3', 'runs_completed': []})
+    record.update({'level': 10, 'window': [2256, 1470], 'aspect': '4:3', 'gtao': GTAO,
+                   'runs_completed': []})
     (args.out / 'run.json').write_text(json.dumps(record, indent=2) + '\n')
     for index in range(args.runs):
         directory = args.out / f'{index + 1:02}'
@@ -145,8 +154,9 @@ def main():
                             'skip_cutscenes = 1\nenhanced_graphics = 1\nenhanced_shadows = 1\n'
                             'probe_lighting = 1\nprobe_gi_multiplier = 1\n'
                             'probe_normal_bias = 0.5\nprobe_view_bias = 0.5\nprobe_spheres = 0\n'
-                            'gtao = 1\ngtao_strength = 1\ngtao_slices = 4\ngtao_steps = 8\n'
-                            'gtao_half_resolution = 1\ngtao_radius = 1.25\nshow_fps = 0\n')
+                            f"gtao = 1\ngtao_quality = {GTAO['quality']}\ngtao_strength = 1\n"
+                            f"gtao_half_resolution = {int(GTAO['half_resolution'])}\n"
+                            f"gtao_radius = {GTAO['radius']}\nshow_fps = 0\n")
         env = {k: v for k, v in os.environ.items() if not k.startswith('OPENRAC_')}
         env.update({'OPENRAC_VULKAN_VALIDATION': '0',
                     'OPENRAC_DIRECT': '1', 'OPENRAC_UNCAPPED': '1', 'OPENRAC_NO_BLEND': '1',
@@ -157,9 +167,10 @@ def main():
                     'OPENRAC_CONTROL_FRAMES': str(args.warmup + args.samples),
                     'OPENRAC_TRACE': str(directory / 'trace.jsonl'),
                     'OPENRAC_PROBE_GI': str(args.probes), 'OPENRAC_PROBE_VIEW': 'combined',
-                    'OPENRAC_PROBE_RAYS': '1024',
                     'OPENRAC_PROBE_SKY_INTENSITY': str(args.sky_intensity),
                     'OPENRAC_SUN_SHADOWS': '1', 'OPENRAC_HERO_SHADOW': '1'})
+        if args.probe_rays:
+            env['OPENRAC_PROBE_RAYS'] = str(args.probe_rays)
         if args.cpu_reference:
             env['OPENRAC_GPU_DRIVEN_OFF'] = '1'
         if args.material_reference:

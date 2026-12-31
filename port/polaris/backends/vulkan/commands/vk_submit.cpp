@@ -10,6 +10,7 @@
 #include <volk.h>
 
 #include "common/breadcrumbs.h"
+#include "common/env.h"
 #include "common/profiler.h"
 #include "common/stats.h"
 #include "polaris/backends/vulkan/commands/graph_queue.h"

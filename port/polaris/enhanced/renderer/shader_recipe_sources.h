@@ -4,46 +4,54 @@
 // Enhanced postprocessing and water source assembly shared by renderers and build recipes.
 
 #pragma once
+#include <optional>
 #include <utility>
 
 #include "enhanced_texture_shaders.h"
 #include "enhanced_viewer_shaders.h"
+#include "polaris/core/settings/gtao_settings.h"
 #include "polaris/core/shader.h"
 #include "polaris/enhanced/viewer/shader_sources.h"
 #include "renderer_shaders.h"
 
 namespace openrac::enhanced::recipe_sources {
-// Returns the GTAO evaluate and composite compute sources for the given scale and options.
-inline std::pair<std::string, std::string> gtao(
-    int scale, bool normals, bool performance, bool hi_z
+inline std::string gtao_source(std::string source, int scale, bool normals) {
+    source.insert(source.find('\n') + 1, renderer::shaders::surface_normal_glsl);
+    source.insert(source.find('\n') + 1, renderer::shaders::gtao_common_glsl);
+    const auto definitions = "#define OPENRAC_GTAO_SCALE " + std::to_string(scale)
+                             + "\n#define OPENRAC_SURFACE_NORMALS " + (normals ? "1\n" : "0\n");
+    source.insert(source.find('\n') + 1, definitions);
+    return renderer::shader_constants(
+        std::move(source),
+        {{"evaluation_scale", scale}, {"surface_normals_enabled", normals ? 1 : 0}}
+    );
+}
+
+inline std::string gtao_filter(int scale, bool normals) {
+    return gtao_source(renderer::shaders::gtao_composite_frag, scale, normals);
+}
+
+inline std::string gtao_horizons(
+    int scale, bool normals, std::optional<renderer::GtaoQuality> preset, bool hi_z
 ) {
-    std::string evaluate(renderer::shaders::gtao_evaluate_comp);
+    auto evaluate = gtao_source(renderer::shaders::gtao_evaluate_comp, scale, normals);
 
     evaluate.insert(
         evaluate.find('\n') + 1, std::string("#define OPENRAC_GTAO_HIZ ") + (hi_z ? "1\n" : "0\n")
     );
-    std::string composite(renderer::shaders::gtao_composite_frag);
 
-    evaluate.insert(evaluate.find('\n') + 1, renderer::shaders::surface_normal_glsl);
-    composite.insert(composite.find('\n') + 1, renderer::shaders::surface_normal_glsl);
-    evaluate.insert(evaluate.find('\n') + 1, renderer::shaders::gtao_common_glsl);
-    composite.insert(composite.find('\n') + 1, renderer::shaders::gtao_common_glsl);
-    const auto definitions = "#define OPENRAC_GTAO_SCALE " + std::to_string(scale)
-                             + "\n#define OPENRAC_SURFACE_NORMALS " + (normals ? "1\n" : "0\n");
-    evaluate.insert(evaluate.find('\n') + 1, definitions);
-    composite.insert(composite.find('\n') + 1, definitions);
-    const auto constants =
-        {renderer::ShaderIntConstant{"evaluation_scale", scale},
-         renderer::ShaderIntConstant{"surface_normals_enabled", normals ? 1 : 0}};
-    evaluate = renderer::shader_constants(std::move(evaluate), constants);
-    composite = renderer::shader_constants(std::move(composite), constants);
+    if (preset) {
+        const renderer::GtaoSettings settings{*preset};
 
-    // The performance variant takes fewer refinement steps.
-    if (performance) {
-        evaluate.insert(evaluate.find('\n') + 1, "#define GTAO_REFINEMENT_STEPS 3\n");
+        evaluate = renderer::shader_constants(
+            std::move(evaluate),
+            {{"slice_count", settings.slices},
+             {"step_count", settings.steps},
+             {"refinement_steps", settings.refinement_steps()}}
+        );
     }
 
-    return {std::move(evaluate), std::move(composite)};
+    return evaluate;
 }
 
 // Returns the early lighting compute source for `s` by `s` cells.

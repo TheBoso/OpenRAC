@@ -198,7 +198,7 @@ constexpr SweepStep kSweep[] = {
     {"as set, shadow filtering fast",
      [](settings::Settings& g) { g.shadow_filter = renderer::ShadowFilter::Fast; }},
     {"as set, occlusion quality low",
-     [](settings::Settings& g) { g.gtao_settings.quality = renderer::GtaoQuality::Low; }},
+     [](settings::Settings& g) { g.gtao_settings.apply_quality(renderer::GtaoQuality::Low); }},
     {"as set, far sun cascades every frame (shadow-far-alternate off)",
      [](settings::Settings&) {},
      renderer::render_opt::Opt::ShadowFarAlternate},
@@ -707,19 +707,10 @@ void add_settings_lines(perf_capture::Context& ctx) {
     }
 }
 
-// Returns the report's name of a GTAO quality.
-const char* gtao_quality_name(renderer::GtaoQuality quality) {
-    // Quality and Low have their names; every other value reads as performance.
-    if (quality == renderer::GtaoQuality::Quality) {
-        return "quality";
-    }
-
-    return quality == renderer::GtaoQuality::Low ? "low" : "performance";
-}
-
 // Adds the Enhanced graphics line to `ctx`.
 void add_enhanced_line(perf_capture::Context& ctx) {
     const auto& graphics = settings::get();
+    const auto& ao = graphics.gtao_settings;
 
     // Only a build that can draw Enhanced graphics reports its parts.
     if (renderer::enhanced_rendering_available()) {
@@ -741,10 +732,10 @@ void add_enhanced_line(perf_capture::Context& ctx) {
                 renderer::kShadowQualityKeys[static_cast<int>(graphics.shadow_quality)],
                 graphics.gtao ? std::format(
                                     "{} {}x{}{}",
-                                    gtao_quality_name(graphics.gtao_settings.quality),
-                                    graphics.gtao_settings.slices,
-                                    graphics.gtao_settings.steps,
-                                    graphics.gtao_settings.half_resolution ? " half" : ""
+                                    renderer::kGtaoQualityKeys[static_cast<int>(ao.quality)],
+                                    ao.slices,
+                                    ao.steps,
+                                    ao.half_resolution ? " half" : ""
                                 )
                               : std::string("off"),
                 graphics.motion_blur ? "on" : "off",

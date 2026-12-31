@@ -1,6 +1,6 @@
 {"program": "AgX enhanced=true", "topology": 3, "colour_mask": 15, "colour_format": 37, "depth_format": 130, "samples": 1, "viewports": 1, "fixed": [[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
-{"program": "GTAO filter (9 of 16) enhanced=true", "topology": 3, "blend": 1, "dst_rgb": 2, "dst_a": 1, "colour_mask": 15, "colour_format": 37, "depth_format": 130, "samples": 1, "viewports": 1, "fixed": [[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
-{"program": "GTAO horizons (11 of 16) enhanced=true", "samples": 1, "viewports": 1, "fixed": [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
+{"program": "GTAO filter (3 of 4) enhanced=true", "topology": 3, "blend": 1, "dst_rgb": 2, "dst_a": 1, "colour_mask": 15, "colour_format": 37, "depth_format": 130, "samples": 1, "viewports": 1, "fixed": [[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
+{"program": "GTAO horizons (23 of 32) enhanced=true", "samples": 1, "viewports": 1, "fixed": [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}
 {"program": "Heat haze enhanced=false", "topology": 3, "colour_mask": 15, "colour_format": 37, "depth_format": 130, "samples": 1, "viewports": 1, "fixed": [[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 1, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0]]}
 {"program": "Heat haze enhanced=false", "topology": 3, "colour_mask": 15, "colour_format": 37, "depth_format": 130, "samples": 4, "viewports": 1, "fixed": [[0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], [0, 1, 1, 1, 7, 0, 0, 0, 0, 0, 0, 0, 0]]}
 {"program": "Ratchet surface wetness enhanced=true", "samples": 1, "viewports": 1, "fixed": [[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]]}

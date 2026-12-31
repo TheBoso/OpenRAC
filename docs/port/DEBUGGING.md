@@ -816,6 +816,10 @@ scene, grants the required inventory and checks stable hero/camera state:
 python port/tools/perf/orxon_start.py --exe <game.exe> --data <game-data> --levels <port-levels> --probes <orxon.orpg> --out <new-results-directory>
 ```
 
+The benchmark records its GTAO settings in `run.json`. Medium uses four directions,
+six steps per side and radius 0.9. Earlier runs used eight steps and radius 1.25.
+Use runs with matching settings for timing comparisons.
+
 Set `--sky-intensity` to match the supplied bake. The tool checks bake activation,
 PVS, depth reuse and timing availability. Use the same warmup/sample window for
 both paths and keep generated output untracked. For backend switches, counters

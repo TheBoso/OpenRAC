@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cfenv>
 #include <chrono>
 #include <cmath>
 #include <filesystem>
@@ -285,7 +286,9 @@ void test_enhanced_presets() {
           settings::EnhancedPreset::Balanced,
           settings::EnhancedPreset::Cinematic}) {
         s.early_lighting_quality = renderer::EarlyLightingQuality::High;
+        s.gtao_settings.radius = 1.25f;
         s.apply_enhanced_preset(preset);
+        CHECK(s.gtao_settings.radius == 0.9f);
         CHECK(s.enhanced_preset() == preset);
         CHECK(s.render_scale == 100);
         CHECK(s.bounced_light == (preset != settings::EnhancedPreset::Classic));
@@ -300,6 +303,12 @@ void test_enhanced_presets() {
         CHECK(s.early_lighting_quality == renderer::EarlyLightingQuality::Normal);
     }
 
+    CHECK(s.gtao_settings.quality == renderer::GtaoQuality::VeryHigh);
+    CHECK(s.gtao_settings.slices == 8 && s.gtao_settings.steps == 12);
+    CHECK(s.gtao_settings.refinement_steps() == 7);
+    CHECK(!s.gtao_settings.custom_sampling());
+    s.apply_enhanced_preset(settings::EnhancedPreset::Balanced);
+    CHECK(s.gtao_settings.quality == renderer::GtaoQuality::Medium);
     s.apply_enhanced_preset(settings::EnhancedPreset::Classic);
     CHECK(s.temporal_quality == renderer::TemporalQuality::Off);
     CHECK(s.shadow_quality == renderer::ShadowQuality::Medium);
@@ -358,13 +367,28 @@ void test_reflection_probes_default(const std::filesystem::path& file) {
     using namespace openrac;
     std::ofstream(
         file
-    ) << "temporal_quality = quality\nshadow_quality = high\neffects_detail = high\n";
+    ) << "temporal_quality = quality\nshadow_quality = high\neffects_detail = high\n"
+         "gtao_quality = very-high\n";
     settings::load(file);
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Cinematic);
     CHECK(settings::get().reflection_probes);
     std::ofstream(
         file
-    ) << "temporal_quality = balanced\nshadow_quality = medium\neffects_detail = medium\n";
+    ) << "temporal_quality = quality\nshadow_quality = high\neffects_detail = high\n"
+         "gtao_quality = performance\ngtao_radius = 1.25\n";
+    settings::load(file);
+    CHECK(settings::get().reflection_probes);
+    CHECK(settings::get().gtao_settings.quality == renderer::GtaoQuality::Medium);
+    CHECK(settings::get().gtao_settings.radius == 1.25f);
+    CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Custom);
+    settings::save();
+    settings::load(file);
+    CHECK(settings::get().reflection_probes);
+    CHECK(settings::get().gtao_settings.radius == 1.25f);
+    std::ofstream(
+        file
+    ) << "temporal_quality = balanced\nshadow_quality = medium\neffects_detail = medium\n"
+         "gtao_quality = medium\n";
     settings::load(file);
     CHECK(settings::get().enhanced_preset() == settings::EnhancedPreset::Balanced);
     CHECK(!settings::get().reflection_probes);
@@ -995,8 +1019,6 @@ void add_effect_keys(std::vector<std::string>& keys) {
         keys.end(),
         {"gtao",
          "gtao_quality",
-         "gtao_slices",
-         "gtao_steps",
          "gtao_half_resolution",
          "gtao_hi_z",
          "gtao_radius",
@@ -1137,7 +1159,10 @@ void test_a_default_save_writes_the_default_words(const std::filesystem::path& f
     using namespace openrac;
     std::filesystem::remove(file);
     settings::load(file);
+    const int rounding = std::fegetround();
+    CHECK(std::fesetround(FE_TOWARDZERO) == 0);
     settings::save();
+    CHECK(std::fesetround(rounding) == 0);
     const std::string text = read_file(file);
 
     // Each line as save() writes the default (settings.cpp's name tables, first entries).
@@ -1154,7 +1179,9 @@ void test_a_default_save_writes_the_default_words(const std::filesystem::path& f
           "\nfps_place = top_left\n",
           "\nactive_distance = match\n",
           "\nmotion_blur_quality = performance\n",
-          "\ngtao_quality = performance\n",
+          settings::kHandheldDefaults ? "\ngtao_quality = medium\n"
+                                      : "\ngtao_quality = very-high\n",
+          "\ngtao_radius = 0.9\n",
           "\nmenu_button = start+back\n",
           "\nvsync = on\n",
           "\nhdr = off\n"}) {
@@ -1308,7 +1335,7 @@ void test_effects_tuning_round_trips(const std::filesystem::path& file) {
     CHECK(!got.nanotech_light.enabled && got.nanotech_light.colour == want.nanotech_light.colour);
     CHECK(got.nanotech_light.brightness == 4.5f && got.nanotech_light.range == 6.25f);
     CHECK(!got.gtao && got.gtao_settings.quality == renderer::GtaoQuality::Low);
-    CHECK(got.gtao_settings.slices == 8 && got.gtao_settings.steps == 12);
+    CHECK(got.gtao_settings.slices == 2 && got.gtao_settings.steps == 4);
     CHECK(!got.gtao_settings.half_resolution && got.gtao_settings.hi_z);
     CHECK(got.gtao_settings.radius == 2.5f && got.gtao_settings.strength == 1.5f);
     CHECK(got.bloom.enabled && got.bloom.strength == 0.5f && got.bloom.threshold == 2.5f);
@@ -1526,8 +1553,6 @@ void test_numbers_out_of_range_keep_the_default(const std::filesystem::path& fil
     CHECK(loaded(file, "touch_style = 2\n").touch_style == 0);
     CHECK(loaded(file, "camera_distance = 49\ncamera_distance = 201\n").camera_distance == 100);
     CHECK(loaded(file, "hdr_highlights = 101\n").hdr_highlights == 100);
-    CHECK(loaded(file, "gtao_slices = 13\n").gtao_settings.slices == defaults.gtao_settings.slices);
-    CHECK(loaded(file, "gtao_steps = 3\n").gtao_settings.steps == defaults.gtao_settings.steps);
     const auto& blur = defaults.motion_blur_settings;
 
     CHECK(
@@ -1781,7 +1806,7 @@ void test_the_header_helpers() {
     s.gtao = false;
     CHECK(s.occlusion_quality_choice() == 0);
     s.set_occlusion_quality_choice(3);  // Quality, the third level, plus one
-    CHECK(s.gtao && s.gtao_settings.quality == renderer::GtaoQuality::Quality);
+    CHECK(s.gtao && s.gtao_settings.quality == renderer::GtaoQuality::High);
     CHECK(s.occlusion_quality_choice() == 3);
     s.draw_distance = 150;
     CHECK(s.draw_distance_scale() == 1.5f && !s.original_draw_distance());
@@ -1906,7 +1931,9 @@ void test_enhanced_defaults_and_old_files(const std::filesystem::path& file) {
     CHECK(settings::get().probe_normal_bias == 0.5f);
     CHECK(settings::get().probe_view_bias == 0.5f);
     CHECK(settings::get().gtao_settings.strength == 1.0f);
-    CHECK(settings::get().gtao_settings.quality == renderer::GtaoQuality::Performance);
+    const auto default_quality = settings::kHandheldDefaults ? renderer::GtaoQuality::Medium
+                                                             : renderer::GtaoQuality::VeryHigh;
+    CHECK(settings::get().gtao_settings.quality == default_quality);
     // An old file keeps the defaults for keys it does not contain.
     std::ofstream(file) << "gtao = 1\ngtao_strength = 0.7\n";
     settings::load(file);
@@ -1915,7 +1942,7 @@ void test_enhanced_defaults_and_old_files(const std::filesystem::path& file) {
 
     CHECK(options.enhanced_graphics && options.gtao);
     CHECK(!options.enhanced_rendering);
-    CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Performance);
+    CHECK(options.gtao_settings.quality == default_quality);
     CHECK(options.enhanced_shadows);
     // A legacy disabled probe preference cannot disable required enhanced lighting.
     std::ofstream(file) << "enhanced_graphics = 1\nprobe_lighting = 0\n";
@@ -2009,13 +2036,27 @@ void test_occlusion_quality_round_trips(const std::filesystem::path& file) {
 
     // Each occlusion quality survives a save and a load.
     for (auto quality :
-         {renderer::GtaoQuality::Quality,
+         {renderer::GtaoQuality::High,
           renderer::GtaoQuality::Low,
-          renderer::GtaoQuality::Performance}) {
+          renderer::GtaoQuality::Medium,
+          renderer::GtaoQuality::VeryHigh}) {
         options.gtao_settings.quality = quality;
         settings::save();
         settings::load(file);
         CHECK(options.gtao_settings.quality == quality);
+        options.gtao_settings.radius = 1.25f;
+        options.set_occlusion_quality_choice(static_cast<int>(quality) + 1);
+        CHECK(options.gtao_settings.radius == 0.9f);
+        auto sampling = options.gtao_settings;
+
+        CHECK(!sampling.custom_sampling());
+        ++sampling.slices;
+        CHECK(sampling.custom_sampling());
+        sampling.reset_sampling();
+        --sampling.steps;
+        CHECK(sampling.custom_sampling());
+        sampling.reset_sampling();
+        CHECK(!sampling.custom_sampling());
     }
 
     // The depth hierarchy remains independently switchable and survives a save/load cycle.
@@ -2026,12 +2067,45 @@ void test_occlusion_quality_round_trips(const std::filesystem::path& file) {
         CHECK(options.gtao_settings.hi_z == enabled);
     }
 
+    std::ofstream(file) << "gtao_quality = performance\n";
+    settings::load(file);
+    CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Medium);
     std::ofstream(file) << "gtao_quality = quality\n";
     settings::load(file);
-    CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Quality);
+    CHECK(options.gtao_settings.quality == renderer::GtaoQuality::High);
+    std::ofstream(file) << "gtao_quality = very-high\n";
+    settings::load(file);
+    CHECK(options.gtao_settings.slices == 8);
+    CHECK(options.gtao_settings.steps == 12);
+    CHECK(options.gtao_settings.refinement_steps() == 7);
+    std::ofstream(file) << "gtao_slices = 3\ngtao_quality = very-high\ngtao_steps = 5\n";
+    settings::load(file);
+    CHECK(options.gtao_settings.slices == 8);
+    CHECK(options.gtao_settings.steps == 12);
+    settings::begin_enhanced_developer_edit();
+    options.gtao_settings.slices = 3;
+    options.gtao_settings.steps = 5;
+    CHECK(settings::end_enhanced_developer_edit());
+    settings::save();
+    CHECK(options.gtao_settings.slices == 3);
+    CHECK(options.gtao_settings.steps == 5);
+    CHECK(settings::reset_enhanced_developer_edits());
+    CHECK(options.gtao_settings.slices == 8);
+    CHECK(options.gtao_settings.steps == 12);
+    settings::load(file);
+    CHECK(options.gtao_settings.slices == 8);
+    CHECK(options.gtao_settings.steps == 12);
+    options.set_occlusion_quality_choice(0);
+    CHECK(!options.gtao);
+    options.set_occlusion_quality_choice(1);
+    CHECK(options.gtao_settings.slices == 2);
+    CHECK(options.gtao_settings.steps == 4);
+    options.set_occlusion_quality_choice(4);
+    CHECK(options.gtao_settings.slices == 8);
+    CHECK(options.gtao_settings.steps == 12);
     std::ofstream(file) << "gtao_quality = unknown\n";
     settings::load(file);
-    CHECK(options.gtao_settings.quality == renderer::GtaoQuality::Performance);
+    CHECK(options.gtao_settings.quality == settings::Settings{}.gtao_settings.quality);
 }
 
 // Checks the on-screen pad's size, camera speed and layout keys, and the drawer's steps.

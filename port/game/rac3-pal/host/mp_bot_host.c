@@ -47,6 +47,7 @@ static struct {
     int64_t until_ms;          /* The deadline for progress while filling. */
     int joined;                /* The number last heard on the local pipes. */
     int finished;              /* A match or a timeout ends automatic starts. */
+    int refused;               /* The server takes no more connections from this machine. */
     enum mp_bot_skill skill;
     int limit;       /* What the server allows, 0 before it says anything. */
     int offered;     /* The same, kept after a room for the next one. */
@@ -256,6 +257,32 @@ static int start_bot(int number, const char* ticket) {
     return bots.copy[number] != NULL;
 }
 
+/* Starts no more bots for this room. Those on their way in can still join before START. */
+static void stop_adding(void) {
+    bots.wanted = 0;
+
+    /* A copy that ends now is not replaced (release_copy). */
+    for (int i = 0; i < MP_BOTS_MOST; i++) {
+        bots.wanted += bots.copy[i] != NULL;
+        bots.retried[i] = 1;
+    }
+}
+
+void mp_bots_refused(void) {
+    /* Two copies can load at once, and one message is enough. */
+    if (bots.refused) {
+        return;
+    }
+
+    bots.refused = 1;
+    stop_adding();
+    rac3_mp_log(
+        "[warning] rac3: stopped starting bots at %d, too many connections from this address\n",
+        joined_count()
+    );
+    rac3_mp_ui_notice("This server takes no more bots from your address.");
+}
+
 void mp_bots_ticket(const char* ticket) {
     const int64_t now = mp_net_host_ms();
 
@@ -280,14 +307,7 @@ void mp_bots_ticket(const char* ticket) {
 
     /* Existing copies can finish joining before START. */
     if (available && available < reserve) {
-        bots.wanted = 0;
-
-        /* Keep waiting for the copies already in flight. */
-        for (int i = 0; i < MP_BOTS_MOST; i++) {
-            bots.wanted += bots.copy[i] != NULL;
-            bots.retried[i] = 1;
-        }
-
+        stop_adding();
         rac3_mp_log("[warning] rac3: stopped starting bots, low available memory\n");
         return;
     }

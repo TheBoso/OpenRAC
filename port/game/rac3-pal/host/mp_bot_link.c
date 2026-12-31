@@ -29,6 +29,8 @@
 #define SHARE_HEADER 6
 /* A session in front of what a bot tells. */
 #define TELL_HEADER 4
+/* The length of a refused bot's message, shorter than any other. */
+#define REFUSED 1
 
 /* Where a sample's third word, its channel and what a movement packet holds are. */
 #define SAMPLE_WHO 8
@@ -88,6 +90,12 @@ void mp_bot_link_join(void) {
     uint8_t message[TELL_HEADER];
 
     state_word(message, (uint32_t)srv.session);
+    openrac_game_copy_tell(message, sizeof message);
+}
+
+void mp_bot_link_refuse(void) {
+    const uint8_t message[REFUSED] = {0};
+
     openrac_game_copy_tell(message, sizeof message);
 }
 
@@ -355,6 +363,12 @@ static void take_told(mp_bot_link_take take, int64_t now) {
             if (size == TELL_HEADER) {
                 link.session[i] = (int32_t)word_at(message);
                 rac3_mp_log("[info] rac3: bot %d joined session=%d\n", i + 1, link.session[i]);
+                continue;
+            }
+
+            /* The others would get the same answer. */
+            if (size == REFUSED) {
+                mp_bots_refused();
                 continue;
             }
 

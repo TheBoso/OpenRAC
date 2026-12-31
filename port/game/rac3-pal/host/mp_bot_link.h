@@ -22,6 +22,9 @@ typedef void (*mp_bot_link_take)(const uint8_t* sample, size_t length);
 /* Tells the host which session joined, before movement starts. */
 void mp_bot_link_join(void);
 
+/* Tells the host that the server takes no more connections from this machine. */
+void mp_bot_link_refuse(void);
+
 /* Hands the bot's own sample to its player's game. */
 void mp_bot_link_tell(const uint8_t* sample, size_t length);
 

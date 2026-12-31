@@ -403,6 +403,11 @@ static void login_failed(net_link* link, int reason, const char* why) {
 
     keep_refusal(link, text, message);
 
+    /* Nobody reads a bot's screen. */
+    if (reason == ERROR_ADDRESS_LIMIT && mp_bot()) {
+        mp_bot_refused();
+    }
+
     /* A server can refuse an updated player card after admission. No seat survives it. */
     if (link == &srv && link->login == LOGIN_READY) {
         mp_late_abort("server refused player", 1);

@@ -113,6 +113,10 @@ int mp_bot(void) {
     return 0;
 }
 
+void mp_bot_refused(void) {
+    assert(!"only a bot is refused");
+}
+
 const char* mp_bot_ticket(void) {
     return "";
 }
@@ -360,6 +364,40 @@ static void test_pressure(void) {
     available = 0;
 }
 
+/* The server's limit for one address: the bots in the room stay, the refused ones are not tried
+ * again, and START is free as soon as they ended. */
+static void test_refused(void) {
+    started = 0;
+    room = (struct net_room_state){.host = HOST, .in = 1, .world = WORLD};
+    test_seat_bots(BOT, 1);
+    mp_bots_want(5, MP_BOT_NORMAL);
+
+    /* Two more load at once. */
+    for (int i = 0; i < 2; i++) {
+        mp_bots_limit(5);
+        mp_bots_frame();
+        mp_bots_ticket(TICKET);
+    }
+
+    assert(started == 3);
+
+    /* Both hear the same answer. */
+    for (int i = 1; i < 3; i++) {
+        copies[i].told_size = 1;
+        mp_bot_link_frame(take);
+        assert(mp_bots_waiting());
+        copies[i].runs = 0;
+    }
+
+    mp_bots_limit(5);
+    mp_bots_frame();
+    mp_bots_ticket(TICKET);
+    assert(started == 3 && !mp_bots_waiting());
+    assert(mp_bots_run() && mp_bot_link_owns(BOT));
+    room.in = 0;
+    mp_bots_frame();
+}
+
 /* For each human count, no movable player can be more than one above the smallest side. */
 static void test_team_sizes(void) {
     struct mp_bot_seat seats[ROOM_MAX];
@@ -425,6 +463,7 @@ int test_bots(void) {
     test_full_room();
     test_slow_starts();
     test_pressure();
+    test_refused();
     test_team_sizes();
     test_roster_edits();
     puts("rac3 bots: PASS");

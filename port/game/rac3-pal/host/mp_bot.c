@@ -35,6 +35,8 @@
 #define GIVE_UP_MS 90000
 /* A bot whose room is gone waits this long for the lobby's own way out. */
 #define ROOM_GONE_MS 2000
+/* A refused bot waits this long, so that its player's game reads why before it ends. */
+#define REFUSED_MS 1000
 /* The time between two requests to a room or a server. */
 #define ASK_EVERY_MS 1500
 
@@ -53,6 +55,7 @@ static struct {
     int64_t since;    /* When it was last in a room, or began. */
     int been_in;      /* It has been in the room. */
     int64_t asked_ms; /* The last request. */
+    int64_t refused_ms; /* When the server refused this machine another connection. */
     unsigned reads;   /* The pad's reads in the menus. */
 } bot;
 
@@ -102,6 +105,14 @@ static void leave(const char* why) {
     _Exit(0);
 }
 
+void mp_bot_refused(void) {
+    /* The menus can try the login again before the end. */
+    if (bot.refused_ms == 0) {
+        bot.refused_ms = mp_net_host_ms();
+        mp_bot_link_refuse();
+    }
+}
+
 /* Ends the bot when it is in no room and has no way into one. */
 static void watch_room(void) {
     const int64_t now = mp_net_host_ms();
@@ -116,6 +127,11 @@ static void watch_room(void) {
         bot.been_in = 1;
         bot.since = now;
         return;
+    }
+
+    /* Another try gets the same answer while the other bots play. */
+    if (bot.refused_ms != 0 && now - bot.refused_ms > REFUSED_MS) {
+        leave("the server takes no more connections from this address");
     }
 
     if (bot.since == 0) {

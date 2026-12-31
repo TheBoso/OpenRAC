@@ -46,6 +46,9 @@ int mp_bot_number(void);
 /* Gives the pads to the bot, before the game reads the first. Does nothing in a player's game. */
 void mp_bot_install(void);
 
+/* The server takes no more connections from this machine: tells the player's game and ends soon. */
+void mp_bot_refused(void);
+
 /* What the front end does for the bot in one update. */
 enum mp_bot_wish {
     MP_BOT_WAIT,
@@ -106,6 +109,9 @@ void mp_bots_limit(int most);
 
 /* The server's answer to a request: a ticket, or "" when no place is free. */
 void mp_bots_ticket(const char* ticket);
+
+/* The server refused a bot because this machine has too many connections: no more are started. */
+void mp_bots_refused(void);
 
 /* Returns 1 while this game has a bot. */
 int mp_bots_run(void);

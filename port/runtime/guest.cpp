@@ -4897,11 +4897,19 @@ ForeignProgram* foreign_program(int from) {
         return nullptr;
     }
 
+    // Deadlocked's levels bring the network's code along, far past the level's own: all have the
+    // same, which stays in place.
+    const auto outside = [](const Chunk& c) { return c.base >= g_relocation.level_high; };
+
     // The program's extent, word-aligned.
     p.low = UINT32_MAX;
 
     // The lowest and highest byte of its chunks.
     for (const Chunk& c : chunks) {
+        if (outside(c)) {
+            continue;
+        }
+
         p.low = std::min(p.low, c.base);
         p.high = std::max(p.high, static_cast<gaddr>(c.base + c.bytes.size()));
     }
@@ -4913,6 +4921,10 @@ ForeignProgram* foreign_program(int from) {
 
     // Copy each chunk into the image; the highest chunk is its code.
     for (const Chunk& c : chunks) {
+        if (outside(c)) {
+            continue;
+        }
+
         std::memcpy(p.image.data() + (c.base - p.low), c.bytes.data(), c.bytes.size());
         code = std::max(code, c.base);
     }
@@ -4923,7 +4935,7 @@ ForeignProgram* foreign_program(int from) {
     // Each data chunk must end below the code.
     for (const Chunk& c : chunks) {
         // A data chunk reaching into the code means the whole program swaps.
-        if (c.base != code && c.base + c.bytes.size() > p.data_high) {
+        if (!outside(c) && c.base != code && c.base + c.bytes.size() > p.data_high) {
             p.data_high = p.high;
         }
     }
@@ -5156,7 +5168,9 @@ bool foreign_data_fits(const ForeignProgram& p, int loaded) {
 
     // The loaded program's end, from its pieces.
     for (const Chunk& c : level_program(loaded)) {
-        loaded_high = std::max(loaded_high, static_cast<gaddr>(c.base + c.bytes.size()));
+        if (c.base < g_relocation.level_high) {
+            loaded_high = std::max(loaded_high, static_cast<gaddr>(c.base + c.bytes.size()));
+        }
     }
 
     return p.data_high <= ((loaded_high + 3u) & ~3u);

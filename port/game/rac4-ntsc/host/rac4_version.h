@@ -44,4 +44,13 @@ static inline void rac4_file_unpacked(gaddr file, uint32_t size) {
     (void)size;
 }
 
+/* Where each level's program has its class table, by level (rac4-decomp, levels.tsv). */
+#define RAC4_CLASS_TABLES \
+    { \
+        {1, 0x003C5E00u}, {2, 0x003BE980u}, {4, 0x003BDE00u}, {5, 0x003BFF00u}, \
+        {6, 0x003BD880u}, {7, 0x003BDE00u}, {8, 0x003BDB80u}, {10, 0x003BEF80u}, \
+        {11, 0x003BD080u}, {13, 0x003BED00u}, {14, 0x003BF400u}, {15, 0x003C3680u}, \
+        {41, 0x003A0180u} \
+    }
+
 #endif /* OPENRAC_RAC4_VERSION_H */

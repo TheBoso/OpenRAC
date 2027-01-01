@@ -9,6 +9,7 @@
  * it out of the queue in the player's update, and leaves it alone for a player of another console.
  * func_00517BB0 finds whose hit it was and with which weapon. A mod's hook on the first runs after
  * the port has decided. */
+#include "foreign_class.h"
 #include "mp_net.h"
 #include "openrac/net_hits.h"
 #include "rac4_game.h"
@@ -100,9 +101,25 @@ const struct openrac_net_hits_game mp_hits_game = {
     .send = send,
 };
 
+/* In a record: who hits, and how hard. */
+#define RECORD_ATTACKER 0x10u
+#define RECORD_DAMAGE 0x1Cu
+
 void func_00474488(gaddr moby, gaddr record) {
+    const float strength = GREF(float, record + RECORD_DAMAGE);
+    const float times = rac4_damage_times(GREF(gaddr, record + RECORD_ATTACKER));
+
+    /* As hard as a mod has it hit; the game may queue a record again. */
+    if (times != 1.0f) {
+        GREF(float, record + RECORD_DAMAGE) = strength * times;
+    }
+
     if (openrac_net_hits_queue(moby, record)) {
         func_00474488__hooked(moby, record);
+    }
+
+    if (times != 1.0f) {
+        GREF(float, record + RECORD_DAMAGE) = strength;
     }
 }
 
@@ -111,6 +128,7 @@ void func_00474580(
 ) {
     GFRAME(at, 16);
     GREF(__int128, at) = push;
+    strength *= rac4_damage_times((gaddr)source);
 
     if (openrac_net_hits_add(moby, (gaddr)source, flags, at, strength)) {
         func_00474580__game(moby, source, flags, place, push, strength);

@@ -1,0 +1,63 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later
+ * Copyright (c) 2026 the OpenRAC contributors
+ *
+ * Deadlocked: mobys of any level's classes, made in the level loaded (foreign_class.c), and the sides
+ * they are on (foreign_side.c). */
+#ifndef OPENRAC_RAC4_FOREIGN_CLASS_H
+#define OPENRAC_RAC4_FOREIGN_CLASS_H
+
+#include <stdint.h>
+
+#include "openrac/game_host.h"
+#include "openrac/guest.h"
+
+/* As many mobys as are noted by their place in the moby table. */
+#define RAC4_MOBYS_NOTED 4096
+
+enum { RAC4_SIDE_OWN, RAC4_SIDE_ENEMIES, RAC4_SIDE_HEROS };
+
+/* What is known of a moby a mod made, or that one of those made, by its place in the table. */
+typedef struct {
+    gaddr maker;       /* the moby whose update made it, 0 for a mod or the level */
+    float damage;      /* how many times its own damage its hits do, 0 for as they are */
+    int16_t oclass;    /* its class: a moby of another class in its place is another moby */
+    uint8_t level;     /* 1 + the level its class is of, 0 for the loaded one's own */
+    uint8_t side;      /* RAC4_SIDE_* */
+    uint8_t no_hero;   /* the hero is nobody to it */
+    uint8_t due;       /* an encounter's setup is due after its first update, which makes it ready */
+    uint8_t fight_all; /* it fights whoever is near, on any side */
+    uint8_t follow;    /* it goes to the hero when it has nobody to fight */
+    int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
+    int16_t own_team;
+    int16_t own_kinds;
+} rac4_noted_moby;
+
+/* Returns what is noted of `moby`, NULL for none or past the end. */
+rac4_noted_moby* rac4_noted(gaddr moby);
+
+/* Returns the moby in `slot` of the moby table, 0 past its end. */
+gaddr rac4_moby_in(int32_t slot);
+
+/* Returns the moby whose update runs now, when it is one of those noted; 0 for none. */
+gaddr rac4_updating(void);
+
+/* openrac_game_play's moby_spawn_from and moby_maker (game_host.h). */
+int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn);
+int32_t rac4_moby_maker(int32_t slot);
+
+/* Deletes the mobys that are only a part of `moby`, which it made: a walker's upper half. */
+void rac4_delete_parts(gaddr moby);
+
+/* foreign_side.c: puts `moby` on the side noted for it, which its own code sets each time it starts
+ * over; called after each of its updates. */
+void rac4_apply_side(gaddr moby);
+
+/* Returns how many times its own damage a hit by `attacker` does. */
+float rac4_damage_times(gaddr attacker);
+
+/* openrac_game_play's calls of the same names. */
+int32_t rac4_moby_damage(int32_t slot, float times);
+int32_t rac4_moby_follow(int32_t slot, int32_t enabled);
+int32_t rac4_moby_fight_all(int32_t slot, int32_t enabled);
+
+#endif

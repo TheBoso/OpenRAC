@@ -1438,7 +1438,8 @@ public:
       return slot >= 0 ? slot : -1;
     }
 
-    // Since 1.43: whether the port has moby_spawn_from() (Up Your Arsenal PAL answers it).
+    // Since 1.43: whether the port has moby_spawn_from() (Up Your Arsenal PAL and Deadlocked
+    // NTSC-U answer it).
     bool has_moby_spawn_from() const {
         return m_api->api_minor >= 43
                && m_api->size >= offsetof(openrac_api, moby_spawn_from) + sizeof(void*);
@@ -1482,7 +1483,8 @@ public:
         return has_hero_body() && m_api->hero_body_set(m_handle, body) == OPENRAC_HOOK_OK;
     }
 
-    // Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL answers it).
+    // Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL and Deadlocked
+    // NTSC-U answer it).
     bool has_moby_damage() const {
         return m_api->api_minor >= 43
                && m_api->size >= offsetof(openrac_api, moby_damage_set) + sizeof(void*);
@@ -1507,7 +1509,8 @@ public:
         return has_moby_home() && m_api->moby_home(m_handle, slot, moved) == OPENRAC_HOOK_OK;
     }
 
-    // Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL answers it).
+    // Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL and Deadlocked
+    // NTSC-U answer it).
     bool has_moby_maker() const {
         return m_api->api_minor >= 43
                && m_api->size >= offsetof(openrac_api, moby_maker) + sizeof(void*);
@@ -1519,7 +1522,8 @@ public:
         return has_moby_maker() ? m_api->moby_maker(m_handle, slot) : -1;
     }
 
-    // Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL answers it).
+    // Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL and Deadlocked
+    // NTSC-U answer it).
     bool has_moby_follow() const {
         return m_api->api_minor >= 43
                && m_api->size >= offsetof(openrac_api, moby_follow) + sizeof(void*);
@@ -1532,7 +1536,8 @@ public:
                && m_api->moby_follow(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
     }
 
-    // Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL answers it).
+    // Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL and Deadlocked
+    // NTSC-U answer it).
     bool has_moby_fight_all() const {
         return m_api->api_minor >= 43
                && m_api->size >= offsetof(openrac_api, moby_fight_all) + sizeof(void*);

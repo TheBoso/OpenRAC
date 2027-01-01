@@ -595,5 +595,10 @@ coop_bag	campaign	coop_bag	host	Save and restore each distinct inventory once	in
 coop_held	campaign	coop_held	host	Equipped weapon before temporary challenge	void * (void *, int)
 coop_pickup	campaign	coop_pickup	host	Temporary weapon index	void * (void *, int)
 coop_other	campaign	coop_other	host	Any other holder of this item	int (void *, int, int)
+# Mobys of any level's classes, made for a mod (host/foreign_class.c, host/foreign_side.c).
+func_0046C320	mobys	MobyInit	wrap	every moby made: notes who made it, and imports a class the level does not have (host/foreign_class.c); rac3 func_L01_00437690	void (unsigned int, int, int)
+func_00449A28	draw	CallbackListAppend	wrap	what draws by itself in the frame: kept for its own level's program (host/foreign_class.c)	void (unsigned int, unsigned int, unsigned int)
+func_00491450	effects	ParticleAlloc	wrap	a new particle: one of another level's code is noted (host/foreign_class.c)	unsigned int (int)
+func_00481810	mobys	MobyWalkTo	wrap	a moby's step on the ground: one that follows the hero goes to the hero (host/foreign_side.c)
 func_00464648	scene	scene_block_load	wrap	unpacks a scene's block and hangs it on the scene: spread over 96 ticks (host/scene60.c)	void (void)
 func_0046F6B8	moby	moby_pose	wrap	makes a moby's matrices from its pose: a scene's moby at the pose of this tick (host/scene60.c)	void (unsigned int)

@@ -5,12 +5,16 @@
  * the whole copy is made at the start, and there is nothing left to wait for. */
 #include "common.h"
 
-/* Copies `quads` quadwords between main memory at `memory` and the scratchpad at `pad`, which wraps. */
+/* Copies `quads` quadwords between main memory at `memory` and the scratchpad at `pad`, which wraps. An
+ * address in the port's own regions (openrac/guest.h: GUEST_PORT 0xE0..., GUEST_PORT_LOW 0x50...), where
+ * the animations of a class of another level are, is read whole, as openrac_spr_copy reads one. */
 static void transfer(u32 memory, u32 quads, u32 pad, s32 toPad) {
+    u32 region = memory >> 28;
+    u32 base = region == 0xE || region == 0x5 ? memory & ~15u : memory & 0x01FFFFF0;
     u32 k;
 
     for (k = 0; k < (quads & 0xFFFF); k++) {
-        u64 *there = (u64 *)((memory & 0x01FFFFF0) + 16 * k);
+        u64 *there = (u64 *)(base + 16 * k);
         u64 *here = (u64 *)(0x70000000 + ((pad + 16 * k) & 0x3FF0));
         u64 *to = toPad ? here : there;
         u64 *from = toPad ? there : here;

@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "coop.h"
+#include "foreign_class.h"
 #include "mod_calls.h"
 #include "mp_protocol.h"
 #include "mp_wide.h"
@@ -352,6 +353,7 @@ static void moby_kill(gaddr moby) {
     /* Only a live moby in the table is deleted, and never the hero's. */
     if (rac4_slot_of(moby) >= 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80
         && moby != rac4_hero_moby()) {
+        rac4_delete_parts(moby);
         func_0046BDD0(moby);
     }
 }
@@ -554,6 +556,11 @@ static const openrac_game_play play = {
     .camera_shake = rac4_mod_camera_shake,
     .weapon_record = rac4_mod_weapon_record,
     .mod_blocks = 1,
+    .moby_spawn_from = rac4_moby_spawn_from,
+    .moby_maker = rac4_moby_maker,
+    .moby_damage = rac4_moby_damage,
+    .moby_follow = rac4_moby_follow,
+    .moby_fight_all = rac4_moby_fight_all,
 };
 
 /* The frame hook installed before play_frame, which play_frame runs after its own work. */

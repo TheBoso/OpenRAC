@@ -34,4 +34,13 @@ void rac4_program_loaded(int program);
  * 60 Hz (pal60.c). */
 void rac4_file_unpacked(gaddr file, uint32_t size);
 
+/* Where each level's program has its class table, by level (rac4-decomp, levels.tsv). */
+#define RAC4_CLASS_TABLES \
+    { \
+        {1, 0x003C5F80u}, {2, 0x003BEB80u}, {4, 0x003BE000u}, {5, 0x003C0100u}, \
+        {6, 0x003BD980u}, {7, 0x003BDF00u}, {8, 0x003BDD00u}, {10, 0x003BF100u}, \
+        {11, 0x003BD200u}, {13, 0x003BEE00u}, {14, 0x003BF580u}, {15, 0x003C3800u}, \
+        {41, 0x003A0380u} \
+    }
+
 #endif /* OPENRAC_RAC4_VERSION_H */

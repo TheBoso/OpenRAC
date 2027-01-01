@@ -54,6 +54,13 @@
 #define RAC4_BANK_TABLE_BYTES 0x248u
 #define RAC4_SECTOR_BYTES 2048u
 
+/* Where the disc's files are (disc_file_table): the loaded level's file, and in it the sound banks of its
+ * missions, {first sector, sectors} each. */
+#define DISC_FILES 0x001C2040u
+#define LEVEL_FILE 0xCBB4u
+#define LEVEL_BANKS 0xD410u
+#define LEVEL_MISSIONS 128u
+
 /* The low 16 bits hold the command or Astrm subcommand number. */
 #define RAC4_WARN_SYNC_ASTRM_REJECTED 0x4C0000u
 #define RAC4_WARN_ASYNC_ASTRM_REJECTED 0x4C20000u
@@ -408,8 +415,23 @@ int func_00158400(int bank_arg) {
 
 /* 0x001582A8, snd_BankLoadByLoc_CB: (sector, offset, callback, argument), the bank at that place of the
  * disc, loaded at once; the callback is told its handle. The level loader's step 9 (0x004636C8) waits
- * for the level's bank this way, its request (0x00163A28) polling the word the callback fills. */
+ * for the level's bank this way, its request (0x00163A28) polling the word the callback fills.
+ *
+ * A planet of the campaign gets its bank with a mission (level_file_load_update). One entered without (a
+ * mod's free roam, OPENRAC_DIRECT) asks for the bank of mission -1, which is the start of the level's file,
+ * and would be silent: it gets the first mission's. The sounds of what is there in every mission have the
+ * same numbers in each, and not all of them are in the level's own bank. */
 void func_001582A8(int sector, int offset, int callback, long long argument) {
+    const int32_t file = GREF(int32_t, DISC_FILES + LEVEL_FILE);
+
+    for (uint32_t m = 0; file != 0 && sector == file && offset == 0 && m < LEVEL_MISSIONS; ++m) {
+        const gaddr bank = DISC_FILES + LEVEL_BANKS + m * 8u;
+
+        if (GREF(int32_t, bank + 4u) > 0) {
+            sector += GREF(int32_t, bank);
+        }
+    }
+
     const unsigned int handle = openrac_lib_snd_BankLoadByLoc(sector, offset);
 
     if (callback != 0) {

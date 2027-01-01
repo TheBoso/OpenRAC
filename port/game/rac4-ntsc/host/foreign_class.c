@@ -178,7 +178,8 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define MOBYS 0x002213F4u
 #define MOBYS_END 0x00221410u
 #define LIGHT_VOLUMES 0x002213B8u
-#define SOUND_DEFS 0x0022130Cu /* the sounds the code plays by number */
+#define SOUND_DEFS 0x0022130Cu  /* the sounds the code plays by number */
+#define SOUND_COUNT 0x00221308u /* and how many they are */
 /* The two packet buffers and how far the display list has come (packet_buffers, display_list_cursor to
  * packet_buffer_index). They are numbers, not places in a program: a match's buffers are where another level
  * has code, and a cursor taken for a function there and moved leaves a list cut in two. */
@@ -333,6 +334,8 @@ static int s_table_count;
 /* The sound banks of the levels and missions imported from: each handle is at a place of its own in
  * the port's memory, which a sound names as the game's own are. */
 #define BANKS_MAX 64
+/* No bank: the game's first place, which no level's sounds are at. */
+#define NO_BANK 0
 
 static struct {
     int level, mission;
@@ -340,8 +343,9 @@ static struct {
 } s_banks[BANKS_MAX];
 
 static int s_bank_count;
-/* And each level's sounds by number, 0 for a level not imported from. */
+/* And each level's sounds by number, 0 for a level not imported from, and how many. */
 static gaddr s_sounds[RAC4_FOREIGN_LEVELS];
+static uint32_t s_sound_counts[RAC4_FOREIGN_LEVELS];
 
 /* As many updates as one swap runs. */
 #define CALLS_MAX 64
@@ -1151,6 +1155,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     /* Its own sounds in place of the loaded level's. */
     if (s_sounds[level] != 0) {
         openrac_guest_foreign_set(OPENRAC_DATA(SOUND_DEFS), s_sounds[level]);
+        openrac_guest_foreign_set(OPENRAC_DATA(SOUND_COUNT), s_sound_counts[level]);
     }
 
     enter_interfaces(level);
@@ -1202,7 +1207,8 @@ static void load_bank(void* user, const uint8_t* bytes, size_t size) {
 }
 
 /* Returns the bank of mission `mission` of level `level` (-1: the level's) as a sound's row names it:
- * its place in SOUND_BANKS, though it is past the game's own. Loads it the first time. -1 for none. */
+ * its place in SOUND_BANKS, though it is far from the game's own and may be below 0. Loads it the first
+ * time. NO_BANK for none. */
 static int32_t bank_place(int level, int mission) {
     static gaddr places;
     gaddr at = 0;
@@ -1217,19 +1223,26 @@ static int32_t bank_place(int level, int mission) {
         uint32_t handle = 0;
 
         if (s_bank_count == BANKS_MAX) {
-            return -1;
+            return NO_BANK;
         }
 
         if (places == 0) {
             places = openrac_guest_static(BANKS_MAX * 4u);
         }
 
-        openrac_game_level_part(
-            level,
-            mission < 0 ? OPENRAC_LEVEL_PART_SOUND_BANK
-                        : OPENRAC_LEVEL_PART_MISSION_SOUND_BANK + mission,
-            load_bank, &handle
-        );
+        /* The sounds of a planet's own classes are in the banks of all its missions, by the same numbers,
+         * and not all of them in its own. A map of the multiplayer has its own alone. */
+        for (int m = mission < 0 ? 0 : mission;
+             handle == 0 && m < (mission < 0 ? OPENRAC_LEVEL_MISSIONS : mission + 1); ++m) {
+            openrac_game_level_part(
+                level, OPENRAC_LEVEL_PART_MISSION_SOUND_BANK + m, load_bank, &handle
+            );
+        }
+
+        if (handle == 0 && mission < 0) {
+            openrac_game_level_part(level, OPENRAC_LEVEL_PART_SOUND_BANK, load_bank, &handle);
+        }
+
         at = places + (gaddr)s_bank_count * 4u;
         GREF(uint32_t, at) = handle;
         s_banks[s_bank_count].level = level;
@@ -1237,7 +1250,7 @@ static int32_t bank_place(int level, int mission) {
         s_banks[s_bank_count++].at = at;
     }
 
-    return GREF(uint32_t, at) != 0 ? ((int32_t)at - (int32_t)SOUND_BANKS) / 4 : -1;
+    return GREF(uint32_t, at) != 0 ? ((int32_t)at - (int32_t)SOUND_BANKS) / 4 : NO_BANK;
 }
 
 /* Unloads the banks of the levels imported from. */
@@ -1263,11 +1276,11 @@ static void number_sounds(const rac4_level_class* of, gaddr data) {
     for (uint32_t k = 0; k < count; ++k) {
         const gaddr at = sounds + k * SOUND_ROW;
         const int number = rac4_class_sound_number(of, k);
-        const int32_t bank = number >= 0 ? bank_place(of->level, of->mission) : -1;
+        const int32_t bank = number >= 0 ? bank_place(of->level, of->mission) : NO_BANK;
 
         /* A class whose bank cannot be told is silent. */
-        GREF(int16_t, at + SOUND_NUMBER) = (int16_t)(bank >= 0 ? number : -1);
-        GREF(int32_t, at + SOUND_BANK) = bank >= 0 ? bank : 0;
+        GREF(int16_t, at + SOUND_NUMBER) = (int16_t)(bank != NO_BANK ? number : -1);
+        GREF(int32_t, at + SOUND_BANK) = bank;
     }
 }
 
@@ -1288,12 +1301,13 @@ static void import_sounds(int level) {
     memcpy(G(at), rows, size);
     s_blobs_end = (at + size + 63u) & ~63u;
     s_sounds[level] = at;
+    s_sound_counts[level] = count;
 
     for (gaddr row = at; row < at + size; row += SOUND_ROW) {
         const int number = rac4_level_sound_number(level, GREF(int16_t, row + SOUND_NUMBER));
 
-        GREF(int16_t, row + SOUND_NUMBER) = (int16_t)(bank >= 0 ? number : -1);
-        GREF(int32_t, row + SOUND_BANK) = bank >= 0 ? bank : 0;
+        GREF(int16_t, row + SOUND_NUMBER) = (int16_t)(bank != NO_BANK ? number : -1);
+        GREF(int32_t, row + SOUND_BANK) = bank;
     }
 }
 

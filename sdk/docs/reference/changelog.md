@@ -22,15 +22,15 @@ Where the levels extracted from the player's disc are, and their files as meshes
 
 The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
 
-How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL (moby_damage_set).
+How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL and Deadlocked (moby_damage_set).
 
-An enemy fights whoever is nearest, the hero or another, on Up Your Arsenal PAL (moby_fight_all).
+An enemy fights whoever is nearest, the hero or another, on Up Your Arsenal PAL and Deadlocked (moby_fight_all).
 
-A friend that a mod made comes along with the hero, on Up Your Arsenal PAL (moby_follow).
+A friend that a mod made comes along with the hero, on Up Your Arsenal PAL and Deadlocked (moby_follow).
 
 A moby of another level's follows that level's own paths, zones and volumes, moved to where the mod has that level, on Up Your Arsenal PAL (moby_home).
 
-Which moby of another level's made another one, on Up Your Arsenal PAL, so that a mod can take its parts and shots away with it (moby_maker).
+Which moby of another level's made another one, on Up Your Arsenal PAL and Deadlocked, so that a mod can take its parts and shots away with it (moby_maker).
 
 A mod with tools of its own over the picture has it as wide as the window while they are open (picture_fill).
 
@@ -44,7 +44,7 @@ The mod's sounds from a place in the world (sound_play_at, openrac_sound_place),
 
 Annihilation Nation's own enemies fight in its arena too where no challenge is on, on Up Your Arsenal PAL (OPENRAC_SPAWN_FROM_ALONE).
 
-A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL (moby_spawn_from).
+A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL and Deadlocked (moby_spawn_from).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
 

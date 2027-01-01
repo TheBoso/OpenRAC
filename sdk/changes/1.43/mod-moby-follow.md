@@ -1,1 +1,1 @@
-A friend that a mod made comes along with the hero, on Up Your Arsenal PAL (moby_follow).
+A friend that a mod made comes along with the hero, on Up Your Arsenal PAL and Deadlocked (moby_follow).

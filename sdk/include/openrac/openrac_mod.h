@@ -4034,7 +4034,7 @@ typedef struct openrac_api {
      * ask, until the level or the mod ends: leave nothing of the game's pointing at them after
      * that. A savestate leaves them out. Returns 0 when they are another mod's, for 0 bytes or
      * more than there are, outside a level, and in a game without it: only Up Your Arsenal's story
-     * levels have it. Call it on the game's thread. Since 1.43. */
+     * levels and Deadlocked's have it. Call it on the game's thread. Since 1.43. */
     openrac_gaddr (*level_block)(openrac_mod* mod, uint32_t size);
 
     /* moby_home: the moby in `slot`, made by moby_spawn_from, has its own level's places instead of

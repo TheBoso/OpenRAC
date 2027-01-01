@@ -256,20 +256,20 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `int weapon_refire(std::uint32_t serial, float yaw, float pitch = 0.0f) const` | Since 1.29: from within on_weapon_fire's call for `serial`, fires that shot again through the game's own spawn, turned `yaw` radians about the up axis and `pitch` up, at no ammo. Returns the copy's slot, or -1 (refused, the tick's cap, the pool, or no such call). |
 | `bool on_shot_end(openrac_shot_end_fn fn, void *user = nullptr) const` | Since 1.29: `fn(user, end)` for each shot of the hero's weapons that ended. Only during load; false when refused or there is no such call. |
 | `int moby_spawn_live(int oclass, const float position[3], const float velocity[3], int owner = -1, int target = -1, int item = -1, std::uint32_t flags = 0) const` | Since 1.29: a shot of class `oclass` the game runs itself, made by its own spawn for the class at `position` with `velocity` (units a tick), fired by `owner` (a slot, -1 the hero's gun) at `target` (a slot, -1 none), counting as weapon `item` (-1 the hero's in hand), with OPENRAC_SPAWN_LIVE_* `flags`. Returns its slot, or -1. |
-| `bool has_moby_spawn_from() const` | Since 1.43: whether the port has moby_spawn_from() (Up Your Arsenal PAL answers it). |
+| `bool has_moby_spawn_from() const` | Since 1.43: whether the port has moby_spawn_from() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `int moby_spawn_from(openrac_spawn_from spawn) const` | Since 1.43: a moby of class `spawn.oclass` of story level `spawn.level`, made in the level loaded and run by the game (openrac_mod.h, openrac_spawn_from; its size is set here). Returns its slot, or -1. |
 | `bool moby_prepare_from(int oclass, int level, int look = 0, int look_level = 0) const` | Since 1.43: reads class `oclass` of level `level` in ahead of moby_spawn_from(), which takes up to half a second a level, and with it the class whose look it will wear, if any. False when the game cannot have it. |
 | `bool has_hero_body() const` | Since 1.43: whether the port has hero_body_set() (Up Your Arsenal PAL answers it). |
 | `bool hero_body_set(int body) const` | Since 1.43: the hero in another body (OPENRAC_HERO_BODY_*), or in his own again. False when the game cannot. |
-| `bool has_moby_damage() const` | Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL answers it). |
+| `bool has_moby_damage() const` | Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `bool moby_damage_set(int slot, float times) const` | Since 1.43: what the moby in `slot` and its shots hit loses `times` the game's own damage. False when the game cannot. |
 | `bool has_moby_home() const` | Since 1.43: whether the port has moby_home() (Up Your Arsenal PAL answers it). |
 | `bool moby_home(int slot, const float (&moved)[3]) const` | Since 1.43: the moby in `slot`, just made by moby_spawn_from(), has its own level's volumes, zones and paths, each `moved` from where that level has it. False when the game cannot. |
-| `bool has_moby_maker() const` | Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL answers it). |
+| `bool has_moby_maker() const` | Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `int moby_maker(int slot) const` | Since 1.43: the slot of the moby made by moby_spawn_from() whose code made the one in `slot`, -1 for none. |
-| `bool has_moby_follow() const` | Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL answers it). |
+| `bool has_moby_follow() const` | Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `bool moby_follow(int slot, bool on) const` | Since 1.43: the moby in `slot`, a friend made by moby_spawn_from(), goes to the hero while `on` and not at an enemy, and its place moves there. False when the game cannot. |
-| `bool has_moby_fight_all() const` | Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL answers it). |
+| `bool has_moby_fight_all() const` | Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `bool moby_fight_all(int slot, bool on) const` | Since 1.43: the moby in `slot` fights whoever is nearest while `on`, the hero or another, whatever side either is on. False when the game cannot. |
 | `bool weapon_look(int item, std::uint32_t material, std::uint32_t rgb = 0xFFFFFF) const` | Since 1.29: every shot of weapon `item` (and what it makes) drawn with `material` (OPENRAC_MOBY_MATERIAL_*) in `rgb`; OPENRAC_MOBY_MATERIAL_NONE clears it. False when refused. |
 | `bool moby_status(int slot, std::uint32_t status, int ticks) const` | Since 1.29: the moby in `slot` frozen or slowed (OPENRAC_MOBY_STATUS_*) for `ticks` game ticks; OPENRAC_MOBY_STATUS_NONE ends it. False when refused. |

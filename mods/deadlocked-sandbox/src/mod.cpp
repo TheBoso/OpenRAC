@@ -604,7 +604,7 @@ void frame() {
     world.still = wishes.still;
     world.chaos = wishes.chaos;
     tell_tools();
-    world.slow = 1.0f / static_cast<float>(1 << wishes.slow);
+    world.slow = static_cast<float>(1 << wishes.slow);
     state.box->tick();
     state.armoury->tick(wishes.ammo);
     state.portraits->prepare(state.slate);

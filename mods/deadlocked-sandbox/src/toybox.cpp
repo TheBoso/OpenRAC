@@ -1,6 +1,7 @@
 #include "toybox.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <utility>
 
@@ -28,6 +29,23 @@ bool always_runs(const Toy& toy) {
     const Class* const known = toy.form == Toy::Form::Object ? find_class(toy.oclass) : nullptr;
     return known && (rides(toy) || known->kind == Kind::Crate || known->kind == Kind::Pickup || known->kind == Kind::Pad);
 }
+
+// A vehicle's variables are as a level has them, so what suits a mission there is put right: it is there from the start
+// and not put away for a pad to bring; it is not locked, for another game only, or with the hero in it already; and no
+// other mobys of the level belong to it. The Landstalker is a turret that stands where it is unless it has legs.
+struct Garage {
+    int oclass;
+    gaddr there, legs;
+    std::array<gaddr, 4> off;     // bytes, 0 for none
+    gaddr links;
+    int linked;
+};
+constexpr Garage kGarages[] = {
+    {8248, 0x35F, 0x2F0, {0x354}, 0, 0},                          // Landstalker (ridden_vehicle_init, walker_reset)
+    {8292, 0x2D4, 0, {0x2D5, 0x334}, 0x354, 7},                   // Puma (turret_vehicle_init)
+    {8276, 0x20F, 0, {0x20E, 0x210, 0x212}, 0, 0},                // Hoverbike (hoverbike_setup)
+    {8366, 0x1D4, 0, {0x1D5, 0x1D6, 0x1DC}, 0x188, 18},           // Hovership (hover_ship_init)
+};
 
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }
 
@@ -118,6 +136,16 @@ std::string Toybox::live(Thing& thing) {
     // A war is not fought in one place.
     thing.slot = send(thing.stood, toy.oclass, toy.level, flags, kReach * (thing.war ? 2.0f : 1.0f));
     if (thing.slot < 0) return "This level has no room for " + class_name(toy.oclass) + ".";
+    for (const Garage& each : kGarages) {
+        if (each.oclass != toy.oclass) continue;
+        const gaddr vars = word(mod_, moby(thing.slot) + kVars);
+        if (!vars) continue;
+        mod_.memory().write<std::uint8_t>(vars + each.there, 1);
+        if (each.legs) mod_.memory().write<std::uint8_t>(vars + each.legs, 1);
+        for (const gaddr flag : each.off)
+            if (flag) mod_.memory().write<std::uint8_t>(vars + flag, 0);
+        for (gaddr i = 0; i < static_cast<gaddr>(each.linked); ++i) mod_.memory().write<std::int32_t>(vars + each.links + i * 4, -1);
+    }
     if (toy.lives()) thing.wake_in = kWakeTicks;
     else if (!how.runs) stand(thing.slot);
     return "";
@@ -137,12 +165,13 @@ std::vector<int> Toybox::parts(int slot) const {
     return list;
 }
 
-// The hero gets off what is about to go, as its own code would have him do it.
+// The hero gets off what is about to go, as the game has them do it (vehicle_eject_hero).
 void Toybox::let_off(int slot) const {
     for (const gaddr hero : heroes(mod_)) {
         const gaddr vehicle = word(mod_, hero + kHeroVehicle);
         if (!vehicle || word(mod_, vehicle + kVehicleMoby) != moby(slot)) continue;
-        if (const auto release = mod_.function_at<void (*)(gaddr)>(kReleaseRider)) release(moby(slot));
+        const bool drives = word(mod_, vehicle + kVehicleDriver) == hero;
+        if (const auto leave = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(drives ? kExitDriver : kExitPassenger)) leave(vehicle, hero, 1, 0);
     }
 }
 

@@ -41,7 +41,7 @@ inline constexpr gaddr kCameraBlend = 0x002211D0;        // the camera's weight 
 // A hero's.
 inline constexpr gaddr kHeroState = 0x25CC, kHeroLocal = 0x266D, kHeroInventory = 0x26E4, kHeroHealth = 0x2E20, kHeroMoby = 0x2EF0, kHeroVehicle = 0x2EF4,
                        kHeroMaxHealth = 0x2F24;
-inline constexpr gaddr kVehicleMoby = 0x2B0;
+inline constexpr gaddr kVehicleMoby = 0x2B0, kVehicleDriver = 0x2B8;
 
 // What a line met: whose it is, what that is made of, where, and the way it faces.
 inline constexpr gaddr kHitRecord = 0x00239740, kHitMoby = 0x18, kHitSurface = 0x1C, kHitPoint = 0x20, kHitNormal = 0x40;
@@ -50,7 +50,8 @@ inline constexpr int kSolid = 0x02, kLevelOnly = 0x01;   // coll_test_line's fla
 // Functions.
 inline constexpr gaddr kLineTest = 0x00441088;           // coll_test_line(from, to, flags, but this moby, ?)
 inline constexpr gaddr kUpdateBounds = 0x004706F0;       // moby_update_bounds(moby)
-inline constexpr gaddr kReleaseRider = 0x0042ED30;       // vehicle_release_rider(moby)
+inline constexpr gaddr kExitDriver = 0x0053D450;         // vehicle_exit_driver(vehicle, hero, ?, stays the one to come)
+inline constexpr gaddr kExitPassenger = 0x0053CF60;      // vehicle_exit_passenger, of the same
 inline constexpr gaddr kHeroTeleport = 0x0051FDC0;       // hero_teleport(hero, position, rotation, five flags)
 inline constexpr gaddr kSoundPlay = 0x004E21D8;          // sound_play_by_index(sound, ?, ?)
 inline constexpr gaddr kTextGet = 0x0045E038;            // text_get(number): the game's own words

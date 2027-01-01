@@ -40,7 +40,7 @@ constexpr int kPadAfter = 10;                    // ticks without the keyboard a
 constexpr int kPlainPlay = 30;
 constexpr int kSettles = 45;                     // ticks of play, before a scene is put into a level
 constexpr float kStickSpeed = 15.0f;
-constexpr float kLooks = 45.0f, kPoints = 120.0f, kAhead = 7.0f, kTooNear = 3.0f;
+constexpr float kLooks = 20.0f, kPoints = 120.0f, kAhead = 10.0f, kTooNear = 3.0f;
 constexpr int kBolts = 100000;
 constexpr int kKeptAfter = 60;
 

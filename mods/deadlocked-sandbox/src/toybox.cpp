@@ -47,6 +47,7 @@ constexpr Garage kGarages[] = {
     {8292, 0x2D4, 0, {0x2D5, 0x334}, 0x354, 7, 0},                 // Puma (turret_vehicle_init)
     {8276, 0x20F, 0, {0x20E, 0x210, 0x212}, 0, 0, 2},              // Hoverbike (hoverbike_setup)
     {8366, 0x1D4, 0, {0x1D5, 0x1D6, 0x1DC}, 0x188, 18, 1},         // Hovership (hover_ship_init)
+    {9790, 0x14C, 0, {0xCB, 0x272, 0x273}, 0, 0, 0},               // Hover Turret (turret_setup)
 };
 
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }

@@ -212,9 +212,9 @@ void vehicles() {
         int levels = 0;
         for (const int level : story_levels()) levels += drives_on(each.number, level);
         CHECK(levels > 0 && levels < static_cast<int>(story_levels().size()));
-        for (const int map : maps()) CHECK(drives_on(each.number, map));
+        for (const int map : maps()) CHECK(drives_on(each.number, map) == (each.number != 9790));   // no map has the Hover Turret's code
     }
-    CHECK(found == 4 && story_levels().size() == 12);
+    CHECK(found == 5 && story_levels().size() == 12);
 }
 
 }  // namespace

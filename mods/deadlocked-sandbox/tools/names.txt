@@ -2,8 +2,7 @@
 # Kinds, in the menu's order: Enemy, Ghost, Boss, Turret, Vehicle, Ally, Character, Animal, Crate, Pickup, Pad, Ship, Prop.
 # "9935:8496" is a class that is another look of 8496, whose code runs it: it is in the levels that have both.
 # tools/catalogue.py makes src/classes.inc of it, with the levels of sdk/catalogue/rac4/classes.tsv.
-# Not here: 8373 Shellshock, 8382 Reactor and 9734 Gleeman Vox's mech, which stop the game outside their arenas, and the
-# heroes' bodies (8554, 9419, 9870, 9872, 9873, 9875), which have no movement of their own.
+# Not here: the heroes' bodies (8554, 9419, 9870, 9872, 9873, 9875), which have no movement of their own.
 8496 Enemy DZ Striker
 9935:8496 Enemy DZ Berserker
 9937:8496 Enemy DZ Viper
@@ -24,14 +23,19 @@
 9260 Enemy Pincer Ray
 9427 Enemy Tremor
 9584 Enemy Reaper
+8507 Enemy DZ Striker Legs
 9325 Ghost DZ Ghost Striker
 9320 Ghost DZ Ghost Executioner
 9315 Ghost Ghost Zombie
 9328 Ghost Ghost Zombie Crawler
 10070 Ghost Ghost Cycloid
 10072 Ghost Ghost Swarmer
+9329 Ghost Ghost Striker Legs
+8373 Boss Shellshock
+8382 Boss Reactor
 9402 Boss Eviscerator
 9488 Boss Ace Hardlight
+9734 Boss Gleeman Vox's Mech
 10018 Enemy Landstalker
 8200 Turret Beam Turret
 10032 Turret Missile Turret
@@ -41,6 +45,7 @@
 8292 Vehicle Puma
 8276 Vehicle Hoverbike
 8366 Vehicle Hovership
+9790 Vehicle Hover Turret
 9867 Ally Combat Bot
 10 Character Clank
 8484 Character Al

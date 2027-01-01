@@ -27,7 +27,8 @@ constexpr Level kLevels[] = {
 struct Drive {
     int number;
     const char* how;
-    std::uint64_t levels;     // the story levels whose own code drives it, by number; the multiplayer maps' code has them all
+    std::uint64_t levels;     // the story levels whose own code drives it, by number
+    bool maps = true;         // whether the multiplayer maps' code drives it
 };
 constexpr std::uint64_t on(std::initializer_list<int> levels) {
     std::uint64_t all = 0;
@@ -39,6 +40,7 @@ constexpr Drive kDrives[] = {
     {8276, "Triangle to enter and exit. R1: guns, L1 or Cross: jump, L2 and R2: strafe", on({2, 4, 10})},
     {8248, "Triangle to enter and exit. R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep", on({1, 2, 4, 5, 6, 8, 10, 11, 13, 14, 15})},
     {8366, "Triangle to enter and exit. R1: guns, hold L1: lock on, let go: missiles, R2 and L2: up and down", on({5, 7, 11, 14})},
+    {9790, "Triangle to enter and exit. R1: guns", on({5, 7, 10, 13, 14, 15}), false},
 };
 
 constexpr WeaponMod kMods[] = {
@@ -139,7 +141,7 @@ const char* how_to_drive(int number) {
 
 bool drives_on(int number, int level) {
     const auto at = std::find_if(std::begin(kDrives), std::end(kDrives), [number](const Drive& each) { return each.number == number; });
-    return at != std::end(kDrives) && level > 0 && (level >= kFirstMap || (at->levels >> level & 1u));
+    return at != std::end(kDrives) && level > 0 && (level >= kFirstMap ? at->maps : (at->levels >> level & 1u) != 0);
 }
 
 const std::vector<WeaponMod>& weapon_mods() {

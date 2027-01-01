@@ -3,11 +3,12 @@
 A spawn menu for Ratchet: Deadlocked (NTSC-U), inspired by Garry's Mod: open it on any planet or multiplayer map and
 spawn anything from any planet. A mod for OpenRAC. Up Your Arsenal has [one of its own](../sandbox).
 
-- **Creatures**: enemies, ghosts, bosses, turrets and Combat Bots, as enemies, allies or neutral. Enemies fight
-  allies, on any planet.
+- **Creatures**: enemies and their stronger variants, ghosts, all five bosses, turrets and Combat Bots, as enemies,
+  allies or neutral. Enemies fight allies, on any planet.
 - **Followers**: allies that follow you, fight nearby enemies, and teleport to you when they are too far away or
   stuck. They come with you to the next planet, too.
-- **Vehicles**: the Puma, the Hoverbike, the Landstalker and the Hovership, to drive.
+- **Vehicles**: the Puma, the Hoverbike, the Landstalker and the Hovership to drive, and the
+  Hover Turret to fire.
 - **Objects**: characters, machines, ships, crates and pickups from every planet.
 - **Scenery**: buildings, rocks and plants from every planet, with collision, to build with.
 - **Weapons**: any weapon at any level, and every Alpha and Omega mod.
@@ -113,7 +114,9 @@ Right click for the options: delete, disable AI, duplicate, change faction, brin
 
 ## Good to know
 
-- Shellshock, Reactor and Gleeman Vox's mech cannot be spawned: they stop the game outside their own arenas.
+- A boss fights around the place where you spawn it, and follows when you go further than that. The screen has room
+  for one boss's health: with several, it shows one of them.
+- One Robot Zombie in ten has no head, as in the game.
 - Some creatures have no AI away from their own planet. The Pincer Ray cannot be seen, and the cameras do not attack.
 - Allies are red on the game's radar, as enemies are.
 - A Combat Bot shows the game's squad orders while it is near.

@@ -321,7 +321,7 @@ void spawners() {
     CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].spawns);
     desk.click("Utilities");
     desk.click("Vehicles");
-    CHECK(desk.shelf.items(Tab::Utility, desk.menu.category_now()).size() == 4);
+    CHECK(desk.shelf.items(Tab::Utility, desk.menu.category_now()).size() == 5);
 }
 
 void warfare() {

@@ -38,7 +38,7 @@ std::string roads(int number) {
     std::vector<int> levels;
     for (const int level : story_levels())
         if (drives_on(number, level)) levels.push_back(level);
-    return where(levels) + ", and every multiplayer map";
+    return where(levels) + (drives_on(number, kArenaMap) ? ", and every multiplayer map" : "");
 }
 
 Item item_of(const Toy& toy, std::string note) {

@@ -36,6 +36,11 @@ static inline int rac3_mp_wide_readable(gaddr at, uint32_t size) {
 gaddr rac3_mp_wide_player(int slot);
 /* Puts `hero` in a slot of the active overlay's players, for the length of one call of the game's. */
 void rac3_mp_wide_set_player(int slot, gaddr hero);
+/* The word with the camera mode slot `slot` has asked for (0: none in this program). */
+gaddr rac3_mp_wide_camera_mode(int slot);
+/* Sets how the camera of slot `slot` moves in mode `mode`: each movement 1 for inverted, and the speed
+ * from 0 to 100. */
+void rac3_mp_wide_set_camera(int slot, int mode, int up_down, int left_right, int speed);
 /* Nonzero if local view `view` had the slot's hero in sight when the names were last drawn, in a
  * room wider than eight. */
 int rac3_mp_wide_in_sight(int view, int slot);

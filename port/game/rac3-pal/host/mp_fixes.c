@@ -42,6 +42,7 @@
 #include "mp_log.h"
 #include "mp_names.h"
 #include "mp_net_internal.h"
+#include "mp_pause_options.h"
 #include "mp_ping.h"
 #include "mp_playback.h"
 #include "mp_probe.h"
@@ -1793,6 +1794,8 @@ static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
 #define CAMERA_UP_DOWN 0x14u    /* words [mode][local player], 1 inverted */
 #define CAMERA_LEFT_RIGHT 0x44u /* words [mode][local player], 1 inverted */
 #define CAMERA_SPEED 0x74u      /* words [mode][local player] */
+#define HELP_TEXT_SHOWN 0x5u    /* a byte: the helpdesk's text, D_001A5815 */
+#define PAD_VIBRATION 0xAEu     /* bytes [controller] */
 /* Level 39's words [local player] of the camera page (the pause menu's), each map's own copy. */
 #define CAMERA_PAGE_MODE RAC3_LADDR(39, 0x0024C890u)
 #define CAMERA_PAGE_MODE_OPENED RAC3_LADDR(39, 0x0024C880u)
@@ -1860,6 +1863,70 @@ static void camera_to_profile(int map, int local) {
     }
 
     fixed(FIX_CAMERA_PROFILE, map);
+}
+
+/* A local player's hero in a match, 0 for none. */
+static gaddr local_hero(int local) {
+    const int overlay = openrac_game_loaded_overlay();
+
+    if (local < 0 || local >= LOCAL_PLAYERS || overlay < 40 || overlay > 55) {
+        return 0;
+    }
+
+    const gaddr hero = OPENRAC_LDATA(39, LOCAL_HEROES) + (gaddr)local * LOCAL_HERO_SIZE;
+
+    return GREF(uint8_t, hero + PLAYER_IS_LOCAL) != 0 ? hero : 0;
+}
+
+int rac3_mp_player_options(int local, MpPlayerOptions* out) {
+    const gaddr hero = local_hero(local);
+    const gaddr asked = hero ? rac3_mp_wide_camera_mode(GREF(int32_t, hero + PLAYER_SLOT)) : 0;
+
+    if (asked == 0 || CAMERA_SETTINGS == 0) {
+        return 0;
+    }
+
+    const int32_t mode = GREF(int32_t, asked);
+
+    out->mode = mode >= 0 && mode < CAMERA_MODES ? mode : CAMERA_LOCK_STRAFE;
+    out->up_down = GREF(int32_t, camera_setting(CAMERA_UP_DOWN, out->mode, local)) != 0;
+    out->left_right = GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, out->mode, local)) != 0;
+    out->speed = GREF(int32_t, camera_setting(CAMERA_SPEED, out->mode, local));
+    out->vibration = GREF(uint8_t, CAMERA_SETTINGS + PAD_VIBRATION + (gaddr)local) != 0;
+    out->help_text = GREF(uint8_t, CAMERA_SETTINGS + HELP_TEXT_SHOWN) != 0;
+
+    return 1;
+}
+
+void rac3_mp_set_player_options(int local, const MpPlayerOptions* options) {
+    MpPlayerOptions old;
+
+    if (!rac3_mp_player_options(local, &old)) {
+        return;
+    }
+
+    const int slot = GREF(int32_t, local_hero(local) + PLAYER_SLOT);
+    const int mode = options->mode;
+
+    GREF(uint8_t, CAMERA_SETTINGS + PAD_VIBRATION + (gaddr)local) = options->vibration != 0;
+    GREF(uint8_t, CAMERA_SETTINGS + HELP_TEXT_SHOWN) = options->help_text != 0;
+
+    /* The other mode brings its own movements. */
+    if (mode != old.mode) {
+        GREF(int32_t, rac3_mp_wide_camera_mode(slot)) = mode;
+    } else {
+        GREF(int32_t, camera_setting(CAMERA_UP_DOWN, mode, local)) = options->up_down;
+        GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, mode, local)) = options->left_right;
+        GREF(int32_t, camera_setting(CAMERA_SPEED, mode, local)) = options->speed;
+        rac3_mp_wide_set_camera(slot, mode, options->up_down, options->left_right, options->speed);
+    }
+
+    if (camera_profile_on() && g_local_profile[local] >= 0) {
+        const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)g_local_profile[local];
+
+        GREF(uint8_t, record + PROFILE_MODE) = (uint8_t)mode;
+        camera_to_profile(openrac_game_loaded_overlay(), local);
+    }
 }
 
 /* The camera page's update, then each local player's changed settings into the profile and a

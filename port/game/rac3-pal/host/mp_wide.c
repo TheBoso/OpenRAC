@@ -2135,6 +2135,27 @@ void rac3_mp_wide_set_player(int slot, gaddr hero) {
     }
 }
 
+gaddr rac3_mp_wide_camera_mode(int slot) {
+    const uint32_t base = wide_base(WIDE_SLOT_A);
+
+    return base == 0 || slot < 0 || slot >= wide_slots
+               ? 0
+               : rac3_mp_wide_address(base + 4u * (uint32_t)slot, WIDE_SLOT_A);
+}
+
+void rac3_mp_wide_set_camera(int slot, int mode, int up_down, int left_right, int speed) {
+    if (slot < 0 || slot >= WIDE_MAX) {
+        return;
+    }
+
+    const int32_t values[3] = {up_down, left_right, speed};
+    const uint32_t entry = rac3_mp_wide_rowoff(4u * (uint32_t)slot, 0x20u * (uint32_t)mode);
+
+    for (uint32_t t = 0; t < 3; t++) {
+        GREF(int32_t, SENS_TABLES + 0x60u * t + entry) = values[t];
+    }
+}
+
 int rac3_mp_wide_in_sight(int view, int slot) {
     const gaddr sight = wide_slots > WIDE_GAME ? wide_extension(WIDE_VISIBILITY) : 0;
 

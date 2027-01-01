@@ -74,11 +74,12 @@ int mp_net_log(void) {
     return 1;
 }
 
-/* None of what is tested here is a setting. */
+/* Only the camera kept in the profile is a setting here. */
 const unsigned char* openrac_game_fix(const char* key) {
-    (void)key;
-    CHECK(0);
-    return NULL;
+    static const unsigned char on = 1;
+
+    CHECK(strcmp(key, "fix_mp_camera_profile") == 0);
+    return &on;
 }
 
 /* Count the same records as the multi-client run. */
@@ -109,6 +110,10 @@ static int g_heroes;
 gaddr openrac_relocate_level_data(int from, gaddr address) {
     if (from == 39 && address == RAC3_LADDR(39, 0x004997E0u)) {
         return HERO_POOL;
+    }
+
+    if (from == 39 && address == LOCAL_HEROES) {
+        return address;
     }
 
     /* The other pools are not on the test's map. */
@@ -1367,6 +1372,78 @@ static void check_hero_values(void) {
     g_heroes = 0;
 }
 
+static int loaded_overlay;
+
+int openrac_game_loaded_overlay(void) {
+    return loaded_overlay;
+}
+
+static int32_t asked_mode;
+static int set_slot, set_mode, set_up_down, set_left_right, set_speed;
+
+gaddr rac3_mp_wide_camera_mode(int slot) {
+    CHECK(slot == 9);
+    GREF(int32_t, 0xA000u) = asked_mode;
+    return 0xA000u;
+}
+
+void rac3_mp_wide_set_camera(int slot, int mode, int up_down, int left_right, int speed) {
+    set_slot = slot;
+    set_mode = mode;
+    set_up_down = up_down;
+    set_left_right = left_right;
+    set_speed = speed;
+}
+
+/* The pause menu's CAMERA page: the values it shows, and where each change goes. */
+static void check_player_options(void) {
+    const gaddr hero = OPENRAC_LDATA(39, LOCAL_HEROES) + LOCAL_HERO_SIZE;
+    const gaddr record = PROFILES + PROFILE_SIZE * 3;
+    MpPlayerOptions options;
+
+    loaded_overlay = 41;
+    GREF(uint8_t, hero + PLAYER_IS_LOCAL) = 0;
+    CHECK(!rac3_mp_player_options(1, &options));
+    CHECK(!rac3_mp_player_options(-1, &options));
+
+    GREF(uint8_t, hero + PLAYER_IS_LOCAL) = 1;
+    GREF(int32_t, hero + PLAYER_SLOT) = 9;
+    GREF(int32_t, camera_setting(CAMERA_SPEED, 1, 1)) = 40;
+    GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, 0, 1)) = 1;
+    asked_mode = MP_CAMERA_LOCK_STRAFE;
+    g_local_profile[1] = 3;
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(options.mode == MP_CAMERA_LOCK_STRAFE && options.speed == 40);
+    CHECK(!options.up_down && !options.left_right && !options.vibration && !options.help_text);
+
+    /* A movement, for the camera now and for the profile. */
+    options.up_down = 1;
+    options.speed = 62;
+    options.vibration = 1;
+    rac3_mp_set_player_options(1, &options);
+    CHECK(set_slot == 9 && set_mode == 1 && set_up_down == 1 && !set_left_right && set_speed == 62);
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(options.up_down && options.speed == 62 && options.vibration);
+    CHECK(GREF(uint8_t, record + PROFILE_CAMERA + 8 + 1) == 1);
+    CHECK(GREF(int32_t, record + PROFILE_CAMERA + 8 + 4) == 62);
+    CHECK(GREF(uint8_t, record + PROFILE_MODE) == MP_CAMERA_LOCK_STRAFE);
+
+    /* Another mode keeps its own movements. */
+    options.mode = MP_CAMERA_THIRD_PERSON;
+    set_slot = -1;
+    rac3_mp_set_player_options(1, &options);
+    CHECK(set_slot == -1);
+    CHECK(GREF(int32_t, 0xA000u) == MP_CAMERA_THIRD_PERSON);
+    CHECK(GREF(uint8_t, record + PROFILE_MODE) == MP_CAMERA_THIRD_PERSON);
+    CHECK(GREF(int32_t, camera_setting(CAMERA_UP_DOWN, 0, 1)) == 0);
+    asked_mode = MP_CAMERA_THIRD_PERSON;
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(!options.up_down && options.left_right);
+
+    g_local_profile[1] = -1;
+    loaded_overlay = 0;
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE);
     CHECK(openrac_guest_base != NULL);
@@ -1392,6 +1469,7 @@ int main(void) {
     check_vehicle_sends();
     check_turret();
     check_hero_values();
+    check_player_options();
     free(openrac_guest_base);
 
     return 0;

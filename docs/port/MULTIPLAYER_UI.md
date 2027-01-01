@@ -478,7 +478,8 @@ All in `port/game/rac3-pal/host/`; the NTSC-U version builds the same files.
 | `mp_front_records.c` | the player's record and the rankings |
 | `mp_front_settings.c` (common/lib) | the online settings |
 | `mp_front_drive.c` | the commands, the messages, the waits |
-| `mp_pause_hud.c` | the pause menu's way to the multiplayer settings |
+| `mp_pause_hud.c` | the pause menu, whose OPTIONS opens the online settings |
+| `mp_pause_options.c` | the CAMERA page: the options only the game's own page had |
 | `mp_loading.c` | a match's LOADING screen, over the game's sliding picture |
 | `mp_front_demo.c` (common/lib) | the made-up server |
 | `mp_ui.c` | where the lobby calls the above; with `mp_ui_*.c`, the game's own screens ([MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md#1-what-the-port-adds)) |

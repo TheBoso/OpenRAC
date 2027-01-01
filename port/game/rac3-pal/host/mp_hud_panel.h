@@ -40,6 +40,19 @@ float mp_panel_title_y(void);
 float mp_panel_highlight_y(int row, int views);
 float mp_panel_highlight_h(int views);
 
+/* The most players on one screen. */
+#define MP_PANEL_PAUSE_PLAYERS 2
+
+/* The pause menu's entries, in its order. */
+enum {
+    MP_PANEL_PAUSE_CONTINUE,
+    MP_PANEL_PAUSE_OPTIONS,
+    MP_PANEL_PAUSE_QUIT
+};
+
+/* The chosen entry of player `local`'s pause menu, or -1 while it shows anything but its entries. */
+int mp_panel_pause_entry(int local);
+
 /* The match HUD (the map's GUI slots: ammo, map, timer, scores) for player `local`: shown 0 takes
  * it off the screen while a full-screen page (the composer) is up, so nothing of it covers a key,
  * as nothing covers the online menus' own keyboard pages; called each frame it is wanted off,

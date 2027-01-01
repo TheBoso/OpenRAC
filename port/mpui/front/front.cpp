@@ -314,6 +314,16 @@ void Front::draw_screen() {
         title = result;
     }
 
+    // The pause menu's own name for them.
+    if (m_stage == OPENRAC_FRONT_STAGE_PAUSE && screen() == OPENRAC_FRONT_SETTINGS) {
+        title = say("OPTIONS");
+    }
+
+    // The match goes on behind them, often in bright light.
+    if (m_stage == OPENRAC_FRONT_STAGE_PAUSE) {
+        paint().fill(paint().picture().inset(-kWideWidth, 0.0f), theme::kScrim);
+    }
+
     m_ui.begin_layer(
         page >= 0 ? "server page " + m_pages.page(page)->id : std::string(title), false
     );

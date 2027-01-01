@@ -37,10 +37,9 @@ void rac3_ping_use(void);
 extern const PingStyle rac3_ping_styles[PING_KINDS];
 /* The same calls with those this disc needs no call for. */
 MpHud mp_hud_calls(const MpHud* hud);
-/* The way from the pause menu to the multiplayer settings (mp_pause_hud.c), in local play too.
- * mp_pause_pads notes the button's presses, once an update; mp_pause_view opens the settings when
- * player `local` has pressed it. mp_pause_waits returns 1 until mp_pause_draw has drawn the line
- * that names it, over the darkened view. */
+/* The pause menu's options (mp_pause_hud.c), in local play too. mp_pause_pads notes Square's presses,
+ * once an update; mp_pause_view opens the options when player `local` has chosen the menu's entry or
+ * pressed Square. */
 void mp_pause_pads(void);
 /* Takes the paused player's controller report before the game can act on the same press. */
 void mp_pause_report(int port, uint8_t* report, int analog);
@@ -50,9 +49,7 @@ void mp_pause_settings(void);
 int mp_pause_covers(void);
 /* Releases the paused controller and any text field before a program change. */
 void mp_pause_reset(void);
-void mp_pause_view(int local, const MpHud* hud);
-int mp_pause_waits(void);
-void mp_pause_draw(void);
+void mp_pause_view(int local);
 /* Returns the pad of local player `local` while their pause menu is up in a match, 0 otherwise
  * (mp_fixes.c). */
 gaddr rac3_mp_paused_pad(int local);

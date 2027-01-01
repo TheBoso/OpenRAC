@@ -1,0 +1,309 @@
+"""A moby class of another game in Deadlocked's layout, for the games its sandbox mounts.
+
+Deadlocked poses a moby from its class's data: the joints, the key frames, the joint lists and the
+collision. The three games before it store the same things in another way (docs/engine/formats/
+LATER_GAMES.md, section 2.8), so a class is written anew here and the game then runs it as its own.
+The model is not in it: the port draws the class's extracted one (port.py).
+
+What changes:
+
+- the joints' bind matrices are stored turned, three rows instead of four, and a parent is named by
+  its number. Bit 7 says that a scale reaches the children, which the others say per record;
+- a sequence is one block of rows (moby_anim.packed_keys). Each row here holds one order: whole in
+  every frame, or once in the head when no frame changes it. The key frames stay as they are, so a
+  frame's number means the same as in the class's own code;
+- every sequence names its traits: what it is for, and how fast it moves. Deadlocked's movement
+  picks a creature's animation by them. TRAITS gives them, and a sequence without is never picked.
+
+The collision block, the joint lists and the sound rows are the same in all four games.
+"""
+
+from dataclasses import dataclass
+import math
+import struct
+
+from formats import FormatError, check, span, unpack
+from moby_anim import CONSTANT, INHERITED, SCRATCHPAD, WHOLE
+
+HEADER = 0x48
+NO_PARENT = 0xFF
+BIND_ROWS = 48      # bytes of a joint's matrix in Deadlocked
+SEQUENCE = 0x20     # a sequence's header
+SMALLEST_FRAME = 1  # ticks
+NO_SOUND = 0xFF
+# The bytes of an order that name a value: bit 7, the row's number modulo 4, the column, the kind.
+NAMES, CONSTANT_ROW, WHOLE_ROW = 0x80, 0, 2
+
+
+@dataclass
+class Traits:
+    """What a sequence is for (AnimTraits in Deadlocked's moby_motion_pick_anim).
+
+    GAIT 0 is standing, 1 walking, 2 in the air; SIDE 0 forward, 1 back, 2 left and 3 right. ACTION
+    is the number of the action it belongs to, 0 for none. REACTION 1 to 4 is how hard a hit it
+    answers, 5 dying. SPEED is how far it goes in a second at the class's own scale, TURN how far
+    it turns. HIT is how a hit throws the creature."""
+    gait: int = 0
+    side: int = 0
+    action: int = 0
+    reaction: int = 0
+    flags: int = 0
+    speed: float = 0.0
+    turn: float = 0.0
+    hit: "Throw | None" = None
+
+
+@dataclass
+class Throw:
+    """How a hit throws a creature: its speed along the ground and up, in a second, how fast that
+    slows on the way up, down and along, and the frames it is highest, lands and ends at."""
+    speed: float = 15.0
+    rise: float = 9.0
+    up: float = 25.0
+    down: float = 35.0
+    drag: float = 2.0
+    highest: float = 0.0
+    lands: float = 0.0
+    ends: int = 0
+
+
+@dataclass
+class Key:
+    """A key frame: how many ticks it lasts, and each joint's quaternion, scales and translations."""
+    ticks: int
+    turns: list[tuple[int, int, int, int]]
+    scales: dict[int, tuple[int, int, int]]
+    moves: dict[int, tuple[int, int, int]]
+
+
+def align(out: bytearray, to: int = 16) -> int:
+    """Pads OUT to a multiple of TO and returns its length."""
+    out += bytes(-len(out) % to)
+    return len(out)
+
+
+def frames(data: bytes, at: int, joints: int, inherited: set[int]) -> list[Key]:
+    """The key frames of the sequence at AT of a class of the first three games. Adds to INHERITED
+    the joints whose scale reaches their children."""
+    count, = unpack("<B", data, at + 0x10)
+    override, = unpack("<f", data, at + 0x18)
+    if not 0 <= override < math.inf:
+        raise FormatError("invalid moby sequence rate")
+    result = []
+    for k in range(count):
+        frame, = unpack("<I", data, at + 0x1C + 4 * k)
+        if frame >> 28:
+            raise FormatError("a sequence of flagged frames, which are not decoded", code="flagged-frames")
+        rate, _, _, quat_bytes, scales, moves_at, moves = unpack("<fh5H", data, frame)
+        check(quat_bytes == 8 * joints, "unexpected moby frame layout")
+        payload = frame + 16
+        key = Key(0, [unpack("<4h", data, payload + 8 * j) for j in range(joints)], {}, {})
+        for i in range(scales):
+            x, y, z, joint, flags = unpack("<3H2B", data, payload + quat_bytes + 8 * i)
+            check(joint < joints, "invalid moby scale record")
+            key.scales[joint] = tuple(min(v, 0x7FFF) for v in (x, y, z))
+            if flags & 0x80:
+                inherited.add(joint)
+        for i in range(moves):
+            x, y, z, joint, _ = unpack("<3h2B", data, payload + moves_at + 8 * i)
+            check(joint < joints, "invalid moby translation record")
+            key.moves[joint] = (x, y, z)
+        step = override or rate
+        # A rate of 0 stops the sequence on its last frame; Deadlocked's moby says that itself.
+        key.ticks = min(0xFFFF, max(SMALLEST_FRAME, round(1 / step))) if step > 0 else 2
+        result.append(key)
+    return result
+
+
+def one_side(keys: list[Key]) -> None:
+    """Turns the quaternions so that each is on the side of the one before: between two frames the
+    game mixes them as they are."""
+    for before, key in zip(keys, keys[1:]):
+        key.turns = [tuple(max(-0x7FFF, -v) for v in q) if sum(a * b for a, b in zip(q, p)) < 0 else q
+                     for q, p in zip(key.turns, before.turns)]
+
+
+def channel_data(keys: list[Key], joints: int, rest: list[tuple[int, int, int]]) -> bytes:
+    """The rows of a sequence (moby_anim.packed_keys): a head, then the same number for each key."""
+    scaled = sorted({j for key in keys for j in key.scales})
+    moved = sorted({j for key in keys for j in key.moves})
+    turn_pairs = [(j, min(j + 1, joints - 1)) for j in range(0, joints, 2)]
+    scale_pairs = [(scaled[i], scaled[min(i + 1, len(scaled) - 1)]) for i in range(0, len(scaled), 2)]
+    move_pairs = [(moved[i], moved[min(i + 1, len(moved) - 1)]) for i in range(0, len(moved), 2)]
+    rows = [[(*key.turns[a], *key.turns[b]) for key in keys] for a, b in turn_pairs]
+    unit = (4096, 4096, 4096)
+    rows += [[(*key.scales.get(a, unit), 0, *key.scales.get(b, unit), 0) for key in keys] for a, b in scale_pairs]
+    rows += [[(*key.moves.get(a, rest[a]), 0, *key.moves.get(b, rest[b]), 0) for key in keys] for a, b in move_pairs]
+
+    constants, whole, kinds, orders = [], [[] for _ in keys], [], []
+    for number, row in enumerate(rows):
+        still = all(r == row[0] for r in row)
+        place = (len(constants) if still else len(whole[0])) & 3
+        kind = CONSTANT_ROW if still else WHOLE_ROW
+        names = [NAMES | place << 5 | column << 2 | kind for column in range(8)]
+        if number >= len(turn_pairs):  # The fourth byte of each half is the joint.
+            names[3], names[7] = (scale_pairs + move_pairs)[number - len(turn_pairs)]
+        orders.append(bytes(names))
+        kinds.append(CONSTANT if still else WHOLE)
+        if still:
+            constants.append(row[0])
+        else:
+            for frame, values in zip(whole, row):
+                frame.append(values)
+
+    # An order is made two rows after its own, so two more are read: constant ones nothing names.
+    head = struct.pack("<11B5x", 2, 0, len(whole[0]), len(constants), len(rows), len(whole[0]), 0, joints,
+                       len(turn_pairs), len(scale_pairs), len(move_pairs))
+    out = bytearray(head)
+    for row in constants:
+        out += struct.pack("<8h", *row)
+    out += b"".join(orders) + bytes(kinds) + bytes((CONSTANT, CONSTANT))
+    size = align(out) // 16
+    check(size < 256 and len(whole[0]) < 256, "a sequence too big for Deadlocked's head")
+    out[1] = size
+    for frame in whole:
+        for row in frame:
+            out += struct.pack("<8h", *row)
+    return bytes(out)
+
+
+def traits_block(traits: Traits | None) -> bytes:
+    """What the word at +0x18 of a sequence points to: where its throw and its traits are, here
+    from the block, for the caller to move. Every sequence has one, as the game reads through it."""
+    if traits is None:
+        return bytes(8)
+    throw = b""
+    if traits.hit is not None:
+        t = traits.hit
+        throw = struct.pack("<4B7f", traits.reaction, 0, t.ends, 0, t.drag, t.speed, t.rise, t.up, t.down,
+                            t.highest, t.lands)
+    record = struct.pack("<8BI2f", 1, 0, 0, traits.gait, traits.side, traits.action, traits.reaction, 0,
+                         traits.flags, traits.speed, traits.turn)
+    return struct.pack("<2I", 8 if throw else 0, 8 + len(throw)) + throw + record
+
+
+def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]], inherited: set[int],
+             traits: Traits | None) -> bytes:
+    """The sequence at AT of DATA in Deadlocked's layout."""
+    keys = frames(data, at, joints, inherited)
+    check(bool(keys), "a moby sequence with no frames")
+    one_side(keys)
+    count, sound, triggers = unpack("<3B", data, at + 0x10)
+    out = bytearray(span(data, at, 16))
+    out += struct.pack("<4B3I", count, sound, triggers, 0, 0, 0, 0)
+    tick = 0
+    for key in keys:
+        out += struct.pack("<2H", key.ticks, tick * 8 & 0xFFFF)
+        tick += key.ticks
+    if triggers:
+        struct.pack_into("<I", out, 0x14, len(out))
+        out += span(data, at + 0x1C + 4 * count, 4 * triggers)
+    block = len(out)
+    struct.pack_into("<I", out, 0x18, block)
+    links = bytearray(traits_block(traits))
+    for word in (0, 4):
+        value, = unpack("<I", links, word)
+        struct.pack_into("<I", links, word, block + value if value else 0)
+    out += links
+    struct.pack_into("<I", out, 0x1C, align(out))
+    return bytes(out + channel_data(keys, joints, rest))
+
+
+def skeleton(data: bytes, joints: int, inherited: set[int]) -> tuple[bytes, bytes, list[tuple[int, int, int]]]:
+    """The bind matrices, the rest translations with each joint's parent, and those translations as
+    a key has them."""
+    matrices, common = unpack("<2i", data, 0x14)
+    check(matrices > 0 and common > 0, "a moby class with joints and no skeleton")
+    binds, parents, rest = bytearray(), bytearray(), []
+    for j in range(joints):
+        rows = [unpack("<3f", data, matrices + 64 * j + 16 * r) for r in range(4)]
+        for axis in range(3):
+            binds += struct.pack("<4f", *(row[axis] for row in rows))
+        x, y, z, word = unpack("<3fI", data, common + 16 * j)
+        parent = NO_PARENT
+        if word != 0:
+            check(word >= SCRATCHPAD and (word - SCRATCHPAD) // 64 < j, "invalid moby joint parent")
+            parent = (word - SCRATCHPAD) // 64 | (INHERITED if j in inherited else 0)
+        parents += struct.pack("<3fI", x, y, z, parent)
+        rest.append(tuple(max(-0x8000, min(0x7FFF, round(v))) for v in (x, y, z)))
+    return bytes(binds), bytes(parents), rest
+
+
+def joint_lists(data: bytes, at: int) -> bytes:
+    """The class's joint lists: how many, where each is, and each as two counts and its joints. The
+    places are from the block, for the caller to move."""
+    count, = unpack("<i", data, at)
+    check(0 <= count < 256, "a moby class with too many joint lists")
+    out = bytearray(4 + 4 * count)
+    struct.pack_into("<i", out, 0, count)
+    for k in range(count):
+        place, = unpack("<i", data, at + 4 + 4 * k)
+        near, more = unpack("<2H", data, place)
+        struct.pack_into("<i", out, 4 + 4 * k, len(out))
+        out += span(data, place, 4 + near + more + 1)  # The last byte ends it.
+        align(out, 4)
+    return bytes(out)
+
+
+def collision_block(data: bytes, at: int) -> bytes:
+    """The class's collision as it is stored: a head, the shapes, the faces and their points."""
+    _, _, shapes, faces, points = unpack("<2H3i", data, at)
+    check(min(shapes, faces, points) >= 0, "unexpected moby collision")
+    return span(data, at, 16 + shapes + faces + points)
+
+
+def convert_class(data: bytes, traits: dict[int, Traits] | None = None) -> bytes:
+    """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence."""
+    traits = traits or {}
+    joints, count, sounds = data[8], data[0xC], data[0xD]
+    check(len(data) >= HEADER + 4 * count, "a moby class cut short")
+    collision, _, _, lists = unpack("<4i", data, 0x10)
+    rows, = unpack("<i", data, 0x28)
+    offsets = unpack(f"<{count}i", data, HEADER) if joints else ()
+    inherited: set[int] = set()
+    if joints:
+        rest = skeleton(data, joints, inherited)[2]
+        # The game looks at every sequence of a class: one that is not there is its first once more.
+        first = next((at for at in offsets if at > 0), 0)
+        check(first > 0 or not offsets, "a moby class with no sequence but places for some")
+        made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i))
+                for i, at in enumerate(offsets)]
+    else:
+        made = []
+
+    out = bytearray(data[:HEADER])
+    out[0:8] = bytes(8)                  # No model of the game's own.
+    out[0xA:0xD] = bytes((0, 0, len(made)))
+    out[0xF] = 0                         # No shadow shapes.
+    out[0x10:0x24] = bytes(20)
+    out[0x28:0x30] = bytes(8)
+    out[0x46:0x48] = bytes((data[0x46], 0))
+    out += bytes(4 * max(1, len(made)))
+    align(out)
+
+    def put(field: int, block: bytes) -> int:
+        at = align(out)
+        struct.pack_into("<i", out, field, at)
+        out.extend(block)
+        return at
+
+    if collision > 0:
+        put(0x10, collision_block(data, collision))
+    if joints:
+        binds, parents, _ = skeleton(data, joints, inherited)
+        put(0x14, binds)
+        put(0x18, parents)
+    if lists > 0:
+        block = joint_lists(data, lists)
+        at = put(0x1C, block)
+        for k in range(unpack("<i", block)[0]):
+            place, = unpack("<i", block, 4 + 4 * k)
+            struct.pack_into("<i", out, at + 4 + 4 * k, at + place)
+    if sounds and rows > 0:
+        put(0x28, span(data, rows, 0x20 * sounds))
+    else:
+        out[0xD] = 0
+    for i, block in enumerate(made):
+        put(HEADER + 4 * i, block)
+    align(out)
+    return bytes(out)

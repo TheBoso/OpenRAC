@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""Makes the mount of another game for Deadlocked's sandbox from your own disc of it.
+
+  mount.py ISO OUT [--levels DIR]
+
+OUT is the mounts' folder in Deadlocked's data folder (mounts/); the game's own folder in it
+(mounts/rac3) is replaced. It holds:
+
+    mount.json    which disc it is of, its classes, and how its creatures behave
+    classes.bin   the classes' data in Deadlocked's layout (mount_class.py), one after another
+
+The models are not in it: they are the game's levels extracted for the port (extract.py port), which
+the port finds beside the game's own data, or in DIR. docs/port/DMOD.md says how it is used.
+
+Each class has a number of Deadlocked's to go by, one that no class of Deadlocked's discs has: the
+number is the same every time, so that a saved scene finds it again. Never commit or share the
+output: see LEGAL.md.
+"""
+
+import argparse
+import json
+from pathlib import Path
+import shutil
+import struct
+import sys
+import tempfile
+
+sys.path.insert(1, str(next(p for p in Path(__file__).resolve().parents if (p / "tools/openrac_common").is_dir()) / "tools"))
+from openrac_common import background  # noqa: E402
+
+import errors  # noqa: E402
+from disc import Disc  # noqa: E402
+from formats import FormatError  # noqa: E402
+from level import load_level, load_wad_level  # noqa: E402
+from mount_class import HEADER, Throw, Traits, convert_class  # noqa: E402
+import wads  # noqa: E402
+
+FORMAT = 1
+HERE = Path(__file__).resolve().parent
+# The games that can be mounted, in the order of their numbers.
+GAMES = ("rac1", "rac2", "rac3")
+TITLES = {"rac1": "Ratchet & Clank", "rac2": "Going Commando", "rac3": "Up Your Arsenal"}
+# The longest runs of numbers that no class of Deadlocked's 47 levels has, on either disc, and that
+# its tables have room for (below 0x2800). Each game has a third of them.
+FREE = ((1008, 1321), (1323, 2459), (2461, 2783), (3951, 4201), (4627, 4999), (5026, 5540), (7783, 8075), (8555, 9206))
+
+
+def numbers(game: str) -> list[int]:
+    """Deadlocked's numbers that GAME's classes go by."""
+    free = [n for first, last in FREE for n in range(first, last + 1)]
+    share = len(free) // len(GAMES)
+    at = GAMES.index(game) * share
+    return free[at:at + share]
+
+
+def class_names(game: str) -> dict[int, tuple[str, str]]:
+    """Class number -> its kind and its name, in the order of the list."""
+    path = HERE / "mounts" / f"{game}.tsv"
+    if not path.is_file():
+        return {}
+    rows = (line.split("\t") for line in path.read_text(encoding="utf-8").splitlines() if line and line[0] != "#")
+    return {int(number): (kind.strip("-"), "" if name == "-" else name) for number, kind, name in rows}
+
+
+def given_numbers(game: str, listed, found) -> dict[int, int]:
+    """Class number -> the number it goes by: a class's place in the list, and those the list
+    lacks after it. So every disc of a game gives a class the same number."""
+    order = list(listed) + sorted(set(found) - set(listed))
+    return dict(zip(order, numbers(game)))
+
+
+def creatures(game: str) -> dict[int, dict]:
+    """Class number -> how it behaves (mounts/GAME.json)."""
+    path = HERE / "mounts" / f"{game}.json"
+    if not path.is_file():
+        return {}
+    return {c["class"]: c for c in json.loads(path.read_text(encoding="utf-8"))["creatures"]}
+
+
+def traits(creature: dict) -> dict[int, Traits]:
+    """What each of a creature's sequences is for."""
+    result = {}
+    for number, what in creature["sequences"].items():
+        use = what["for"]
+        if use == "stand":
+            made = Traits()
+        elif use == "walk":
+            made = Traits(gait=1, flags=0x20, speed=what["speed"])
+        elif use == "act":
+            made = Traits(action=what["action"], flags=2)  # Told of every frame.
+        elif use == "flinch":
+            made = Traits(reaction=what.get("strength", 2), hit=Throw(ends=what["ends"]))
+        elif use == "die":
+            made = Traits(reaction=5, hit=Throw(highest=what["highest"], lands=what["lands"], ends=what["ends"]))
+        else:
+            raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
+        result[int(number)] = made
+    return result
+
+
+def levels(disc: Disc):
+    """Each level of the disc with its number, one at a time."""
+    later = wads.identify(disc)
+    if later is None:
+        for entry in disc.survey()["levels"]:
+            yield entry["id"], load_level(disc, entry)
+        return
+    source = wads.WadDisc(disc, later)
+    for entry in source.survey()["levels"]:
+        if "ranges" in entry:
+            yield entry["id"], load_wad_level(source, source.level(entry["id"]))
+
+
+def collect(disc: Disc, say) -> dict[int, tuple[int, bytes]]:
+    """Every moby class with data, by number: the first level that has it, and the data. On these
+    discs a class is the same in every level that has it, but for nine of Up Your Arsenal's."""
+    found = {}
+    for number, level in levels(disc):
+        for entry in level.table(0x18, 32):
+            at, oclass = struct.unpack_from("<2i", entry)
+            if at and oclass not in found:
+                data = bytes(level.block(at))
+                if len(data) >= HEADER:
+                    found[oclass] = (number, data)
+        say(f"level {number}: {len(found)} classes")
+    return found
+
+
+def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | None, say=lambda text: None) -> dict:
+    """Writes the mount of DISC in OUT and returns what mount.json says."""
+    names, minds = class_names(game), creatures(game)
+    classes, left_out, blob = [], [], bytearray()
+    found = collect(disc, say)
+    given = given_numbers(game, names, found)
+    for oclass, (level, data) in sorted(found.items()):
+        number, mind = given.get(oclass), minds.get(oclass)
+        if number is None:
+            left_out.append({"class": oclass, "why": "no number is left for it"})
+            continue
+        try:
+            made = convert_class(data, traits(mind) if mind else None)
+        except (FormatError, struct.error) as why:
+            left_out.append({"class": oclass, "why": str(why)})
+            continue
+        kind, name = names.get(oclass, ("", ""))
+        entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
+                 "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
+        if mind:
+            entry["mind"] = {k: v for k, v in mind.items() if k not in ("class", "sequences")}
+        classes.append(entry)
+        blob += made
+        blob += bytes(-len(blob) % 16)
+    result = {"format": FORMAT, "game": game, "version": version, "title": TITLES[game]}
+    if found_levels:
+        result["levels"] = found_levels
+    result |= {"classes": classes, "left_out": left_out}
+    (out / "classes.bin").write_bytes(blob)
+    (out / "mount.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("iso", type=Path)
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--levels", type=Path, help="the folder of the game's levels extracted for the port")
+    args = parser.parse_args()
+    background.lower_priority()
+    try:
+        with Disc(args.iso) as disc:
+            later = wads.identify(disc)
+            game, version = (later.game, later.key) if later is not None else ("rac1", disc.version.key)
+            if game not in GAMES:
+                raise FormatError("only the three games before Deadlocked are mounted")
+            args.out.mkdir(parents=True, exist_ok=True)
+            work = Path(tempfile.mkdtemp(prefix=f".{game}-", dir=args.out))
+            try:
+                made = build(disc, game, version, work, args.levels.resolve().as_posix() if args.levels else None,
+                             lambda text: print(text, flush=True))
+                dest = args.out / game
+                shutil.rmtree(dest, ignore_errors=True)
+                work.rename(dest)
+            finally:
+                shutil.rmtree(work, ignore_errors=True)
+            print(f"{dest}: {len(made['classes'])} classes, {len(made['left_out'])} left out")
+    except (OSError, FormatError, struct.error) as exc:
+        errors.say(exc)
+        parser.exit(1, f"mount: {exc}\n")
+
+
+if __name__ == "__main__":
+    main()

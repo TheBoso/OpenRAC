@@ -1,0 +1,1158 @@
+# Up Your Arsenal's moby classes with data, for the games Deadlocked's sandbox mounts (extractor/mount.py).
+# Class, kind, name (- for none). The names are those of mods/annihilation-creator (mobys_data.inc). A class's
+# place in this list gives its number in Deadlocked, which saved scenes keep: add new rows at the end.
+0	-	-
+1	unseen	Level Helper A
+2	unseen	Level Helper B
+3	-	-
+11	prop	Weapon Vendor
+13	pickup	Bolt
+14	pickup	Hex Nut
+15	pickup	Star Nut
+16	pickup	Cog
+17	pickup	Spring
+18	pickup	Valve Bolt
+19	pickup	Bolt Cluster
+71	gear	OmniWrench
+87	character	Clank (Asteroid Belt)
+112	effect	Explosion Dome
+121	effect	Bomb Sphere
+122	effect	Debris Chip
+166	unseen	Crate Respawner
+173	gear	Charge Boots
+192	gear	Bomb Glove
+208	gear	Hypershot
+209	effect	Hypershot Claw
+256	effect	Vehicle Missile
+315	-	-
+357	effect	Broken Metal Piece
+358	effect	Shiny Metal Piece
+428	effect	Falling Feather
+430	prop	Green Crystal Bush
+500	crate	Wooden Crate
+501	crate	Nanotech Crate
+502	crate	Metal Crate
+503	crate	Bolt Multiplier Crate
+504	crate	Inferno Crate
+505	crate	Explosive Crate
+506	crate	Jackpot Crate
+511	crate	Ammo Crate
+601	gear	Clank (Backpack)
+607	gear	Heli-Pack
+608	gear	Hydro-Pack
+609	gear	Thruster-Pack
+637	vehicle	Giant Clank
+639	unseen	Light Source
+758	prop	Versa-Target
+775	effect	Energy Ring Effect
+803	prop	Versa-Target (Hidden)
+804	-	-
+934	effect	Toy Rocket
+1007	effect	Flat Effect A
+1086	effect	Asteroid Debris
+1134	pickup	Titanium Bolt
+1143	prop	Gadgetron Sign Ball
+1146	gear	Heli-Pack Rotor
+1192	effect	Explosion Dome (Large)
+1204	effect	White Sphere
+1290	gear	Black Helmet
+1322	effect	Ice Block
+1564	character	Florana Bird
+2088	effect	Dark Bomb
+2143	effect	Charge Orb
+2244	pickup	Sewer Crystal
+2375	enemy	Water Ambusher Fish
+2386	prop	Green Gravity Switch
+2401	prop	Gadgebot Lift
+2404	character	Gadgebot
+2418	prop	Gadgebot Pad
+2426	prop	Gadgebot Bridge
+2473	effect	Storm Ball
+2489	prop	Glowing Platform (Obani)
+2538	prop	Elevator
+2652	effect	Blue Shield
+2674	effect	Homing Fireball
+2675	gear	Black Boots
+2690	effect	Small Missile
+2715	effect	Plasma Coil Ball
+2750	effect	Cone Wave
+2784	pickup	Ammo (Grey)
+2832	prop	Strand Obstacle
+2862	effect	Lava Blob
+2903	prop	Bolt Crank
+2943	effect	Fireball
+3168	prop	Green Teleporter
+3169	prop	Old Lift Rail
+3262	-	-
+3291	pickup	Ammo (Flat)
+3322	-	-
+3330	effect	Lightning Barrier
+3412	vehicle	Brown Starfighter
+3684	effect	Bouncer Canister
+3696	gear	Red Boots
+3734	character	Arena Spectators
+3741	prop	Clock Face
+3743	prop	Clock Hour Hand
+3744	prop	Clock Minute Hand
+3745	prop	White Dish
+3751	effect	Energy Bolt
+3790	effect	Bouncer Bomblet
+3833	prop	Domed Building
+3845	prop	Launch Pad
+3921	prop	Blue Teleporter
+3943	prop	Snowman
+3962	effect	Battledrone Shot
+4220	vehicle	Turboslider (Black)
+4222	vehicle	Hovership
+4223	-	-
+4224	-	-
+4231	-	-
+4233	-	-
+4234	-	-
+4236	-	-
+4238	-	-
+4240	-	-
+4241	-	-
+4242	effect	Corkscrew Rocket
+4244	-	-
+4246	-	-
+4247	-	-
+4248	-	-
+4249	-	-
+4250	-	-
+4253	-	-
+4254	-	-
+4255	-	-
+4260	-	-
+4261	-	-
+4263	-	-
+4265	-	-
+4266	-	-
+4269	-	-
+4270	-	-
+4290	-	-
+4291	-	-
+4292	-	-
+4294	unseen	Invisible Helper 10C6
+4308	gear	Armour Piece (Shoulder)
+4309	gear	Armour Piece (Back)
+4310	gear	Armour Piece (Arm)
+4312	gear	Twin Thruster
+4314	gear	Gun Barrel
+4318	gear	Rocket Tube
+4323	gear	Red Visor
+4325	gear	Red Spike
+4329	prop	Light Ring
+4339	character	Sewer Crystal Buyer
+4347	effect	Contact Sparks
+4398	effect	Energy Tube
+4399	prop	Blue Generator
+4466	unseen	Grey Block
+4498	effect	Red Shield
+4661	prop	Nanotech Cabinet
+4664	prop	Yellow Lamp
+4677	unseen	Level Helper C
+4679	unseen	Level Helper D
+4732	unseen	Camera Trigger
+4752	vehicle	Light Blue Starfighter
+4912	unseen	Ship Flight Path
+4939	vehicle	Pizza Delivery Ship
+4942	prop	Museum Info Sign
+4945	prop	Conveyor (Vid-Comic)
+4963	character	Captain Qwark (Vid-Comic)
+4966	gear	Miniturret
+4967	gear	Megaturret
+4979	enemy	Chainblade Thug
+5000	-	-
+5015	enemy	Spiked Beam Tank (Vid-Comic)
+5016	enemy	Blue Mine Crawler (Vid-Comic)
+5541	effect	Red Rocket
+5542	character	Galactic Ranger (Scene)
+5548	effect	Fade Effect
+5549	effect	Fireball Rocket
+5551	crate	Thrown Crate
+5559	prop	Hanging Platform (Vid-Comic)
+5570	prop	Crusher (Vid-Comic)
+5575	effect	Bomb (Vid-Comic)
+5578	prop	Turret Base
+5584	prop	Teal Panel
+5587	enemy	Grey Mine Crawler (Vid-Comic)
+5588	enemy	Hover Tank (Museum)
+5589	effect	Red and Blue Torpedo
+5593	prop	Big Gear
+5594	prop	Black Block
+5595	effect	Striped Missile
+5602	effect	Striped Shell
+5614	-	-
+5618	pickup	Qwark Token
+5620	effect	Guided Striped Rocket
+5623	prop	Floor Fan (Daxx)
+5625	boss	Blue Turret Boss (Vid-Comic)
+5626	boss	Yellow Leaper Boss (Vid-Comic)
+5633	enemy	Purple Gunner (Vid-Comic)
+5637	enemy	Orange Turret (Vid-Comic)
+5639	prop	Green Pressure Switch
+5646	enemy	Fur Beast (Museum)
+5648	enemy	Soldier Bot Upper Half
+5653	prop	Swaying Fan
+5656	prop	Daxx Door
+5657	enemy	Ninjabot
+5658	vehicle	White Freighter
+5661	prop	Girder Tower
+5662	enemy	Flame Hovertank
+5665	enemy	Ninja Thug (Museum)
+5669	enemy	Soldier Bot
+5670	vehicle	Hovertaxi
+5672	vehicle	Orange Cargo Ship
+5675	enemy	Sharpshooter
+5677	prop	Rock Barricade
+5678	prop	Moving Platform (Starport)
+5681	prop	Curved Platform (Starport)
+5682	-	-
+5683	-	-
+5684	-	-
+5685	-	-
+5686	-	-
+5687	-	-
+5688	-	-
+5689	-	-
+5690	prop	Computer Console
+5692	prop	Radio Mast (Twin)
+5693	prop	Radio Mast
+5694	prop	Test Barrel
+5697	prop	Lizard Statue
+5699	prop	Cable Car Frame
+5700	enemy	Robo-Rat (Vid-Comic)
+5701	prop	Long Rail
+5703	prop	Boat Lift Frame
+5704	prop	Glass Dome (Koros)
+5705	enemy	Screaming Skull (Vid-Comic)
+5706	prop	Green Glass Column
+5709	prop	Glass Pane (Curved)
+5710	prop	Glass Pane (Long)
+5711	prop	Glass Pane (Wide)
+5713	prop	Starport Shutter
+5714	prop	Starport Barrier
+5718	enemy	Zombie Pirate Thrower (Vid-Comic)
+5723	prop	Glass Arc
+5724	vehicle	Yellow Mining Ship
+5726	boss	Skeletal Worm Boss (Vid-Comic)
+5731	enemy	Snapping Turtle (Museum)
+5734	enemy	Dropship Shooter
+5736	boss	Pirate Skull Boss (Vid-Comic)
+5738	prop	Bronze Door (Left)
+5741	prop	Bronze Door (Right)
+5745	prop	Round Platform (Daxx)
+5746	-	-
+5751	pickup	Weapon Canister (Vid-Comic)
+5752	pickup	Bomb Canister (Vid-Comic)
+5753	effect	Fat Missile (Vid-Comic)
+5754	prop	Glass Cylinder Wall
+5758	boss	Captain Blackstar (Vid-Comic)
+5759	prop	Glass Ring Floor
+5760	prop	Glass Disc
+5761	prop	Octagon Pad (Daxx)
+5762	prop	Circuit Board Panel
+5764	prop	Tower Top (Daxx)
+5765	prop	Glass Tank (Framed)
+5766	prop	Glass Tank (Wide)
+5767	prop	Glass Tank (Piped)
+5768	prop	Hanging Vines
+5769	prop	Glass Tank (Slim)
+5770	prop	Hanging Lantern (Daxx)
+5775	prop	Koros Generator
+5776	prop	Desk Lamp (Koros)
+5777	prop	Street Lamp (Koros)
+5778	prop	Laundry Line
+5781	prop	Blue Orb (Obani)
+5782	prop	Starport Locker
+5785	enemy	Megabot
+5787	enemy	Megabot Upper Half
+5788	effect	Lobbed Rocket
+5790	effect	Ninjabot Blade
+5791	prop	Metal Ramp
+5792	prop	Beach Table
+5793	prop	Beach Chair
+5794	prop	Beach Umbrella
+5799	enemy	Giant Mosquito (Vid-Comic)
+5804	prop	Vent Turret Base
+5805	enemy	Florana Native
+5806	prop	Glass Shelter
+5807	prop	Glass Walkway
+5808	prop	Glass Mound
+5810	unseen	Test Floor
+5819	prop	Glass Floor
+5821	enemy	One-Eyed Tyhrranoid
+5823	prop	Tether Bolt
+5830	vehicle	Docked Red Fighter
+5831	prop	Bronze Pipe Ring
+5832	prop	Mossy Boulder
+5833	effect	Target Ring
+5834	enemy	Battledrone
+5835	character	Jungle Qwark
+5836	prop	Green Portal Disc
+5839	prop	Daxx Window Door
+5843	prop	Curved Panel
+5849	character	Florana Villager
+5851	-	-
+5860	enemy	Two-Eyed Tyhrranoid
+5861	enemy	Three-Eyed Tyhrranoid
+5871	prop	Pirate Flag
+5872	prop	Red Target
+5874	enemy	Blue Gunner (Vid-Comic)
+5875	enemy	Purple Launcher (Vid-Comic)
+5876	effect	Thrown Tyre Bomb (Vid-Comic)
+5877	enemy	Gyro Gunship (Vid-Comic)
+5882	enemy	Swamp Monster
+5916	-	-
+5920	prop	Flame Jet (Vid-Comic)
+5923	enemy	Claw Spawner (Vid-Comic)
+5947	character	Tyhrranoid Disguise
+5951	pickup	Flamethrower Canister (Vid-Comic)
+5952	-	-
+5953	-	-
+5955	effect	Throwing Knife
+5957	prop	Belt Platform (Vid-Comic)
+5959	effect	Mortar Shell
+5962	enemy	Hazmat Spitter (Vid-Comic)
+5963	effect	Slime Glob (Vid-Comic)
+5969	prop	Refractor Walker
+5972	prop	Street Post (Marcadia)
+5974	prop	Wooden Door
+5978	character	Captain Qwark (Starport)
+5980	effect	Native's Boomerang
+5983	enemy	Small Slime (Vid-Comic)
+5984	enemy	Medium Slime (Vid-Comic)
+5985	enemy	Large Slime (Vid-Comic)
+5993	enemy	Arena Ninjabot
+5997	prop	Log Roller (Vid-Comic)
+5998	prop	Lift (Vid-Comic)
+6000	prop	Paved Floor
+6152	vehicle	Grey Starfighter
+6200	gear	Sword Hilt
+6201	gear	Sword Blade A
+6202	gear	Sword Blade B
+6203	gear	Sword Blade C
+6204	gear	Sword Tip
+6221	effect	Bouncing Bomb
+6227	effect	Agents of Doom Pod
+6228	character	Agent of Doom (Arena)
+6230	effect	Energy Shot
+6234	effect	Nitro Charge
+6239	effect	Red Glow Shield
+6240	prop	Laser Receiver
+6247	effect	Disc Blade
+6251	effect	Rift
+6253	effect	Holoshield
+6258	crate	Crate Carrier
+6259	effect	RY3NO Missile
+6273	effect	N90 Bullet
+6282	effect	Infector Bomb
+6291	effect	Agent Comet
+6292	effect	Annihilator Missile
+6295	effect	Spiked Mine
+6297	effect	Infector Blob (Small)
+6299	character	Duck (V4)
+6300	-	-
+6301	-	-
+6302	-	-
+6303	-	-
+6306	enemy	Mecha-Tyhrranoid
+6310	prop	Tipping Platform (Florana)
+6315	-	-
+6317	enemy	Tyhrranoid Saucer
+6318	prop	Wall Lamp
+6319	prop	Swinging Platform (Florana)
+6321	prop	Metal Cabinet (Vid-Comic)
+6322	character	Clank (Tuxedo)
+6325	prop	Metal Awning
+6333	prop	Spiked Hammer Trap
+6336	prop	Beam Emitter
+6338	prop	Florana Vent
+6341	effect	Skull Shot (Vid-Comic)
+6342	prop	Swaying Platform (Florana)
+6345	prop	Dark Walkway
+6346	prop	Lit Floor Section
+6347	-	-
+6348	-	-
+6349	-	-
+6351	-	-
+6361	prop	Roller Conveyor (Vid-Comic)
+6362	prop	Qwark Poster
+6365	prop	Glowing Arch
+6366	character	Ranger Patroller
+6367	-	-
+6368	prop	Glowing Tunnel
+6369	-	-
+6370	prop	Vid-Comic Console
+6371	unseen	Transport Point
+6372	prop	Green Circuit Door
+6377	unseen	Moving Record A
+6379	prop	Glowing Arch (Rear)
+6380	prop	VR Challenge Spawner
+6393	gear	Red Cannon
+6395	gear	Bomb Glove (Model)
+6398	gear	Blunderbuss
+6400	prop	Phoenix Floor Panel A
+6401	prop	Phoenix Floor Panel B
+6403	enemy	Flying Knife (Vid-Comic)
+6407	prop	Wooden Shutter (Vid-Comic)
+6409	prop	Particle Tower (Vid-Comic)
+6410	prop	Blue Mech (Museum)
+6412	prop	White Mech (Museum)
+6416	prop	Hinged Cover
+6417	character	Ranger Upper Half (Phoenix)
+6429	prop	Light Cube (Veldin)
+6431	prop	Ranger Ship
+6432	prop	Ranger Ship Ramp
+6433	effect	Ground Mark A
+6435	effect	Ground Mark B
+6437	effect	Ground Mark C
+6447	prop	Refractor Target (Floor)
+6448	prop	Refractor Target (Wall)
+6449	prop	Refractor Target (Socket)
+6450	prop	Laser Emitter
+6453	-	-
+6454	unseen	VR Course
+6455	prop	Laser Emitter (Socket)
+6463	prop	Green Gem Emitter (Vid-Comic)
+6464	prop	Domed House (Marcadia)
+6465	prop	Hologram Vendor Pad
+6467	prop	Stone Pillar (Marcadia)
+6468	character	Jungle Qwark (Follower)
+6469	unseen	Invisible Helper 1945
+6470	enemy	Robo-Crab (Vid-Comic)
+6472	prop	Glass Tank Shell
+6474	prop	Quarter Door A
+6475	prop	Quarter Door B
+6478	gear	Refractor
+6491	character	Captain Qwark (Final Battle)
+6492	character	Captain Qwark (Smoking Jacket)
+6494	enemy	Gladiator
+6495	prop	Hologram Floor A
+6496	effect	Bomb (Veldin)
+6497	prop	Hologram Floor B
+6499	character	Skidd McMarx (Aquatos)
+6501	character	Big Al (Lab Coat)
+6503	enemy	Large Amoeboid
+6504	enemy	Medium Amoeboid
+6505	enemy	Small Amoeboid
+6516	pickup	Ring Boss Canister (Vid-Comic)
+6518	prop	Flaming Boulder (Florana)
+6522	enemy	Crash-Test Sprayer (VR)
+6523	enemy	Crash-Test Lunger (VR)
+6524	enemy	Crash-Test Lobber (VR)
+6526	prop	Arena Fire Tile
+6527	prop	Arena Trap Tile
+6528	prop	Arena Swing Handle
+6529	-	-
+6530	prop	Arena Sliding Block
+6531	-	-
+6533	prop	Dark Wall Panel (Vid-Comic)
+6535	prop	VR Challenge Pad
+6544	prop	Hologram Ring
+6554	boss	Biobliterator (Legs)
+6555	boss	Biobliterator (Body)
+6556	boss	Biobliterator (Arms)
+6559	enemy	Aquatos Mutant
+6560	unseen	Flame Burst Zone
+6575	-	-
+6577	enemy	Tyhrranoid Gunship
+6578	-	-
+6582	effect	Pirate Skull Bomb (Vid-Comic)
+6583	prop	Hangar Platform (Vid-Comic)
+6585	prop	Hover Platform (Vid-Comic)
+6586	-	-
+6589	enemy	Laserbot
+6590	enemy	Bashbot
+6591	prop	Phoenix Hinged Cover
+6593	character	Ranger Upper Half
+6594	enemy	Armoured Aquatos Mutant
+6596	-	-
+6598	enemy	Jet Robot
+6601	vehicle	Giant Clank (White)
+6603	enemy	Searchlight Drone
+6605	prop	Green Teleporter (Phoenix)
+6606	prop	Veldin Glass A
+6607	prop	Veldin Glass B
+6609	boss	Doctor Nefarious (Vid-Comic)
+6610	enemy	Hover Drone
+6611	prop	Arena Gun Turret
+6612	prop	Glass Ring (Aquatos)
+6613	prop	Glass Ring Floor (Aquatos)
+6614	prop	Split Ring (Aquatos)
+6616	unseen	Arena Controller
+6618	enemy	Beam Turret Tower
+6619	enemy	Fire Wasp
+6623	boss	Momma Tyhrranoid
+6624	prop	Light Ring (Holostar)
+6631	prop	Arena Enemy Machine
+6633	prop	Seaweed Stalk
+6635	prop	Ice Block (Vid-Comic)
+6636	enemy	Purple Rocketeer (Vid-Comic)
+6637	prop	Net Floor
+6641	enemy	Tyhrranoid Gun Pod
+6642	character	Sasha (Obani)
+6646	-	-
+6651	effect	Rocket (Vid-Comic)
+6666	boss	Giant Klunk
+6675	boss	Daxx Dropship
+6679	vehicle	Turboslider
+6680	boss	Scorpio
+6681	enemy	Shell Cannon (Tyhrranosis)
+6683	-	-
+6684	boss	The Twins
+6687	boss	The Twins (second)
+6694	prop	Robot Pirate (Museum)
+6695	-	-
+6696	prop	Aquatos Lift Car
+6697	-	-
+6702	prop	Glass Cylinder (Aquatos)
+6703	prop	Pyramid Code Terminal
+6714	prop	Shell Hut (Tyhrranosis)
+6716	prop	Buzzer Button
+6719	prop	Rib Bridge
+6720	effect	Water Splash A
+6722	prop	Curved Door (Left)
+6723	prop	White Banner A
+6724	prop	White Banner B
+6726	prop	Curved Door (Right)
+6727	-	-
+6730	prop	Arena Floor Tile
+6734	character	Tyhrranoid Doorman
+6736	effect	Rock Debris
+6737	effect	Water Splash B
+6738	effect	Water Sheet
+6739	prop	Veldin Rock (Explosive)
+6740	prop	Veldin Rock
+6741	prop	Veldin Rock Shard
+6746	prop	Shell Roof
+6749	prop	Valve Door (Aquatos)
+6750	prop	Sliding Door (Aquatos)
+6751	prop	Glass Door (Aquatos)
+6752	prop	Sliding Shelf
+6755	-	-
+6756	effect	White Flash
+6758	prop	Collapsing Tile (Arena)
+6762	prop	Tyhrranoid Hatch A
+6763	unseen	Arena Round Controller
+6774	effect	Water Fan
+6775	effect	Force Field
+6776	vehicle	Blue Gunship
+6777	prop	Blue Vault Door
+6786	prop	Aquatos Pod
+6787	prop	Floor Button
+6788	prop	Rising Wall (Tyhrranosis)
+6789	unseen	Hover Drone (Arena Intro)
+6790	prop	Metal Strip
+6791	prop	Blue Wall (Veldin)
+6792	enemy	Mylon Turret
+6793	prop	Yellow Railing
+6796	prop	Tyhrranoid Hatch B
+6797	prop	Red Alarm Light
+6798	prop	Laser Gate Emitter
+6799	prop	Speeder Statue
+6800	enemy	Tyhrranoid Dropship
+6801	-	-
+6802	enemy	Galactic Ranger
+6804	pickup	Dissolving Canister
+6808	effect	Slime Grenade
+6809	prop	Pipe Ring (Aquatos)
+6810	enemy	Zombie Pirate (Vid-Comic)
+6811	unseen	Bashbot (Arena Intro)
+6812	effect	Obani Timed Bomb
+6813	prop	Objective Arrow
+6814	prop	Crystal Container (Sewers)
+6815	effect	Arena Saw Blade
+6816	character	Monkey (Skrunch)
+6818	gear	Tyhrranoid Cannon
+6834	pickup	Qwark Token (Vid-Comic)
+6836	vehicle	Small Tyhrranoid Gunship
+6837	gear	Banana Launcher
+6838	pickup	Loose Shell
+6839	pickup	Banana
+6840	enemy	Qwark's Guard
+6842	-	-
+6843	-	-
+6844	-	-
+6845	-	-
+6846	-	-
+6847	-	-
+6848	-	-
+6849	-	-
+6863	prop	Arena Floor Button
+6864	prop	Hacker Turret Node
+6866	gear	Mutant's Eyes
+6869	prop	Mounted Turret
+6870	-	-
+6874	character	Agent of Doom
+6875	unseen	Laserbot (Arena Intro)
+6876	-	-
+6878	enemy	Egg Dome (Tyhrranosis)
+6879	gear	Hacker
+6880	prop	Hacker Terminal
+6881	prop	Glass Wall (Obani)
+6885	effect	White Splash
+6886	character	Galactic Ranger (Squad)
+6889	-	-
+6893	prop	Truck Platform A (Vid-Comic)
+6894	enemy	Twin Cannon (Tyhrranosis)
+6895	prop	Truck Platform B (Vid-Comic)
+6898	-	-
+6905	prop	Rilgar Antenna
+6906	prop	Rilgar Ruin A
+6907	prop	Rilgar Ruin B
+6908	-	-
+6909	boss	Doctor Nefarious
+6913	vehicle	Submarine
+6914	-	-
+6915	-	-
+6916	-	-
+6917	-	-
+6921	-	-
+6924	-	-
+6928	effect	Teleport Flash
+6934	prop	Riveted Platform (Vid-Comic)
+6936	prop	Hologram Arcs A
+6937	prop	Hologram Arcs B
+6940	prop	Swinging Slab (Vid-Comic)
+6941	prop	Haunted Lift A (Vid-Comic)
+6942	-	-
+6945	prop	Haunted Lift B (Vid-Comic)
+6947	prop	Sliding Rib Bridge
+6951	character	Skrunch (Tyhrranosis)
+6952	prop	Spinning Blades (Asteroid Belt)
+6953	enemy	Ranger Node Turret
+6956	enemy	Homing Mine (Aquatos)
+6960	pickup	Red Qwark Token (Vid-Comic)
+6964	prop	Aquatos Generator
+6965	effect	Laser Bolt
+6966	unseen	Ninjabot (Arena Intro)
+6967	-	-
+6969	enemy	Four-Eyed Tyhrranoid
+6971	prop	Gravity Platform (Obani)
+6974	prop	Rising Column (Holostar)
+6975	gear	Arena Dagger
+6979	prop	Ladder Bridge (Obani)
+6980	prop	Obani Light Panel A
+6981	prop	Obani Light Panel B
+6982	prop	Obani Light Panel C
+6983	prop	Obani Dish
+6984	prop	Obani Dish Group
+6985	prop	Director's Chair (Green)
+6988	gear	Refractor (Display)
+6989	prop	Holdable Base
+7000	character	Captain Qwark (Phoenix)
+7003	character	Ninjabot Bomber (Museum)
+7004	gear	Black Wrench
+7005	enemy	Small Sewer Amoeboid
+7006	enemy	Medium Sewer Amoeboid
+7007	enemy	Large Sewer Amoeboid
+7010	effect	Air Strike Rocket
+7011	prop	Kerwan Window
+7012	character	Skidd McMarx (Phoenix)
+7013	character	Sasha (Phoenix)
+7014	character	Helga
+7018	enemy	Attack Helicopter
+7020	enemy	Shock Droid
+7021	prop	Obani Floating Lamp
+7029	character	Galactic Ranger (Phoenix)
+7030	prop	Bridge Chair
+7034	prop	Ceiling Fan
+7037	prop	Yellow Canopy A
+7040	prop	Yellow Canopy B
+7042	gear	Shadow Wrench
+7047	prop	Yellow Canopy C
+7049	vehicle	Movie Sports Car
+7054	effect	Light Bridge Section
+7056	vehicle	Black Buggy
+7058	unseen	Gravity Centre
+7059	unseen	Obani Platform Helper
+7062	character	Ratchet Bomber (Museum)
+7063	character	Jungle Qwark Bomber (Museum)
+7065	prop	Spinning Painted Moon
+7066	character	Reptile Bomber (Museum)
+7067	effect	Round Bomb (Museum)
+7069	prop	Grey Cylinder
+7070	prop	Grey Beam
+7072	look	Robot One-Eyed Tyhrranoid
+7074	look	Robot Three-Eyed Tyhrranoid
+7075	look	Robot Four-Eyed Tyhrranoid
+7077	pickup	Large Bolt and Nut
+7078	prop	Swing Gate (Left)
+7079	prop	Swing Gate (Right)
+7080	unseen	Obani Sparkle Sound
+7081	prop	Obani Teleport Block
+7082	prop	Studio Flap
+7084	prop	Rubble Pile
+7085	prop	Obani Blue Disc
+7086	prop	Marcadia Barricade
+7087	unseen	Invisible Helper 1BAF
+7088	prop	Lamp Switch
+7089	vehicle	Red Monorail Engine
+7090	prop	Strand Holder
+7091	vehicle	Kerwan Cruise Ship
+7093	vehicle	Red Monorail Car
+7094	enemy	Rocket Tank (Holostar)
+7095	enemy	Battle Tank (Holostar)
+7101	-	-
+7102	unseen	Invisible Helper 1BBE
+7103	character	Movie Director
+7105	prop	Veldin Boulder
+7106	prop	Obani Screen
+7107	character	Duck
+7108	prop	Tribal Mask (Museum)
+7109	boss	Courtney Gears
+7111	enemy	Holostar Blade
+7116	prop	Obani Holo Screen A
+7117	prop	Obani Holo Screen B
+7118	prop	Obani Holo Screen C
+7121	character	Big Al
+7122	character	Skidd McMarx (Obani)
+7123	character	Skrunch
+7124	prop	Stone Blocks (Holostar)
+7125	pickup	Electric Canister (Vid-Comic)
+7126	unseen	Grey Cube A
+7127	unseen	Grey Cube B
+7128	prop	Glass Walkway (Obani)
+7129	boss	Giant Movie Monster
+7130	effect	Electric Arc Ball
+7131	prop	Pink Fan (Obani)
+7132	enemy	Scoutbot
+7133	-	-
+7134	-	-
+7135	prop	Obani Cage
+7137	prop	Studio Lift
+7138	prop	Florana Lights
+7139	enemy	Movie Swordsbot
+7142	effect	Lava Arc
+7144	prop	Glass Dome (Starport)
+7146	prop	Obani Tipping Bridge
+7147	prop	Studio Glass Panel
+7149	enemy	Hover Shocker (Obani)
+7155	prop	Rising Block A
+7156	effect	Orange Rocket
+7157	enemy	Rocket Turret
+7158	enemy	Obani Trooper
+7160	effect	Energy Dome
+7165	crate	Wooden Crate (Vid-Comic)
+7167	prop	Flying Fire Engine (Holostar)
+7168	prop	Flying Sports Car (Holostar)
+7169	prop	Hangar Tube
+7170	prop	Studio Train
+7171	prop	Studio Train (Long)
+7172	effect	Hacker Shot
+7174	prop	Hacker Blocker
+7176	enemy	Machine Gunner
+7180	effect	Tyhrranosis Rocket
+7181	effect	Purple Shards
+7186	character	Robot Skidd
+7187	enemy	Hooded Blade Assassin
+7189	enemy	Assassin Launcher
+7191	effect	Turret Rocket
+7192	enemy	Courtney's Backup Dancer
+7194	enemy	Robo-Wasp
+7195	prop	Engine Block (Vid-Comic)
+7196	effect	Lobbed Bomb (Vid-Comic)
+7198	prop	Collapsing Deck A
+7199	prop	Collapsing Deck B
+7200	prop	Collapsing Deck (Curved)
+7201	prop	Wooden Deck
+7202	prop	Kerwan Planter
+7203	prop	Studio Tile
+7204	prop	Arena Turning Wall
+7205	unseen	Phoenix Attack Controller
+7206	prop	Falling Tile A
+7207	prop	Falling Tile B
+7208	prop	Kerwan Bridge
+7209	character	Skidd McMarx (Waiting)
+7210	prop	Breakable Tile
+7211	prop	Ice Sheet (Long)
+7212	prop	Ice Sheet (Round)
+7215	-	-
+7217	-	-
+7218	effect	Glint
+7219	effect	Fire Shot
+7220	effect	Pulsing Ring
+7230	prop	Hacker Ring Segment
+7231	prop	Hacker Ring
+7232	prop	Hacker Tunnel
+7233	effect	Obani Force Field
+7238	vehicle	Gold Hover Car
+7239	vehicle	Qwark's Shuttle
+7241	vehicle	Red Hover Car
+7243	enemy	Gun Emplacement
+7245	vehicle	Green Hover Car
+7246	vehicle	Qwark Airship
+7248	prop	Aquatos Hatch
+7249	prop	Florana Lights (Broken)
+7250	prop	Wooden Shutter (Broken)
+7251	prop	Dark Wall Panel B (Vid-Comic)
+7252	prop	Pipe Bank
+7255	-	-
+7256	prop	Dark Shard
+7257	pickup	Duck Egg
+7261	prop	Dark Cube
+7263	unseen	Obani Floor Hazard
+7269	gear	Holoshield Glove
+7270	prop	Mine Train (Vid-Comic)
+7276	effect	Courtney's Homing Shot
+7278	prop	Tyhrranosis Lift
+7280	pickup	Master Plan Disc
+7287	prop	Cut Cable Post
+7290	unseen	Obani Floor Helper
+7291	unseen	Kerwan Floor Helper
+7292	pickup	Striped Barrel (Vid-Comic)
+7293	pickup	Valve Barrel (Vid-Comic)
+7294	gear	Qwark's Blaster (Vid-Comic)
+7295	pickup	Blue Capsule
+7296	prop	Tribal Mask (Florana)
+7297	effect	Arena Mortar Shell
+7299	prop	Enemy Spawner Tower (Vid-Comic)
+7302	prop	Studio Monitor
+7303	vehicle	Tyhrranoid Dropship (Scenery)
+7304	unseen	Escape Alarm
+7306	character	Florana Bird (Flying)
+7308	unseen	Emitter A
+7310	gear	Four-Eyed's Backpack
+7311	unseen	Escape Explosions
+7313	unseen	Arena Petal Lift
+7315	vehicle	Metal Moon Station
+7328	prop	Arena Yellow Platform
+7329	prop	Arena Gate
+7331	prop	Floating Ice
+7338	vehicle	Parked Phoenix Fighter
+7343	boss	Doctor Nefarious (Arrival)
+7344	prop	Kerwan Street Lamp
+7345	prop	Kerwan Street Lamp (Broken)
+7348	gear	Red Blaster
+7350	prop	Stone Slab Door
+7351	prop	Ice Wall
+7352	effect	Quantum Whip Wave
+7354	prop	Aquatos Reactor
+7355	prop	Aquatos Reactor (Broken)
+7356	prop	Aquatos Intake Fan
+7359	prop	Marcadia Brazier
+7364	prop	Shock Trap
+7367	prop	Hull Section A
+7368	prop	Hull Section B
+7369	prop	Stone Pedestal
+7370	prop	Museum Desk
+7371	prop	Organ Pipe Plant (Tyhrranosis)
+7372	prop	Egg Lamp (Tyhrranosis)
+7375	prop	Spinning Blades (Aquatos)
+7378	prop	Rocky Lift (Crash Site)
+7379	prop	Marcadia Wall Light
+7380	prop	Marcadia Sign
+7384	prop	Marcadia Shield Statue
+7390	prop	Marcadia Planter
+7393	prop	Florana Altar
+7394	prop	Arena Emblem
+7399	prop	Tyhrranosis Barrel
+7401	prop	Glass Ring (Thick)
+7403	prop	Aquatos Saucer Hub
+7404	prop	Aquatos Pipe Cluster
+7405	prop	Studio Bollard (Tall)
+7406	prop	Studio Bollard (Lamp)
+7407	prop	Studio Stool
+7408	prop	Hanging Chain Lamps
+7409	prop	Studio Base A
+7410	prop	Studio Base B
+7411	prop	Chain Lamp Ends
+7415	unseen	Force Field Zone
+7416	prop	Shuttle Platform
+7417	prop	Sliding Round Deck
+7419	-	-
+7420	-	-
+7421	-	-
+7422	-	-
+7423	prop	Palm Tree
+7460	prop	Kerwan Capsule
+7461	prop	Kerwan Capsule (Broken)
+7465	effect	Klunk's Missile
+7466	prop	Crashed Hull Wall
+7467	prop	Water Heater Robot
+7469	unseen	Arena Floor Helper
+7476	prop	Sealed Door (Mylon)
+7479	effect	Drop Missile
+7485	prop	Mylon Floor Block
+7486	character	Blitz Duck
+7487	prop	Arena Rope Handle
+7490	prop	Hologram Fragments
+7492	prop	Nefarious Control Throne
+7493	prop	Green Brain Dome
+7496	unseen	Phoenix Helper A
+7497	unseen	Phoenix Helper B
+7498	character	Doctor Nefarious (Fading)
+7500	prop	Spinning Trap
+7501	pickup	Trophy: Skill A
+7502	pickup	Trophy: Skill B
+7503	pickup	Trophy: Skill C
+7504	pickup	Trophy: Skill D
+7505	pickup	Trophy: Skill E
+7506	pickup	Trophy: Skill F
+7507	pickup	Trophy: Skill G
+7508	pickup	Trophy: Skill H
+7509	pickup	Trophy: Skill I
+7510	prop	Trophy Stand: Bolt
+7511	prop	Trophy Stand: Ring
+7512	prop	Trophy Stand: Sphere
+7513	prop	Trophy Stand: Phoenix
+7514	prop	Trophy Stand: Turret
+7515	prop	Trophy Stand: Crystal
+7516	pickup	Rounded Nut
+7517	pickup	Wing Nut
+7520	prop	Museum Teleporter
+7521	prop	Orange Bunker
+7522	unseen	Asteroid Helper
+7524	prop	Ice Block (Intact)
+7525	prop	Ice Block (Cracked)
+7526	prop	Ice Block (Broken)
+7527	prop	Ice Monster Shell
+7528	prop	Ice Shell
+7531	prop	Arena Weapon Wheel
+7533	prop	Arena Side Channel
+7534	prop	Robot Knight Statue
+7538	prop	Mylon Round Lift
+7539	prop	Arena Round Lift
+7540	unseen	Grey Cube C
+7541	character	Ranger Spider Mech
+7545	prop	Arena Shutter (Large)
+7546	prop	Arena Shutter (Small)
+7547	prop	Gadgetron Post
+7550	prop	Green Eye Panel
+7553	crate	Torn Cargo Crate
+7556	effect	Homing Rocket
+7557	effect	Homing Missile (Final)
+7558	pickup	Torn Cargo Box
+7559	enemy	Asteroid Belt Turret
+7560	look	Blue Hover Drone
+7561	look	Dark Bashbot
+7562	look	Purple Laserbot
+7563	look	Black Arena Ninjabot
+7564	look	Green Gladiator
+7565	effect	Lava Orb
+7566	effect	Bubble
+7567	prop	Phoenix Monitor
+7570	prop	Snow Pile
+7572	vehicle	Yellow Mining Ship (Flying)
+7573	prop	Retracting Floor
+7577	prop	Phoenix Paint Station
+7578	vehicle	Qwark's Shuttle (Landing)
+7583	prop	Rotating Laser
+7585	prop	Sewer Grate (Bent)
+7588	prop	Moving Laser
+7630	effect	RY3NO Missile (V2)
+7631	prop	Escape Seat A
+7632	prop	Escape Seat B
+7633	prop	Escape Seat C
+7634	prop	Escape Seat D
+7635	prop	Escape Seat E
+7639	prop	Tyhrranosis Coffin
+7643	pickup	Blue Data Core
+7654	prop	Hacker Terminal (Aquatos)
+7655	prop	Bolt Toll Booth
+7661	character	Courtney Gears (Scene)
+7662	character	Doctor Nefarious (Hologram)
+7666	prop	Ranger Ship Ramp Lights
+7667	vehicle	Studio Trailer
+7668	prop	Asteroid Ramp
+7669	prop	Rising Block B
+7671	prop	Hanging Cargo (Vid-Comic)
+7672	effect	Nefarious Energy Ball
+7679	enemy	Nefarious Megabot
+7680	enemy	Nefarious Megabot Upper Half
+7682	enemy	Nefarious Soldier Bot
+7685	effect	Infector Blob
+7687	-	-
+7689	gear	Megabot's Rocket Pod
+7691	crate	Smashed Cargo Crate
+7693	prop	Round Hatch (Veldin)
+7700	prop	Sewer Grate
+7701	prop	Qwark's Suit on a Rack
+7702	effect	Falling Ice Chunk
+7710	-	-
+7711	-	-
+7712	-	-
+7714	prop	Cracked Walkway
+7718	enemy	Hover Camera Drone
+7725	prop	Teal Screen
+7728	prop	Robo-Rat (Museum)
+7729	prop	Zombie Pirate (Museum)
+7730	prop	Robo-Crab (Museum)
+7731	prop	Robo-Wasp (Museum)
+7738	prop	Orange Power Cell
+7741	prop	Round Hatch (Open)
+7743	prop	Qwark Memorial
+7744	prop	Wall Screen (Daxx)
+7745	-	-
+7746	prop	Wall Screen (Smashed)
+7747	-	-
+7748	prop	Hide Fan (Florana)
+7750	prop	Florana Stone
+7752	prop	Florana Lamp Tower
+7753	prop	Studio Spotlight
+7754	prop	Microphone Stand
+7756	-	-
+7757	-	-
+7758	prop	Florana Globe Lamp
+7760	prop	Hanging Lamp (Daxx)
+7761	prop	Hanging Lamp (Broken)
+7762	effect	Ice Chunk
+7768	prop	Tyhrranosis Horn
+7769	-	-
+7772	prop	Hologram Capsule
+7773	prop	Wall Heater (Daxx)
+7774	prop	Wall Heater (Broken)
+7775	prop	Mylon Conveyor
+7776	prop	Asteroid Teleport Pad
+7781	-	-
+7784	-	-
+7785	-	-
+7788	prop	Arena Big Screen
+7791	effect	Rocket Head
+7793	prop	Obani Control Desk
+7795	character	Skrunch (Phoenix)
+7796	prop	Arena Swivel Lamp
+7797	prop	Slot Machine
+7798	vehicle	Drill Pod
+7799	-	-
+7800	-	-
+7801	pickup	Vid-Comic Exit Token
+7802	-	-
+7808	prop	Water Heater Robot (Broken)
+7811	-	-
+7812	prop	Desk Lamp (Daxx)
+7813	prop	Desk Lamp (Broken)
+7815	prop	Blue Gunner (Museum)
+7816	prop	Florana Wall Piece
+7819	prop	Studio Screen
+7820	prop	Camera Crane
+7821	prop	Veldin Wall Piece
+7822	prop	Asteroid Globe
+7823	prop	Asteroid Desk Lamp
+7824	effect	Air Jet
+7825	prop	Phoenix Light (Broken)
+7830	prop	Phoenix Light
+7831	prop	Phoenix Pipe
+7832	prop	Phoenix Pipe (Broken)
+7833	prop	Phoenix Console
+7834	prop	Phoenix Console (Broken)
+7836	prop	Phoenix Screen
+7837	prop	Phoenix Screen (Broken)
+7838	prop	Phoenix Pump
+7839	prop	Phoenix Pump (Broken)
+7840	prop	Phoenix Glass Corner
+7841	prop	Beehive (Explosive)
+7842	prop	Beehive (Broken)
+7843	prop	Green Dumbbell
+7845	effect	Tyhrranoid Missile
+7846	prop	Daxx Golf Ball Pod
+7847	prop	Daxx Golf Ball Pod (Broken)
+7849	prop	Nefarious Pod
+7850	prop	Starport Floor Light
+7851	prop	Starport Floor Light (Broken)
+7852	prop	Spiked Lamp (Crash Site)
+7853	prop	Spiked Lamp (Broken)
+7854	prop	Nefarious Pod (Broken)
+7855	prop	Tyhrranosis Flower
+7857	prop	Starport Round Vent
+7858	prop	Starport Round Vent (Broken)
+7859	prop	Starport Spiked Lamp
+7861	prop	Starport Broken Dome
+7862	prop	Mylon Gas Tanks
+7863	prop	Starport Sprayer
+7865	prop	Starport Tank
+7866	prop	Starport Tank (Broken)
+7867	prop	Starport Light Tray
+7868	prop	Security Camera
+7869	prop	Glowing Mushroom
+7870	prop	Starport Light Tray (Broken)
+7871	prop	Aquatos Walkway
+7872	prop	Mylon Gas Tanks (Broken)
+7873	prop	Orange Dome Lamp (Broken)
+7874	prop	Starport Lantern
+7875	prop	Orange Dome Lamp
+7876	effect	Glow Shot
+7877	prop	Nefarious Lamp
+7878	prop	Spinning Wheel A
+7879	prop	Spinning Wheel B
+7881	prop	Broken Wheel A
+7882	prop	Broken Wheel B
+7883	prop	Starport Glass Pane A
+7884	prop	Starport Glass Pane B
+7885	prop	Mylon Beacon Pole
+7886	prop	Mylon Bowl
+7887	prop	Phoenix Punch Bag
+7888	prop	Phoenix Punch Bag (Broken)
+7892	prop	Obani Lamp
+7893	prop	Obani Lamp (Broken)
+7894	prop	Obani Claw Lamp
+7895	prop	Obani Claw Lamp (Broken)
+7896	look	Tiger One-Eyed Tyhrranoid
+7897	look	Tiger Mecha-Tyhrranoid
+7898	look	Tiger Tyhrranoid Saucer
+7899	prop	Mylon Bowl (Broken)
+7900	prop	Obani Bollard
+7901	prop	Obani Bollard (Broken)
+7902	effect	Green Water Wall
+7903	prop	Nefarious Lamp (Broken)
+7904	prop	Tyhrranosis Funnel
+7905	prop	Obani Glass Arc
+7906	prop	Ceiling Light Strip
+7907	prop	Ceiling Light Strip (Broken)
+7911	prop	Movie Camera
+7912	prop	Dead Tree
+7914	prop	Ice Rubble
+7915	unseen	Phoenix Helper C
+7916	prop	Woven Shell Wall
+7917	prop	Asteroid Domed Hatch
+7918	prop	Asteroid Domed Hatch (Broken)
+7919	prop	Hologram Puddle
+7920	prop	Phoenix Screen B
+7924	prop	Tyhrranosis Stump Lamp
+7925	prop	Studio Stump Block
+7929	character	Qwark in a Tutu
+7931	prop	Kerwan Saucer Roof
+7932	prop	Kerwan Glass Bowl
+7933	prop	Kerwan Light Rods
+7934	prop	Red Security Camera
+7938	look	Green Mecha-Tyhrranoid
+7939	look	Robot Mecha-Tyhrranoid
+7940	look	Tiger Three-Eyed Tyhrranoid
+7941	look	Dark Robot Three-Eyed Tyhrranoid
+7943	look	Dark Robot Four-Eyed Tyhrranoid
+7944	look	Robot Tyhrranoid Saucer
+7945	prop	Blue Mascot (Museum)
+7946	prop	White Rhino (Museum)
+7947	prop	Robo-Dog (Museum)
+7949	prop	Round Crystal Window
+7950	prop	Tyhrranosis Boulder
+7952	prop	Museum Terminal
+7965	prop	Obani Dish Group B
+7966	-	-
+7969	character	Monkey (Phoenix)
+7970	prop	Marcadia Shield Statue (Broken)
+7972	prop	Museum Info Sign (Green)
+7973	prop	Marcadia Black Sail
+7975	prop	Beach Telescope
+7990	prop	Bridge Chair (Turning)
+7994	character	Ratchet (Infernox Look)
+8011	pickup	Armour Pack (Green)
+8012	pickup	Armour Pack (Purple)
+8022	vehicle	Qwark's Shuttle Hull
+8023	prop	Aquatos Instrument Desk
+8025	unseen	Obani Helper
+8028	vehicle	Nefarious Cruiser
+8029	pickup	Titanium Bolt (Vid-Comic)
+8043	character	Clank (Tuxedo, Scene)
+8048	gear	Nano-Pak Gadget
+8053	prop	Laser Stage (Scene)
+8054	prop	Command Centre (Scene)
+8055	prop	Nefarious Machine (Scene)
+8057	gear	Charge Boots Wheel
+8058	pickup	Nano-Pak
+8059	unseen	Hidden Helper A
+8060	unseen	Hidden Helper B
+8072	unseen	Grey Cube D
+8073	unseen	Hidden Wall (Daxx)

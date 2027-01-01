@@ -1,0 +1,107 @@
+"""The mounts of other games: a synthetic class written anew, and the numbers; no disc data."""
+
+from pathlib import Path
+import re
+import struct
+import unittest
+
+from formats import FormatError
+from mount import FREE, GAMES, class_names, creatures, given_numbers, numbers, traits
+from mount_class import Throw, Traits, convert_class
+from moby_anim import bind_pose, class_sequences, keys, packed_keys
+from test_moby_anim import fixture
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def close(a, b, by=1e-3):
+    return all(abs(x - y) < by for x, y in zip(a, b))
+
+
+class ConvertTests(unittest.TestCase):
+    def test_bind_pose_and_keys(self):
+        old, new = fixture(), convert_class(fixture())
+        skeleton, common = struct.unpack_from("<2i", old, 0x14)
+        joints, rest = bind_pose(old, 2, skeleton, common)
+        skeleton, common = struct.unpack_from("<2i", new, 0x14)
+        again, rest_again = bind_pose(new, 2, skeleton, common, True)
+        for a, b in zip(joints, again):
+            self.assertEqual(a.parent, b.parent)
+            self.assertTrue(close(a.inverse_bind, b.inverse_bind))
+        for (_, _, before), (_, _, after) in zip(class_sequences(old), class_sequences(new), strict=True):
+            times, values, loop = keys(old, before, 2, rest)
+            packed_times, packed, _ = packed_keys(new, after, 2, rest_again, [False, False])
+            self.assertTrue(close(times[:len(packed_times)], packed_times) or not loop)
+            for a, b in zip(values, packed):
+                self.assertTrue(all(close(a[channel], b[channel]) for channel in a))
+
+    def test_every_sequence_names_its_traits(self):
+        new = convert_class(fixture(), {1: Traits(gait=1, speed=3.0), 0: Traits(reaction=5, hit=Throw(ends=9))})
+        records = []
+        for at in struct.unpack_from("<2i", new, 0x48):
+            block = at + struct.unpack_from("<I", new, at + 0x18)[0]
+            records.append([at + place if place else 0 for place in struct.unpack_from("<2I", new, block)])
+        (throw, dying), (none, walking) = records
+        self.assertEqual((new[throw], new[throw + 2], none), (5, 9, 0))
+        self.assertEqual((new[dying + 6], new[walking + 3]), (5, 1))
+        self.assertEqual(struct.unpack_from("<f", new, walking + 12), (3.0,))
+        # A class with none still has the block: the game reads through it.
+        plain = convert_class(fixture())
+        at, = struct.unpack_from("<i", plain, 0x48)
+        block = at + struct.unpack_from("<I", plain, at + 0x18)[0]
+        self.assertEqual(struct.unpack_from("<2I", plain, block), (0, 0))
+
+    def test_missing_sequence_is_the_first(self):
+        data = bytearray(fixture())
+        struct.pack_into("<i", data, 0x4C, 0)
+        first, second = struct.unpack_from("<2i", convert_class(bytes(data)), 0x48)
+        self.assertTrue(first > 0 and second > first)
+
+    def test_no_model(self):
+        new = convert_class(fixture())
+        self.assertEqual(new[:8], bytes(8))
+
+    def test_joints_without_skeleton(self):
+        data = bytearray(fixture())
+        struct.pack_into("<2i", data, 0x14, 0, 0)
+        with self.assertRaises(FormatError):
+            convert_class(bytes(data))
+
+
+class NumberTests(unittest.TestCase):
+    def test_runs_are_free(self):
+        every = [n for game in GAMES for n in numbers(game)]
+        self.assertEqual(len(every), len(set(every)))
+        self.assertTrue(all(0 < n < 0x2800 for n in every))
+        # The classes of Deadlocked that its sandbox lists.
+        known = set()
+        for path in (ROOT / "mods/deadlocked-sandbox/src").glob("*.inc"):
+            known |= {int(n) for n in re.findall(r"^\s*\{(\d+),", path.read_text(encoding="utf-8"), re.M)}
+        self.assertTrue(known)
+        self.assertFalse(known & set(every))
+
+    def test_same_number_on_every_disc(self):
+        listed = class_names("rac3")
+        few, all_of_them = given_numbers("rac3", listed, [500, 5821]), given_numbers("rac3", listed, [*listed, 9999])
+        self.assertEqual((few[500], few[5821]), (all_of_them[500], all_of_them[5821]))
+        self.assertNotIn(all_of_them[9999], few.values())
+        self.assertLessEqual(len(listed), len(numbers("rac3")))
+        self.assertTrue(all(first <= last for first, last in FREE))
+
+
+class CreatureTests(unittest.TestCase):
+    def test_definitions(self):
+        for game in GAMES:
+            for oclass, creature in creatures(game).items():
+                with self.subTest(game=game, oclass=oclass):
+                    made = traits(creature)
+                    self.assertTrue(any(t.gait == 0 and not t.action and not t.reaction for t in made.values()))
+                    self.assertTrue(any(t.reaction == 5 for t in made.values()))
+                    actions = {t.action for t in made.values()}
+                    for attack in creature["attacks"]:
+                        self.assertIn(attack["action"], actions)
+                        self.assertLessEqual(attack["from"], attack["to"])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -229,6 +229,7 @@ typedef struct {
     uint32_t asked;      /* when it was last asked for, by s_asked */
     gaddr data;          /* its data in the port's memory, 0 for none */
     gaddr update;        /* its update, in the loaded program or its level's; 0 for none */
+    gaddr there;         /* its update in its level's program, 0 for none */
     rac4_level_class is; /* the disc's */
     int said;
 } Foreign;
@@ -1292,6 +1293,7 @@ static Foreign* note_class(int oclass, int level) {
 
     /* The loaded program's own code, or that of the level. */
     made.native = program_has(s_loaded, of, &made.update);
+    made.there = there;
 
     if (!made.native) {
         made.update = there;
@@ -1398,6 +1400,13 @@ static void update_done(gaddr moby) {
 
 static void setup_call(gaddr moby);
 
+/* Whether `moby`, of class `f`, is run by its level's program. */
+static int runs_there(const Foreign* f, gaddr moby) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+
+    return !f->native || (noted != NULL && noted->there);
+}
+
 /* Whether `moby` is to be set up as an encounter sends one out, which is once. */
 static int take_due(gaddr moby) {
     rac4_noted_moby* noted = rac4_noted(moby);
@@ -1418,7 +1427,7 @@ static void stay_awake(gaddr moby) { GREF(uint8_t, moby + MOBY_IN_VIEW) = 1; }
  * run once (moby_list_take_stored). Returns how many calls there are. */
 static int add_update(const Foreign* f, gaddr moby, Call calls[CALLS_MAX], int count) {
     stay_awake(moby);
-    calls[count++] = (Call){f->update, moby, 0, 1};
+    calls[count++] = (Call){f->native ? f->there : f->update, moby, 0, 1};
 
     if (take_due(moby)) {
         calls[count++] = (Call){SETUP_CALL, moby, 0, 1};
@@ -1437,7 +1446,8 @@ static int gather_updates(gaddr moby, int level, Call calls[CALLS_MAX], int coun
 
         /* Not one of them: the run ends. */
         if (GREF(uint8_t, next + MOBY_STATE) >= STATE_DEAD || f == NULL || f->update == 0
-            || f->native || f->level != level || GREF(gaddr, next + MOBY_UPDATE) != SPAWNED_UPDATE
+            || !runs_there(f, next) || f->level != level
+            || GREF(gaddr, next + MOBY_UPDATE) != SPAWNED_UPDATE
             || (GREF(uint16_t, next + MOBY_MODE) & MODE_NO_UPDATE) != 0) {
             break;
         }
@@ -1481,7 +1491,7 @@ static void spawned_update(gaddr moby) {
         rac4_list_heroes();
     }
 
-    if (f->native) {
+    if (!runs_there(f, moby)) {
         run_native(f, moby);
         return;
     }
@@ -1563,6 +1573,23 @@ static void wear(gaddr moby, int look) {
     }
 }
 
+/* `moby`, just made by another level's code, of a class that the loaded level has too, is run by that
+ * code's program all the same: what its maker tells it may be a place in that program's data (the
+ * looks of the ribbons between the Reactor's joints). */
+static void keep_there(gaddr moby, int oclass) {
+    const gaddr update = GREF(gaddr, moby + MOBY_UPDATE);
+    const Foreign* f = s_running >= 0 && update != 0 && update != SPAWNED_UPDATE
+                           ? import_class(oclass, s_running)
+                           : NULL;
+    rac4_noted_moby* noted = rac4_noted(moby);
+
+    if (f != NULL && f->native && f->there != 0 && noted != NULL) {
+        noted->level = (uint8_t)(s_running + 1);
+        noted->there = 1;
+        GREF(gaddr, moby + MOBY_UPDATE) = SPAWNED_UPDATE;
+    }
+}
+
 /* moby_init: notes who made the moby. What one of those made here makes of a class the loaded level
  * does not have (its shot) has that imported first; one that cannot be is made as a class with no data
  * and no update, a dead moby. */
@@ -1600,6 +1627,7 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
             s_updating != 0 ? part_look(GREF(int16_t, s_updating + MOBY_OCLASS), oclass) : 0;
 
         func_0046BA60__game(moby, oclass, is_new);
+        keep_there(moby, oclass);
 
         if (look != 0 && import_class(look, s_updating_level) != NULL) {
             wear(moby, look);

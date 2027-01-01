@@ -180,6 +180,8 @@ void rac4_apply_side(gaddr moby) {
     rac4_noted_moby* noted = rac4_noted(moby);
     const gaddr member = rac4_pack_first(moby);
 
+    rac4_appear_updated(moby);
+
     /* A flying pack's members do not list themselves among those who can be looked for, as everyone else
      * does: nobody would fight back. One at a time does, as the list has few places. */
     if (member != 0) {

@@ -44,6 +44,8 @@ The mod's sounds from a place in the world (sound_play_at, openrac_sound_place),
 
 Annihilation Nation's own enemies fight in its arena too where no challenge is on, on Up Your Arsenal PAL (OPENRAC_SPAWN_FROM_ALONE).
 
+A moby of another level's appears with the game's own effect, a blue glow as it fades in, on Deadlocked NTSC-U (OPENRAC_SPAWN_FROM_ARRIVE).
+
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL and Deadlocked (moby_spawn_from).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).

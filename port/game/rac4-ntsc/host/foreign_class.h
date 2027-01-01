@@ -29,6 +29,8 @@ typedef struct {
     uint8_t looked;    /* updates since it last looked who is nearest, with fight_all */
     uint8_t follow;    /* it goes to the hero when it has nobody to fight */
     uint8_t walks;     /* and is on its way to them */
+    uint8_t arrives;   /* it is to appear as the game has one do, after its setup */
+    uint8_t solid;     /* a part of one that appears: 1 + its opacity when it does not (FADE_*) */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;
@@ -56,6 +58,20 @@ gaddr rac4_pack_first(gaddr moby);
 
 /* Deletes the mobys that are only a part of `moby`, which it made: a walker's upper half. */
 void rac4_delete_parts(gaddr moby);
+
+/* foreign_arrive.c: the effect one appears with, a moby fastened to it (bone_effect_update), and the
+ * opacity of one not seen through. */
+#define RAC4_ARRIVAL 0x1E29
+#define RAC4_SOLID 0x80u
+
+/* In the program that has the effect: `moby`, which was set up, appears with it. */
+void rac4_appear(gaddr moby);
+/* After an update of `moby`, which may make it or its parts solid (a Landstalker's body), and each frame:
+ * the parts of those that appear. */
+void rac4_appear_updated(gaddr moby);
+void rac4_appear_tick(void);
+/* Whether the glows of one that appears are made now. */
+int rac4_glowing(void);
 
 /* foreign_side.c: puts `moby` on the side noted for it, which its own code sets each time it starts
  * over; called after each of its updates. */

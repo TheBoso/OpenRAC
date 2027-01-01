@@ -575,11 +575,12 @@ static const openrac_game_play play = {
 /* The frame hook installed before play_frame, which play_frame runs after its own work. */
 static void (*s_previous_frame)(unsigned frame);
 
-/* Runs each frame: follows the hero's motion, puts him where a mod asked, then runs the hook that
- * was there before. */
+/* Runs each frame: follows the hero's motion, puts him where a mod asked, sees to those that appear,
+ * then runs the hook that was there before. */
 static void play_frame(unsigned frame) {
     follow_motion();
     rac4_mod_hero_place_tick();
+    rac4_appear_tick();
 
     /* The hook that was there before keeps running. */
     if (s_previous_frame != NULL) {

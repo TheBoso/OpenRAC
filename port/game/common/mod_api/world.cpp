@@ -628,6 +628,7 @@ int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn) {
     static_assert(OPENRAC_SPAWN_FROM_FRIENDLY == OPENRAC_GAME_SPAWN_FROM_FRIENDLY);
     static_assert(OPENRAC_SPAWN_FROM_NO_HERO == OPENRAC_GAME_SPAWN_FROM_NO_HERO);
     static_assert(OPENRAC_SPAWN_FROM_ALONE == OPENRAC_GAME_SPAWN_FROM_ALONE);
+    static_assert(OPENRAC_SPAWN_FROM_ARRIVE == OPENRAC_GAME_SPAWN_FROM_ARRIVE);
 
     // A record older than this interface's, or a game that cannot, is refused.
     if (mod == nullptr || spawn == nullptr || spawn->size < sizeof(openrac_spawn_from)

@@ -81,11 +81,12 @@ int32_t rac4_slot_of(gaddr moby);
 #define DEAD_SLOT 100u
 
 /* Code addresses past the game's 32 MiB, where no program has code: the update of what is made here,
- * that of a moby which ran already, a batch of draw callbacks, a moby's start, and the stand-ins of
- * functions left for later. */
+ * that of a moby which ran already, a batch of draw callbacks, a moby's start and how it appears, and
+ * the stand-ins of functions left for later. */
 #define SPAWNED_UPDATE 0x0FF20000u
 #define UPDATE_DONE 0x0FF20010u
 #define DRAW_BATCH 0x0FF20020u
+#define ARRIVE_CALL 0x0FF20028u
 #define SETUP_CALL 0x0FF20030u
 #define READY_CALL 0x0FF20038u
 #define LATER_BASE 0x0FF30000u
@@ -103,6 +104,7 @@ enum {
     MOBY_SIZE = 0x100,
     MOBY_POS = 0x10,
     MOBY_STATE = 0x20,
+    MOBY_OPACITY = 0x23, /* RAC4_SOLID for one not seen through */
     MOBY_CLASS_DATA = 0x24,
     MOBY_NEXT = 0x28, /* the next the game updates this frame */
     MOBY_UPDATE_DISTANCE = 0x30,
@@ -841,6 +843,9 @@ static void relink(const gaddr from[PARTS], const gaddr to[PARTS]) {
 /* In the leader's settings: the first of its members, and of its beams. */
 #define PACK_FIRST 0x244u
 #define PACK_BEAMS 0x264u
+/* In a member's settings: the next one. */
+#define PACK_NEXT 0x2A4u
+#define PACK_MOST 16
 /* What a class's store is (moby_pool_release): its first and its last, and each one's next is where its
  * parent was. */
 #define INTERFACE_STORE 0xF
@@ -1591,6 +1596,8 @@ static void update_done(gaddr moby) {
 }
 
 static void setup_call(gaddr moby);
+static void arrive_call(gaddr moby);
+static void arrive_native(const Foreign* f, gaddr moby);
 
 /* Whether `moby`, of class `f`, is run by its level's program. */
 static int runs_there(const Foreign* f, gaddr moby) {
@@ -1624,6 +1631,7 @@ static int add_update(const Foreign* f, gaddr moby, Call calls[CALLS_MAX], int c
 
     if (take_due(moby)) {
         calls[count++] = (Call){SETUP_CALL, moby, 0, 1};
+        calls[count++] = (Call){ARRIVE_CALL, moby, 0, 1};
     }
 
     return count;
@@ -1633,7 +1641,7 @@ static int add_update(const Foreign* f, gaddr moby, Call calls[CALLS_MAX], int c
  * its own program, and returns how many calls there are. The game has animated them all by now
  * (moby_update_all_by_order). */
 static int gather_updates(gaddr moby, int level, Call calls[CALLS_MAX], int count) {
-    for (gaddr next = GREF(gaddr, moby + MOBY_NEXT); next != 0 && count + 2 <= CALLS_MAX;
+    for (gaddr next = GREF(gaddr, moby + MOBY_NEXT); next != 0 && count + 3 <= CALLS_MAX;
          next = GREF(gaddr, next + MOBY_NEXT)) {
         const Foreign* f = moby_class(next);
 
@@ -1666,6 +1674,7 @@ static void run_native(const Foreign* f, gaddr moby) {
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
         setup_call(moby);
+        arrive_native(f, moby);
     }
 
     s_updating = outer;
@@ -1724,7 +1733,8 @@ static void spawned_update(gaddr moby) {
     for (int k = own; k < count; ++k) {
         const gaddr at = calls[k].a0;
 
-        if (calls[k].function != SETUP_CALL && GREF(uint8_t, at + MOBY_STATE) < STATE_DEAD) {
+        if (calls[k].function != SETUP_CALL && calls[k].function != ARRIVE_CALL
+            && GREF(uint8_t, at + MOBY_STATE) < STATE_DEAD) {
             s_done[s_done_count].moby = at;
             s_done[s_done_count++].update = GREF(gaddr, at + MOBY_UPDATE);
             GREF(gaddr, at + MOBY_UPDATE) = UPDATE_DONE;
@@ -1800,6 +1810,11 @@ static void leave_orphans(gaddr moby) {
         }
 
         if (GREF(gaddr, m + MOBY_PARENT) == moby) {
+            /* It reads whom it brings in before it looks whether there is anyone. */
+            if (GREF(int16_t, m + MOBY_OCLASS) == RAC4_ARRIVAL && m != moby) {
+                func_0046BDD0(m);
+            }
+
             GREF(gaddr, m + MOBY_PARENT) = 0;
         }
 
@@ -1825,7 +1840,8 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
         noted->oclass = (int16_t)oclass;
 
         if (s_updating != 0) {
-            noted->maker = s_updating;
+            /* The effect one appears with is no part of it. */
+            noted->maker = oclass == RAC4_ARRIVAL ? 0 : s_updating;
             noted->level = (uint8_t)(s_updating_level + 1);
         }
     }
@@ -1907,13 +1923,15 @@ gaddr func_00490968(int type) {
     const gaddr thinned = OPENRAC_DATA(PARTICLE_THINNING);
     const int32_t count = GREF(int32_t, thinned);
 
-    if (s_running >= 0) {
+    const int all = s_running >= 0 || rac4_glowing();
+
+    if (all) {
         GREF(int32_t, thinned) = -1;
     }
 
     const gaddr particle = func_00490968__game(type);
 
-    if (s_running >= 0) {
+    if (all) {
         GREF(int32_t, thinned) = count;
     }
 
@@ -2086,6 +2104,47 @@ static void setup_call(gaddr moby) {
         call2(OPENRAC_LCODE(1, 0x005A8A28u), moby, 0); /* moby_unit_enable */
         GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_NO_UPDATE;
         call2(restart, moby, 0);
+    }
+}
+
+/* After its setup, in the program that has the effect: `moby` appears as the game has those it sends out
+ * do, when the mod asked for that. */
+static void arrive_call(gaddr moby) {
+    rac4_noted_moby* noted = rac4_noted(moby);
+
+    if (noted == NULL || !noted->arrives) {
+        return;
+    }
+
+    noted->arrives = 0;
+
+    /* Of a pack it is the members that are seen. */
+    if (GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER) {
+        gaddr member = rac4_pack_first(moby);
+
+        GREF(uint8_t, moby + MOBY_OPACITY) = RAC4_SOLID;
+
+        for (int k = 0; k < PACK_MOST && member != 0 && rac4_slot_of(member) >= 0; ++k) {
+            rac4_appear(member);
+            member = GREF(gaddr, GREF(gaddr, member + MOBY_SETTINGS) + PACK_NEXT);
+        }
+
+        return;
+    }
+
+    rac4_appear(moby);
+}
+
+/* The same from the loaded program, which a match's map may have without the effect. */
+static void arrive_native(const Foreign* f, gaddr moby) {
+    const Foreign* effect = find_class(RAC4_ARRIVAL, f->level);
+
+    if (effect == NULL || effect->native) {
+        arrive_call(moby);
+    } else {
+        const Call call = {ARRIVE_CALL, moby, 0, 0};
+
+        run_foreign(effect->level, &call, 1);
     }
 }
 
@@ -2328,6 +2387,13 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
                                                                             : RAC4_SIDE_OWN;
         noted->no_hero = (spawn->flags & OPENRAC_GAME_SPAWN_FROM_NO_HERO) != 0;
         noted->due = f->update != 0;
+
+        /* Nobody sees it before the effect does its part. */
+        if ((spawn->flags & OPENRAC_GAME_SPAWN_FROM_ARRIVE) != 0
+            && import_class(RAC4_ARRIVAL, f->level) != NULL) {
+            noted->arrives = 1;
+            GREF(uint8_t, moby + MOBY_OPACITY) = 0;
+        }
     }
 
     GREF(gaddr, moby + MOBY_SETTINGS) = settings;
@@ -2350,6 +2416,11 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
         const Call call = {READY_CALL, moby, 0, 0};
 
         run_foreign(f->level, &call, 1);
+    }
+
+    /* One that nobody sends out (it only stands there, or is on no side) appears as it is. */
+    if (noted != NULL && noted->arrives && (!noted->due || noted->side == RAC4_SIDE_OWN)) {
+        arrive_native(f, moby);
     }
 
     rac4_apply_side(moby);
@@ -2425,6 +2496,7 @@ static void register_stand_ins(void) {
         {DRAW_BATCH, draw_batch, "foreign_class_draw"},
         {SETUP_CALL, setup_call, "foreign_class_setup"},
         {READY_CALL, ready_call, "foreign_class_ready"},
+        {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
     };
     openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0]];
     size_t n = 0;

@@ -174,6 +174,8 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define DYING_DONE 0x10u             /* in a row: the function called when the moby has faded */
 #define PARTICLE_UPDATES 0x002706C0u /* by particle type */
 #define PARTICLE_TYPES 150u
+#define PARTICLES_MAX 0x800 /* the pool's */
+#define PARTICLE_THINNING 0x0021F398u /* counts to the one in four given; negative for all */
 /* A particle that calls a function of its own: this word is its address (particle_call_own_handler). */
 #define PARTICLE_HANDLER 0x3Cu
 /* One that calls a function of a table that this word names, and where that is there. */
@@ -259,7 +261,7 @@ static int s_made_count;
 /* What a type of particle calls. */
 enum { CALLS_NONE, CALLS_TABLE, CALLS_HANDLER };
 
-static gaddr s_particles[256];
+static gaddr s_particles[PARTICLES_MAX];
 static int s_particle_count;
 static uint8_t s_calls[PARTICLE_TYPES]; /* by type: what function of its own it calls */
 
@@ -1566,12 +1568,25 @@ void func_004493E8(gaddr list, gaddr function, gaddr argument) {
     }
 }
 
-/* particle_alloc: notes those the foreign code makes, for leave_particles. */
+/* particle_alloc: notes those the foreign code makes, for leave_particles. A match gives one in four of
+ * the particles asked for, and its own code is written for that; what a campaign's moby asks for, it
+ * gets. It makes some in pairs (a dark one and the glow over it), of which one in four is always the same
+ * half. */
 gaddr func_00490968(int type) {
+    const gaddr thinned = OPENRAC_DATA(PARTICLE_THINNING);
+    const int32_t count = GREF(int32_t, thinned);
+
+    if (s_running >= 0) {
+        GREF(int32_t, thinned) = -1;
+    }
+
     const gaddr particle = func_00490968__game(type);
 
-    if (s_running >= 0 && particle != 0
-        && s_particle_count < (int)(sizeof s_particles / sizeof s_particles[0])) {
+    if (s_running >= 0) {
+        GREF(int32_t, thinned) = count;
+    }
+
+    if (s_running >= 0 && particle != 0 && s_particle_count < PARTICLES_MAX) {
         s_particles[s_particle_count++] = particle;
     }
 

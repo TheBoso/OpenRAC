@@ -77,6 +77,42 @@ runs before the 2D pass, so with both on the glow's copy includes the bloom's ha
 bloom on does not turn the glow off: the glow marks what the game's artists chose to glow, and the
 two together are what a player who enables bloom asks for.
 
+### 1.3 The marked glow: `openrac_frame_world_glow`
+
+Deadlocked's glow does not go by how bright a pixel is but by the alpha its draws leave in the
+frame. 0x80 is opaque, so what is above it is free to say how much a pixel glows: a beam or a sheet
+of lava blended with an alpha up to 0xFF, and the lights of a suit, a weapon or a lamp, whose
+textures have a map of them in their alpha (0x80 where nothing glows). At the end of a view's world
+the game copies the frame at 256 x 256, weighs each pixel by `alpha - 0x7F` over 0x80 (nothing below
+0x80), shrinks it to 128 (one blur) and 64 (five), makes it large again and adds it times the word at
+0x002209D0 / 0x80 (0x80, or 0xBE with Super Bloom). It does so only in a frame that set a flag in
+0x002209B8: the blends that write alpha, the exhausts, and a drawn moby whose mode at +0x36 has 8.
+
+The window's target holds alpha up to 1.0, so the glow has a run of its own, between the finished
+world and its temporal resolve (`Renderer::draw_world_glow`), in the world's own target:
+
+1. the target's alpha is filled with 0;
+2. each renderer draws again what glows, into the alpha alone and against the world's depth, by how
+   far it is above 0x80 (`BucketRenderer::mark_glow`): the strips and quads whose blend writes alpha
+   (`effects_glow.cpp`), and the surfaces whose texture has such a map, or whose instance is above
+   0x80 itself (`glow_marks.cpp`);
+3. the picture weighed by that alpha is halved to the game's 256 lines (a split view's share of
+   them; more columns in a wider window), blurred as the game does and added
+   (`ScreenEffectKind::MarkedGlow`), so its width on the screen is the same at any resolution,
+   render scale and view.
+
+A frame without the call runs none of it and allocates nothing.
+
+- **The maps.** An export keeps a palette's alpha as the game stores it in the PNG's `orAC` chunk. A
+  game whose profile says `marked_glow()` has it read with the level (`LevelData::image_glow`), for
+  the textures that use an alpha above 0x80 alone. A texture a mod replaces has no map.
+- **The shadows.** The game's shadow pass, between the background and the mobys, sets the view's alpha
+  to 0x80 (0x004DCCB8) with the test 0x35001: the target's alpha is tested, and only a pixel below
+  0x80 is written. What glows keeps its alpha, so the lava glows under a hero's shadow too.
+- **The sky.** The blend for a glowing sky shell exists (the shell's flags bit 1), but no level of the
+  NTSC-U disc has such a shell or a sky texture above 0x80: the sky never glows.
+- **Particles** never write alpha.
+
 ## 2. Frame copies
 
 | Copy | How the window does it now |
@@ -84,6 +120,7 @@ two together are what a player who enables bloom asks for.
 | The pause menu's frame (rac3 0x004C5F70 reads the frame back as 64 x 64 PSMCT24 tiles when a level's pause menu opens, 0x004C6030 writes them back each frame) | `openrac_frame_snapshot_world(id)`: the window keeps the last frame it drew with its world in (the world alone, before its 2D) as port picture `id`, and follows the world while the game draws one under the menu; the write is `openrac_frame_picture(id, NULL, 0x80808080, OPAQUE \| WHOLE)` at the list's place. No sceGsExecStoreImage answer, no block hashing (`host/picture.c`) |
 | The main menu's background, the levels' full-screen pictures (Holostar's text screens, 0x004C61A0) | `openrac_frame_picture_image` from the game's own pixels (native-UI agent, #761) |
 | GetEffectTex's handles -1 and -2 (0x00404040, boot 0x00389978, frontbin 0x00389598): the frame shrunk into a 256 x 256 (-1) or 64 x 64 (-2) PSMCT16 buffer, which the refraction rings and the heat haze sample | the quads and strips that sample it read the frame itself (`frame_copy_texture` in the game's profile) |
+| Going Commando's "Screen buffer effects" exhibit in the Insomniac Museum (level 30, class 2948, `func_L30_003D9E60`): a panel whose texture is the buffer the console shows, the last finished frame with its HUD | `openrac_frame_snapshot(id)` after the frame's last `DoGifPaging` (`func_0027C660`), in frames that draw the panel; the next frame's quad samples it by its id (`OPENRAC_QUAD_PICTURE`, `rac2/host/last_frame.c`) |
 | The screen warps (`screen_warp_draw` func_L01_0036DB78 and its copies: the Shock Blaster, the Shock Cannon, the Nitro Eruptor, the RY3NO, level 20, the view through an enemy's eyes): four quarters of a texture into the frame's alpha, then the frame over itself by that alpha, enlarged and tinted | the quarters as 2D quads that write the alpha alone (`OPENRAC_UI_MASK`), then `openrac_frame_zoom(part, rgba)`, over the whole window (`host/ui2d.c`) |
 
 `openrac_frame_snapshot(id)` keeps the target as drawn so far at that point of the frame; a
@@ -192,7 +229,7 @@ Going Commando (NTSC-U, hidden runs on box1, gdb call counts and `OPENRAC_UI_LOG
 wrappers do not run on the screens one expects. `func_00285030` was called 0 times in the Ship Shack
 vendor (level 24: monitor, Triangle; its pages are not the pause panels, `menu_draw_pause_panels`
 `func_002CBC58` 0 calls), in the seven pause pages (level 4: Weapons, Gadgets, Quick Select, Items,
-Help, Options, Special; `func_002CBC58` ran 448 times and `menu_panel_draw` 315, but the page's panel
+Help, Options, Special; `func_002CBC58` ran 448 times and `menu_picture_draw` 315, but the page's panel
 has flags 9 and is drawn directly, never through `func_00280510`) and in space flight (level 5:
 `gfx_render_object_preview_to_texture` ran 398 times with no object, so `func_0027B9C0` never did).
 `func_00284EA8` is a general draw-list header (1,500 or more calls a run) that closes nothing then.
@@ -209,7 +246,7 @@ PAL, read from each program) and `DoGifPaging` (`func_0027C660`). RenderFrame's 
 over) right after its last DoGifPaging and then the clear colour, the black fade and the white flash. A call
 whose list is exactly { that ALPHA write at the end of the last paging, the RGBAQ write, the DMA call of the
 packet read above } is recorded as a whole-picture source-over fill (`OPENRAC_UI_LOG`:
-`screen_fade: tint`). A second shape is proved from the list itself: `gfx_write_clear_color_packets` (`func_0027B7E0`) right
+`screen_fade: tint`). A second shape is proved from the list itself: `ResetGsRegisters` (`func_0027B7E0`) right
 before the RGBAQ write (calls of `g_gfx_clear_color_packet`, whose ALPHA_1 is 0x44 and TEST/PRIM are the packet's own,
 and of `g_gs_draw_env_regs`: FBMSK 0, ZBUF 24-bit written; the same bytes in all three programs, and register 0x3D).
 That is the pause dimming and the splash fade; there the sprites' depth (0, ALWAYS, written) is recorded as a
@@ -223,7 +260,7 @@ The sprites' depth write (Z 0) is not kept: nothing in the list reads it after t
 two bars are recorded as 2D quads that are not blended and draw with the state the list has
 set (docs/port/RAC1_COVERS.md, "The letterbox binding").
 
-`gfx_append_draw_list_buffer_tag` (`func_00284F40`), the clear of the draw buffer, is a recorded clear as in rac1. The
+`clear_large_picture` (`func_00284F40`), the clear of the draw buffer, is a recorded clear as in rac1. The
 copies to the small buffer the display reads (`func_002852D8`, `func_00285338`) draw nothing.
 
 Not drawn (rac1): the debug and draw-overlay rectangles.

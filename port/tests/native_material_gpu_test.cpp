@@ -158,6 +158,57 @@ void test_the_targets_alpha_weighs_a_blend() {
     CHECK(colour_kept && alpha_written);
 }
 
+// An additive quad over the whole target at depth `z` (bigger is nearer) and vertex alpha `alpha`,
+// tested as the console draws a particle: a pixel of alpha 0x80 or more writes its depth, a fainter
+// one its colour only.
+EffectQuad particle_quad(float z, std::uint32_t alpha) {
+    EffectQuad quad = whole_quad();
+
+    // The same depth and alpha on every corner.
+    for (int k = 0; k < 4; ++k) {
+        quad.corner[k][2] = z;
+        quad.rgba[k] = 0x00808080u | alpha << 24;
+    }
+
+    quad.image = 1;
+    quad.state.blend = Blend::of(BlendMode::Add);
+    quad.state.alpha_test = {Compare::GreaterEqual, 0x80, FailWrites::Rgb};
+    quad.state.depth_write = true;
+    quad.in_turn = true;
+
+    return quad;
+}
+
+// A bright particle hides what comes after it behind it, bright or faint; a faint one hides
+// nothing, and nothing hides what is nearer.
+void test_a_bright_particle_hides_the_later_ones_behind_it() {
+    constexpr float kFar = 0.25f;
+    constexpr float kNear = 0.75f;
+    constexpr std::uint32_t kBright = 0x80;
+    constexpr std::uint32_t kFaint = 0x20;
+    TexturePool textures;
+    auto image = std::make_shared<Rgba8Image>(1, 1);
+
+    // A dark opaque texel: two of them added stay under full colour.
+    image->set_texel(0, 0, 0x80203040u);
+    const std::array<UiImage, 1> images{UiImage{0x7061727469636Cull, image, nullptr}};
+    const std::array<float, 4> black{0.0f, 0.0f, 0.0f, 0.0f};
+
+    // Draws the quads and returns the first pixel's red.
+    const auto red = [&](const std::vector<EffectQuad>& quads) {
+        return static_cast<int>(draw(textures, quads, images, black)[0]);
+    };
+    const int bright = red({particle_quad(kNear, kBright)});
+    const int faint = red({particle_quad(kNear, kFaint)});
+
+    CHECK(bright > faint && faint > 0);
+    CHECK(red({particle_quad(kNear, kBright), particle_quad(kFar, kBright)}) == bright);
+    CHECK(red({particle_quad(kNear, kBright), particle_quad(kFar, kFaint)}) == bright);
+    CHECK(red({particle_quad(kNear, kFaint), particle_quad(kFar, kBright)}) == bright + faint);
+    CHECK(red({particle_quad(kFar, kBright), particle_quad(kNear, kBright)}) == 2 * bright);
+    CHECK(red({particle_quad(kFar, kFaint), particle_quad(kNear, kBright)}) == bright + faint);
+}
+
 }  // namespace
 
 // Runs the tests in order on Vulkan; skips without one.
@@ -173,6 +224,7 @@ int main() {
 
     test_an_image_draws_as_a_kept_texture();
     test_the_targets_alpha_weighs_a_blend();
+    test_a_bright_particle_hides_the_later_ones_behind_it();
 
     return openrac::test::result();
 }

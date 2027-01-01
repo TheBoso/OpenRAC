@@ -187,6 +187,14 @@ class Pairs(unittest.TestCase):
         self.assertNotIn((-1, 0x100100), other.called())
         self.assertIn((-1, 0x100200), other.called(include_jumps=False))
 
+    def test_a_word_that_looks_like_a_call_past_memory_calls_nothing_of_the_executable(self):
+        # Up Your Arsenal's levels have data in their code that reads as `jal 0x02023430`: as the
+        # executable's it became a function of the program, an empty one.
+        r = program({0x100000: [0x03E00008, 0]})
+        r.levels = {3: [retail.Part("text", 0x00400000, struct.pack("<2I", 0x0C808D0C, 0x0C040000), True)]}
+        self.assertEqual(r.called(), {(3, 0x02023430), (-1, 0x100000)})
+        self.assertEqual(r.high, retail.RAM[1])
+
     def test_a_levels_six_digit_name_starts_nothing_in_the_executable(self):
         # Going Commando's level 2 C calls func_316150, level 2's function at that address. In
         # the executable 0x316150 is inside func_00315E20, whose jump table goes past it.

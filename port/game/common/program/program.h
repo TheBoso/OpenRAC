@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "openrac/guest.h"
+#include "program/field_rate.h"
 #include "program/options.h"
 #include "program/picture_lists.h"
 
@@ -31,6 +32,11 @@ extern long g_frame;
 // The display list sent this frame: the game address of its first DMA tag
 // (openrac_game_dma_send), which the window draws from.
 extern gaddr g_chain;
+
+// Where the host's stack is as the game starts, and how far below it the last tick boundary was
+// (SavestateRuntime::stack_depth).
+extern std::uintptr_t g_game_stack;
+extern std::uint32_t g_boundary_depth;
 
 // A vertical blank was waited for since the last frame was sent: a frame sent with none ends at
 // the send instead (openrac_game_dma_send).
@@ -58,7 +64,8 @@ extern bool g_reports_draws;
 // paces it without one), runs the per-frame work of the program (the sound, the crash report's
 // state, the mods, the debug variables), and waits for the next tick's time. Returns the field the
 // console would report, 0 or 1 by turns. Ends the program when the window closes, or at --frames.
-int end_game_tick();
+// A recorded movie frame is a whole picture in its own right, with no game list or world layers.
+int end_game_tick(bool recorded_movie = false);
 
 // openrac_game_play_movie's body (game_host.h): plays the PSS movie of `bytes` bytes at sector
 // `lsn` from the player's disc image in the window, with the ADPCM channel `channel`, blocking as
@@ -66,13 +73,15 @@ int end_game_tick();
 // --skip-movies), 0 if played to the end or when there is no window or no movie support to play it.
 // With an `overlay` (openrac_game_play_movie_over), each blank is a tick of the game instead: the
 // overlay is handed the picture and the movie's blanks since the last one, and sends the game's
-// list that draws it, and vsync draws and paces it.
+// list that draws it, and vsync draws and paces it. With just `captions`, the player itself records
+// the 4:3 picture and fade around the game's text on the same clock.
 int play_movie(
     std::uint32_t lsn,
     std::uint32_t bytes,
     int channel,
     int start_skips,
-    void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks) = nullptr
+    void (*overlay)(const std::uint8_t* rgba, int width, int height, int blanks) = nullptr,
+    void (*captions)(int blanks) = nullptr
 );
 
 // The command line, read by main before anything else runs (program/options.h).
@@ -84,10 +93,14 @@ extern Options g_options;
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the program's shared state, defined in main.cpp; it moves into an object with main.cpp's pass (11.4)
 extern std::chrono::steady_clock::time_point g_next_frame;
 
-// The game's ticks a second: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode
+// The game's ticks in a second of its own time: 60, Ratchet & Clank's PAL game running in its own 60 Hz mode
 // (options_menu.cpp keeps it there), so its time base is a sixtieth of a second too; 50 for a disc
 // whose code has 50 Hz built in and no such mode (Going Commando's PAL, hostgen.json "tick_rate").
 int tick_rate();
+
+// The ticks in a second of real time: the console's fields, 59.94 a second for the games that count
+// 60 and 50 for the one that counts 50.
+FieldRate field_rate();
 
 // Ends the run's records: OPENRAC_REACH's file written, the functions without C that were reached
 // logged, and the frame count. main has it run at exit.
@@ -117,25 +130,31 @@ void write_state_dump();
 // rate, which an uncapped run outpaces by a varying amount.
 bool audio_ticked();
 
+// Hands the player's sound settings (settings.h) on: to the engine, and to the output for the menu's and
+// the chat's volumes. At the start, once a tick, and as the menu changes them. Nothing without a window.
+void apply_sound_settings();
+
 // Renders one tick's samples and drops them, with OPENRAC_AUDIO_TICKED and a window (audio_ticked).
 void audio_tick();
+
+// The sound of a game that two computers play in step (openrac/in_step.h): while `on` it moves on by
+// one tick's samples at each sound_tick_in_step, and the device takes them from a queue; after that
+// the device asks for it again. The device is opened anew each time.
+void sound_in_step(bool on);
+void sound_tick_in_step();
 
 #ifdef OPENRAC_FRONTEND
 // Every way out runs this (at exit, or in leave): the output's thread stops before the globals it
 // renders from go (its callback ran on into their destruction, a crash at quit).
 void close_sound();
 
-// REPORT: whether a device that cannot be opened is logged (the first try is; the retries,
-// every few seconds on a machine without sound, are not).
-void open_sound(bool report = true);
+// Opens the sound's output, which looks after its device itself: one that stalls or is not there is opened again,
+// however often that takes (a phone's audio can be busy with a call or another app at the start).
+void open_sound();
 
-// Once a frame: a device that stalled is opened again, and one that could not be opened is tried
-// again every few seconds (a phone's audio can be busy with a call or another app at the start).
+// Once a frame: says in the log when the device went or came, and hands on the output's health.
 void watch_sound();
 
-// The app is back from the background (Android, iOS): the device is opened again at once, as a
-// stalled one would be, so the sound comes back with the picture.
-void reopen_sound();
 #endif
 
 // A level's program: the pieces the game's ParseBin copies in, each a header (load address, size,

@@ -16,6 +16,14 @@
 extern "C" {
 #endif
 
+#ifdef OPENRAC_PROFILE_CHECK
+/* Report changes on the disc, including popups running inside the login call. */
+void openrac_front_walk_disc(int id, int press, int connected, int login, int cities, int pending);
+
+/* Whether the disposable walk is returning to the profile list after logout. */
+int openrac_front_walk_returning(void);
+#endif
+
 /* One character of a font, in the font's own pixels. */
 typedef struct openrac_front_glyph {
     int page;         /* the font's page it is on */
@@ -55,6 +63,12 @@ typedef struct openrac_front_host {
     int (*shape)(int id, float pose, openrac_front_shape* out);
     /* Lets what is drawn next reach the sides of a window wider than the game's picture. */
     void (*spread)(int on);
+    int look;   /* enum openrac_front_look */
+    float wide; /* how much wider than its glyphs font 0 is drawn, 0 for as they are */
+    /* Draws the player's skin `skin` in 3D in the colour of `team`, fitted into `area` (left, top,
+     * right, bottom in the game's screen), over what is drawn and under what comes next. NULL for a
+     * game that has none. Returns 0 when no model was drawn. */
+    int (*hero)(int slot, int skin, int team, const float area[4]);
 } openrac_front_host;
 
 /* Keeps `host` (not copied) for every openrac_front_frame() from now on. */

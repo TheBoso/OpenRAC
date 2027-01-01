@@ -207,7 +207,7 @@ static inline f32 fmin2_0039F2C0_own(f32 a, f32 b) {
          ->v)
 
 #define BURST_0039F2C0_own(Pv, Pa, Pb, Pc, Pn)                                                     \
-    (Pv) = *(V4_0039F2C0*)(self + 0xE0);                                                           \
+    (Pv) = *(vu0_v4*)(self + 0xE0);                                                           \
     for (n8 = 0; n8 < D_L28_001DE080; n8++) {                                                      \
         f32 ang, r, z, s, g;                                                                       \
         s32 c1, c2;                                                                                \
@@ -250,12 +250,12 @@ static inline f32 fmin2_0039F2C0_own(f32 a, f32 b) {
     }
 
 void func_L28_0039F2C0(u8* self) {
-    V4_0039F2C0 v;
-    V4_0039F2C0 a;
-    V4_0039F2C0 b;
-    V4_0039F2C0 c;
-    V4_0039F2C0 n;
-    V4_0039F2C0 w;
+    vu0_v4 v;
+    vu0_v4 a;
+    vu0_v4 b;
+    vu0_v4 c;
+    vu0_v4 n;
+    vu0_v4 w;
     u8* st = *(u8**)(self + 0x68);
     u8* m;
     s32 idx;
@@ -317,7 +317,7 @@ void func_L28_0039F2C0(u8* self) {
                 vec_sub_ba(&v, st + 0x220, self + 0x10);
                 func_0038CF68(&v, &v, 1.0f);
                 if (abs_asm(func_0038CE68(&v, self + 0xE0) < 0.9f)) {
-                    *(q_0039F2C0*)(self + 0xC0) = *(q_0039F2C0*)&v;
+                    *(vu0_q*)(self + 0xC0) = *(vu0_q*)&v;
                 }
                 func_0038CE90(self + 0xD0, self + 0xE0, self + 0xC0);
                 func_0038CF68(self + 0xD0, self + 0xD0, 1.0f);
@@ -512,7 +512,7 @@ void func_L28_0039F2C0(u8* self) {
                 break;
             }
             if (r8 & 2) {
-                *(q_0039F2C0*)&v = 0;
+                *(vu0_q*)&v = 0;
                 v.z = 1.0f;
                 if (func_0038CE68(self + 0xE0, &v) < 0.7f) {
                     {
@@ -530,7 +530,7 @@ void func_L28_0039F2C0(u8* self) {
             break;
         case 9:
             func_L28_003A0B60(self);
-            v = *(V4_0039F2C0*)(self + 0xE0);
+            v = *(vu0_v4*)(self + 0xE0);
             for (i = 0; i < D_L28_001DE118; i++) {
                 func_0038CF68(
                     &a, &v, func_003824E0(D_L28_001DE128, D_L28_001DE12C) * 0.0166666675f
@@ -552,7 +552,7 @@ void func_L28_0039F2C0(u8* self) {
             }
             for (j = 0; j < D_L28_001DE0CC; j++) {
                 f32 ang, r, z;
-                a = *(V4_0039F2C0*)(self + 0x10);
+                a = *(vu0_v4*)(self + 0x10);
                 func_003C4C18(&a, D_L28_001DE0D4);
                 ang = func_00382538();
                 r = func_003824E0(D_L28_001DE0E0, D_L28_001DE0E4);

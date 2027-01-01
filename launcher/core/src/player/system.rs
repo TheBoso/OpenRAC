@@ -1,28 +1,14 @@
-//! OS protection for the key of one encrypted file. The passphrase stays independent.
+//! Keeps the key of the profile's encrypted file, so that nobody has to type anything to play.
+//! The system's own store keeps it. Without one (a small Linux desktop) it lies beside the file,
+//! readable by this user alone.
 use super::Result;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-const ERROR: &str = "Device storage is unavailable. Unlock with your passphrase.";
+const ERROR: &str = "locked";
+/// Marks a key kept beside its file, where the system has no store of its own.
+const BESIDE: &[u8] = b"beside:";
 type Secret = Zeroizing<Vec<u8>>;
-
-pub(super) fn label() -> &'static str {
-    if cfg!(target_os = "macos") {
-        "Keychain"
-    } else if cfg!(windows) {
-        "Windows DPAPI"
-    } else if cfg!(target_os = "android") {
-        "Android Keystore"
-    } else if cfg!(target_os = "linux") {
-        if Path::new("/.flatpak-info").exists() {
-            "Flatpak Secret portal"
-        } else {
-            "Secret Service"
-        }
-    } else {
-        ""
-    }
-}
 
 pub(super) fn slot(path: &Path) -> Result<String> {
     if std::fs::metadata(path).map_err(|_| ERROR)?.len() > 8192 {
@@ -35,18 +21,26 @@ pub(super) fn slot(path: &Path) -> Result<String> {
     Ok(crate::sha256_hex(&bytes))
 }
 
-pub(super) fn remember(path: &Path, key: &[u8]) -> Result<()> {
-    let id = slot(path)?;
-    let sealed = platform::protect(&id, key).ok_or(ERROR)?;
-    if sealed.len() > 4096 {
-        return Err(ERROR.into());
+/// Publish a new device only after its vault is in place. An unlock keeps the existing file.
+pub(super) fn remember(path: &Path, key: &[u8], staged: Option<tempfile::NamedTempFile>) -> Result<()> {
+    let id = slot(staged.as_ref().map_or(path, |file| file.path()))?;
+    let sealed = platform::protect(&id, key).unwrap_or_else(|| [BESIDE, key].concat());
+    let new_entry = staged.is_some() && !sealed.starts_with(BESIDE);
+    let save = || {
+        if sealed.len() > 4096 {
+            return Err(ERROR.into());
+        }
+        super::vault::write(&path.with_extension("vault"), &[id.as_bytes(), &sealed])?;
+        if let Some(file) = staged {
+            file.persist(path).map_err(|_| "failed")?;
+        }
+        Ok(())
+    };
+    let result = save();
+    if result.is_err() && new_entry {
+        platform::remove(&id).ok_or("failed")?;
     }
-    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or(ERROR)?).map_err(|_| ERROR)?;
-    use std::io::Write;
-    file.write_all(id.as_bytes()).and_then(|_| file.write_all(&sealed)).map_err(|_| ERROR)?;
-    file.as_file().sync_all().map_err(|_| ERROR)?;
-    file.persist(path.with_extension("vault")).map_err(|_| ERROR)?;
-    Ok(())
+    result
 }
 
 fn record(path: &Path) -> Result<(String, Vec<u8>)> {
@@ -62,19 +56,22 @@ fn record(path: &Path) -> Result<(String, Vec<u8>)> {
     Ok((id, bytes[64..].to_vec()))
 }
 
-pub(super) fn saved(path: &Path) -> bool {
-    record(path).is_ok()
-}
-
 pub(super) fn load(path: &Path) -> Result<Secret> {
     let (id, data) = record(path)?;
-    platform::open(&id, &data).filter(|k| k.len() == 32).ok_or_else(|| ERROR.into())
+    let key = match data.strip_prefix(BESIDE) {
+        Some(key) => Some(Zeroizing::new(key.to_vec())),
+        None => platform::open(&id, &data),
+    };
+    key.filter(|k| k.len() == 32).ok_or_else(|| ERROR.into())
 }
 
+/// Forgets the key. One that is not there is forgotten already.
 pub(super) fn forget(path: &Path) -> Result<()> {
-    let (id, _) = record(path)?;
-    platform::remove(&id).ok_or(ERROR)?;
-    std::fs::remove_file(path.with_extension("vault")).map_err(|_| ERROR.into())
+    let removed = match record(path) {
+        Ok((id, data)) if !data.starts_with(BESIDE) => platform::remove(&id).ok_or_else(|| "failed".to_owned()),
+        _ => Ok(()),
+    };
+    removed.and(super::remove_file(path.with_extension("vault")))
 }
 
 #[cfg(target_os = "macos")]
@@ -196,7 +193,10 @@ mod platform {
     pub fn open(id: &str, data: &[u8]) -> Option<Secret> {
         if flatpak() {
             let (nonce, msg) = data.split_at_checked(24)?;
-            return portal()?.decrypt(nonce.into(), Payload { msg, aad: id.as_bytes() }).ok().map(Zeroizing::new);
+            return portal()?
+                .decrypt(nonce.try_into().ok()?, Payload { msg, aad: id.as_bytes() })
+                .ok()
+                .map(Zeroizing::new);
         }
         let output = service("lookup", id).output().ok()?;
         let text = Zeroizing::new(output.stdout);
@@ -247,8 +247,8 @@ fn another_key_file_cannot_reuse_device_storage() {
     std::fs::write(&path, [1; 128]).unwrap();
     let marker = slot(&path).unwrap();
     std::fs::write(path.with_extension("vault"), marker).unwrap();
-    assert!(saved(&path));
+    assert!(record(&path).is_ok());
     std::fs::write(&path, [2; 128]).unwrap();
-    assert!(!saved(&path));
+    assert!(record(&path).is_err());
     assert!(load(&path).is_err());
 }

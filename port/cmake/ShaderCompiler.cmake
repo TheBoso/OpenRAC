@@ -64,6 +64,7 @@ file(CONFIGURE OUTPUT "${generated}/shader_package_version.h"
 
 add_library(openrac_shader_data STATIC
   polaris/backends/vulkan/pipelines/shader_package.cpp polaris/backends/vulkan/pipelines/shader_package_codec.cpp
+  polaris/backends/vulkan/pipelines/program_identity.cpp
   polaris/backends/vulkan/pipelines/shader_clip_distance.cpp
   polaris/backends/vulkan/cache/spirv_cache_file.cpp)
 if(NOT TARGET openrac_bake_lz4)
@@ -228,10 +229,20 @@ if(OPENRAC_SHADER_PACKAGE)
     set(compiler_dependency openrac-shader-compiler)
   endif()
   add_custom_command(OUTPUT "${package_dir}/shader_package_data.cpp"
-    BYPRODUCTS "${package_dir}/shaders.bin" "${package_dir}/shaders.json" "${package_dir}/shader-compiler.log"
+    BYPRODUCTS "${package_dir}/programs.tsv" "${package_dir}/shaders.bin" "${package_dir}/shaders.json" "${package_dir}/shader-compiler.log"
     COMMAND "${compiler}" --output "${package_dir}" --expect-fingerprint "${version}"
     DEPENDS ${compiler_dependency} ${shader_inputs} "${generated}/shader_package_version.h"
     COMMENT "Compiling OpenRAC Vulkan shader variants" VERBATIM)
+  # The pipeline seed (tools/pipeline_seed), which names its programs, for the shaders just made.
+  find_package(Python3 COMPONENTS Interpreter REQUIRED)
+  set(seed_tool "${PROJECT_SOURCE_DIR}/tools/pipeline_seed/seed.py")
+  set(seed_file "${PROJECT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/pipeline_seed.jsonl")
+  set(seed_source "${package_dir}/pipeline_seed_data.cpp")
+  add_custom_command(OUTPUT "${seed_source}"
+    COMMAND "${Python3_EXECUTABLE}" "${seed_tool}" build "${seed_file}" "${package_dir}/programs.tsv" "${seed_source}"
+    DEPENDS "${package_source}" "${seed_tool}" "${seed_file}"
+    COMMENT "Matching the pipeline seed to the shaders" VERBATIM)
+  list(APPEND package_source "${seed_source}")
 else()
   set(package_source polaris/backends/vulkan/pipelines/empty_shader_package.cpp)
 endif()
@@ -240,19 +251,23 @@ endif()
 # each program. iOS builds one game into its app, so the package stays built in there.
 option(OPENRAC_SHARED_SHADER_PACKAGE "Shaders as one shared library beside the programs" ON)
 if(OPENRAC_SHADER_PACKAGE AND OPENRAC_SHARED_SHADER_PACKAGE AND NOT OPENRAC_IOS)
-  add_library(openrac_shader_package SHARED "${package_source}")
-  # Only bytes and one C function, compiled as C: it needs no C++ runtime.
-  set_source_files_properties("${package_source}" PROPERTIES LANGUAGE C)
+  add_library(openrac_shader_package SHARED ${package_source})
+  # Only bytes and two C functions, compiled as C: it needs no C++ runtime.
+  set_source_files_properties(${package_source} PROPERTIES LANGUAGE C)
   set_target_properties(openrac_shader_package PROPERTIES OUTPUT_NAME openrac-shaders)
   if(WIN32)
     target_compile_definitions(openrac_shader_package PRIVATE "OPENRAC_SHADER_PACKAGE_API=__declspec(dllexport)")
     openrac_windows_version_info(openrac_shader_package "OpenRAC Vulkan shaders")
+    # A game being played holds the library open, and Windows does not let the linker write over it.
+    add_custom_command(TARGET openrac_shader_package PRE_LINK
+      COMMAND "${CMAKE_COMMAND}" "-DLIBRARY=$<TARGET_FILE:openrac_shader_package>"
+        -P "${CMAKE_CURRENT_LIST_DIR}/MoveAside.cmake" VERBATIM)
   else()
     target_compile_definitions(openrac_shader_package PRIVATE
       "OPENRAC_SHADER_PACKAGE_API=__attribute__((visibility(\"default\")))")
   endif()
 else()
-  add_library(openrac_shader_package STATIC "${package_source}")
+  add_library(openrac_shader_package STATIC ${package_source})
 endif()
 openrac_warnings(openrac_shader_package)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
@@ -261,6 +276,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
 endif()
 add_library(openrac_builtin_shaders STATIC
   polaris/backends/vulkan/pipelines/builtin_shader_package.cpp
+  polaris/backends/vulkan/pipelines/pipeline_seed.cpp
   polaris/backends/vulkan/pipelines/error_shader.cpp)
 target_link_libraries(openrac_builtin_shaders PUBLIC openrac_shader_data openrac_shader_package)
 openrac_warnings(openrac_builtin_shaders)
@@ -268,6 +284,11 @@ target_link_libraries(openrac_renderer_vulkan PRIVATE openrac_builtin_shaders)
 if(OPENRAC_SHADER_PACKAGE)
   openrac_add_test(shader_package
     LIBS openrac_shader_package_writer openrac_builtin_shaders openrac_shader_backend)
+  # Every program the seed names is one of this build's, where the build has them all.
+  if(OPENRAC_ENHANCED_RENDERING AND TARGET openrac_fsr3_shaders)
+    add_test(NAME pipeline_seed_programs
+      COMMAND "${Python3_EXECUTABLE}" "${seed_tool}" check "${seed_file}" "${package_dir}/programs.tsv")
+  endif()
   openrac_add_test(shader_package_vulkan LIBS openrac_renderer openrac_platform openrac_shader_recipes)
   openrac_add_test(shader_error INCLUDES "${generated}"
     LIBS openrac_renderer openrac_platform openrac_builtin_shaders)

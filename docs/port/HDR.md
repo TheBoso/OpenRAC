@@ -112,6 +112,9 @@ on every display, so the game goes by what the activity says, not by the formats
   defines `OPENRAC_LIGHT_ABOVE_WHITE`, so the end clamp keeps RGB above 1. Glow, translucent and
   effect faces keep the cut. Where a mod material or the Enhanced probe lighting changes the
   colour, the cut stays too. In SDR the shader is not changed.
+- Photo mode's look (`photo_look.h`: Panorama, filters, exposure and the rest) copies the picture in
+  half floats too. Its shader takes the light above white off, works in 0..1, and puts it back at the
+  end. A saved photo is an 8-bit picture, so it still stops at white.
 - The metal layer (Clank's shine): the game draws it at one fixed brightness, so on a brightly lit
   surface its highlight is darker than the metal under it. HDR would make that dark spot worse, so
   there the layer takes most of the surface's light above white (`metal_gain` in `mesh.frag`), just
@@ -134,6 +137,7 @@ on every display, so the game goes by what the activity says, not by the formats
 - `hdr`: PQ against the standard's values, paper white, the roll-off, the settings logic and the
   bright-colour keys.
 - `surface_format`: SDR picks what it did before; HDR falls back correctly.
+- `photo_look`: photo mode's look keeps light above white in the HDR frame; an 8-bit one stops at 1.
 - `vulkan_hdr`: the GPU pass against `common/hdr.h` on lavapipe, and the float frame (clamped
   draws, a draw that keeps light above white, blending above white, the 8-bit frame stopping at
   1), the bright-colour keys, and the blit path matching the direct one.

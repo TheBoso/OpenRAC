@@ -12,7 +12,8 @@ does for Going Commando's releases, from what rac3-decomp proves:
   NTSC-U name; `match` (the same code), `differs` (NTSC-U's own code in that place), `none`;
 - release/release_names.json (release_rac3.py): every global's NTSC-U address;
 - release/release.json (by hand): the release's facts and the pairs and addresses checked by hand,
-  each with its evidence, its own result_allow rows ("caller callee": why) and overrides of one line.
+  each with its evidence, its own result_allow rows ("caller callee": why, or null to leave PAL's
+  row out) and overrides of one line.
 
 It writes, in port/game/rac3-ntsc:
 
@@ -28,6 +29,8 @@ It writes, in port/game/rac3-ntsc:
 - tables/call_copies.tsv: the calls a folded level function takes from its running copy, from
   NTSC-U's own level programs (call_copies_rac3.py --version us; skipped without them);
   tables/misnamed_calls.tsv: PAL's rows, at NTSC-U's addresses;
+- mp/wide.json and mp/wide_c.tsv: rac3-pal's rooms past 8 players, at NTSC-U's instructions and in its
+  names (release_wide.py, from release/wide_pairs.json, which rac3_wide_pairs.py proves on both discs);
 - release/release_carry.json: what rests on less than the same code: the host functions and wraps
   whose NTSC-U twin is other code (`differs`), the rows left out, the addresses not found, and the
   literal addresses the shared host C writes outside RAC3_ADDR() whose global NTSC-U has elsewhere.
@@ -51,6 +54,7 @@ from openrac_common import tables  # noqa: E402
 from translator.csource import decomp_view  # noqa: E402
 from translator.match import release_hand  # noqa: E402
 from translator.match.release_hand import strip_comments  # noqa: E402
+from translator.match import release_wide  # noqa: E402
 
 PORT = Path(__file__).resolve().parents[3]
 PRIMARY = PORT / "game/rac3-pal"
@@ -297,6 +301,11 @@ class MpNames:
             return None
         new = self.functions.get(f"func_{address}")
         return new + tail if new else None
+
+
+def mp_twins(hand: dict) -> dict[str, str]:
+    """release.json's "mp_twins": PAL's name and NTSC-U's."""
+    return {pal: row["is"] for pal, row in hand.get("mp_twins", {}).items() if isinstance(row, dict)}
 
 
 def absent(name: str, names: Names) -> bool:
@@ -782,10 +791,13 @@ def carry(args: argparse.Namespace, source: Path) -> int:
             # A caller NTSC-U takes from its disc is no C that reads the result.
             if new[0] in out.get("from_assembly", ()) or any(absent(c, names) for c in new):
                 continue
+            # null in release.json: a row of PAL's that NTSC-U's call does not need.
+            if hand.get("result_allow", {}).get(" ".join(new), "") is None:
+                continue
             allow.append("\t".join([*new, *cols[2:]]))
         # release.json's own rows (caller, callee: why), for NTSC-U's calls PAL has no row for.
         for pair, why in hand.get("result_allow", {}).items():
-            if not pair.startswith("about"):
+            if why is not None and not pair.startswith("about"):
                 allow.append("\t".join([*pair.split(" ", 1), why]))
         put(primary["result_allow"], "\n".join(allow) + "\n")
 
@@ -847,12 +859,14 @@ def carry(args: argparse.Namespace, source: Path) -> int:
                 used[token] = new
                 if status not in ("match", "asm", "hand"):
                     report["differs"].setdefault(token, {"is": new, "status": status, "port": "host C"})
-    mp = MpNames(source, names, {pal: row["is"] for pal, row in hand.get("mp_twins", {}).items() if isinstance(row, dict)})
+    mp = MpNames(source, names, mp_twins(hand))
     for path in host_files():
         if path.suffix == ".cpp":
             continue
         for m in MP_TOKEN.finditer(strip_comments(path.read_text(encoding="utf-8"))):
             new = mp.function(m.group(0)[3:])
+            if re.match(r"mp_func_L(\d\d)_", m[0]) and int(m[0][9:11]) in MP_OWN_MAPS:
+                continue  # one of NTSC-U's own maps, in its own spelling
             if new is None:
                 report["mp_not_paired"] = sorted({*report.get("mp_not_paired", []), m.group(0)})
             elif "mp_" + new != m.group(0):
@@ -943,7 +957,8 @@ def carry(args: argparse.Namespace, source: Path) -> int:
     body += "\n/* Levels' own globals (release.json's level_addresses). */\n" + "".join(
         f"/* {v[1]} */\n#define RAC3_LADDR_{k} {('0x%08Xu' % v[0]) if v[0] is not None else '0u'}\n"
         for k, v in sorted(level_addresses.items()))
-    put("host/rac3_addresses.h", head + body + "\n#endif /* OPENRAC_RAC3_ADDRESSES_H */\n")
+    header = head + body + "\n#endif /* OPENRAC_RAC3_ADDRESSES_H */\n"
+    put("host/rac3_addresses.h", header)
 
     # Literal addresses outside RAC3_ADDR() and RAC3_LADDR() whose global NTSC-U has
     # elsewhere: the shared C reads PAL's there on NTSC-U too. Listed, and printed, for whoever wrote them to wrap.
@@ -982,22 +997,27 @@ def carry(args: argparse.Namespace, source: Path) -> int:
                 for key in ("level_copies", "inner_extents"):
                     if key in mp_cfg:
                         mp_cfg[key]["levels"] = sorted({*mp_cfg[key]["levels"], us_level})
-                # ps2_float too: the map's copies of the functions computed with the EE's floats.
-                for key in ("roots", "ps2_float"):
-                    own = [mp.own_map(n, us_level) for n in pal_mp.get(key, [])
-                           if n.startswith(f"func_L{pal_level}_")]
-                    mp_cfg[key] = [*mp_cfg.get(key, []), *[n for n in own if n]]
+                own = [mp.own_map(n, us_level) for n in pal_mp.get("roots", [])
+                       if n.startswith(f"func_L{pal_level}_")]
+                mp_cfg["roots"] = [*mp_cfg.get("roots", []), *[n for n in own if n]]
                 sigs = mp_cfg["asm"].setdefault("copy_signatures", {})
                 for n, sig in pal_mp["asm"].get("copy_signatures", {}).items():
                     if n.startswith(f"func_L{pal_level}_"):
                         own = mp.own_map(n, us_level)
                         if own:
                             sigs[own] = sig
-        # The wide-room patch (mp/wide.json) is PAL's: its sites are PAL's instructions, and NTSC-U's
-        # rooms stay at 8 players, so the carry leaves the sites and their places in the C (wide_c.tsv)
-        # out rather than name files it lacks.
-        for key in ("wide", "wide_c"):
-            mp_cfg.get("asm", {}).pop(key, None)
+        # The rooms past 8 players (mp/wide.json, mp/wide_c.tsv): PAL's sites at NTSC-U's instructions and in
+        # its names, each proven by rac3_wide_pairs.py (release_wide.py). One without a place is an error.
+        if pal_mp.get("asm", {}).get("wide"):
+            pairs, own_names = (json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {} for path in
+                                (RELEASE / "release/wide_pairs.json", RELEASE / "mp/release_names.json"))
+            wide, wide_c, left = release_wide.carry(source, PRIMARY, mp, MP_OWN_MAPS, hand.get("wide", {}), pairs,
+                                                    {**names.front, **own_names.get("names", {})}, header)
+            if left:
+                raise SystemExit("release_carry_rac3: rooms past 8 players:\n  " + "\n  ".join(left))
+            put("mp/wide.json", json.dumps(wide, indent=1) + "\n")
+            put("mp/wide_c.tsv", wide_c)
+            mp_cfg["asm"]["wide_core"]["functions"] = "config/us/inventory.tsv"
         if "asm" in mp_cfg:
             mp_cfg["asm"]["interface"] = "asm_interface.json"
         mp_out = {"about": "Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/mp/hostgen.json "
@@ -1045,8 +1065,7 @@ def carry(args: argparse.Namespace, source: Path) -> int:
             # What an includer did not define, before the lines, and none left defined after them.
             if line.startswith("#"):
                 (undefs if line.startswith("#undef") else maps_lines).append(line)
-            # The classes of other maps are PAL's alone (host/mp_foreign_class.c).
-            if not m or m.group(1) == "MP_MAP_CLASSES":
+            if not m:
                 continue
             level = int(m.group(2))
             new_places = [mp.function(f"func_L{level}_{a}") for a in m.group(3).split(", ")]
@@ -1105,10 +1124,6 @@ def carry(args: argparse.Namespace, source: Path) -> int:
         def fixes_row_left(cols: list[str], level: int) -> bool:
             return level in fixes_left and len(cols) > 4 and cols[4].endswith("(host/mp_fixes.c)")
 
-        # NTSC-U retains the translated eight-slot builders, including on 54 and 55, and runs no
-        # moby classes of other maps (host/mp_foreign_class.c).
-        def pal_only(cols: list[str]) -> bool:
-            return len(cols) >= 3 and cols[2].startswith(("rac3LiveScoresMap", "rac3ClassSizesMap"))
 
         mp_rows = ["# Written by port/trespasser/translator/match/release_carry_rac3.py from port/game/rac3-pal/mp/libraries.tsv in",
                    "# NTSC-U's names (release/mp_pairs.json); do not edit. The notes are PAL's."]
@@ -1118,8 +1133,6 @@ def carry(args: argparse.Namespace, source: Path) -> int:
                     mp_rows.append(line)
                 continue
             cols = line.split("\t")
-            if pal_only(cols):
-                continue
             new = mp.function(cols[0])
             mm = re.match(r"func_L(\d\d)_", cols[0])
             if mm and int(mm.group(1)) in maps_left:
@@ -1137,7 +1150,7 @@ def carry(args: argparse.Namespace, source: Path) -> int:
                 cols = line.split("\t")
                 if line.startswith("#") or not cols[0].startswith(f"func_L{pal_level}_"):
                     continue
-                if pal_only(cols) or fixes_row_left(cols, us_level):
+                if fixes_row_left(cols, us_level):
                     continue
                 own = mp.own_map(cols[0], us_level)
                 if own is None:

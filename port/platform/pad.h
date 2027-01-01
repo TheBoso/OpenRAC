@@ -166,6 +166,13 @@ struct StickDeadZone {
     int span = 0;   // bytes past `inner` to a full push; 0 for no dead zone known
 };
 
+// Both sticks' dead zones: a game may read the one that turns its camera with another than the one
+// that moves its hero.
+struct StickDeadZones {
+    StickDeadZone left;   // the left stick's
+    StickDeadZone right;  // the right stick's
+};
+
 // A stick's two axes (-1..1, positive right or down, shaped already) to the console's bytes. With a
 // dead zone known, each axis is pushed out past it so the game reads the stick's own direction, and
 // the length an axis pushed as far would give: a diagonal moves Ratchet as fast as a straight push.

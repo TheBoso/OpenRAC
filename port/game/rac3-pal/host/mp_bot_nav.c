@@ -5,7 +5,7 @@
  * node for each floor found in it. From a node the eight cells around are tried: a ray down finds
  * the floor there, and level rays at the body's height say whether the way is open. A floor a
  * little higher is walked to, a higher one is jumped to, a lower one is dropped to, which is a way
- * in one direction only.
+ * in one direction only. A wall for magneboots, which every hero wears, is walked up.
  *
  * A way is found with A*. A node where bots died or stuck costs more, so the next way goes around
  * it: lava and pits need no list of the map's own. */
@@ -53,6 +53,15 @@
 #define GAP_UP 1.0f
 #define GAP_DOWN 4.0f
 
+/* The highest wall for magneboots that a way goes up, and the steps in which it is felt. */
+#define CLIMB_UP 28.0f
+#define CLIMB_FEEL 0.5f
+/* How straight the way has to go up a steep one: the cosine of the angle beside it. */
+#define CLIMB_STRAIGHT 0.9f
+/* A floor steeper than this throws the hero off, its normal's height (seen in game code:
+ * hero_l39_ground_probe_mp). */
+#define STEEP 0.643f
+
 /* The rays of one tick: many in the first seconds of a map, few after them. */
 #define RAYS_AT_FIRST 500
 #define RAYS_LATER 150
@@ -66,7 +75,7 @@
 /* Fewer nodes than this are a ledge, not a map. */
 #define KEPT_LEAST 1000
 /* The kept file's mark: another number for another struct node or other rules of what a way is. */
-#define KEPT_VERSION 0x4E415602u
+#define KEPT_VERSION 0x4E415603u
 
 /* What a jump, a drop and a bad place add to the way's length, in units. */
 #define JUMP_COST 3.0f
@@ -87,6 +96,7 @@
 /* What a floor can be that takes a life (seen in game code: hero_surface_update_mp), and level 39's
  * height under which a fall does (seen in game code: collision_load). */
 #define MATERIAL_WATER 0
+#define MATERIAL_MAGNET 2 /* what magneboots hold on to */
 #define MATERIAL_LAVA 11
 #define MATERIAL_MUD 13
 #define DEATH_HEIGHT RAC3_LADDR(39, 0x0024BC30u)
@@ -99,9 +109,17 @@ struct node {
     int32_t below;          /* The next node of the same cell, NO_NODE for the last. */
     int32_t to[NEIGHBOURS]; /* The node each way leads to, NO_NODE for none. */
     uint8_t jump;           /* A bit for each way that needs a jump. */
+    uint8_t climb;          /* A bit for each way up a wall for magneboots. */
+    uint8_t magnet;         /* 1 for a floor that magneboots hold on to: nobody jumps there. */
     uint8_t bad;            /* How often a bot came to grief here, BAD_MOST at most. */
     uint8_t link;           /* The pad here, its number in nav.links plus 1, or 0. */
     uint8_t watched;        /* How many turrets reach this place. */
+};
+
+/* What the floor is that was found last. */
+struct footing {
+    int magnet; /* Magneboots hold on to it. */
+    int steep;  /* Without them the hero slides off. */
 };
 
 static const int8_t sides[NEIGHBOURS][2] =
@@ -113,9 +131,10 @@ static struct {
     struct node* nodes;
     int32_t* cells; /* The first node of each cell. */
     int count;
-    int next;       /* The first node whose ways are untried: they are tried in the order found. */
-    int ticks;      /* Since the map was loaded. */
-    int rays;       /* Left in this tick. */
+    int next;  /* The first node whose ways are untried: they are tried in the order found. */
+    int ticks; /* Since the map was loaded. */
+    int rays;  /* Left in this tick. */
+    struct footing footing;
     uint32_t taste; /* The seed of the likes. */
     uint64_t mark;  /* The map's mark, 0 before it is known. */
     int kept;       /* The nodes of the graph that was last read or kept. */
@@ -177,10 +196,22 @@ static int open_at(const float from[3], const float to[3], float height) {
     return !mp_ray_cast(a, b, 0, hit);
 }
 
-/* Returns 1 when a floor of the map's material `material` at the height `z` ends a life. */
-static int deadly_floor(int material, float z) {
-    return material == MATERIAL_WATER || material == MATERIAL_LAVA || material == MATERIAL_MUD
-           || z <= GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+/* Returns the link number for a place on a base landing floor, or zero elsewhere.
+ * Entry protects the player below the death height (seen in game code: vehicle_pad_net_event,
+ * hero_l39_update_state_mp). */
+static int base_link(const float hit[3]) {
+    /* Only a pad leading into a base grants protection there. */
+    for (int i = 0; i < nav.link_count; i++) {
+        const struct mp_nav_link* link = &nav.links[i];
+
+        /* Keep the search on the landing level so a pit inside the base still stops the bot. */
+        if (link->base_radius > 0 && fabsf(hit[2] - link->to[2]) <= STAND_FALL
+            && hypotf(hit[0] - link->to[0], hit[1] - link->to[1]) <= link->base_radius) {
+            return i + 1;
+        }
+    }
+
+    return 0;
 }
 
 /* Finds the floor under (`x`, `y`) between the heights `from` and `to`. Returns 0 for none. */
@@ -201,24 +232,41 @@ static int floor_under(float x, float y, float from, float to, float* z) {
         return 0;
     }
 
-    /* Nobody stands on what kills. */
-    if (deadly_floor(mp_ray_material(), hit[2])) {
+    const int material = mp_ray_material();
+    const float death = GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+
+    /* A base protects against the fall limit alone. Never drop through it from above. */
+    if (material == MATERIAL_WATER || material == MATERIAL_LAVA || material == MATERIAL_MUD
+        || (hit[2] <= death && (from > death || !base_link(hit)))) {
         return 0;
     }
 
+    float normal[3];
+
+    mp_ray_normal(normal);
+    nav.footing.magnet = mp_ray_material() == MATERIAL_MAGNET;
+    nav.footing.steep = fabsf(normal[2]) < STEEP;
     *z = hit[2];
 
     return 1;
 }
 
 int mp_nav_clear(const float from[3], const float to[3]) {
+    return mp_nav_clear_past(from, to, 0);
+}
+
+int mp_nav_clear_past(const float from[3], const float to[3], uint32_t skip) {
+    float hit[3];
+
     /* Without a map nothing is in the way, and nothing is seen either. */
     if (!rays_begin()) {
         return 0;
     }
 
-    const int clear = open_at(from, to, 0.0f);
+    const int inside = in_world(from) && in_world(to);
+    const int clear = inside && !mp_ray_cast(from, to, (int)skip, hit);
 
+    nav.rays -= inside;
     mp_ray_end();
 
     return clear;
@@ -295,8 +343,8 @@ static void node_place(int n, float out[3]) {
     out[2] = nav.nodes[n].z;
 }
 
-/* Returns the node of the floor at height `z` in a cell, made when it is new. NO_NODE when the
- * graph is full. */
+/* Returns the node of the floor at height `z` in a cell, which is the one found last, made when it
+ * is new. NO_NODE when the graph is full. */
 static int node_at(int x, int y, float z) {
     int32_t* cell = cell_at(x, y);
 
@@ -323,6 +371,7 @@ static int node_at(int x, int y, float z) {
     memset(made, 0, sizeof *made);
     memset(made->to, 0xFF, sizeof made->to); /* NO_NODE each way. */
     made->z = z;
+    made->magnet = (uint8_t)nav.footing.magnet;
     made->x = (int16_t)x;
     made->y = (int16_t)y;
     made->below = *cell;
@@ -344,6 +393,12 @@ static void link_nodes(int n, int side, int x, int y, float z, int jump) {
                && nav.nodes[to].to[back[side]] == NO_NODE) {
         nav.nodes[to].to[back[side]] = n;
     }
+}
+
+/* Returns 1 when the floor found last is a wall for magneboots, which a jump does not get on to. Rock
+ * as steep mostly has a foothold beside the cell's middle. */
+static int magnet_wall(void) {
+    return nav.footing.steep && nav.footing.magnet;
 }
 
 /* Looks for a floor beyond a gap: the side has none, but a jump from the edge reaches one. */
@@ -368,12 +423,94 @@ static void try_gap(int n, int side) {
         }
 
         /* A floor on the other side makes the gap a jump. */
-        if (floor_under(over[0], over[1], over[2], here[2] - GAP_DOWN, &z)
-            && z - here[2] <= GAP_UP) {
+        if (floor_under(over[0], over[1], over[2], here[2] - GAP_DOWN, &z) && z - here[2] <= GAP_UP
+            && !magnet_wall()) {
             link_nodes(n, side, x, y, z, 1);
             return;
         }
     }
+}
+
+/* What a level ray toward a wall says of it. */
+enum feel {
+    FEEL_OPEN,  /* Nothing is there. */
+    FEEL_BLOCK, /* Something that nobody walks up. */
+    FEEL_MAGNET /* A wall for magneboots, straight ahead, or a slope of the same. */
+};
+
+/* Feels for a wall between `from` and `to` at the height `z`. */
+static enum feel feel_wall(const float from[3], const float to[3], float z) {
+    const float a[3] = {from[0], from[1], z}, b[3] = {to[0], to[1], z};
+    float hit[3], normal[3];
+
+    /* What is outside the map holds nobody. */
+    if (!in_world(a) || !in_world(b)) {
+        return FEEL_BLOCK;
+    }
+
+    nav.rays--;
+
+    /* The ray goes over the wall. */
+    if (!mp_ray_cast(a, b, 0, hit)) {
+        return FEEL_OPEN;
+    }
+
+    /* The boots do not hold on to this. */
+    if (mp_ray_material() != MATERIAL_MAGNET) {
+        return FEEL_BLOCK;
+    }
+
+    mp_ray_normal(normal);
+
+    const float x = b[0] - a[0], y = b[1] - a[1];
+    const float straight = CLIMB_STRAIGHT * hypotf(normal[0], normal[1]) * hypotf(x, y);
+
+    /* A slope is walked in any direction. */
+    return fabsf(normal[2]) >= STEEP || fabsf(normal[0] * x + normal[1] * y) > straight
+               ? FEEL_MAGNET
+               : FEEL_BLOCK;
+}
+
+/* Looks for a wall for magneboots on the side `side` of node `n`, and for the floor at its top.
+ * Returns 1 when the way goes up there. */
+static int try_climb(int n, int side) {
+    const int x = nav.nodes[n].x + sides[side][0], y = nav.nodes[n].y + sides[side][1];
+    float here[3], z;
+
+    node_place(n, here);
+
+    const float there[3] = {((float)x + 0.5f) * CELL_SIDE, ((float)y + 0.5f) * CELL_SIDE, here[2]};
+    float up = here[2] + CLIMB_FEEL;
+
+    /* Most sides have no such wall, which its foot tells. */
+    if (feel_wall(here, there, up) != FEEL_MAGNET) {
+        return 0;
+    }
+
+    /* The boots hold only where the wall goes on, all the way up. */
+    for (up += CLIMB_FEEL; up < here[2] + CLIMB_UP; up += CLIMB_FEEL) {
+        const enum feel feel = feel_wall(here, there, up);
+
+        /* Here they would let go. */
+        if (feel == FEEL_BLOCK) {
+            return 0;
+        }
+
+        /* The ray went over the top. */
+        if (feel == FEEL_OPEN) {
+            break;
+        }
+    }
+
+    /* The top is right under that ray. */
+    if (!floor_under(there[0], there[1], up, up - 2 * CLIMB_FEEL, &z)) {
+        return 0;
+    }
+
+    link_nodes(n, side, x, y, z, 0);
+    nav.nodes[n].climb |= (uint8_t)(1u << side);
+
+    return 1;
 }
 
 /* Tries the way from node `n` to the side `side`. */
@@ -417,11 +554,16 @@ static void try_side(int n, int side) {
         }
     }
 
+    /* A wall for magneboots is walked up, and nobody who stands on such a floor can jump. */
+    if (try_climb(n, side) || nav.nodes[n].magnet) {
+        return;
+    }
+
     const float above[3] = {here[0], here[1], here[2] + JUMP_UP};
 
     /* Then a jump: up first, which a ceiling stops, and over. */
     if (floor_under(middle_x, middle_y, here[2] + JUMP_UP + KNEE_HEIGHT, here[2], &there[2])
-        && there[2] - here[2] <= JUMP_UP && open_at(here, above, KNEE_HEIGHT)) {
+        && there[2] - here[2] <= JUMP_UP && !magnet_wall() && open_at(here, above, KNEE_HEIGHT)) {
         const float over[3] = {middle_x, middle_y, above[2]};
 
         /* What blocks the knees but not the head can be jumped on. */
@@ -612,15 +754,19 @@ void mp_nav_grow(const float place[3]) {
         return;
     }
 
+    const unsigned number = (unsigned)mp_bot_number();
+    /* Spread the readers out. After ten seconds the first copy may be gone. */
+    const int follows = number > 0 && nav.ticks < FIRST_TICKS;
+
     /* What somebody learned before is learned. */
     if (nav.mark == 0) {
         nav.mark = mp_ray_map_mark();
         read_kept();
-    } else if (nav.kept == 0 && mp_bot_number() > 0 && nav.ticks % KEPT_EVERY == 0) {
+    } else if (nav.kept == 0 && follows && (nav.ticks + number * 5) % KEPT_EVERY == 0) {
         read_kept();
     }
 
-    const int waits = nav.kept == 0 && mp_bot_number() > 0;
+    const int waits = nav.kept == 0 && follows;
 
     nav.rays = waits ? RAYS_WAITING : nav.ticks < FIRST_TICKS ? RAYS_AT_FIRST : RAYS_LATER;
     nav.ticks++;
@@ -642,7 +788,8 @@ void mp_nav_grow(const float place[3]) {
     }
 
     /* The whole map, or a good part more of it than the kept graph has. */
-    if (nav.next == nav.count && nav.count >= KEPT_LEAST
+    /* One writer per host avoids competing writes to the same kept file. */
+    if (number == 0 && nav.next == nav.count && nav.count >= KEPT_LEAST
         && (float)(nav.count - nav.kept) > KEPT_GROWTH * (float)nav.count) {
         keep();
         rac3_mp_log("[info] rac3: the bots' map has %d places\n", nav.count);
@@ -652,7 +799,7 @@ void mp_nav_grow(const float place[3]) {
 }
 
 int mp_nav_grown(void) {
-    return nav.count > 0 && nav.next == nav.count;
+    return nav.count > 0 && nav.next == nav.count && !nav.links_new;
 }
 
 /* How many cells around a place its node is looked for in. */
@@ -787,11 +934,11 @@ static int closed_sides(int n) {
 }
 
 /* Returns what the way from node `n` to its side `side` costs. */
-static float side_cost(int n, int side) {
+static float side_cost(int n, int side, float preference) {
     const int to = nav.nodes[n].to[side];
     const float watch = WATCH_COST * (float)nav.nodes[to].watched;
-    float cost = between(n, to) * (liking(to) + watch) + BAD_COST * (float)nav.nodes[to].bad
-                 + RIM_COST * (float)closed_sides(to);
+    float cost = between(n, to) * ((preference ? preference : liking(to)) + watch)
+                 + BAD_COST * (float)nav.nodes[to].bad + RIM_COST * (float)closed_sides(to);
 
     /* A jump is slower than the ground, and shows the bot to everybody. */
     if (nav.nodes[n].jump & (1u << side)) {
@@ -818,8 +965,36 @@ static void reach(int n, int next, float length, int to) {
     heap_push(next);
 }
 
+/* Project the floor onto the line between the two stands. A flank spreads to
+ * about a third of the crossing at midfield, then rejoins the flag. The cost is soft so
+ * groups can still use the same bridge when there is only one. */
+struct crossing {
+    float x, y, length;
+    const struct mp_nav_route* route;
+};
+
+/* Group members share a preference even when their personal tastes differ. */
+static float preference(int n, const struct crossing* cross) {
+    /* Everyone outside a raid keeps their usual choice of roads. */
+    if (!cross->route || !cross->route->raid || cross->length < CELL_SIDE) {
+        return 0;
+    }
+
+    float place[3];
+
+    node_place(n, place);
+    const float x = place[0] - cross->route->home[0], y = place[1] - cross->route->home[1];
+    const float along = x * cross->x + y * cross->y;
+    const float across = y * cross->x - x * cross->y;
+    const float width = fmaxf(0, fminf(along, cross->length - along)) * 0.7f;
+    const float miss = fabsf(across - (float)cross->route->flank * width);
+
+    /* A middle road can cost four times the walk for a flanking group. */
+    return 1 + fminf(3, 10 * miss / cross->length);
+}
+
 /* Searches from node `from` to node `to`. Returns the node it reached that is nearest to `to`. */
-static int search_way(int from, int to) {
+static int search_way(int from, int to, const struct crossing* cross, int slider) {
     int best = from;
     float least = between(from, to);
 
@@ -848,6 +1023,8 @@ static int search_way(int from, int to) {
             break;
         }
 
+        const float cost = preference(n, cross);
+
         /* Each way out of the node. */
         for (int side = 0; side < NEIGHBOURS; side++) {
             const int next = nav.nodes[n].to[side];
@@ -857,15 +1034,21 @@ static int search_way(int from, int to) {
                 continue;
             }
 
-            const float length = nav.length[n] + side_cost(n, side);
+            /* A slider cannot jump gaps or walk up magnetic walls. */
+            if (slider && ((nav.nodes[n].jump | nav.nodes[n].climb) & (1u << side))) {
+                continue;
+            }
+
+            const float length = nav.length[n] + side_cost(n, side, cost);
 
             reach(n, next, length, to);
         }
 
         const int link = nav.nodes[n].link;
 
-        /* The pad that stands here. */
-        if (link != 0 && nav.heap_count < NODES_MOST) {
+        /* Only a generator run may enter a base. The return pad is open to any walker. */
+        if (!slider && link != 0 && nav.heap_count < NODES_MOST
+            && (nav.links[link - 1].base_radius == 0 || (cross->route && cross->route->core))) {
             reach(n, nav.link_to[link - 1], nav.length[n] + LINK_COST, to);
         }
     }
@@ -881,7 +1064,9 @@ static void step_to(const struct node* before, int n, struct mp_nav_point* out) 
     for (int side = 0; side < NEIGHBOURS; side++) {
         /* This side leads there. */
         if (before->to[side] == n) {
-            out->step = before->jump & (1u << side) ? MP_NAV_JUMP : MP_NAV_WALK;
+            out->step = before->jump & (1u << side)    ? MP_NAV_JUMP
+                        : before->climb & (1u << side) ? MP_NAV_CLIMB
+                                                       : MP_NAV_WALK;
             return;
         }
     }
@@ -895,10 +1080,27 @@ static void step_to(const struct node* before, int n, struct mp_nav_point* out) 
     }
 }
 
-int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out) {
+int mp_nav_way(
+    const float from[3],
+    const float to[3],
+    struct mp_nav_point* out,
+    const struct mp_nav_route* route,
+    int slider
+) {
     /* No graph yet. */
     if (nav.count == 0 || nav.map != openrac_game_loaded_overlay()) {
         return 0;
+    }
+
+    /* A gate can change the pad indices after this tick's growth and just before the search. */
+    if (!slider && nav.links_new) {
+        /* Wait for collision rather than search without the pads. */
+        if (!rays_begin()) {
+            return 0;
+        }
+
+        place_links();
+        mp_ray_end();
     }
 
     const int start = nearest_node(from);
@@ -907,6 +1109,18 @@ int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out)
     /* The hero stands outside the graph. */
     if (start == NO_NODE) {
         return 0;
+    }
+
+    /* A kept graph may know only the roof above the generator. Head for the landing
+     * while the rest of the room grows from it. */
+    if (!slider && route && route->core && !mp_nav_grown()
+        && (goal == NO_NODE || fabsf(nav.nodes[goal].z - to[2]) > STAND_FALL)) {
+        const int link = base_link(to);
+
+        /* A missing landing leaves the ordinary search for the nearest floor. */
+        if (link && nav.link_to[link - 1] != NO_NODE) {
+            goal = nav.link_to[link - 1];
+        }
     }
 
     /* A place far from every known floor: the nearest of all of them is the goal. */
@@ -929,7 +1143,18 @@ int mp_nav_way(const float from[3], const float to[3], struct mp_nav_point* out)
         }
     }
 
-    const int end = search_way(start, goal);
+    struct crossing cross = {.route = route};
+
+    /* Use the same line on every segment, even after rounding a corner. */
+    if (route && route->raid) {
+        const float x = to[0] - route->home[0], y = to[1] - route->home[1];
+
+        cross.length = hypotf(x, y);
+        cross.x = x / fmaxf(1, cross.length);
+        cross.y = y / fmaxf(1, cross.length);
+    }
+
+    const int end = search_way(start, goal, &cross, slider);
     int length = 0;
 
     /* The way is known backwards: count it, then write its first part in order. */
@@ -1024,7 +1249,19 @@ int mp_nav_random(unsigned number, float out[3]) {
         return 0;
     }
 
-    node_place((int)(number % (unsigned)nav.count), out);
+    const float death = GREF(float, OPENRAC_LDATA(39, DEATH_HEIGHT));
+    const int start = (int)(number % (unsigned)nav.count);
 
-    return 1;
+    /* A kept graph can include rooms from a Siege raid, even in a match without base pads. */
+    for (int i = 0; i < nav.count; i++) {
+        const int n = (start + i) % nav.count;
+
+        /* Only an explicit raid should take a bot below the fall limit. */
+        if (nav.nodes[n].z > death) {
+            node_place(n, out);
+            return 1;
+        }
+    }
+
+    return 0;
 }

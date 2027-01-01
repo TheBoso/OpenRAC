@@ -20,6 +20,7 @@
 
 #include "polaris/backends/vulkan/cache/pipeline_cache_file.h"
 #include "polaris/backends/vulkan/pipelines/pipeline_seed.h"
+#include "polaris/backends/vulkan/pipelines/program_identity.h"
 #include "polaris/backends/vulkan/pipelines/shader_compiler.h"
 #include "polaris/backends/vulkan/pipelines/vk_pipelines_internal.h"
 #include "polaris/backends/vulkan/vk_internal.h"
@@ -84,10 +85,47 @@ bool seed_targets_match(const PipelineKey& key) {
     return (properties.optimalTilingFeatures & VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0;
 }
 
+// Whether `key`, of a target with one sample a pixel, may be of the world's 8-bit target.
+bool of_plain_frame(const PipelineKey& key) {
+    return key.colour_format == VK_FORMAT_R8G8B8A8_UNORM && key.depth_format != VK_FORMAT_UNDEFINED;
+}
+
+// Makes `key` one of the half-float frame that stands in for the 8-bit one (Image::clamp_writes).
+void take_float_frame(PipelineKey& key) {
+    // Drawn into another target.
+    if (!of_plain_frame(key)) {
+        return;
+    }
+
+    key.colour_format = VK_FORMAT_R16G16B16A16_SFLOAT;
+    key.clamp_colour = 1;
+}
+
+// Adds `key` to the manifest unless it is there or the manifest is full.
+void add_manifest_key(const ManifestKey& key) {
+    PipelineManifest& manifest = g->manifest;
+    std::string bytes = key_bytes(key.key);
+
+    // One the seed has too: known for good, however long no run draws with it.
+    if (const auto known = manifest.index.find(bytes); known != manifest.index.end()) {
+        manifest.keys[known->second].seeded |= key.seeded;
+        return;
+    }
+
+    // Full: the keys there stay.
+    if (manifest.keys.size() >= kManifestKeys) {
+        return;
+    }
+
+    manifest.index.emplace(std::move(bytes), manifest.keys.size());
+    manifest.keys.push_back(key);
+}
+
 // Adds this machine's saved `entries` to the manifest, each a run older, or with `seed` the
 // build's seed, leaving out repeats and keys this device could not make. A seed's keys must also
-// match this device's targets and its dynamic state. The seed's keys made in an earlier run are
-// left out unless the driver's cache still holds them (`cached`).
+// match this device's targets and its dynamic state; those of a multisampled target wait for the
+// player's sample count (expect_frame). The seed's keys made in an earlier run are left out
+// unless the driver's cache still holds them (`cached`).
 void add_manifest_keys(std::span<const ManifestEntry> entries, bool seed, bool cached) {
     PipelineManifest& manifest = g->manifest;
     const std::uint32_t dynamic_fixed = fixed_state_dynamic() ? 1 : 0;
@@ -108,6 +146,7 @@ void add_manifest_keys(std::span<const ManifestEntry> entries, bool seed, bool c
         if (seed) {
             take_depth_format(key.key);
             key.source = ManifestSource::Seed;
+            key.renderers = entry.age != 0 ? entry.age : kAnyRenderer;
         } else if (entry.age == kSeedMadeAge) {
             key.source = ManifestSource::SeedMade;
         } else {
@@ -115,59 +154,36 @@ void add_manifest_keys(std::span<const ManifestEntry> entries, bool seed, bool c
         }
 
         key.seeded = seed;
-        std::string bytes = key_bytes(key.key);
-        const auto known = manifest.index.find(bytes);
-
-        // One the seed has too: known for good, however long no run draws with it.
-        if (seed && known != manifest.index.end()) {
-            manifest.keys[known->second].seeded = true;
-        }
 
         const bool foreign =
             seed && (key.key.dynamic_fixed != dynamic_fixed || !seed_targets_match(key.key));
 
         const bool lost = key.source == ManifestSource::SeedMade && !cached;
 
-        // Out of range for this device, made for other targets, to make again, or a repeat.
-        if (!plausible_key(key.key) || foreign || lost || known != manifest.index.end()
-            || manifest.keys.size() >= kManifestKeys) {
+        // Out of range for this device, made for other targets, or to make again.
+        if (!plausible_key(key.key) || foreign || lost) {
             continue;
         }
 
-        manifest.index.emplace(std::move(bytes), manifest.keys.size());
-        manifest.keys.push_back(key);
+        // Of a multisampled target.
+        if (seed && key.key.samples > 1) {
+            manifest.multisampled.push_back(key);
+            continue;
+        }
+
+        // An HDR frame's, once the game says that it draws one.
+        if (seed && of_plain_frame(key.key)) {
+            manifest.plain.push_back(key);
+        }
+
+        add_manifest_key(key);
     }
 }
 
 }  // namespace
 
 std::uint64_t pipeline_identity(const Program& p) {
-    const CompiledProgram& c = p.compiled;
-
-    // Returns the hash of one stage's SPIR-V words, two to each 64-bit word, and their count.
-    const auto stage_hash = [](const std::vector<std::uint32_t>& words) {
-        std::uint64_t hash = kFnvBasis;
-
-        // Each pair of words as one, the odd last one alone.
-        for (std::size_t n = 0; n < words.size(); n += 2) {
-            const std::uint64_t high = n + 1 < words.size() ? words[n + 1] : 0;
-
-            hash = (hash ^ (words[n] | (high << 32U))) * kFnvPrime;
-        }
-
-        return hash ^ words.size();
-    };
-
-    // The layout follows the material pages and the dynamic uniforms, so they are part of it.
-    const std::uint64_t layout = (p.gpu_materials ? 1U : 0U) | (p.dynamic_uniforms ? 2U : 0U);
-
-    // A program has either the first two stages or the last one.
-    const std::array<std::uint64_t, 3> parts =
-        {stage_hash(c.vertex), stage_hash(c.compute.empty() ? c.fragment : c.compute), layout};
-    const std::uint64_t identity = hash_words(parts);
-
-    // 0 means no identity: a program that hashes to it takes the next value.
-    return identity != 0 ? identity : 1;
+    return program_identity(p.compiled, p.gpu_materials, p.dynamic_uniforms);
 }
 
 namespace {
@@ -177,7 +193,7 @@ namespace {
 // polygons, one viewport, the fixed state dynamic, any modes, either clip depth), and those of its
 // keys in the manifest (a shadow's clamped depth or its five viewports). Called with the queue's
 // lock held.
-void queue_program_parts(const Program& p, PipelinePrewarm& w) {
+void queue_program_parts(Program& p, PipelinePrewarm& w) {
     const PipelineLibraries& l = g->libraries;
     PipelineKey part;
 
@@ -191,6 +207,23 @@ void queue_program_parts(const Program& p, PipelinePrewarm& w) {
     // Queue the fragment part unless it is made already.
     if (!l.fragment.contains(key_bytes(part))) {
         w.queue.push_front({part, p.vertex, p.fragment, p.layout, PrewarmPart::Fragment});
+    }
+
+    // And the one that clamps its colour, where the program draws into an HDR frame.
+    if (g->manifest.float_frame
+        && std::ranges::any_of(g->manifest.keys, [&p](const ManifestKey& entry) {
+               return entry.key.program == p.identity && entry.key.clamp_colour != 0;
+           })) {
+        part.clamp_colour = 1;
+
+        // Not made yet.
+        if (!l.fragment.contains(key_bytes(part))) {
+            w.queue.push_front(
+                {part, p.vertex, fragment_stage(p, part), p.layout, PrewarmPart::Fragment}
+            );
+        }
+
+        part.clamp_colour = 0;
     }
 
     // Queues the pre-raster part as `part` has it, once.
@@ -228,16 +261,74 @@ void queue_program_parts(const Program& p, PipelinePrewarm& w) {
     }
 }
 
+// Whether `entry` is a key of `p` that this run may draw with: an HDR frame's only while there is
+// one.
+bool key_of_program(const ManifestKey& entry, const Program& p) {
+    return entry.key.program == p.identity && entry.key.mode_count == p.modes.size()
+           && (entry.key.clamp_colour == 0 || g->manifest.float_frame);
+}
+
+// Queues, for a program with modes, one pipeline of any modes for each way its keys put it into a
+// target, which draws while the exact one of a mode first seen in play is made (pipeline-stand-in).
+// For devices that link none from parts. Called with the queue's lock held.
+void queue_stand_ins(Program& p, PipelinePrewarm& w) {
+    // Nothing varies but the way it is drawn.
+    if (p.modes.empty() || libraries_enabled()
+        || !renderer::render_opt::enabled(renderer::render_opt::Opt::PipelineStandIn)) {
+        return;
+    }
+
+    std::unordered_set<std::string> queued;
+
+    // Each key, whatever its modes.
+    for (const ManifestKey& entry : g->manifest.keys) {
+        // Another program's, or another frame's.
+        if (!key_of_program(entry, p)) {
+            continue;
+        }
+
+        PipelineKey key = entry.key;
+
+        key.program = p.serial;
+        key.mode_count = kLiveModes;
+        std::ranges::fill(key.mode, 0);
+
+        const std::uint32_t recorded = key.fixed.cull;
+        const bool any_side = key.dynamic_fixed == 0;
+
+        // A surface may be seen from either side or from one, as the game has it.
+        for (const std::uint32_t cull :
+             {std::uint32_t{VK_CULL_MODE_NONE},
+              std::uint32_t{VK_CULL_MODE_FRONT_BIT},
+              std::uint32_t{VK_CULL_MODE_BACK_BIT}}) {
+            // Only as it was drawn.
+            if (!any_side && cull != recorded) {
+                continue;
+            }
+
+            key.fixed.cull = cull;
+
+            // Made for a program kept from the level before, or queued for another key.
+            if (g->pipelines.find(key, hash_key(key)) == nullptr
+                && queued.insert(key_bytes(key)).second) {
+                // Before the exact ones, as a draw can go with it meanwhile.
+                w.queue.push_front(
+                    {key, p.vertex, fragment_stage(p, key), p.layout, PrewarmPart::Whole}
+                );
+            }
+        }
+    }
+}
+
 // Queues each key of this program in the manifest, as a job for this link's serial, but for a
 // kept program's pipeline made whole before. Called with the queue's lock held.
-void queue_manifest_keys(const Program& p, PipelinePrewarm& w) {
+void queue_manifest_keys(Program& p, PipelinePrewarm& w) {
     // Each key of the manifest.
     for (std::size_t place = 0; place < g->manifest.keys.size(); ++place) {
         ManifestKey& entry = g->manifest.keys[place];
 
-        // Another program's key, or one of a clamped stage (a manifest of an older run).
-        if (entry.key.program != p.identity || entry.key.clamp_colour != 0
-            || entry.key.mode_count != p.modes.size()) {
+        // Another program's key, or another frame's.
+        if (!key_of_program(entry, p)) {
             continue;
         }
 
@@ -246,7 +337,9 @@ void queue_manifest_keys(const Program& p, PipelinePrewarm& w) {
             continue;
         }
 
-        PrewarmJob job{entry.key, p.vertex, p.fragment, p.layout, PrewarmPart::Whole};
+        PrewarmJob job{
+            entry.key, p.vertex, fragment_stage(p, entry.key), p.layout, PrewarmPart::Whole
+        };
 
         job.key.program = p.serial;
         entry.age = 0;
@@ -262,19 +355,23 @@ void queue_manifest_keys(const Program& p, PipelinePrewarm& w) {
             continue;
         }
 
-        w.queue.push_back(job);
+        // Nothing stands in for it.
+        if (!libraries_enabled() && job.key.mode_count == 0) {
+            w.queue.push_front(job);
+        } else {
+            w.queue.push_back(job);
+        }
     }
 }
 
 // Queues again a kept program's pipelines still linked from parts, whose whole ones were queued
 // when its last owner was deleted, as link_pipeline queued them, unless queued since `queued`.
 // Called with the queue's lock held.
-void queue_linked_again(const Program& p, PipelinePrewarm& w, std::size_t queued) {
+void queue_linked_again(Program& p, PipelinePrewarm& w, std::size_t queued) {
     // Each pipeline made so far.
     for (const auto& [key, pipeline] : g->pipelines) {
-        // Another program's, one made whole, or one of the clamped stage, never made ahead.
-        if (key.program != p.serial || !g->libraries.linked.contains(pipeline)
-            || key.clamp_colour != 0) {
+        // Another program's, or one made whole.
+        if (key.program != p.serial || !g->libraries.linked.contains(pipeline)) {
             continue;
         }
 
@@ -288,7 +385,9 @@ void queue_linked_again(const Program& p, PipelinePrewarm& w, std::size_t queued
 
         // Queue the whole pipeline unless it is queued already.
         if (!again) {
-            w.queue.push_back({key, p.vertex, p.fragment, p.layout, PrewarmPart::Whole});
+            w.queue.push_back(
+                {key, p.vertex, fragment_stage(p, key), p.layout, PrewarmPart::Whole}
+            );
         }
     }
 }
@@ -305,15 +404,28 @@ PipelineKey compute_key() {
     return key;
 }
 
-// Whether `entry` is a key the driver does not hold yet.
-bool key_waits(const ManifestKey& entry) {
+// Whether `entry` is a key the driver does not hold yet, of a renderer of `renderers`.
+bool key_waits(const ManifestKey& entry, std::uint32_t renderers = kAnyRenderer) {
+    // The other renderer's: a run that draws with that one makes it.
+    if ((entry.renderers & renderers) == 0) {
+        return false;
+    }
+
     return entry.source == ManifestSource::Seed || g->manifest.cold;
+}
+
+// The bit of the renderer that a run draws with.
+std::uint32_t renderer_bit(bool enhanced) {
+    return enhanced ? kEnhancedRenderer : kPlainRenderer;
 }
 
 }  // namespace
 
-bool programs_wait() {
-    return prewarm_enabled() && std::ranges::any_of(g->manifest.keys, key_waits);
+bool programs_wait(bool enhanced) {
+    return prewarm_enabled()
+           && std::ranges::any_of(g->manifest.keys, [enhanced](const ManifestKey& entry) {
+                  return key_waits(entry, renderer_bit(enhanced));
+              });
 }
 
 bool program_waits(std::uint64_t identity) {
@@ -327,7 +439,7 @@ bool program_waits(std::uint64_t identity) {
     });
 }
 
-void settle_programs() {
+void settle_programs(bool enhanced) {
     PipelinePrewarm& w = g->prewarm;
 
     {
@@ -342,7 +454,8 @@ void settle_programs() {
     // Each key left over.
     for (ManifestKey& entry : g->manifest.keys) {
         // Kept as made, so that the next run knows it.
-        if (entry.source == ManifestSource::Seed) {
+        if (entry.source == ManifestSource::Seed
+            && (entry.renderers & renderer_bit(enhanced)) != 0) {
             entry.source = ManifestSource::SeedMade;
             ++g->manifest.added;
         }
@@ -374,6 +487,7 @@ void prewarm_program(Program& p) {
         queue_program_parts(p, w);
     }
 
+    queue_stand_ins(p, w);
     queue_manifest_keys(p, w);
     queue_linked_again(p, w, queued);
 
@@ -566,8 +680,7 @@ void load_pipeline_manifest(const std::filesystem::path& cache, bool cached) {
     }
 
     // The build's seed, when it has one, fills in what this machine has not made yet.
-    if (!pipeline_seed().empty()
-        && renderer::render_opt::enabled(renderer::render_opt::Opt::PipelineSeed)) {
+    if (renderer::render_opt::enabled(renderer::render_opt::Opt::PipelineSeed)) {
         const std::size_t before = manifest.keys.size();
 
         add_manifest_keys(
@@ -704,6 +817,65 @@ void prewarm_enhanced(bool on) {
     }
 }
 
+void expect_frame(std::uint32_t samples, bool float_colour) {
+    // Closed, or as it is.
+    if (detail::g == nullptr
+        || (detail::g->manifest.samples == samples
+            && detail::g->manifest.float_frame == float_colour)) {
+        return;
+    }
+
+    detail::PipelineManifest& manifest = detail::g->manifest;
+
+    manifest.samples = samples;
+    manifest.float_frame = float_colour;
+
+    // Adds a key of the seed as the frame has it.
+    const auto add = [float_colour](detail::ManifestKey entry) {
+        // An HDR frame's.
+        if (float_colour) {
+            detail::take_float_frame(entry.key);
+        }
+
+        detail::add_manifest_key(entry);
+    };
+
+    // The seed's keys of a multisampled target, with this count.
+    for (detail::ManifestKey entry : manifest.multisampled) {
+        // None is multisampled.
+        if (samples == 0) {
+            break;
+        }
+
+        entry.key.samples = samples;
+        add(entry);
+    }
+
+    // The others are there as they are.
+    if (float_colour) {
+        std::ranges::for_each(manifest.plain, add);
+    }
+
+    // The programs linked before the count was known.
+    for (auto& [name, program] : detail::g->programs.objects) {
+        // Not made yet.
+        if (!program.linked) {
+            continue;
+        }
+
+        {
+            // Its other keys, queued as it linked, are queued again with these.
+            const std::lock_guard lock(detail::g->prewarm.mutex);
+
+            std::erase_if(detail::g->prewarm.queue, [&program](const detail::PrewarmJob& job) {
+                return job.key.program == program.serial;
+            });
+        }
+
+        detail::prewarm_program(program);
+    }
+}
+
 std::uint64_t wait_for_pipeline_prewarm() {
     // Closed: no worker.
     if (detail::g == nullptr) {
@@ -738,19 +910,27 @@ constexpr double kWholePipelinesWait = 0.25;
 
 // Returns how many of the pre-warm's jobs a level's load waits for. Called with its lock held.
 std::size_t jobs_waited_for(const detail::PipelinePrewarm& w, bool whole) {
-    // Whole pipelines too when asked, for a while otherwise, or where no draw can link them.
-    if (whole || !detail::libraries_enabled()
+    const bool libraries = detail::libraries_enabled();
+    const bool stands_in =
+        renderer::render_opt::enabled(renderer::render_opt::Opt::PipelineStandIn);
+
+    // Whole pipelines too when asked, for a while otherwise, or where a draw cannot do without.
+    if (whole || (!libraries && !stands_in)
         || detail::seconds_since(w.load->started) < kWholePipelinesWait) {
         return w.queue.size() + w.making.size();
     }
 
-    const auto is_part = [](detail::PrewarmPart part) {
-        return part != detail::PrewarmPart::Whole;
+    // A part, or where none are linked, a pipeline of any modes and one of a program without modes.
+    const auto needed = [libraries](const detail::PipelineKey& key, detail::PrewarmPart part) {
+        return libraries ? part != detail::PrewarmPart::Whole
+                         : key.mode_count == 0 || key.mode_count == detail::kLiveModes;
     };
 
     return static_cast<std::size_t>(
-        std::ranges::count_if(w.queue, is_part, &detail::PrewarmJob::part)
-        + std::ranges::count_if(w.making, [&](const auto& job) { return is_part(job.second); })
+        std::ranges::count_if(w.queue, [&](const auto& job) { return needed(job.key, job.part); })
+        + std::ranges::count_if(w.making, [&](const auto& job) {
+              return needed(job.first, job.second);
+          })
     );
 }
 

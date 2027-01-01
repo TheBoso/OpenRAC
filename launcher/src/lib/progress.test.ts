@@ -188,6 +188,7 @@ describe("backgroundStatus", () => {
       percent: 45,
     });
     expect(backgroundStatus(job("play", "running"), 0, null)).toBeNull();
+    expect(backgroundStatus(job("overrides-stack", "running"), 0, null)).toBeNull();
   });
 
   it("stays between the steps of a chain and ends after the last", () => {

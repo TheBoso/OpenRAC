@@ -45,9 +45,19 @@ extern const char* const rac2_level_names[RAC2_LEVELS];
 void rac2_start_level(int level, int new_game);
 /* The programs loaded since the start: each level's and the title's (level.c, ParseBin). */
 uint32_t rac2_program_loads(void);
+/* A mod's camera (camera_override.c, openrac_api.camera_set and camera_view). */
+int rac2_camera_set(const float eye[3], const float rows[9]);
+int rac2_camera_view(float eye[3], float rows[9]);
+
 /* Each tick before the follow camera at `camera` reads the stick (camera_latch.c): its NaN or
  * infinite numbers put back from the last good tick (camera_guard.c). */
 void rac2_camera_guard(uint32_t camera);
+/* A save-state was loaded: the camera values kept (camera_guard.c) and the shots followed
+ * (weapon_shots.c) were the replaced game's. */
+void rac2_camera_guard_forget(void);
+void rac2_shots_forget(void);
+/* The enemy copies' records for a save-state (enemy_copies.c), as openrac_game_snapshot_state. */
+size_t rac2_copies_snapshot(void* out, const void* in);
 /* Once a frame, before the mods' tick (tools.c's on_frame): what the play calls follow over time
  * (play.c). */
 void rac2_play_frame(void);

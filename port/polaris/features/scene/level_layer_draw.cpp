@@ -8,6 +8,7 @@
 #include <chrono>
 #include <functional>
 #include <optional>
+#include <span>
 #include <stdexcept>
 
 #include "common/stats.h"
@@ -109,17 +110,18 @@ void LevelScene::draw_visible_layer(
     // The mobys' glow pass runs twice (polaris/features/scene/moby_passes.h): its texels at or above the GS's alpha
     // reference first, writing depth, then the rest without.
     const auto moby_steps = moby_colour_steps(draw.input.opaque_effects);
-    const int steps = drawn.mobys ? static_cast<int>(moby_steps.size()) : 3;
+    const std::span<const MobyPassStep> steps =
+        drawn.mobys ? moby_steps : std::span<const MobyPassStep>(kStaticPassSteps);
 
     // Draw the layer's steps in order: the moby steps for mobys, else the solid, cutout and blended
-    // passes.
-    for (int step = 0; step < steps; ++step) {
+    // passes, the blended one in two.
+    for (std::size_t step = 0; step < steps.size(); ++step) {
         VisibleStep visible_step;
 
-        visible_step.moby_step =
-            drawn.mobys ? moby_steps[static_cast<std::size_t>(step)] : MobyPassStep{};
-        visible_step.pass = drawn.mobys ? visible_step.moby_step.pass : step;
-        visible_step.pass_bit = 1u << step;
+        visible_step.moby_step = steps[step];
+        visible_step.pass = visible_step.moby_step.pass;
+        // The mobys' passes are prepared by step, the static layers' by pass.
+        visible_step.pass_bit = 1u << (drawn.mobys ? static_cast<int>(step) : visible_step.pass);
         const StepStart start = start_visible_step(drawn, visible_step);
 
         // The depth prepass stops at its first step that is not opaque.
@@ -678,7 +680,8 @@ void LevelScene::set_step_state(const VisibleLayer& drawn, VisibleStep& step) co
     // Every moby step after the opaque one blends, as do the static layers' blended passes.
     if (mobys ? pass >= 1 : pass >= 2) {
         step.how.blend = renderer::gpu::kOver;
-        step.how.depth_write = mobys && step.moby_step.depth_write;
+        step.how.depth_write = step.moby_step.depth_write;
+        step.how.may_wait = !step.opaque_fragment;
     }
 
     step.premultiplied = false;
@@ -724,7 +727,7 @@ void LevelScene::record_visible_step(VisibleLayer& drawn, VisibleStep& step) {
         renderer::colour_with_depth(
             true,
             drawn.mobys ? step.pass == kMobySolid || step.moby_step.depth_write
-                        : !step.reused && !step.translucent
+                        : !step.reused && step.moby_step.depth_write
         ),
         {.geometry = inputs.geometry,
          .raster_textures = inputs.textures,

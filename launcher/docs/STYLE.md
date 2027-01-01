@@ -286,11 +286,13 @@ shows through it soft, as through frosted glass.
   the page under the rail) and gives a short push, as after one turn of the
   wheel down.
 - Right: year and region, the name in the game's title font, its newest save
-  or progress, notes (crash, mods), then Play (A), Game page (Y) and "..."
+  or progress, notes (crash, mods), then Play (A), Game page (an icon, also Y; user decision) and "..."
   (`src/lib/gameMenu.svelte.ts`), and the Mods switch under them, the same pill as on the desktop's game page (X turns it).
+  While a game runs, its button says Resume, and Play is greyed out for the others. No green
+  "Running" label (user decision).
   The buttons and the pad's glyphs are filled (`--control-card`), never see-through.
   With game colours on, the disc picked brings its game's colours. Sizes scale with the window height (`clamp()`).
-  Up Your Arsenal has **Play online** beside Play (user decision), and Game page and "..." on a
+  Up Your Arsenal, and Deadlocked once it can be played, has **Play online** beside Play (user decision), and Game page and "..." on a
   row under the switches.
 - Top right: What's new chips, hidden when empty; over the wheel on a low screen. Foot: the running job and
   the pad hints.
@@ -301,22 +303,6 @@ the click puts it back. With reduced motion the game starts at once.
 
 On Android a game's page has no Play, Mods switch or menu (they are beside the
 disc); its band has a "‹ Games" button.
-
-## Online sign-in and profile
-
-One dialog (`PlayerAccount.svelte`), its steps in `src/lib/accountFlow.svelte.ts`.
-
-- Every screen is an `AccountPanel`: a title, content that scrolls, a foot that
-  stays in view. The foot has the quiet way out on the left, the gold button on
-  the right, and what went wrong above them.
-- Making a player is four short steps with a bar under the title. The steps
-  share one height, so the buttons stay in place.
-- The profile's parts are Settings' tabs in one row, swiped sideways when
-  narrow. Rows as in Settings; rare things fold away.
-- A low window (520 px) is wider and drops the profile's title. With a phone's
-  keyboard open (300 px) the whole screen scrolls.
-- `e2e/account.test.ts` checks every screen at many window sizes: nothing may
-  leave the dialog. Try them in the preview with `?account=active` (mockPlayer.ts).
 
 ## The update screen
 
@@ -368,7 +354,7 @@ the UI were rejected). It must never get in the way:
   wave does.
 - On desktop a click on a light rings it with the same soft glass sound and
   sets it swinging on its short string. A click on a button or link never
-  does.
+  does. Five of them unlock a game that is there to be found (INTEGRATION.md).
 - Turning it on or off never pops: the snow fades (1.2 s in, 0.7 s out), the
   hat drops onto the logo and lifts off. The disc's lights come up as the
   wheel brings a disc to the middle and go as it leaves.

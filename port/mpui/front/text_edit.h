@@ -16,6 +16,9 @@ namespace openrac::mpui::front {
 // Returns how many characters `text` holds.
 std::size_t count_characters(std::string_view text);
 
+// Wipes a field's storage, including characters erased while editing.
+void wipe_text(std::string& text);
+
 // Works on `text` in place; the caret and the anchor are the caller's to keep between frames.
 struct TextEdit {
     std::string& text;

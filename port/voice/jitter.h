@@ -3,6 +3,8 @@
 
 // Packet time is in milliseconds, independent of the game's frame rate and simulation speed.
 #pragma once
+#include <algorithm>
+
 #include "codec.h"
 
 namespace openrac::voice {
@@ -23,6 +25,26 @@ public:
 
     bool empty() const { return queued_ == 0; }
 
+    // Which stretch of speech this is, counted from 1, and whether it plays.
+    unsigned turn() const { return turn_; }
+
+    bool playing() const { return playing_; }
+
+    // Whether what is to be played next is still on its way.
+    bool awaits() const {
+        return playing_ && !hold_ && std::ranges::none_of(frames_, [this](const Frame& frame) {
+                   return frame.bytes && frame.sequence == expected_;
+               });
+    }
+
+    // The delay this stretch is played with, in milliseconds.
+    int active_delay() const { return active_delay_; }
+
+    // The milliseconds that are played before the packet `sequence` is, of those not pulled yet.
+    int before(std::uint32_t sequence) const {
+        return static_cast<std::int32_t>(sequence - expected_) * duration_ * 1000 / kRate;
+    }
+
 private:
     struct Frame {
         std::uint32_t sequence = 0;
@@ -38,6 +60,7 @@ private:
     std::int64_t start_ = 0;
     std::int64_t arrival_ = 0;
     int queued_ = 0;
+    unsigned turn_ = 0;
     int duration_ = kNormal;
     int delay_ = 80;
     int active_delay_ = 80;

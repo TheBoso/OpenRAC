@@ -12,7 +12,9 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Process
 import android.os.StatFs
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import android.provider.Settings
 import androidx.activity.result.ActivityResult
@@ -28,26 +30,9 @@ import dev.openrac.game.GameActivity
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.ZipInputStream
 import org.json.JSONObject
-
-@InvokeArg
-class ConflictArgs {
-  var server: String = ""
-}
-
-@InvokeArg
-class BootArgs {
-  lateinit var action: String
-  lateinit var slot: String
-  var data: IntArray = intArrayOf()
-}
-
-@InvokeArg
-class VaultArgs {
-  var seal: Boolean = false
-  var data: IntArray = intArrayOf()
-}
 
 @InvokeArg
 class LaunchArgs {
@@ -94,6 +79,12 @@ class DriverArgs {
 /** A game's own GPU driver pick in the Play action's environment (core actions.rs GPU_DRIVER_ENV). */
 private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
 
+/** The setting that keeps the library of the game started last. */
+private const val PLAYING = "playing"
+
+/** How long a quit game's process has to end: longer than it gives itself (GameActivity). */
+private const val OLD_GAME_WAIT_MS = 5000L
+
 /**
  * What only Android's own APIs can do for the launcher (src-tauri/src/android.rs calls these):
  * pick a disc image and save a file through the system's screens (an app sees no paths outside its
@@ -108,69 +99,16 @@ private const val GPU_DRIVER_ENV = "OPENRAC_LAUNCHER_GPU_DRIVER"
  */
 @TauriPlugin
 class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
-  private val gamePrompt = GamePrompt.Channel()
-
-  @Command
-  fun gameConflict(invoke: Invoke) {
-    gamePrompt.ask(invoke.parseArgs(ConflictArgs::class.java).server) { yes ->
-      invoke.resolve(JSObject().apply { put("yes", yes) })
-    }
-  }
-
-  @Command
-  fun playerKeyboard(invoke: Invoke) {
-    activity.runOnUiThread {
-      val field = activity.currentFocus
-      val keyboard = activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-      val shown = field != null && keyboard?.showSoftInput(field, 0) == true
-      invoke.resolve(JSObject().apply { put("shown", shown) })
-    }
-  }
-
-  @Command
-  fun playerBoot(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(BootArgs::class.java)
-      require(args.slot.matches(Regex("[a-f0-9]{64}")))
-      require(args.data.size == (if (args.action == "store") 32 else 0) && args.data.all { it in 0..255 })
-      val input = ByteArray(args.data.size) { args.data[it].toByte() }
-      args.data.fill(0)
-      val output = try {
-        PlayerVault.session(activity, args.action, args.slot, input)
-      } finally {
-        input.fill(0)
-      }
-      val result = JSArray()
-      output.forEach { result.put(it.toInt() and 255) }
-      output.fill(0)
-      invoke.resolve(JSObject().apply { put("data", result) })
-    } catch (_: Exception) {
-      invoke.reject("Unlock with your passphrase.")
-    }
-  }
-
-  /** Keep the AES key in Android Keystore. Only Rust may request this operation. */
-  @Command
-  fun playerVault(invoke: Invoke) {
-    try {
-      val args = invoke.parseArgs(VaultArgs::class.java)
-      require(args.data.size == (if (args.seal) 32 else 60) && args.data.all { it in 0..255 })
-      val input = ByteArray(args.data.size) { args.data[it].toByte() }
-      val output = PlayerVault.crypt(args.seal, input)
-      input.fill(0)
-      val result = JSArray()
-      output.forEach { result.put(it.toInt() and 255) }
-      output.fill(0)
-      invoke.resolve(JSObject().apply { put("data", result) })
-    } catch (_: Exception) {
-      invoke.reject("Keystore unavailable")
-    }
-  }
-
   private val drivers: File get() = File(activity.filesDir, "gpu_drivers")
   private val selectedFile: File get() = File(drivers, "selected")
-  // The library of the game started last, while it runs.
-  @Volatile private var playing: String? = null
+  // The library of the game started last. On disk, as Android can end the launcher's process behind
+  // the game: the one started after it still knows which game runs.
+  private var playing: String?
+    get() = settings.getString(PLAYING, null)
+    set(library) = settings.edit().putString(PLAYING, library).apply()
+  private val settings get() = activity.getSharedPreferences("launcher", Activity.MODE_PRIVATE)
+  // A start waits for the last game's process to end (endOldGame).
+  private val starting = AtomicBoolean(false)
 
   // ---- files from the system's picker ----
 
@@ -194,7 +132,9 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       // The copy goes into the app's own storage; a few hundred megabytes are left for the
       // levels the launcher writes next (about 1 GB, checked when they are written). A CHD is
       // unpacked into a larger plain image: the Rust side checks that size against `free`.
-      val dest = invoke.parseArgs(FolderArgs::class.java).path?.let(::File) ?: activity.filesDir
+      // A mod's .zip is picked with no arguments (android.rs pick_zip), which parse as null.
+      val args: FolderArgs? = invoke.parseArgs(FolderArgs::class.java)
+      val dest = args?.path?.let(::File) ?: activity.filesDir
       val free = StatFs(generateSequence(dest) { it.parentFile }.first { it.exists() }.path).availableBytes
       val packed = name.endsWith(".chd", ignoreCase = true)
       if (!packed && size > 0 && size + (256L shl 20) > free) {
@@ -466,12 +406,11 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     // its game (GameActivity.onDestroy), so a start now would end with it.
     gameTask()?.let {
       if (playing != null && playing != args.library) {
-        return invoke.reject("Another game is running: stop it first (Stop the game, in the menu on its page).")
+        return invoke.reject("Another game is running: quit it first.")
       }
       it.moveToFront()
       return invoke.resolve()
     }
-    playing = args.library
     // In a task of its own (the manifest's taskAffinity): the game and the launcher are two
     // windows in Recents, and going back to the launcher leaves the game where it was.
     val intent = Intent(activity, GameActivity::class.java)
@@ -479,7 +418,36 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       .putExtra(GameActivity.EXTRA_LIBRARY, args.library)
       .putExtra(GameActivity.EXTRA_ARGUMENTS, args.args)
       .putExtra(GameActivity.EXTRA_ENVIRONMENT, environment.map { (k, v) -> "$k=$v" }.toTypedArray())
-    gamePrompt.start(intent)
+    // Off the main thread: a game quit just now can take seconds to end.
+    if (!starting.compareAndSet(false, true)) return invoke.reject("A game is starting already.")
+    Thread {
+      try {
+        endOldGame()
+        playing = args.library
+        show(intent)
+        invoke.resolve()
+      } catch (e: Exception) {
+        invoke.reject("the game could not be started: ${e.message}")
+      } finally {
+        starting.set(false)
+      }
+    }.start()
+  }
+
+  /** Waits for the process of a game that was quit to end: a game started into it would end with
+   *  it (GameActivity.onDestroy). One that hangs is ended. */
+  private fun endOldGame() {
+    val manager = activity.getSystemService(ActivityManager::class.java)
+    val name = "${activity.packageName}:game"
+    val end = SystemClock.elapsedRealtime() + OLD_GAME_WAIT_MS
+    while (true) {
+      val old = manager.runningAppProcesses?.firstOrNull { it.processName == name } ?: return
+      if (SystemClock.elapsedRealtime() >= end) return Process.killProcess(old.pid)
+      Thread.sleep(50)
+    }
+  }
+
+  private fun show(intent: Intent) {
     // Recents keeps a picture of the launcher as it leaves: taken mid-way through the Play
     // animation, with the WebView's layers going away, it showed black blocks. Its card shows
     // the window's coal and the icon instead, until the launcher is back (MainActivity.onResume).
@@ -487,7 +455,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
     // The game's black window fades in over the launcher, and its logo intro fades in on it.
     val fade = ActivityOptions.makeCustomAnimation(activity, android.R.anim.fade_in, android.R.anim.fade_out)
     activity.startActivity(intent, fade.toBundle())
-    invoke.resolve()
   }
 
   /** The game's task, while its activity runs. */
@@ -501,15 +468,13 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
       }
     }
 
-  /** {running, library}: whether the game is running, and which (unknown after the launcher's
-   *  own process was restarted while the game ran). */
+  /** {running, library}: whether the game is running, and which. */
   @Command
   fun gameStatus(invoke: Invoke) {
     val running = gameTask() != null
-    if (!running) playing = null
     val out = JSObject()
     out.put("running", running)
-    out.put("library", playing)
+    if (running) out.put("library", playing)
     invoke.resolve(out)
   }
 
@@ -524,7 +489,6 @@ class OpenracPlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun stopGame(invoke: Invoke) {
     gameTask()?.finishAndRemoveTask()
-    playing = null
     invoke.resolve()
   }
 

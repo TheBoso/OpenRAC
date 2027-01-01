@@ -16,11 +16,16 @@
 #include <vector>
 
 #include "frontend.h"
+#include "game/common/frontend/camera_strips.h"
 #include "game/common/frontend/effect_material.h"
+#include "game/common/frontend/geometry.h"
 #include "game/common/frontend/list_stream.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/ui_images.h"
+#include "game/common/lib/wide_view.h"
 #include "openrac/game_copy.h"
 #include "openrac/game_host.h"
+#include "polaris/assets/textures/interface_run.h"
 #include "polaris/assets/textures/texture.h"
 #include "polaris/assets/textures/texture_pool.h"
 
@@ -31,6 +36,10 @@ namespace {
 // game's thread.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): set_image_resolver and the recorder's free functions carry no state pointer (11.4)
 ImageResolver g_resolver;
+
+// What the strips recorded now follow a free camera by, null for none; game thread only.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the recorder's free functions carry no state pointer (11.4)
+std::shared_ptr<const renderer::CameraStrips> g_follow;
 
 // Returns the blend the low byte of `blend` names, or Mix for a value past the last blend.
 renderer::BlendMode blend_mode(int blend) {
@@ -88,11 +97,26 @@ renderer::StripRecord strip_record(
     out.fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
     out.fog_inverse = (d.flags & OPENRAC_STRIP_FOG_INVERSE) != 0;
     out.tested = (d.flags & OPENRAC_STRIP_ALPHA_TEST) != 0;
+    out.projected = (d.flags & OPENRAC_STRIP_PROJECTED) != 0;
     out.chain_depth = (d.flags & OPENRAC_STRIP_CHAIN_DEPTH) != 0;
     out.second_layer = (d.flags & OPENRAC_STRIP_SECOND_LAYER) != 0;
     out.frame_copy = (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0;
     out.game_cut = (d.flags & OPENRAC_STRIP_GAME_CUT) != 0;
     std::ranges::copy(d.cut, out.cut.begin());
+
+    // The strip program drops what is off the 4:3 picture of its tick: the sides of a wider one, and
+    // what a turn of the camera shows, keep theirs.
+    if (out.game_cut) {
+        static const unsigned char* const fix = openrac_game_fix("fix_wide_liquids");
+
+        // With the fix off the cut is the console's.
+        if (*fix != 0) {
+            const float opened = openrac_game_view_opened() * WIDE_TURN;
+
+            open_strip_cut(out.cut, openrac_game_picture_wider() * opened, opened);
+        }
+    }
+
     std::copy(d.fog, d.fog + 4, out.fog.begin());
     // The fog colour is its low three bytes, red, green, blue.
     out.fog_colour = d.fog_colour & 0xFFFFFFu;
@@ -100,23 +124,117 @@ renderer::StripRecord strip_record(
     return out;
 }
 
-// Appends `d`'s vertices to `vertices`.
+// Whether `d` has what a strip needs, and asks for nothing that the contract does not name.
+bool whole_strip(const openrac_frame_strip_desc& d) {
+    constexpr std::uint32_t kKnown = OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG
+                                     | OPENRAC_STRIP_CHAIN_DEPTH | OPENRAC_STRIP_GAME_CUT
+                                     | OPENRAC_STRIP_SECOND_LAYER | OPENRAC_STRIP_FRAME_COPY
+                                     | OPENRAC_STRIP_FOG_INVERSE | OPENRAC_STRIP_ALPHA_TEST
+                                     | OPENRAC_STRIP_PROJECTED | OPENRAC_STRIP_SCREEN;
+    // The 2D layer has no fog, no part of the world and no cut of the game's.
+    constexpr std::uint32_t kOnScreen =
+        OPENRAC_STRIP_SCREEN | OPENRAC_STRIP_ALPHA_TEST | OPENRAC_STRIP_PROJECTED;
+    const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
+
+    // Its arrays, and from 3 vertices (one triangle) to the most the contract allows.
+    if (d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES || d.position == nullptr
+        || d.st == nullptr || d.rgba == nullptr || (d.flags & ~kKnown) != 0
+        || ((d.flags & OPENRAC_STRIP_SCREEN) != 0 && (d.flags & ~kOnScreen) != 0)) {
+        return false;
+    }
+
+    // Only an image can be projected, and each vertex has to say how.
+    if ((d.flags & OPENRAC_STRIP_PROJECTED) != 0
+        && (untextured || (d.flags & OPENRAC_STRIP_FRAME_COPY) != 0 || d.q == nullptr)) {
+        return false;
+    }
+
+    // The untextured shader has no fog line.
+    return !untextured || (d.flags & OPENRAC_STRIP_FOG) == 0;
+}
+
+// Appends the validated strip `d` to `vertices` in draw order.
 void add_strip_vertices(
     const openrac_frame_strip_desc& d, std::vector<renderer::StripVertex>& vertices
 ) {
-    // Each vertex: its position's three floats, its texture's two, and its colour.
-    for (std::uint32_t k = 0; k < d.count; ++k) {
-        const std::size_t n = k;
+    const bool projected = (d.flags & OPENRAC_STRIP_PROJECTED) != 0;
+    const std::size_t first = vertices.size();
 
-        vertices.push_back(
+    // Grow once per strip so the inner loop can write consecutive vertices without capacity checks.
+    vertices.resize(first + d.count);
+
+    // Each vertex: its position's three floats, its texture's two, and its colour.
+    for (std::size_t n = 0; n < d.count; ++n) {
+        // Only a projected image supplies a divisor for the texture coordinates.
+        const float divisor = projected ? d.q[n] : 1.0f;
+
+        vertices[first + n] =
             {d.position[3 * n],
              d.position[3 * n + 1],
              d.position[3 * n + 2],
              d.st[2 * n],
              d.st[2 * n + 1],
-             d.rgba[k]}
-        );
+             d.rgba[n],
+             divisor};
     }
+}
+
+// Appends where `d`'s vertices were in the last picture to `recording`, which holds them by now.
+void add_strip_previous(const openrac_frame_strip_desc& d, renderer::FrameRecording& recording) {
+    auto& previous = recording.strip_previous;
+
+    // Nothing in the recording has said so yet.
+    if (d.previous == nullptr && previous.empty()) {
+        return;
+    }
+
+    const std::size_t known = previous.size();
+
+    // Not a reserve for each strip: it would take just that much, and move all of it every time.
+    previous.resize(recording.strip_vertices.size());
+
+    // This strip supplies its own history when present.
+    const std::size_t first = previous.size() - d.count;
+    const std::size_t missing = d.previous ? first : previous.size();
+
+    // The strips before the first that says so, and any other that does not, stay where they are.
+    for (std::size_t n = known; n < missing; ++n) {
+        const renderer::StripVertex& v = recording.strip_vertices[n];
+
+        previous[n] = {v.x, v.y, v.z};
+    }
+
+    // This one's vertices are the last.
+    if (d.previous != nullptr) {
+        // Three spatial coordinates per previous vertex.
+        for (std::size_t n = 0; n < d.count; ++n) {
+            previous[first + n] = {d.previous[3 * n], d.previous[3 * n + 1], d.previous[3 * n + 2]};
+        }
+    }
+}
+
+// Adds to `recording` where the picture that `d` projects was on its vertices, which start at
+// `first`.
+void add_picture_slide(
+    const openrac_frame_strip_desc& d, std::uint32_t first, renderer::FrameRecording& recording
+) {
+    if (d.previous_st == nullptr || (d.flags & OPENRAC_STRIP_PROJECTED) == 0) {
+        return;
+    }
+
+    renderer::PictureSlide slide;
+
+    slide.first = first;
+
+    slide.before.reserve(d.count);
+
+    for (std::size_t n = 0; n < d.count; ++n) {
+        const float* st = &d.previous_st[3 * n];
+
+        slide.before.push_back({st[0], st[1], st[2]});
+    }
+
+    recording.picture_slides.push_back(std::move(slide));
 }
 
 // The depth test the contract's `depth_test` names, or none for a value it does not name.
@@ -144,12 +262,19 @@ void set_image_resolver(ImageResolver resolver) {
 renderer::UiImage effect_image(
     std::span<const std::uint8_t> ram, const openrac_game_ui_image& image
 ) {
+    // A host picture is decoded already.
+    if (image.bits == 0) {
+        const auto picture = g->pictures.find(image.pixels);
+
+        return picture != g->pictures.end() ? picture->second : renderer::UiImage{};
+    }
+
     // Without the window's cache there is nothing to decode with: no image.
     if (!g_resolver) {
         return {};
     }
 
-    return g_resolver(ram, image, renderer::interface_run::Category::Effects);
+    return g_resolver().find(ram, image, renderer::interface_run::Category::Effects);
 }
 
 void begin() {
@@ -223,6 +348,15 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count) {
     return true;
 }
 
+bool glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+) {
+    return g_resolver && g_resolver().glyph_ink(ram, page, cell, ink);
+}
+
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item) {
     // The game sends its own packets instead, or no window is open.
     if (!native()) {
@@ -245,6 +379,11 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
     // An item that names no screen is on the console's 512 by 448 (assumed).
     out.screen_width = item.screen_width > 0.0f ? item.screen_width : 512.0f;
     out.screen_height = item.screen_height > 0.0f ? item.screen_height : 448.0f;
+    // The recorder passes flags through unchanged, so a light must never become a stencil.
+    static_assert(OPENRAC_UI_ADD == renderer::kUiItemAdd);
+    static_assert(OPENRAC_UI_SHAPE == renderer::kUiItemShape);
+    static_assert(OPENRAC_UI_OUTSIDE == renderer::kUiItemOutside);
+    static_assert(OPENRAC_UI_WHOLE == renderer::kUiItemWhole);
     out.flags = item.flags;
     out.side = item.side;
     // A place means something only for an item placed beside the picture.
@@ -271,8 +410,7 @@ bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item
             return false;
         }
 
-        const renderer::UiImage found =
-            g_resolver(ram, item.image, renderer::interface_run::Category::Interface);
+        const renderer::UiImage found = g_resolver().find(ram, item.image);
 
         // An image that cannot be decoded leaves the item to the game.
         if (!found.image) {
@@ -378,10 +516,8 @@ bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc
 }
 
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d) {
-    // A strip needs a native recording, a resolver, its arrays, and from 3 vertices (one triangle)
-    // to the most the contract allows.
-    if (!native() || !g_resolver || d.count < 3 || d.count > OPENRAC_STRIP_MOST_VERTICES
-        || d.position == nullptr || d.st == nullptr || d.rgba == nullptr) {
+    // The window draws nothing, or the call is not one of the contract's.
+    if (!native() || !g_resolver || !whole_strip(d)) {
         return false;
     }
 
@@ -391,19 +527,7 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     }
 
     const bool untextured = (d.material.flags & OPENRAC_MATERIAL_UNTEXTURED) != 0;
-    const bool fogged = (d.flags & OPENRAC_STRIP_FOG) != 0;
-
-    // The untextured shader has no fog line.
-    // A flag the contract does not name is refused.
-    if ((d.flags
-         & ~(OPENRAC_STRIP_LIQUID | OPENRAC_STRIP_FOG | OPENRAC_STRIP_CHAIN_DEPTH
-             | OPENRAC_STRIP_GAME_CUT | OPENRAC_STRIP_SECOND_LAYER | OPENRAC_STRIP_FRAME_COPY
-             | OPENRAC_STRIP_FOG_INVERSE | OPENRAC_STRIP_ALPHA_TEST))
-            != 0
-        || (untextured && fogged)) {
-        return false;
-    }
-
+    const bool on_screen = (d.flags & OPENRAC_STRIP_SCREEN) != 0;
     const std::optional<renderer::EffectState> state = effect_state(d.material);
 
     // A material the native effects cannot draw stays with the game.
@@ -417,27 +541,38 @@ bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& d)
     if (!untextured && !out.frame_copy) {
         const renderer::UiImage found = effect_image(ram, d.image);
 
-        // An image that cannot be decoded leaves the strip to the game.
-        if (!found.image) {
+        // The name of a snapshot has no pixels here: the renderer keeps them.
+        if (!found.image && on_screen && d.image.bits == 0) {
+            out.snapshot = d.image.pixels;
+        } else if (!found.image) {
+            // An image that cannot be decoded leaves the strip to the game.
             return false;
+        } else {
+            out.image = keep_image(found);
         }
-
-        out.image = keep_image(found);
     }
 
     auto& recording = g->recorder.open();
 
     out.first = static_cast<std::uint32_t>(recording.strip_vertices.size());
     out.count = d.count;
+    out.follow = g_follow;
     add_strip_vertices(d, recording.strip_vertices);
+    add_strip_previous(d, recording);
+    add_picture_slide(d, out.first, recording);
     recording.strips.push_back(out);
     renderer::FrameCommand c;
 
-    c.op = renderer::FrameOp::Strip;
+    c.op = on_screen ? renderer::FrameOp::ScreenStrip : renderer::FrameOp::Strip;
+    c.value = g->recorder.view_open() ? d.owner : 0;
     c.index = static_cast<std::uint32_t>(recording.strips.size() - 1);
     g->recorder.push(c);
 
     return true;
+}
+
+void strips_follow(const openrac_frame_follow_desc* follow) {
+    g_follow = follow != nullptr ? camera_strips(*follow) : nullptr;
 }
 
 bool drawing() {
@@ -572,8 +707,7 @@ void picture_image(
         return;
     }
 
-    const renderer::UiImage found =
-        g_resolver(ram, image, renderer::interface_run::Category::Interface);
+    const renderer::UiImage found = g_resolver().find(ram, image);
 
     // An image that cannot be decoded draws nothing.
     if (!found.image) {
@@ -605,7 +739,8 @@ void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int heig
     const std::uint64_t hash = renderer::hash_bytes(pixels->pixels.data(), pixels->pixels.size())
                                ^ (static_cast<std::uint64_t>(id) << 32);
 
-    g->pictures[id] = {.hash = hash, .image = std::move(pixels), .passing = true};
+    g->pictures[id] =
+        {.hash = hash, .image = std::move(pixels), .indexed = nullptr, .passing = true};
 }
 
 void snapshot(std::uint32_t id) {
@@ -616,6 +751,18 @@ void snapshot(std::uint32_t id) {
         c.op = renderer::FrameOp::Snapshot;
         c.index = id;
         g->pictures.erase(id);
+        g->recorder.push(c);
+    }
+}
+
+void previous(std::uint32_t id, std::uint32_t run) {
+    // With no window open there is no recording to add to.
+    if (g) {
+        renderer::FrameCommand c;
+
+        c.op = renderer::FrameOp::Previous;
+        c.index = id;
+        c.value = run;
         g->recorder.push(c);
     }
 }
@@ -717,7 +864,7 @@ void view_camera(std::span<const std::uint8_t> ram) {
     }
 
     // The world of the open view is drawn now: the camera the game holds is the view's.
-    const host::GameState state = g->render.profile->read_state(ram, openrac_game_loaded_overlay());
+    const host::GameState state = g->render.profile->read_state(ram, openrac_game_loaded_level());
     renderer::FrameViewCamera camera;
 
     camera.position = state.camera_position;
@@ -751,6 +898,13 @@ void view_end() {
     }
 }
 
+void mute(bool on) {
+    // With no window open there is no recording to leave out of.
+    if (g) {
+        g->recorder.mute(on);
+    }
+}
+
 void scissor(const float* rect) {
     // With no window open there is no recording to add to.
     if (g) {
@@ -762,23 +916,68 @@ void scissor(const float* rect) {
     }
 }
 
+void world_glow(std::uint32_t strength) {
+    // Added by a byte of the GS's own (FIX).
+    if (g) {
+        g->recorder.set_world_glow(std::min(strength, 0xFFu));
+    }
+}
+
 // Records supported effects with bounded parameters before the renderer consumes the recording.
-void screen_effect(const openrac_screen_effect& effect) {
-    // Unknown kinds have no native pass and must not consume a payload slot.
-    if (!g || (effect.kind != OPENRAC_SCREEN_GLOW && effect.kind != OPENRAC_SCREEN_SOFTEN)) {
+void screen_effect(std::span<const std::uint8_t> ram, const openrac_screen_effect& effect) {
+    if (!g) {
         return;
     }
 
     renderer::ScreenEffect e;
 
-    // The guard above leaves only the two kinds.
-    e.kind = effect.kind == OPENRAC_SCREEN_GLOW ? renderer::ScreenEffectKind::Glow
-                                                : renderer::ScreenEffectKind::Soften;
+    if (effect.kind == OPENRAC_SCREEN_GLOW) {
+        e.kind = renderer::ScreenEffectKind::Glow;
+    } else if (effect.kind == OPENRAC_SCREEN_SOFTEN) {
+        e.kind = renderer::ScreenEffectKind::Soften;
+    } else if (effect.kind == OPENRAC_SCREEN_ATMOSPHERE && effect.atmosphere) {
+        const auto& a = *effect.atmosphere;
+        auto layer = std::make_shared<renderer::Atmosphere>();
+
+        layer->distance_tint = a.distance_tint;
+        layer->distance_add = a.distance_add != 0;
+        layer->fixed_tint = a.fixed_tint;
+        layer->fixed_add = a.fixed_add != 0;
+
+        if (a.view_height > 0.0f && a.view_height <= 1.0f) {
+            layer->view_height = a.view_height;
+        }
+
+        layer->monochrome = a.monochrome;
+
+        if (a.veil.pixels) {
+            layer->veil = effect_image(ram, a.veil).image;
+            layer->veil_add = a.veil_add != 0;
+            layer->veil_uses_alpha = a.veil_uses_alpha != 0;
+
+            for (std::size_t i = 0; i < layer->uv.size(); ++i) {
+                std::copy_n(a.uv[i], layer->uv[i].size(), layer->uv[i].begin());
+                layer->colour[i] = a.colour[i];
+            }
+        }
+
+        if (!layer->veil && !layer->monochrome && !layer->distance_tint && !layer->fixed_tint) {
+            return;
+        }
+
+        e.kind = renderer::ScreenEffectKind::Atmosphere;
+        e.atmosphere = std::move(layer);
+    } else {
+        return;
+    }
+
     e.tint = effect.tint;
-    // Bounded: a threshold of a byte, a strength up to 0x100 (one), a blur of up to 2 steps.
+    // Bounded: a threshold of a byte, a strength up to 0x100 (one), up to 2 extra glow steps.
     e.threshold = std::min(effect.threshold, 0xFFu);
     e.strength = std::min(effect.strength, 0x100u);
-    e.blur = static_cast<std::uint8_t>(std::min(effect.blur, 2u));
+    const unsigned max_blur = effect.kind == OPENRAC_SCREEN_ATMOSPHERE ? 3u : 2u;
+
+    e.blur = static_cast<std::uint8_t>(std::min(effect.blur, max_blur));
 
     // Without two usable planes the game's depth says nothing: the whole frame is blurred alike.
     if (effect.near_plane > 0.0f && std::isfinite(effect.far_plane)

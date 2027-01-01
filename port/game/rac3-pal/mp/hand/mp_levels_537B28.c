@@ -4,18 +4,18 @@
  * numbers are in its literals (pal60_c.tsv), which has no row for a helper. */
 #include "common.h"
 
-/* Lets go of what the object holds: its effect ends, it stops falling, and h34 counts 120 frames (100 at 50 Hz)
+/* Lets go of what the object holds: its effect ends, it stops falling, and unk_34 counts 120 frames (100 at 50 Hz)
  * from there. */
-static __inline__ void detach_00537B28(MineShotMobyMp* moby, MineShotVarsMp* vars) {
-    moby->b20 = 1;
-    if (vars->i68 != -1) {
-        u8* effect = D_001FE020 + vars->i68 * 128;
+static __inline__ void detach_00537B28(struct Moby* moby, MineShotVarsMp* vars) {
+    moby->state = 1;
+    if (vars->slot != -1) {
+        struct SoundSlot* effect = (struct SoundSlot*)(D_001FE020 + vars->slot * 128);
 
-        if (*(MineShotMobyMp**)(effect + 0xDC) == moby && effect[0xD0] != 0) {
-            func_L39_005F3088(vars->i68);
+        if (effect->owner == moby && effect->state != 0) {
+            func_L39_005F3088(vars->slot);
         }
     }
-    vars->i68 = -1;
-    vars->h34 = 120;
+    vars->slot = -1;
+    vars->unk_34 = 120;
     vars->vel.z = 0.0f;
 }

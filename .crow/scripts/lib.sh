@@ -168,6 +168,10 @@ build_warnings() {
     return "$status"
 }
 
+# A download by git that stands still for a minute fails, and is tried again (retry below, CMake's own
+# clones), where it kept the machine until the run's time was up.
+export GIT_HTTP_LOW_SPEED_LIMIT=1000 GIT_HTTP_LOW_SPEED_TIME=60
+
 # A network command, tried three times, 10 and 30 seconds apart.
 retry() {
     local wait
@@ -185,13 +189,17 @@ retry() {
 
 # Runs of one agent may share the cache at the same time: one at a time fills it. flock where
 # there is one (Linux), else a lock folder that names its host, process and start (macOS,
-# Windows); a folder left by a process that is gone is taken over.
+# Windows); a folder left by a process that is gone is taken over. `lock NAME try` never waits: it
+# fails when another run has the lock.
 held_locks=()
 lock() {
-    local name=$1 dir host pid since now
+    local name=$1 try=${2:-} dir host pid since beat now
     if command -v flock > /dev/null; then
         exec {fd}> "$cache/.$name.lock"
-        flock "$fd"
+        if ! flock ${try:+-n} "$fd"; then
+            exec {fd}>&-
+            return 1
+        fi
         held_locks+=("fd:$fd")
         return
     fi
@@ -200,16 +208,17 @@ lock() {
     until mkdir "$dir" 2> /dev/null; do
         # A process is checked only on its own host: containers sharing the cache folder (Windows'
         # docker backend) do not see each other's processes, so another host's folder is taken
-        # over only once it is two hours old (a run that died).
-        host='' pid='' since=''
-        read -r host pid since 2> /dev/null < "$dir/pid" || true
+        # over only once it is two hours old (a run that died), or as old as it says itself (keep_lock).
+        host='' pid='' since='' beat=''
+        read -r host pid since beat 2> /dev/null < "$dir/pid" || true
         now=$(date +%s)
         if { [ "$host" = "$HOSTNAME" ] && [ -n "$pid" ] && ! kill -0 "$pid" 2> /dev/null; } \
-            || { [[ $since =~ ^[0-9]+$ ]] && [ $((now - since)) -gt 7200 ]; }; then
+            || { [[ $since =~ ^[0-9]+$ ]] && [ $((now - since)) -gt "${beat:-7200}" ]; }; then
             echo "taking over $name's lock from process ${pid:-?} on ${host:-?}, which is gone"
             rm -rf "$dir"
             continue
         fi
+        [ -z "$try" ] || return 1
         sleep 2
     done
     printf '%s %s %s\n' "$HOSTNAME" $$ "$(date +%s)" > "$dir/pid"
@@ -231,8 +240,46 @@ release_locks() {
     while [ ${#held_locks[@]} -gt 0 ]; do unlock; done
 }
 
+# A folder lock counts as abandoned after two hours (lock, above). A long build says every minute
+# that it still holds NAME's, and so the lock of one that was cancelled is free after ten minutes.
+keep_lock() {
+    local file=$cache/.$1.lock.d/pid owner=$$
+    [ -f "$file" ] || return 0
+    printf '%s %s %s 600\n' "$HOSTNAME" "$owner" "$(date +%s)" > "$file"
+    while sleep 60 && [ -f "$file" ] && kill -0 "$owner" 2> /dev/null; do
+        printf '%s %s %s 600\n' "$HOSTNAME" "$owner" "$(date +%s)" > "$file"
+    done > /dev/null 2>&1 &
+    cleanup_pids+=($!)
+}
+
 lock_cache() { lock cache; }
 unlock_cache() { unlock; }
+
+# Dev builds keep 10 to 25 GB per system and pixi.lock on the agent (dev-build.sh, keep_build_trees),
+# and a full disk fails every job there. With less than 40 GB free the build folders of other
+# pixi.locks than KEY go, the longest unused first, until there is room again: the next build with
+# such a pixi.lock is a cold one, nothing more. One used in the last 12 hours stays (its job may
+# still test or pack it), and one being built. The caller holds the cache's lock.
+free_gb() { df -Pk "$cache" | awk 'END { print int($(NF - 2) / 1048576) }'; }
+make_room() {
+    local key=$1 old gone=$cache/.old-build-folder
+    [ "$host_cache" = true ] || return 0
+    # Left by a job that was stopped while it removed one.
+    rm -rf "$gone" || true
+    while IFS= read -r old; do
+        [ "$(free_gb)" -lt 40 ] || break
+        old=${old%/}
+        [ "$old" != "$cache/pixi-envs/$key/build/${old##*/}" ] || continue
+        [ -z "$(find "$old" -maxdepth 0 -mmin -720)" ] || continue
+        lock "build-${old##*/}" try || continue
+        echo "less than 40 GB free: removing ${old#"$cache"/}, the build folder of another pixi.lock"
+        # Moved first: half a build folder would be worse than none.
+        mv "$old" "$gone" || true
+        unlock
+        rm -rf "$gone" || true
+    # Not a pipe: an agent without any build folder is no error.
+    done < <(ls -dtr "$cache"/pixi-envs/*/build/*/ 2> /dev/null)
+}
 
 # ccache in the cache folder. A pull request only reads it, so that its code cannot leave
 # objects for the builds that ship. A shared folder keeps its own size (ccache.conf, 30 GB at
@@ -327,6 +374,17 @@ fetch() {
     [ "$got" = "$sha256" ] || { echo "$url: the SHA-256 is $got, not $sha256" >&2; exit 1; }
 }
 
+# xkeyboard-config links share/X11/xkb as a link, Xvfb's package as a folder: in one order pixi
+# cannot replace the folder, in an install or a reinstall. The folder holds only an empty compiled/
+# that virtual_screen makes again, so it goes. True when pixi's log $1 names it: worth another try.
+clear_xkb_folder() {
+    local clobbered
+    # shellcheck disable=SC2016 # the backquotes are pixi's, not a command
+    clobbered=$(sed -n 's/.*failed to remove file `\(.*\)`: Is a directory.*/\1/p' "$1" | head -n1)
+    [[ $clobbered == */share/X11/xkb ]] || return 1
+    rm -rf "$clobbered"
+}
+
 # Every tool and library of the builds, from pixi.toml at the versions pixi.lock pins, the same on
 # every agent: local, Docker or Podman, Linux, macOS or Windows. pixi keeps them in the cache
 # folder, one environment per pixi.lock, so the next run starts at once; the three newest stay.
@@ -361,6 +419,7 @@ setup_pixi() {
         rm "$dir/$asset"
     fi
     mkdir -p "$PIXI_HOME" "$envs"
+    make_room "$key"
     local native=$envs
     # pixi reads Windows paths (C:/...) in its config; Git for Windows' bash gives /c/....
     if command -v cygpath > /dev/null; then native=$(cygpath -m "$envs"); fi
@@ -390,14 +449,7 @@ setup_pixi() {
             echo "pixi.lock does not match pixi.toml: run \`pixi lock\` and commit pixi.lock." >&2
             exit 1
         fi
-        # xkeyboard-config links share/X11/xkb as a link, Xvfb's package as a folder: in one
-        # order pixi cannot replace the folder. The folder holds only an empty compiled/ that
-        # virtual_screen makes again, so it goes and the install runs again.
-        local clobbered
-        # shellcheck disable=SC2016 # the backquotes are pixi's, not a command
-        clobbered=$(sed -n 's/.*failed to remove file `\(.*\)`: Is a directory.*/\1/p' "$log" | head -n1)
-        if [[ $clobbered == */share/X11/xkb ]]; then
-            rm -rf "$clobbered"
+        if clear_xkb_folder "$log"; then
             if ! "$dir/$exe" install --locked --quiet -e "$env"; then
                 echo "pixi could not install pixi.lock's packages (above)." >&2
                 exit 1
@@ -421,9 +473,13 @@ setup_pixi() {
             echo "pixi environment $broken_env: files missing, installing again: $packages"
             # shellcheck disable=SC2086 # one word per package
             "$dir/$exe" reinstall --locked --quiet -e "$broken_env" $packages > "$log" 2>&1 \
+                || { clear_xkb_folder "$log" \
+                    && "$dir/$exe" reinstall --locked --quiet -e "$broken_env" $packages > "$log" 2>&1; } \
                 || { cat "$log" >&2; echo "pixi could not install $packages again." >&2; exit 1; }
         done <<< "$broken"
     done
+    # Before the environment is saved below: the next VM gets no package cache with it.
+    if [ "$(uname -s)-$env" = Darwin-default ]; then moltenvk_license "$dir/$exe"; fi
     touch "$envs"
     # A pull request only reads the server, as with ccache.
     if [ -n "$server" ] && [ "$restored" = false ] && [ "${CI_PIPELINE_EVENT:-}" != pull_request ]; then
@@ -519,9 +575,6 @@ setup_pixi() {
                 remember "CXX_$target" clang++
                 remember "CARGO_TARGET_$(echo "$target" | tr '[:lower:]' '[:upper:]')_LINKER" clang
             done
-            # The games carry MoltenVK with its license (port/cmake/Dependencies.cmake looks in
-            # share/doc/MoltenVK). conda keeps that license only in its package cache.
-            moltenvk_license
             ;;
         MINGW* | MSYS*)
             # build_port.py would take an LLVM installed on the machine before the one on PATH.
@@ -532,6 +585,38 @@ setup_pixi() {
             [ -e "$prefix/python3.exe" ] || cp "$prefix/python.exe" "$prefix/python3.exe"
             ;;
     esac
+}
+
+# LLVM's libc++ for arm64 Linux (conda-forge has none), for port/cmake/toolchains/linux-arm64.cmake:
+# built once per environment from LLVM's source with pixi's Clang, at the version pixi has for
+# x86_64. Static only: it goes into the games.
+libcxx_version=19.1.7
+libcxx_sha256=82401fea7b79d0078043f7598b835284d6650a75b93e64b6f761ea7b63097501
+arm64_libcxx() {
+    local dest=$OPENRAC_PIXI_ENVS/libcxx-arm64-$libcxx_version work=$out/libcxx log=$out/libcxx.log
+    lock_cache
+    if [ ! -f "$dest/lib/libc++abi.a" ]; then
+        say "building libc++ $libcxx_version for arm64"
+        rm -rf "$work" "$dest" "$dest.new"
+        mkdir -p "$work"
+        fetch "https://github.com/llvm/llvm-project/releases/download/llvmorg-$libcxx_version/llvm-project-$libcxx_version.src.tar.xz" \
+            "$work/llvm.tar.xz" "$libcxx_sha256"
+        (cd "$work" && tar -xJf llvm.tar.xz --strip-components=1 \
+            "llvm-project-$libcxx_version.src/"{libcxx,libcxxabi,runtimes,cmake,libc,llvm/cmake,llvm/utils/llvm-lit})
+        # libgcc unwinds, as for x86_64 (-static-libgcc).
+        if ! { cmake -S "$work/runtimes" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+                -DCMAKE_TOOLCHAIN_FILE="$root/port/cmake/toolchains/linux-arm64.cmake" -DCMAKE_INSTALL_PREFIX="$dest.new" \
+                -DLLVM_ENABLE_RUNTIMES="libcxx;libcxxabi" -DLLVM_INCLUDE_TESTS=OFF -DLIBCXX_INCLUDE_BENCHMARKS=OFF \
+                -DLIBCXX_ENABLE_SHARED=OFF -DLIBCXXABI_ENABLE_SHARED=OFF -DLIBCXXABI_USE_LLVM_UNWINDER=OFF \
+            && cmake --build "$work/build" --target install-cxx install-cxxabi; } > "$log" 2>&1; then
+            tail -n 60 "$log" >&2
+            exit 1
+        fi
+        mv "$dest.new" "$dest"
+        rm -rf "$work"
+    fi
+    unlock_cache
+    remember OPENRAC_ARM64_LIBCXX "$dest"
 }
 
 # The module lists GTK, GdkPixbuf and GLib read (the launcher's window, its AppImage), which
@@ -581,12 +666,24 @@ EOF
     done
 }
 
+# The games carry MoltenVK with its license (port/cmake/Dependencies.cmake looks in
+# share/doc/MoltenVK). conda keeps that license only in its package cache, which an environment
+# from the cache server comes without: pixi ($1) then installs the package again, which fills it.
 moltenvk_license() {
-    local doc=$CONDA_PREFIX/share/doc/MoltenVK
-    [ -f "$doc/LICENSE" ] && return 0
-    python3 - "$CONDA_PREFIX" "$doc" << 'EOF'
+    local prefix
+    prefix=$("$1" info --json | sed -n 's/^ *"prefix": "\(.*\/envs\/default\)",\{0,1\}$/\1/p')
+    [ ! -f "$prefix/share/doc/MoltenVK/LICENSE" ] || return 0
+    copy_moltenvk_license "$prefix" && return 0
+    "$1" reinstall --locked --quiet -e default moltenvk
+    copy_moltenvk_license "$prefix" || { echo "pixi's MoltenVK package has no license file" >&2; exit 1; }
+}
+
+# False when the package cache does not have the license.
+copy_moltenvk_license() {
+    "$1/bin/python3" - "$1" << 'EOF'
 import glob, json, os, shutil, sys
-prefix, doc = sys.argv[1:]
+prefix = sys.argv[1]
+doc = os.path.join(prefix, "share", "doc", "MoltenVK")
 for meta in glob.glob(os.path.join(prefix, "conda-meta", "moltenvk-*.json")):
     with open(meta) as file:
         pkg = json.load(file).get("extracted_package_dir", "")
@@ -596,7 +693,7 @@ for meta in glob.glob(os.path.join(prefix, "conda-meta", "moltenvk-*.json")):
             os.makedirs(doc, exist_ok=True)
             shutil.copyfile(src, os.path.join(doc, "LICENSE"))
             sys.exit(0)
-sys.exit("pixi's MoltenVK package has no license file")
+sys.exit(1)
 EOF
 }
 

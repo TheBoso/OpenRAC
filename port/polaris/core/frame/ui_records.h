@@ -121,4 +121,12 @@ inline constexpr std::uint32_t kUiItemView = 128;
 // The item's colour times its alpha is added to the target.
 inline constexpr std::uint32_t kUiItemAdd = 256;
 
+// UiItem::flags: its shape alone (the texels with any alpha), kept in the target's depth and not
+// seen; drawn only outside the shapes kept since the depth's last clear.
+inline constexpr std::uint32_t kUiItemShape = 1024;
+inline constexpr std::uint32_t kUiItemOutside = 512;
+
+// UiItem::flags: its placement is one element, every item of which goes `side` across (signed).
+inline constexpr std::uint32_t kUiItemWhole = 2048;
+
 }  // namespace openrac::renderer

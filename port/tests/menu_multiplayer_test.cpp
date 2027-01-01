@@ -410,6 +410,44 @@ void command_test() {
     CHECK(saw("1 day") && sent == 1);
 }
 
+// The pause menu can show the last colour and move a player past the eighth team.
+void test_team_move() {
+    permission = 1 << OPENRAC_TAB_TEAM;
+    openrac_online.members[0].team = 11;
+    services.team_ink = [](int team) -> std::uint32_t {
+        CHECK(team == 11);
+        return 0x80FFA8A0u;
+    };
+    services.teams = [](std::int32_t id) {
+        CHECK(id == 8);
+        return 12;
+    };
+    services.moderate = [](std::int32_t id, int op, int, int team, const char*) {
+        CHECK(id == 8 && op == OPENRAC_TAB_TEAM);
+        sent = team;
+        return 1;
+    };
+
+    // The twelfth step wraps to the first colour. Eleven steps reach the last.
+    for (const int steps : {12, 11}) {
+        sent = -1;
+        draw(tab::admin, "Rivet");
+        CHECK(drawn[mpui_team_badge(11)]);
+        draw(tab::admin, "Change team");
+
+        for (int i = 0; i < steps; ++i) {
+            draw(tab::admin, "Move to");
+        }
+
+        draw(tab::admin, "Confirm action");
+        CHECK(saw(steps == 12 ? "Team 1" : "Team 12"));
+        CHECK(sent == steps % 12);
+    }
+
+    services.team_ink = nullptr;
+    services.teams = nullptr;
+}
+
 void service_test() {
     services.connection = [] {
         openrac_tab_link info{};
@@ -488,6 +526,7 @@ int main() {
     player_test();
     moderation_test();
     command_test();
+    test_team_move();
     service_test();
     ImGui::DestroyContext();
     return openrac::test::result();

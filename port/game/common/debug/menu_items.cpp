@@ -20,6 +20,7 @@
 
 #include <SDL3/SDL.h>
 
+#include "common/c_boundary.h"
 #include "common/log.h"
 #include "common/slow_cpu.h"
 #include "debug/menu_ui.h"
@@ -28,13 +29,20 @@
 #include "mod_touch.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/match_room.h"
+#include "openrac/mp_front.h"
+#include "openrac/mp_front_settings.h"
+#include "openrac/sound_engine.h"
 #include "options_menu.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
 #include "polaris/assets/textures/texture_pack.h"
 #include "polaris/core/settings/enhanced_rendering.h"
 #include "polaris/enhanced/fsr3/fsr3.h"
 #include "polaris/features/ui/menu_icons.h"
+#include "program/delay_test.h"
+#include "program/program.h"
 #include "settings.h"
+#include "taunter/api/effects.h"
 
 #pragma clang diagnostic error "-Wswitch"
 
@@ -135,7 +143,7 @@ constexpr int kHdrLookStep = 5;
 Slider slider_of(Id id) {
     settings::Settings& set = settings::get();
 
-    // The HDR look's sliders run 0 to 100 %; the field of view has its own range.
+    // The HDR look's sliders run 0 to 100 %; the two of the camera have their own ranges.
     // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the default is every entry but the sliders
     switch (id) {
         case Id::HdrHighlights:
@@ -146,12 +154,19 @@ Slider slider_of(Id id) {
             return {&set.hdr_sdr_chroma, 0, 100, kHdrLookStep};
         case Id::HdrBlowout:
             return {&set.hdr_blowout, 0, 100, kHdrLookStep};
+        case Id::CameraDistance:
+            return {
+                &set.camera_distance,
+                settings::kMinCameraDistance,
+                settings::kMaxCameraDistance,
+                settings::kCameraDistanceStep
+            };
         case Id::GameplayFov:
         default:
             return {
                 &set.gameplay_fov,
                 settings::kMinGameplayFov,
-                settings::kMaxGameplayFov,
+                settings::camera_limits().widest_fov,
                 settings::kGameplayFovStep
             };
     }
@@ -187,10 +202,41 @@ Item row_choice(int row) {
 // other, 1 side by side.
 constexpr std::string_view kSplitScreen = "game_split_screen";
 
+// The language of a game whose own menus offer none, by the console's numbers from 1 (game_host.h,
+// openrac_game_languages).
+constexpr std::string_view kLanguage = "game_language";
+constexpr std::array<const char*, 6> kLanguages{
+    "", "English", "Français", "Español", "Deutsch", "Italiano"
+};
+
+// Returns the language that is set, one of kLanguages' numbers.
+int game_language() {
+    return std::clamp(
+        settings::game_option(kLanguage, 1), 1, static_cast<int>(kLanguages.size()) - 1
+    );
+}
+
+// Returns the next language after `now` that the game has, up or down by the sign of `by`; `now`
+// where there is none.
+int next_language(int now, int by) {
+    const int step = by < 0 ? -1 : 1;
+
+    // Each language that way.
+    for (int i = now + step; i > 0 && i < static_cast<int>(kLanguages.size()); i += step) {
+        // The game has this one.
+        if ((openrac_game_languages >> static_cast<unsigned>(i) & 1u) != 0) {
+            return i;
+        }
+    }
+
+    return now;
+}
+
 // Why the enhanced graphics cannot be changed now, or nothing when they can.
 const char* enhanced_reason() {
     // A build without the enhanced renderer has no reason to give: its rows are not shown at all.
-    if (!kEnhancedBuilt) {
+    // Neither has a game whose levels are not the window's to draw.
+    if (!kEnhancedBuilt || !draws_levels()) {
         return nullptr;
     }
 
@@ -253,6 +299,10 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
             return it;
         case Id::GameplayFov:
             return it;
+        case Id::CameraDistance:
+            // Only a game whose camera follows it.
+            it.shown = settings::camera_limits().distance;
+            return it;
         case Id::Hud:
             it = row_choice(kHud);
             it.shown = set.aspect != settings::Aspect::Standard;
@@ -274,11 +324,18 @@ std::optional<Item> screen_item(Id id, std::uint8_t where) {
         case Id::Msaa:
             return row_choice(kMsaa);
         case Id::Anisotropy:
-            return row_choice(kAnisotropy);
+            it = row_choice(kAnisotropy);
+            // Only the levels' extracted textures have the smaller sizes that it filters between.
+            it.shown = draws_levels();
+            return it;
         case Id::DrawDistance:
-            return row_choice(kDrawDistance);
+            it = row_choice(kDrawDistance);
+            it.shown = draws_levels();
+            return it;
         case Id::ActiveDistance:
-            return row_choice(kActiveDistance);
+            it = row_choice(kActiveDistance);
+            it.shown = draws_levels();
+            return it;
         case Id::LiveMapBackdrop:
             it.shown = openrac_game_front_end && openrac_game_front_end->backdrop_camera;
             it.enabled = set.effects_detail != renderer::render_opt::EffectsDetail::Low;
@@ -421,7 +478,8 @@ std::optional<Item> enhanced_quality_item(Id id, std::uint8_t /*where*/) {
             it.on = set.reflection_probes && it.enabled;
             return it;
         case Id::ModernWater:
-            it.shown = enhanced_on();
+            // Deadlocked's levels have no modern water: the game's own is all there is.
+            it.shown = enhanced_on() && !std::string_view(openrac_game.id).starts_with("rac4-");
             it.on = set.modern_water;
             return it;
         case Id::ShadowQuality: {
@@ -435,10 +493,9 @@ std::optional<Item> enhanced_quality_item(Id id, std::uint8_t /*where*/) {
         case Id::OcclusionQuality: {
             it.shown = enhanced_on();
             const int quality = set.occlusion_quality_choice();
-            constexpr const char* kNames[] = {"Off", "Low", "Performance", "Quality"};
-            it.value = kNames[quality];
+            it.value = renderer::kGtaoChoices[quality];
             it.can_lower = quality > 0;
-            it.can_raise = quality < static_cast<int>(renderer::GtaoQuality::Quality) + 1;
+            it.can_raise = quality < static_cast<int>(renderer::GtaoQuality::Count);
             return it;
         }
         // The hierarchy is relevant only while enhanced ambient occlusion is enabled.
@@ -577,17 +634,134 @@ std::optional<Item> enhanced_pages_item(Id id, std::uint8_t /*where*/) {
 
             return it;
         case Id::EnhancedAdvanced:
-            it.shown = renderer::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available() && draws_levels();
             it.on = s.enhanced_settings;
             return it;
         case Id::EnhancedMaterials:
-            it.shown = renderer::enhanced_rendering_available();
+            it.shown = renderer::enhanced_rendering_available() && draws_levels();
             it.on = s.material_settings;
             return it;
         // An entry of another part.
         default:
             return std::nullopt;
     }
+}
+
+// Returns the volume entry `id` is, among those under the volume of everything; null for another.
+int* kind_volume(Id id, settings::Settings& set) {
+    // NOLINTNEXTLINE(clang-diagnostic-switch-enum): the others are none
+    switch (id) {
+        case Id::VolumeEffects:
+            return &set.volume_effects;
+        case Id::VolumeMusic:
+            return &set.volume_music;
+        case Id::VolumeSpeech:
+            return &set.volume_speech;
+        case Id::VolumeMovies:
+            return &set.volume_movies;
+        case Id::VolumeMenu:
+            return &set.volume_menu;
+        case Id::VolumeChat:
+            return &set.volume_chat;
+        default:
+            return nullptr;
+    }
+}
+
+// Returns whether entry `id` is one of the sound's settings folded under More sound settings.
+bool rare_sound_setting(Id id) {
+    return id == Id::VolumeMovies || id == Id::VolumeMenu || id == Id::VolumeChat
+           || id == Id::SoundFilter || id == Id::AudioDelay || id == Id::AudioDelayTest
+           || id == Id::MuteInBackground || id == Id::SoundEffectList;
+}
+
+// Returns what entry `id` of the sound's settings shows now; nothing for another.
+std::optional<Item> sound_item(Id id, std::uint8_t /*where*/) {
+    settings::Settings& set = settings::get();
+    Item it;
+
+    // A row that opens the fold: nothing of its own.
+    if (id == Id::SoundMore) {
+        return it;
+    }
+
+    // Off or on, as saved.
+    if (id == Id::MuteInBackground) {
+        it.on = set.mute_unfocused;
+        return it;
+    }
+
+    // One of the volumes.
+    if (const int* const percent = kind_volume(id, set)) {
+        it.value = std::format("{}%", *percent);
+        it.can_lower = *percent > 0;
+        it.can_raise = *percent < 100;
+        // Where there are other players.
+        it.shown = it.shown && (id != Id::VolumeChat || openrac_online.active);
+        return it;
+    }
+
+    // The device's own, once there is one.
+    if (id == Id::AudioDelay) {
+        const std::string device = program::sound_device();
+        const auto found = set.audio_delays.find(device);
+        const int ms = found != set.audio_delays.end() ? found->second : 0;
+
+        it.value = device.empty() ? "No device" : std::format("{} ms", ms);
+        it.can_lower = !device.empty() && ms > 0;
+        it.can_raise = !device.empty() && ms < settings::kMostAudioDelay;
+        return it;
+    }
+
+    // Whether the light and the click go.
+    if (id == Id::AudioDelayTest) {
+        it.on = s.audio_delay_test;
+        return it;
+    }
+
+    // All the effects together.
+    if (id == Id::SoundEffects) {
+        const SoundEffectsNow now = sound_effects_now();
+
+        it.value = now.value;
+        it.can_lower = now.any;
+        it.can_raise = !now.all;
+        return it;
+    }
+
+    // Its rows are the effects.
+    if (id == Id::SoundEffectList) {
+        return it;
+    }
+
+    // With a word where the device has too few speakers, or two players share the screen.
+    if (id == Id::SoundOutput) {
+        constexpr std::array<const char*, 4> kNames{
+            "Stereo", "Headphones", "5.1 surround", "7.1 surround"
+        };
+        const auto wanted = static_cast<std::size_t>(set.audio_output);
+
+        it.value = kNames[wanted];
+
+        if (program::sound_in_stereo()) {
+            it.value += " (now stereo)";
+        }
+
+        it.can_lower = wanted > 0;
+        it.can_raise = wanted + 1 < kNames.size();
+        return it;
+    }
+
+    // Another part's.
+    if (id != Id::SoundFilter) {
+        return std::nullopt;
+    }
+
+    it.value = set.original_sound_filter ? "Original" : "Clean";
+    it.can_lower = set.original_sound_filter;
+    it.can_raise = !set.original_sound_filter;
+
+    return it;
 }
 
 // Returns what entry `id` of the files, the game and Quit shows now on `where`; nothing for an
@@ -610,16 +784,24 @@ std::optional<Item> game_item(Id id, std::uint8_t /*where*/) {
             // The volume runs 0 to 100 %.
             it.can_raise = set.volume < 100;
             return it;
-        case Id::MuteInBackground:
-            it.on = set.mute_unfocused;
-            return it;
         case Id::SkipCutscenes:
             it.on = set.skip_cutscenes;
+            // A game without these skips its scenes by itself, and no setting changes that.
+            it.shown = openrac_game_skip_buttons != nullptr || openrac_game_skip != nullptr;
             return it;
         case Id::ExpandedCutscenes:
             it.on = set.expanded_cutscenes;
-            it.shown = set.aspect != settings::Aspect::Standard;
+            it.shown = set.aspect != settings::Aspect::Standard && knows_cutscenes();
             return it;
+        case Id::Language: {
+            const int now = game_language();
+
+            it.shown = openrac_game_languages != 0;
+            it.value = kLanguages[static_cast<std::size_t>(now)];
+            it.can_lower = next_language(now, -1) != now;
+            it.can_raise = next_language(now, 1) != now;
+            return it;
+        }
         case Id::PhotoMode:
             // The menu opened over photo mode ends it.
             if (s.photo.on) {
@@ -664,6 +846,8 @@ std::optional<Item> controls_item(Id id, std::uint8_t /*where*/) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset: {
             // debug/menu_controls.cpp's.
@@ -694,6 +878,9 @@ std::optional<Item> touch_item(Id id, std::uint8_t /*where*/) {
     switch (id) {
         case Id::KeyboardMouse:
             it.shown = keyboard_mouse_shown();
+            return it;
+        case Id::MatchRoom:
+            it.shown = openrac_game_match_room != nullptr;
             return it;
         case Id::MultiplayerChat:
         case Id::ChatControls:
@@ -862,6 +1049,7 @@ ItemPart item_part(Id id) {
         case Id::MenuSize:
         case Id::Picture:
         case Id::GameplayFov:
+        case Id::CameraDistance:
         case Id::Hud:
         case Id::SplitScreen:
         case Id::PictureBars:
@@ -919,12 +1107,27 @@ ItemPart item_part(Id id) {
             return &enhanced_pages_item;
         case Id::FilePlaces:
         case Id::Volume:
-        case Id::MuteInBackground:
         case Id::SkipCutscenes:
         case Id::ExpandedCutscenes:
         case Id::PhotoMode:
+        case Id::Language:
         case Id::Quit:
             return &game_item;
+        case Id::VolumeEffects:
+        case Id::VolumeMusic:
+        case Id::VolumeSpeech:
+        case Id::VolumeMovies:
+        case Id::VolumeMenu:
+        case Id::VolumeChat:
+        case Id::SoundFilter:
+        case Id::SoundOutput:
+        case Id::AudioDelay:
+        case Id::AudioDelayTest:
+        case Id::SoundEffects:
+        case Id::SoundMore:
+        case Id::SoundEffectList:
+        case Id::MuteInBackground:
+            return &sound_item;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
         case Id::ControlsPlayerReset:
@@ -943,10 +1146,13 @@ ItemPart item_part(Id id) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
             return &controls_item;
         case Id::KeyboardMouse:
+        case Id::MatchRoom:
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:
@@ -1082,6 +1288,7 @@ std::optional<bool> screen_act(Id id, int by) {
             change_setting(kAspect, by);
             return false;
         case Id::GameplayFov:
+        case Id::CameraDistance:
             return false;
         case Id::Hud:
             change_setting(kHud, by);
@@ -1267,7 +1474,7 @@ std::optional<bool> enhanced_quality_act(Id id, int by) {
                 std::clamp(
                     set.occlusion_quality_choice() + by,
                     0,
-                    static_cast<int>(renderer::GtaoQuality::Quality) + 1
+                    static_cast<int>(renderer::GtaoQuality::Count)
                 )
             );
             changed();
@@ -1380,6 +1587,52 @@ std::optional<bool> enhanced_look_act(Id id, int by) {
     }
 }
 
+// Does what entry `id` of the sound's settings does (act); nothing for another.
+std::optional<bool> sound_act(Id id, int by) {
+    settings::Settings& set = settings::get();
+
+    // A volume moves in steps of 10 %.
+    if (int* const percent = kind_volume(id, set)) {
+        *percent = std::clamp(*percent + by * 10, 0, 100);
+    } else if (id == Id::SoundFilter) {
+        set.original_sound_filter = by > 0;
+    } else if (id == Id::SoundOutput) {
+        constexpr int kLast = static_cast<int>(settings::AudioOutput::Count) - 1;
+
+        set.audio_output = static_cast<settings::AudioOutput>(
+            std::clamp(static_cast<int>(set.audio_output) + by, 0, kLast)
+        );
+    } else if (id == Id::AudioDelay) {
+        // In steps of 10 ms, for the device that plays.
+        if (const std::string device = program::sound_device(); !device.empty()) {
+            int& ms = set.audio_delays[device];
+
+            ms = std::clamp(ms + by * 10, 0, settings::kMostAudioDelay);
+        }
+    } else if (id == Id::AudioDelayTest) {
+        // Nothing to keep.
+        s.audio_delay_test = !s.audio_delay_test;
+        return false;
+    } else if (id == Id::SoundEffects) {
+        set_all_sound_effects(by > 0);
+    } else if (id == Id::SoundMore) {
+        // Not saved. The delay test ends when the row that stops it goes.
+        s.sound_more = !s.sound_more;
+        s.audio_delay_test = s.audio_delay_test && s.sound_more;
+        return false;
+    } else if (id == Id::SoundEffectList) {
+        // Its rows do it themselves.
+        return false;
+    } else {
+        return std::nullopt;
+    }
+
+    settings::save();
+    program::apply_sound_settings();
+
+    return false;
+}
+
 // Does what entry `id` of the files, the game and Quit does (act); nothing for an entry of another
 // part.
 std::optional<bool> game_act(Id id, int by) {
@@ -1406,6 +1659,9 @@ std::optional<bool> game_act(Id id, int by) {
             return false;
         case Id::ExpandedCutscenes:
             change_setting(kExpandedCutscenes, 1);
+            return false;
+        case Id::Language:
+            settings::set_game_option(kLanguage, next_language(game_language(), by));
             return false;
         case Id::PhotoMode:
             // Photo mode starts or ends once the menu closes; it needs the picture free.
@@ -1455,11 +1711,14 @@ std::optional<bool> controls_entry_act(Id id, int by) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
             controls_act(id, by);
             return false;
         case Id::KeyboardMouse:  // its rows (debug/menu_keyboard_mouse.cpp)
+        case Id::MatchRoom:      // its page (debug/menu_match_room.cpp)
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:      // its panel (debug/menu_controls.cpp)
@@ -1602,6 +1861,7 @@ ActPart act_part(Id id) {
         case Id::Monitor:
         case Id::Picture:
         case Id::GameplayFov:
+        case Id::CameraDistance:
         case Id::Hud:
         case Id::SplitScreen:
         case Id::PictureBars:
@@ -1662,8 +1922,23 @@ ActPart act_part(Id id) {
         case Id::SkipCutscenes:
         case Id::ExpandedCutscenes:
         case Id::PhotoMode:
+        case Id::Language:
         case Id::Quit:
             return &game_act;
+        case Id::VolumeEffects:
+        case Id::VolumeMusic:
+        case Id::VolumeSpeech:
+        case Id::VolumeMovies:
+        case Id::VolumeMenu:
+        case Id::VolumeChat:
+        case Id::SoundFilter:
+        case Id::SoundOutput:
+        case Id::AudioDelay:
+        case Id::AudioDelayTest:
+        case Id::SoundEffects:
+        case Id::SoundMore:
+        case Id::SoundEffectList:
+            return &sound_act;
         case Id::ControlsFile:
         case Id::ControlsPlayer:
         case Id::ControlsPlayerReset:
@@ -1682,9 +1957,12 @@ ActPart act_part(Id id) {
         case Id::PlayersReset:
         case Id::PlayerOne:
         case Id::PlayerTwo:
+        case Id::PlayerThree:
+        case Id::PlayerFour:
         case Id::MenuOpen:
         case Id::ControlsReset:
         case Id::KeyboardMouse:
+        case Id::MatchRoom:
         case Id::MultiplayerChat:
         case Id::ChatControls:
         case Id::Shortcuts:
@@ -1885,15 +2163,126 @@ void game_page_step(Id id, int by) {
     act(id, by);
 }
 
+// ---- Online settings ----
+
+namespace {
+
+// Reads the same item as the window, including device limits and overrides.
+OnlineValue online_value(Id id, int part) {
+    // A stick has several controls under one catalog entry.
+    if (id == Id::LeftStick || id == Id::RightStick) {
+        return online_stick(id, part);
+    }
+
+    const Item it = item(id, game_screen());
+    OnlineValue result;
+
+    result.shown = it.shown;
+    result.enabled = it.enabled;
+    result.value = it.value;
+    result.label = it.label;
+    result.on = it.on;
+
+    // Keep the slider's range and increments with the window's definition.
+    if (menu::entry(id).kind == menu::Kind::Slider) {
+        const Slider slider = slider_of(id);
+
+        result.current = *slider.value;
+        result.minimum = slider.minimum;
+        result.maximum = slider.maximum;
+        result.step = slider.step;
+    }
+
+    return result;
+}
+
+// Lends the window's catalog rows only to frames that will draw them.
+void fill_online(openrac_front_state* state) {
+    // The pause page starts directly in Settings, before the first frame has been drawn.
+    if (openrac_front_screen() == OPENRAC_FRONT_SETTINGS
+        || state->stage == OPENRAC_FRONT_STAGE_PAUSE) {
+        c_boundary::call("online settings", [&] {
+            s.online_settings.fill(*state, game_screen(), online_value);
+        });
+    }
+}
+
+// Applies a command to the entry it named, even if another row has appeared since the last frame.
+void change_online(const openrac_front_command& command) {
+    // Only a visible, enabled entry may reach the window's actions.
+    if (!s.online_settings.accepts(command.id) || !std::isfinite(command.share)) {
+        return;
+    }
+
+    const int index = command.id - OPENRAC_FRONT_WINDOW_SETTING;
+    const Id id = static_cast<Id>(index / kStickRows);
+
+    // The menu itself is the last row, past the catalog.
+    if (id == Id::Count) {
+        open_multiplayer_menu();
+        return;
+    }
+
+    const menu::Kind kind = menu::entry(id).kind;
+
+    // Only the window's sliders defer saving. The Controls store writes each change itself.
+    if (command.value == OPENRAC_FRONT_SLIDER_RELEASE) {
+        if (kind == menu::Kind::Slider) {
+            settings::save();
+        }
+
+        return;
+    }
+
+    const int part = index % kStickRows;
+    const OnlineValue now = online_value(id, part);
+
+    // A device, mod or another editor can have changed availability in the meantime.
+    if (!now.shown || !now.enabled || !menu::offered(menu::entry(id), game_screen())) {
+        return;
+    }
+
+    // Stick changes belong to the Controls store and its selected scope.
+    if (kind == menu::Kind::Panel) {
+        change_online_stick(id, part, command);
+    } else if (kind == menu::Kind::Slider) {
+        const int next = online_percent(now, command.share);
+
+        // A drag can stay on the same notch for several frames.
+        if (next != now.current) {
+            *slider_of(id).value = next;
+            s.settings_changed = true;
+
+            // Each key press is a complete edit.
+            if (command.value == OPENRAC_FRONT_SLIDER_STEP) {
+                settings::save();
+            }
+        }
+    } else if (kind == menu::Kind::Switch) {
+        // An absolute toggle must not undo an edit already applied.
+        if (now.on != (command.value != 0)) {
+            game_page_step(id, 1);
+        }
+    } else if (command.value != 0) {
+        // The game pages also check both ends of the choice before calling the action.
+        game_page_step(id, std::clamp(command.value, -1, 1));
+    }
+}
+
+}  // namespace
+
+void install_online_settings() {
+    // Both calls come from the game's C menu driver on the window thread.
+    openrac_front_settings_source(fill_online, [](const openrac_front_command* command) {
+        c_boundary::call("online settings", [&] { change_online(*command); });
+    });
+}
+
 void quit_game() {
     // As the window's close button: the frame loop ends the program normally, so the launcher
     // sees an ordinary exit.
     log::info("exit: chosen in the menu, closing the game");
-    SDL_Event quit;
-
-    SDL_zero(quit);
-    quit.type = SDL_EVENT_QUIT;
-    SDL_PushEvent(&quit);
+    openrac_game_request_quit();
 }
 
 void quit_confirm_rows(bool note) {
@@ -2060,8 +2449,20 @@ bool action_entry(Id id, const Item& it, const std::string& label) {
 
     ImGui::BeginDisabled(!it.enabled);
 
+    RowRight right;
+
+    // The row over a fold has an arrow: down while it is shut, up while it is open.
+    if (id == Id::SoundMore) {
+        right = [](ImDrawList* list, ImVec2 at) {
+            const float way = s.sound_more ? -1.0f : 1.0f;
+
+            // The tip is off the middle by half the arrow's height.
+            arrow(list, ImVec2(at.x - dp(4.0f), at.y + dp(2.5f) * way), 0.0f, way, ui().amber);
+        };
+    }
+
     // A greyed-out row takes no press.
-    if (menu_row(label.c_str(), ink) && it.enabled) {
+    if (menu_row(label.c_str(), ink, right) && it.enabled) {
         close = act(id, 1);
     }
 
@@ -2093,6 +2494,11 @@ void draw_entry(Id id, std::uint8_t where) {
 
     // An entry this screen does not offer draws nothing.
     if (!menu::offered(e, where)) {
+        return;
+    }
+
+    // Folded away. The online menu, which has no fold, reads the entries itself and shows them.
+    if (!s.sound_more && rare_sound_setting(id)) {
         return;
     }
 
@@ -2134,8 +2540,12 @@ void draw_entry(Id id, std::uint8_t where) {
             note_entry(id, it, where);
             return;
         case menu::Kind::Panel:
-            if (id == Id::MultiplayerChat || id == Id::ChatControls) {
+            if (id == Id::MatchRoom) {
+                match_room_panel();
+            } else if (id == Id::MultiplayerChat || id == Id::ChatControls) {
                 chat_panel(id == Id::ChatControls);
+            } else if (id == Id::SoundEffectList) {
+                sound_effects_panel();
             } else {
                 draw_controls_panel(id);
             }

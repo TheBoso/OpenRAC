@@ -67,9 +67,13 @@ class Func:
 Type = Base | Ptr | Arr | Func
 
 REPOSITORY = Path(__file__).resolve().parents[4].as_posix() + "/"
-# "struct (unnamed struct at f.c:3:1)", "union S::(anonymous at f.c:1:25)".
+# "struct (unnamed struct at f.c:3:1)", "union S::(anonymous at f.c:1:25)", and Clang 22's names of
+# the unnamed records around it: "struct S::(anonymous union)::(anonymous at f.c:1:25)". Clang 23 also
+# names the function of a local one, with its parameters: "union f(Obj *, int (*)(int))::(anonymous ...".
 UNNAMED = re.compile(
-    r"(?:(struct|union|enum)\s+)?(?:\w+::)*\((?:unnamed|anonymous)(?: (struct|union|enum))? at ([^()]*?)\)")
+    r"(?:(struct|union|enum)\s+)?"
+    r"(?:(?:\w+(?:\((?:[^()]|\([^()]*\))*\))?|\((?:unnamed|anonymous)[^()]*\))::)*"
+    r"\((?:unnamed|anonymous)(?: (struct|union|enum))? at ([^()]*?)\)")
 
 
 def anon_tag(where: str) -> str:
@@ -87,10 +91,12 @@ def _unnamed(m: re.Match) -> str:
 
 
 _ATTRIBUTE = re.compile(r"__attribute__\s*\(\((?:[^()]|\([^()]*\))*\)\)")
+# Clang 22 writes these into the types of the C library's functions it knows ("const char * _Nonnull").
+_NULLABILITY = re.compile(r"\b_(?:Nonnull|Nullable|Nullable_result|Null_unspecified)\b")
 
 
 def _tokens(text: str) -> list[str]:
-    text = _ATTRIBUTE.sub("", text)
+    text = _NULLABILITY.sub("", _ATTRIBUTE.sub("", text))
     text = UNNAMED.sub(_unnamed, text)
     toks = re.findall(r"[A-Za-z_][A-Za-z_0-9]*|\d+|\.\.\.|[()*\[\],+\-/<>&|^%~!.]", text)
     rest = re.sub(r"[A-Za-z_][A-Za-z_0-9]*|\d+|\.\.\.|[()*\[\],+\-/<>&|^%~!.]|\s+", "", text)

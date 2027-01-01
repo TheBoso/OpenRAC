@@ -35,6 +35,9 @@ typedef struct Rac3SplitCanvas {
     float cut[4];
 } Rac3SplitCanvas;
 
+/* Whether one of a split screen's views, of two players or more, is being drawn. */
+int rac3_split_view(void);
+
 /* Takes the canvas of the view being drawn; returns 0 outside two players' views. */
 int rac3_split_canvas(Rac3SplitCanvas* out);
 
@@ -54,3 +57,7 @@ void rac3_split_over_view(int player);
 
 /* Starts (1) and ends (0) the match's clock in that view: it goes beside the radar. */
 void rac3_split_over_timer(int on);
+
+/* Whether the wait for a vertical blank just asked for is the one two players' loop leaves out, its
+ * picture having been shown before the tick. Says so once a picture. */
+int rac3_split_wait_left_out(void);

@@ -20,32 +20,10 @@ namespace openrac::vk::detail {
 
 namespace {
 
-// The finaliser of SplitMix64 (documented: Steele, Lea and Flood's SplitMix), which spreads FNV's
-// weak low bits over the whole word before they pick a slot.
-constexpr std::uint64_t kMixFirst = 0xBF58476D1CE4E5B9u;
-constexpr std::uint64_t kMixSecond = 0x94D049BB133111EBu;
-constexpr int kMixShiftFirst = 30;
-constexpr int kMixShiftSecond = 27;
-constexpr int kMixShiftLast = 31;
-
 // The slots PipelineTable starts with, a power of two.
 constexpr std::size_t kFirstSlots = 64;
 
 }  // namespace
-
-std::uint64_t hash_words(std::span<const std::uint64_t> words) {
-    std::uint64_t hash = kFnvBasis;
-
-    // FNV-1a a word at a time rather than a byte: a key is read once a draw.
-    for (const std::uint64_t word : words) {
-        hash = (hash ^ word) * kFnvPrime;
-    }
-
-    hash = (hash ^ (hash >> kMixShiftFirst)) * kMixFirst;
-    hash = (hash ^ (hash >> kMixShiftSecond)) * kMixSecond;
-
-    return hash ^ (hash >> kMixShiftLast);
-}
 
 std::uint64_t hash_key(const PipelineKey& key) {
     constexpr std::size_t kWords = sizeof(PipelineKey) / sizeof(std::uint64_t);

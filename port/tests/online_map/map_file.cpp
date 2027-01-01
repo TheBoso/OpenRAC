@@ -57,6 +57,19 @@ std::vector<u8> objects() {
     return out.get();
 }
 
+// Returns a block of one object of type 4292, borrowed from map 44.
+std::vector<u8> borrowed() {
+    Bytes out;
+
+    out.add(u16{1}).add(u16{1}).add(u16{44}).add(u16{4292}).add(u16{0}).add(u16{0});
+
+    for (const f32 value : {1.0f, 2.0f, 3.0f, 0.0f, 0.0f, 0.5f, 1.5f}) {
+        out.add(value);
+    }
+
+    return out.add(s32{64}).add(s32{-1}).add(s32{0}).add(u32{0x0030'2010}).get();
+}
+
 // Returns an areas block with one new box.
 std::vector<u8> areas() {
     Bytes out;
@@ -103,6 +116,7 @@ std::vector<u8> instances() {
 std::vector<u8> whole_file() {
     return map_file(
         {{"OBJS", objects()},
+         {"BORW", borrowed()},
          {"AREA", areas()},
          {"SPWN", spawns()},
          {"SETT", settings()},
@@ -137,6 +151,11 @@ void reads_a_whole_file() {
     }
 
     CHECK(map->base == 40 && map->name == "Test Map" && map->maker == "Tester");
+    CHECK(map->borrowed->types.size() == 1 && map->borrowed->types[0].map == 44);
+    CHECK(map->borrowed->types[0].class_id == 4292 && map->borrowed->objects.size() == 1);
+    CHECK(map->borrowed->objects[0].values.place[2] == 3.0f);
+    CHECK(map->borrowed->objects[0].values.group == -1);
+    CHECK(map->borrowed->objects[0].values.colour == (std::array<u8, 3>{0x10, 0x20, 0x30}));
     CHECK(map->objects->base_count == 10 && map->objects->deleted == std::vector<u16>{3});
     CHECK(map->objects->changed.at(0).number == 4 && map->objects->added.at(0).number == 5);
     CHECK(map->objects->changed[0].place[2] == 3.0f && map->objects->changed[0].scale == 1.5f);
@@ -171,6 +190,40 @@ void refuses_wrong_values() {
     const openrac::Result<MapFile> newer = read_map(map_file({{"NEWS", settings()}}));
 
     CHECK(!newer.has_value() && newer.error().message.find("newer OpenRAC") != std::string::npos);
+}
+
+// Only what works on another map can be borrowed, and only from the disc's other online maps.
+void refuses_wrong_borrowing() {
+    // Where the block's values are in it.
+    constexpr std::size_t kCount = 0;
+    constexpr std::size_t kMap = 4;
+    constexpr std::size_t kClass = 6;
+    constexpr std::size_t kType = 8;
+    constexpr std::size_t kScale = 36;
+
+    const auto refuses = [](std::size_t at, auto value) {
+        return refused(map_file({{"BORW", with(borrowed(), at, value)}}));
+    };
+
+    CHECK(!refused(map_file({{"BORW", borrowed()}})));
+    CHECK(!refuses(kMap, u16{49}));
+    // The base map itself, a level of the story and one past the online maps.
+    CHECK(refuses(kMap, u16{40}) && refuses(kMap, u16{3}) && refuses(kMap, u16{50}));
+    // A turret, a bridge's side, the sea, and no type of the game.
+    CHECK(refuses(kClass, u16{6300}) && refuses(kClass, u16{6575}));
+    CHECK(refuses(kClass, u16{2871}) && refuses(kClass, u16{0x2000}));
+    // No types, more than there are, and an object of a type that is not there.
+    CHECK(refuses(kCount, u16{0}) && refuses(kCount, u16{2}) && refuses(kType, u16{1}));
+    CHECK(refuses(kScale, 0.0f));
+
+    // A type without an object, and the same type twice.
+    Bytes unused;
+    Bytes twice;
+
+    unused.add(u16{1}).add(u16{0}).add(u16{44}).add(u16{4292});
+    twice.add(u16{2}).add(u16{0}).add(u16{44}).add(u16{4292}).add(u16{45}).add(u16{4292});
+    CHECK(refused(map_file({{"BORW", unused.get()}})));
+    CHECK(refused(map_file({{"BORW", twice.get()}})));
 }
 
 // A file cut anywhere is refused, also when its header says the cut size.
@@ -218,6 +271,7 @@ void survives_random_bytes() {
 int main() {
     reads_a_whole_file();
     refuses_wrong_values();
+    refuses_wrong_borrowing();
     refuses_a_cut_file();
     survives_random_bytes();
 

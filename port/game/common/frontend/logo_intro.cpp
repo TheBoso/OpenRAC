@@ -2,14 +2,19 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // frontend::play_intro (frontend.h): OpenRAC's logo on black at the start of a play the launcher
-// started. The logo is docs/assets/openrac-logo-dark.svg, embedded by cmake/Games.cmake. The
-// frames go through show_picture, as a boot still does, so the game's own frames are untouched.
+// started, and the same logo over a long wait later (LogoScreen). On a first run a bar under the logo
+// shows how far the shaders are (prepare_draws.cpp), and the logo stays until the game can draw with
+// them. The logo is docs/assets/openrac-logo-dark.svg, embedded by cmake/Games.cmake. The frames go
+// through show_picture, as a boot still does, so the game's own frames are untouched.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <SDL3/SDL.h>
@@ -55,13 +60,14 @@ bool SDLCALL skip_on_press(void* /*user*/, SDL_Event* event) {
 }
 
 // The intro's picture, or nothing when the logo cannot be drawn.
-std::vector<std::uint8_t> logo_picture() {
+std::vector<std::uint8_t> logo_picture(bool with_bar) {
     std::string why;
 
     std::vector<std::uint8_t> picture = intro::picture(
         std::string(
             reinterpret_cast<const char*>(openrac_intro_logo_svg), openrac_intro_logo_svg_size
         ),
+        with_bar,
         why
     );
 
@@ -75,16 +81,60 @@ std::vector<std::uint8_t> logo_picture() {
 
 }  // namespace
 
+LogoScreen::LogoScreen(bool with_bar) : m_picture(logo_picture(with_bar)) {}
+
+bool LogoScreen::show(float black, std::optional<float> done) {
+    constexpr float kStep = 0.1f;    // The share of its way that the bar covers in a frame.
+    constexpr float kLast = 0.002f;  // Its last bit is covered at once.
+
+    // No logo: only the window's events are read.
+    if (!ok()) {
+        m_shown = m_target;
+        return picture_events();
+    }
+
+    // Something is made: the bar, on its way.
+    if (done) {
+        m_target = std::max(m_target, *done);
+        const float way = m_target - m_shown;
+
+        m_shown = way < kLast ? m_target : m_shown + way * kStep;
+        intro::draw_bar(m_picture, m_shown);
+    }
+
+    // No touch pad or overlay over the logo.
+    const bool before = std::exchange(g->intro_playing, true);
+    const bool open = show_picture(m_picture.data(), intro::kWidth, intro::kHeight, black);
+
+    g->intro_playing = before;
+
+    return open;
+}
+
 void play_intro() {
     // Only a play the launcher started has an intro.
     if (!platform::launcher_session::active()) {
         return;
     }
 
-    const std::vector<std::uint8_t> picture = logo_picture();
+    // No window to show it in.
+    if (!g) {
+        take_screen();
+        return;
+    }
 
-    // Nothing to show, or no window to show it in: the game starts as it did.
-    if (picture.empty() || !g) {
+    // The share made of a first run's shaders; none to make, no bar.
+    std::optional<float> done;
+
+    // A first run.
+    if (start_programs_ahead()) {
+        done = 0.0f;
+    }
+
+    LogoScreen screen(done.has_value());
+
+    // Nothing to show: the game starts as it did.
+    if (!screen.ok()) {
         take_screen();
         return;
     }
@@ -97,7 +147,6 @@ void play_intro() {
     bool skipping = false;
 
     g_skipped = false;
-    g->intro_playing = true;
     SDL_AddEventWatch(skip_on_press, nullptr);
 
     // One picture a 60th of a second until the intro's time is up or the window closes.
@@ -105,8 +154,24 @@ void play_intro() {
         double seconds =
             std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
 
+        // Shaders are still made, or the bar is on its way: the logo stays.
+        if (done && !skipping && !g_skipped) {
+            // Not asked again once all is made.
+            if (*done < 1.0f) {
+                done = go_on_with_programs_ahead();
+            }
+
+            // The time stands still at the end of the hold.
+            if (seconds > fade_out_at && (*done < 1.0f || !screen.filled())) {
+                started += std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(seconds - fade_out_at)
+                );
+                seconds = fade_out_at;
+            }
+        }
+
         // A press goes straight to the fade out, from as bright as the picture is now.
-        if (g_skipped && !skipping && seconds < fade_out_at) {
+        if (g_skipped && !skipping && seconds <= fade_out_at) {
             const double into_fade = intro::fade_out_time(intro::black_at(seconds));
 
             skipping = true;
@@ -122,14 +187,13 @@ void play_intro() {
         }
 
         // A closed window ends the intro; the quit is pushed again for the game's loop below.
-        if (!show_picture(
-                picture.data(), intro::kWidth, intro::kHeight, intro::black_at(seconds)
-            )) {
+        if (!screen.show(intro::black_at(seconds), done)) {
             closed = true;
             break;
         }
 
-        next += kFrameTime;
+        // A frame that took longer is not caught up with.
+        next = std::max(next + kFrameTime, std::chrono::steady_clock::now());
         std::this_thread::sleep_until(next);
     }
 
@@ -140,11 +204,9 @@ void play_intro() {
     take_screen();
 
     // The last picture is all black: it stays while the game loads, and the game starts from it.
-    if (!closed && !show_picture(picture.data(), intro::kWidth, intro::kHeight, 1.0f)) {
+    if (!closed && !screen.show(1.0f, std::nullopt)) {
         closed = true;
     }
-
-    g->intro_playing = false;
 
     // The window was closed during the intro: the game's own loop reads the quit and ends.
     if (closed) {

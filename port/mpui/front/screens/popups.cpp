@@ -8,6 +8,7 @@
 #include <string>
 
 #include "mpui/front/common.h"
+#include "mpui/front/look.h"
 
 namespace openrac::mpui::front {
 
@@ -68,11 +69,16 @@ void draw_quick_popup(Front& front) {
         say("QUICK CHAT")
     );
 
+    // A server may have no quick messages yet.
+    if (count == 0) {
+        paint.text(area, say("No quick messages"), kBodyText, theme::kMuted, Align::CENTRE);
+    }
+
     for (int n = 0; n < count; ++n) {
         const Area line = area.cut_top(theme::kRow);
         const Item it = ui.item(make_id("quick", static_cast<std::uint64_t>(n)), line);
         paint.text(
-            line.inset(theme::kPad, 0.0f),
+            line.inset(theme::kPad + look().row_mark, 0.0f),
             state.quick[n],
             kBodyText,
             it.focused ? theme::kBright : theme::kGold
@@ -85,7 +91,7 @@ void draw_quick_popup(Front& front) {
         }
     }
 
-    ui.hints({{PRESS_ACCEPT, say("SAY")}, {PRESS_BACK, say("CLOSE")}});
+    ui.hints({{PRESS_ACCEPT, say("SAY"), count > 0}, {PRESS_BACK, say("CLOSE")}});
 
     if (ui.take(PRESS_BACK) || ui.take(PRESS_CIRCLE) || ui.take(PRESS_SQUARE)) {
         ui.sound(SOUND_BACK);
@@ -111,6 +117,14 @@ void draw_prompt_popup(Front& front) {
         memory.prompt_most,
         memory.prompt_secret
     );
+
+    // A code reads the same however it was typed.
+    if (memory.prompt_then.kind == OPENRAC_FRONT_DO_COOP_JOIN) {
+        for (char& each : memory.prompt) {
+            each = each >= 'a' && each <= 'z' ? static_cast<char>(each - 'a' + 'A') : each;
+        }
+    }
+
     const Area row = area.cut_bottom(theme::kAnswer);
     const bool filled = memory.prompt.find_first_not_of(' ') != std::string::npos;
     done = ui.button(answer_area(row, 2, 0), say("OK"), filled) || done;

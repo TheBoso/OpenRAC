@@ -20,6 +20,7 @@ drawing, playing and running what it reads is other modules' work.
 | `disc.h` | a disc as a whole: its lumps, each level's files, and the plan of the extracted tree (`archive_files`: `boot/`, `toc.bin`, `global/`, `levels/NN/`), every file one byte range of the image |
 | `wad.h` | Insomniac's WAD compression (LZ77 behind a 16-byte header), which every compressed lump uses |
 | `level.h` | a level's data container, its core index and the named blocks of its core data |
+| `later_level.h` | the files of a level on Up Your Arsenal's disc: its program, core and gameplay data |
 | `overlay.h` | a level's program (`overlay.bin`): its sections, class tables, and the relocator that finds in any level the copy of a function another level's address names |
 | `messages.h` | a level's messages (help boxes, banners, subtitles) per language |
 | `scene.h` | the in-engine scenes (cutscenes): the scene table and its chunks |
@@ -74,6 +75,7 @@ nothing from a disc is in the tests.
 | `disc_sector_map` | a set-up's folder read through its sector map gives the image's bytes, byte for byte |
 | `disc_disc` | the table of contents, the per-version layouts and the lump plan |
 | `disc_wad` | WAD decompression on hand-made packets, and compression round trips |
+| `disc_later_level` | an Up Your Arsenal level found in the table of contents and its parts unpacked |
 | `disc_formats` | the lump readers: messages, volumes, saves, scenes, the overlay's code masking, the core index, the transition and boot lumps |
 
 ## Further reading

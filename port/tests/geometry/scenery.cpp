@@ -136,10 +136,10 @@ void tie_rotation_not_scale() {
     const TieInstance inst = tie_instance(m, 2, 0x8000);
 
     CHECK((light_tie_instance(c, inst, sun_bank())[0] == Rgba{127, 63, 31, 0x80}));
-    // Through the PS2's unit column: 3 * trunc(1/3) is one ULP below 1.0.
+    // Through the PS2's unit column: its divider gives 1/3 one place up, so 3 * 1/3 is 1.
     const InstanceLightRegs regs = tie_light_regs(c, inst, sun_bank());
 
-    CHECK(regs.rows[0][0] == 0x3f7f'ffff);
+    CHECK(regs.rows[0][0] == fb(1.0f));
     CHECK((regs.back == std::array<u32, 3>{0, fb(-0.5f), 0}));
 }
 

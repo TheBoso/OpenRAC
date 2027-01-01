@@ -87,6 +87,7 @@ import type { PluginPreset } from "./generated/PluginPreset";
 import type { PluginSetting } from "./generated/PluginSetting";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
 import type { Rac2ExtraWriteResult } from "./generated/Rac2ExtraWriteResult";
@@ -96,6 +97,9 @@ import type { Rac2WriteResult } from "./generated/Rac2WriteResult";
 import type { Rac3SaveFields } from "./generated/Rac3SaveFields";
 import type { Rac3SaveView } from "./generated/Rac3SaveView";
 import type { Rac3WriteResult } from "./generated/Rac3WriteResult";
+import type { Rac4SaveFields } from "./generated/Rac4SaveFields";
+import type { Rac4SaveView } from "./generated/Rac4SaveView";
+import type { Rac4WriteResult } from "./generated/Rac4WriteResult";
 import type { RawPatch } from "./generated/RawPatch";
 import type { RemoteInstalled } from "./generated/RemoteInstalled";
 import type { RemoteMod } from "./generated/RemoteMod";
@@ -283,6 +287,8 @@ export type { Rac2SaveFields, Rac2SaveView, Rac2WriteResult };
 
 export type { Rac3SaveFields, Rac3SaveView, Rac3WriteResult };
 
+export type { Rac4SaveFields, Rac4SaveView, Rac4WriteResult };
+
 export type { ModSaveData, ModSaveField };
 
 export type { Rac2ExtraFields, Rac2ExtraView, Rac2ExtraWriteResult };
@@ -311,6 +317,8 @@ export type {
 };
 
 export type { SteamState };
+
+export type { ProfileVisibility };
 
 export type { InstallPlan, ModAction, ModError, ModIndex, PlannedMod, PlanNote, WantedMod, Why };
 
@@ -418,113 +426,7 @@ async function callRaw<T>(
   return mockCall(command, { headers, size: body.byteLength }) as Promise<T>;
 }
 
-export interface SocialPerson {
-  root: string;
-  id: number;
-  name: string;
-  online: boolean;
-  since: number;
-  verified: boolean;
-  activity?: {
-    text: string;
-    seen: number;
-    server: string;
-    joinable: boolean;
-    platform: number;
-    input: number;
-    label: string;
-  } | null;
-}
-
-export interface SocialView {
-  root: string;
-  name: string;
-  now: number;
-  ready: number;
-  blocked: number;
-  backup: boolean;
-  locked: boolean;
-  homes: string[];
-  favourites: string[];
-  recent: string[];
-  devices: string[];
-  players: {
-    root: string;
-    name: string;
-    played: number;
-    map: string;
-    games: number;
-    wins: number;
-  }[];
-  voices: { root: string; volume: number; muted: boolean }[];
-  indexer: string;
-  moved: boolean;
-  locations: Record<string, string>;
-  carried: string[];
-  recovered: number;
-  output: string;
-  roster: {
-    visible: boolean;
-    friends: SocialPerson[];
-    outgoing: SocialPerson[];
-    blocks: SocialPerson[];
-    trusted: string[];
-    unsynced: number;
-    clan?: {
-      id: number;
-      name: string;
-      leader: string;
-      tag: string;
-      messageId: number;
-      members: SocialPerson[];
-      invited: SocialPerson[];
-      message: string;
-    };
-    inbox: { from: SocialPerson; id: string; kind: string; text: string; expires: number }[];
-  };
-}
-
-export interface PlayerView {
-  queued?: boolean;
-  reason?: "none" | "words" | "delayed" | "recovery" | "removed" | "deleted";
-  claimResult?: string;
-  website?: { code: string; site: string; network: "near" | "far" | "unknown" } | null;
-  storage?: string;
-  remembered?: boolean;
-  state: "guest" | "locked" | "active" | "revoked" | "setup";
-  name: string;
-  tag: string;
-  device: string;
-  devices: string[];
-  words: string[];
-  positions: number[];
-  message: string;
-  code: string;
-  recovered: number;
-  ready: number;
-  blocked: number;
-  replace: boolean;
-}
-
 export const api = {
-  playerSocial: (request: {
-    action: string;
-    value?: string;
-    passphrase?: string;
-    extra?: string;
-    password?: string;
-  }) => call<SocialView>("player_social", { request }),
-  playerKeyboard: () => call<boolean>("player_keyboard"),
-  playerAccount: (request: {
-    origin?: string;
-    device?: string;
-    action: string;
-    value?: string;
-    passphrase?: string;
-    extra?: string;
-    password?: string;
-    answers?: string[];
-  }) => call<PlayerView>("player_account", { request }),
   appInfo: () => call<AppInfo>("app_info"),
   /** The window's title bar: the launcher's or the system's, and its buttons (titleBar.svelte.ts). */
   titleBarView: () => call<TitleBarView>("title_bar_view"),
@@ -608,6 +510,8 @@ export const api = {
   syncProgressFromWeb: () => call<Library>("sync_progress_from_web"),
   applyProgressJson: (json: string) => call<Library>("apply_progress_json", { json }),
   setDiscordStatus: (status: DiscordStatus) => call<null>("set_discord_status", { status }),
+  profileVisibility: () => call<ProfileVisibility>("profile_visibility"),
+  appearOnline: () => call<null>("appear_online"),
   inspectSaves: (serial: string) => call<GameSaveStatus>("inspect_saves", { serial }),
   backupSaves: (serial: string, note?: string) =>
     call<SaveBackupInfo>("backup_saves", { serial, note }),
@@ -699,6 +603,23 @@ export const api = {
   /** Writes the Up Your Arsenal editor's fields, with write_save's guards and backup. */
   writeSaveRac3: (serial: string, slot: number, fingerprint: string, fields: Rac3SaveFields) =>
     call<Rac3WriteResult>("write_save_rac3", { serial, slot, fingerprint, fields }),
+  /** A Deadlocked campaign or party slot. Undo touches just that slot. */
+  readSaveRac4: (serial: string, slot: number, party: boolean) =>
+    call<Rac4SaveView>("read_save_rac4", { serial, slot, party }),
+  writeSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    fields: Rac4SaveFields,
+  ) => call<Rac4WriteResult>("write_save_rac4", { serial, slot, party, fingerprint, fields }),
+  undoSaveRac4: (
+    serial: string,
+    slot: number,
+    party: boolean,
+    fingerprint: string,
+    backup: string,
+  ) => call<null>("undo_save_rac4", { serial, slot, party, fingerprint, backup }),
   /** What the mods that are on keep beside a Going Commando save (core/src/mod_save_data.rs). */
   readModSaveDataRac2: (serial: string, slot: number) =>
     call<ModSaveData[]>("read_mod_save_data_rac2", { serial, slot }),
@@ -1276,6 +1197,33 @@ export async function pickIso(
   });
 
   return typeof picked === "string" ? picked : null;
+}
+
+/** Listen before reading the desk so a privacy change cannot fall between the two. */
+export async function onProfileVisibility(
+  handler: (visibility: ProfileVisibility) => void,
+): Promise<UnlistenFn> {
+  let changed = false;
+  const update = (visibility: ProfileVisibility) => {
+    changed = true;
+    handler(visibility);
+  };
+  const stop = inTauri
+    ? await listen<ProfileVisibility>("profile-visibility", (e) => {
+        update(e.payload);
+      })
+    : (await import("./mock")).mockVisibilityListen(update);
+
+  await api.profileVisibility().then(
+    (initial) => {
+      if (!changed) handler(initial);
+    },
+    () => {
+      if (!changed) handler("unknown");
+    },
+  );
+
+  return stop;
 }
 
 /** A mod code's link came in (modsetTakeLink has it). */

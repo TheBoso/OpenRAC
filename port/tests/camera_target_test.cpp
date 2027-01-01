@@ -5,6 +5,7 @@
 // the point the camera follows, read through the camera record in a fake RAM, the NTSC-only level
 // geometry preparer and the moby class that floats on water. The expected values are the ones the
 // test writes into its fake RAM, and the class ids the profile names.
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <vector>
@@ -13,6 +14,11 @@
 #include "game/rac1/game_state.h"
 #include "polaris/features/scene/level.h"
 #include "tests/check.h"
+
+// Where the profile's sound_world() finds the level's walls, which is not asked here.
+extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
+    return address;
+}
 
 namespace {
 

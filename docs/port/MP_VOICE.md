@@ -88,11 +88,19 @@ A missing frame uses redundancy from the next packet when available, then concea
 The receiver limits each voice and the sum before mixing. When a speaker leaves, the
 decoded sound fades over two 10 ms blocks, including in team games. A mute, a change
 of listener or a change of team cuts it immediately. The voice unit test checks the
-Opus encoder, four decoders, queues and audio buffers against a 1,000,000 byte budget.
+Opus encoder, eight decoders, queues and audio buffers against a 1,000,000 byte budget.
 
-The normal path adds voice to the SDL float mix before its final limiter. Game dumps
-have a separate limiter and recording paths read game audio upstream of voice. A separate
-playback device opens only when explicitly selected.
+Each speaker is a sound of its own in the port's sound engine
+([voice_source.h](../../port/taunter/api/voice_source.h)), added after the game's mix and
+before its last limiter. Game dumps have a separate limiter and are written before the voices
+are added; recording paths read game audio upstream of voice. A separate playback device opens
+only when explicitly selected.
+
+The audio worker decodes and gives the engine what each voice needs until the next turn, 13 ms
+at first. A gap makes that longer, ten calm seconds shorter. A late packet has until the last
+moment to arrive. The speaker's clock is followed by up to 0.5 percent, so a long turn neither
+runs dry nor piles up. A mute or a team change takes back what the engine still holds. A voice
+with a place is a little duller from behind.
 
 ## Building and checking
 
@@ -102,7 +110,8 @@ installed through pkg-config, set `OPENRAC_SYSTEM_OPUS=ON` and point
 `FETCHCONTENT_SOURCE_DIR_MINIAUDIO` at the directory containing the pinned header.
 
 Build `voice_test` and run `ctest -R '^voice$'` in the build directory. The test uses
-miniaudio's null backend, injected samples and a Java datagram fixture. For a live check,
+miniaudio's null backend, injected samples and a Java datagram fixture. `taunter_chat` checks
+the voices in the sound engine with made-up microphones, packets and devices. For a live check,
 set `OPENRAC_RAC3_NET_LOG=1` on two machines. Compare `voice-roster`, `voice session=`
 and `voice speaker=` lines by session, revision, slot and team. Check UDP recovery,
 team changes and a local mic test while the other player listens. Verify a game audio

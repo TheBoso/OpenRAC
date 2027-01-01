@@ -1,5 +1,8 @@
 # Multiplayer tab and match overlays
 
+In a game that two computers play in step, the tab holds the page that opens and joins a room instead:
+[Size Matters](../../port/game/rac5-ntsc/docs/MULTIPLAYER.md#starting-a-match).
+
 Open **Multiplayer** from the in-game menu or touch drawer while connected.
 Each heading opens a group. **Bindings in Controls** jumps to the controls page.
 The groups share one list in [chat.cpp](../../port/game/common/debug/chat.cpp).

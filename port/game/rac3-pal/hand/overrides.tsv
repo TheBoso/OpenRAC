@@ -168,7 +168,7 @@ func_L01_004E9450	void func_L01_004E9450(s32 a, s32 b, f32 c, f32 d) { ((void (*
 func_L06_004FCCF8	void func_L06_004FCCF8(f32 a, f32 b, s32 c) { ((void (*)(f32, f32, s32))func_L01_00516438_004FCCF8)(a, b, c); }
 func_L01_0047F3D8	s32 func_L01_0047F3D8(s32 a) { return ((s32 (*)(s32))func_L01_00517748_0047F3D8)(((s32 (*)(s32))func_L01_00487EB0_0047F3D8)(a)); }
 # One-line functions whose matching C is void, but whose callers read the result of their last call.
-func_00135E40	s32 func_00135E40(MpegProcessHandle *p, s32 b, s32 c) { return p->x40->x184 != 3 ? ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135988)(p, b, c) : ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135818)(p, b, c); }	src/boot_elf
+func_00135E40	s32 func_00135E40(MpegProcessHandle *p, s32 b, s32 c) { return p->unk_40->unk_184 != 3 ? ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135988)(p, b, c) : ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135818)(p, b, c); }	src/boot_elf
 func_00390D20	s32 func_00390D20(void) { return ((s32 (*)())func_0038E548_00390D20)(); }	src/frontbin
 func_00391100	s32 func_00391100(void) { return ((s32 (*)())func_0038E928)(); }	src/boot_elf
 func_003ABE48	s32 func_003ABE48(u8 *p) { return ((s32 (*)(s32, s32, s32, f32))func_00391150)(*(s32 *)(p + 0x38), -1, *(s32 *)(p + 0x28), **(f32 **)(p + 4)); }	src/boot_elf

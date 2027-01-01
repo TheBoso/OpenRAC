@@ -18,6 +18,9 @@
 extern "C" {
 #endif
 
+/* The most team names the picker can display in three rows of four. */
+#define OPENRAC_FRONT_TEAMS 12
+
 /* The front end's screens. */
 enum openrac_front_screen_id {
     OPENRAC_FRONT_CLOSED, /* nothing is drawn: the game shows its own screen */
@@ -32,8 +35,11 @@ enum openrac_front_screen_id {
     OPENRAC_FRONT_CLAN,
     OPENRAC_FRONT_STATS,
     OPENRAC_FRONT_SETTINGS,
-    OPENRAC_FRONT_MAP_LOADS, /* LOADING: a match's map is on its way */
-    OPENRAC_FRONT_PAGE,      /* a page of the server's own (openrac_front_describe) */
+    OPENRAC_FRONT_MAP_LOADS,    /* LOADING: a match's map is on its way */
+    OPENRAC_FRONT_COOP,         /* COOPERATIVE PLAY: the campaign with others, open games to join */
+    OPENRAC_FRONT_COOP_HOST,    /* a game of one's own: which save, how hard, who may join */
+    OPENRAC_FRONT_COOP_STAGING, /* its players before their mission (openrac_front_coop::room) */
+    OPENRAC_FRONT_PAGE,         /* a page of the server's own (openrac_front_describe) */
     OPENRAC_FRONT_SCREENS
 };
 
@@ -44,8 +50,28 @@ enum openrac_front_stage {
     OPENRAC_FRONT_STAGE_MENU, /* in no game: logged in, or in local play */
     OPENRAC_FRONT_STAGE_ROOM, /* in a game's staging room */
     OPENRAC_FRONT_STAGE_RESULTS,
-    OPENRAC_FRONT_STAGE_LOADING /* the match starts: its map loads */
+    OPENRAC_FRONT_STAGE_LOADING, /* the match starts: its map loads */
+    OPENRAC_FRONT_STAGE_SERVERS, /* choosing or entering a server, with no lobby to return to */
+    OPENRAC_FRONT_STAGE_PAUSE    /* the settings over a paused match */
 };
+
+/* The look of the menus, a game's own (mpui/front/look.h). */
+enum openrac_front_look {
+    OPENRAC_FRONT_LOOK_UP_YOUR_ARSENAL,
+    OPENRAC_FRONT_LOOK_DEADLOCKED
+};
+
+/* The first of the pictures Deadlocked's disc has for its multiplayer menus, in their order there
+ * (mpui/front/deadlocked/kit.h names them). */
+#define OPENRAC_FRONT_ART 0x7E40
+
+/* The pictures of its campaign: a planet's by its level (openrac_front_planet), two heroes face to
+ * face, and Ratchet with his team. */
+#define OPENRAC_FRONT_PLANET_BANNER 0x7EA0
+#define OPENRAC_FRONT_PLANET_GLOBE 0x7EB0
+#define OPENRAC_FRONT_PLANET_THUMB 0x7EC0
+#define OPENRAC_FRONT_COOP_FACES 0x7ED0
+#define OPENRAC_FRONT_COOP_TEAM 0x7ED1
 
 /* A player's platform and device, numbered as openrac_player_card's. */
 enum {
@@ -137,7 +163,7 @@ enum {
     OPENRAC_FRONT_SERVER_FAVOURITE = 1 << 1,
     OPENRAC_FRONT_SERVER_RECENT = 1 << 2,
     OPENRAC_FRONT_SERVER_FRIENDS = 1 << 3,
-    OPENRAC_FRONT_SERVER_OFFICIAL = 1 << 4, /* the hub lists it */
+    OPENRAC_FRONT_SERVER_OFFICIAL = 1 << 4, /* run by OpenRAC */
     OPENRAC_FRONT_SERVER_LOCKED = 1 << 5,
     OPENRAC_FRONT_SERVER_VOICE = 1 << 6,
     OPENRAC_FRONT_SERVER_RANKED = 1 << 7,
@@ -190,6 +216,7 @@ typedef struct openrac_front_game {
     char rules[160];  /* "All weapons, vehicles on" */
     char reason[128]; /* why this player cannot join it, "" when they can */
     char people[8][33];
+    int plan; /* the map's own, as openrac_front_state::map_plan; 0: none */
 } openrac_front_game;
 
 /* A chat room of the server's lobby. */
@@ -219,6 +246,14 @@ typedef struct openrac_front_line {
     char text[192];
 } openrac_front_line;
 
+/* A setting slider applies its share on a step or while dragging. An editor that defers saving
+ * gets one final command without a share on release, even outside the original row. */
+enum {
+    OPENRAC_FRONT_SLIDER_STEP,
+    OPENRAC_FRONT_SLIDER_DRAG,
+    OPENRAC_FRONT_SLIDER_RELEASE
+};
+
 /* What an option is. */
 enum {
     OPENRAC_FRONT_OPTION_CHOICE, /* steps through values */
@@ -226,7 +261,8 @@ enum {
     OPENRAC_FRONT_OPTION_SLIDER,
     OPENRAC_FRONT_OPTION_TEXT,
     OPENRAC_FRONT_OPTION_SECRET, /* text shown as dots */
-    OPENRAC_FRONT_OPTION_HEADING /* names the options under it */
+    OPENRAC_FRONT_OPTION_HEADING, /* names the options under it */
+    OPENRAC_FRONT_OPTION_ACTION   /* opens another menu */
 };
 
 /* One option of a list the game describes (a new game's rules, the settings). */
@@ -241,7 +277,7 @@ typedef struct openrac_front_option {
     int most; /* a text's longest, in characters */
     char label[64];
     char value[64];
-    char help[256]; /* one sentence, shown while it is selected */
+    char help[384]; /* Includes the longer help from the window menu. */
 } openrac_front_option;
 
 /* One line of a player's record: a heading when `value` is empty. */
@@ -309,6 +345,34 @@ typedef struct openrac_front_rules {
     const char* privacy;
 } openrac_front_rules;
 
+/* What there is of the player's profile. */
+enum {
+    OPENRAC_FRONT_ACCOUNT_NONE, /* nothing here keeps one: the game was started without the launcher */
+    OPENRAC_FRONT_ACCOUNT_OPENING,
+    OPENRAC_FRONT_ACCOUNT_EMPTY,   /* a guest */
+    OPENRAC_FRONT_ACCOUNT_LOCKED,  /* an old one, kept under a passphrase */
+    OPENRAC_FRONT_ACCOUNT_UNNAMED, /* one without a name */
+    OPENRAC_FRONT_ACCOUNT_READY
+};
+
+/* The player's profile, which the launcher keeps. It is asked for before the menus too
+ * (OPENRAC_FRONT_STAGE_NONE). */
+typedef struct openrac_front_account {
+    int cover;       /* the way into online play is under way: the game's own screen stays hidden */
+    int ask;         /* it waits for the player's choice of a profile */
+    int phase;       /* OPENRAC_FRONT_ACCOUNT_* */
+    int busy;        /* what the player asked for is being done */
+    uint32_t step;   /* grows each time that ends */
+    char result[16]; /* how it ended: "ok", or the launcher's word for what went wrong */
+    char name[33];
+    char tag[8];
+    int coded;     /* 1 for a saved code, OPENRAC_FRONT_CODE_UNSEEN until acknowledged */
+    int others;    /* devices signed in besides this one */
+    char site[64]; /* a website that asks to sign in, "" for none */
+    int network;   /* 1: from this player's network, 2: from another, 0: not known */
+    char code[24]; /* once asked for */
+} openrac_front_account;
+
 /* A message over the screen, one at a time. A new `id` is a new message. */
 typedef struct openrac_front_notice {
     uint32_t id; /* 0: none */
@@ -352,8 +416,82 @@ typedef struct openrac_front_match {
     char rules[192];
     char voice[64];
     char host_name[33];
-    char team_names[8][16];
+    char team_names[OPENRAC_FRONT_TEAMS][16];
 } openrac_front_match;
+
+/* ---- The campaign with others ----
+ *
+ * Its two to four players, in the order of their seats, their skins and who is ready are
+ * openrac_front_state::people and ::match, as in any other room. */
+
+/* The difficulties the campaign has; each is as many stars as its number and one more. */
+#define OPENRAC_FRONT_DIFFICULTIES 5
+
+/* A planet of the campaign and its pictures, 0 for none. */
+typedef struct openrac_front_planet {
+    int level;
+    int thumb;  /* a landscape, four times as wide as high */
+    int globe;  /* the planet from space, twice as wide as high */
+    int banner; /* a strip, four times as wide as high */
+    char name[32];
+} openrac_front_planet;
+
+/* A campaign someone opened to others. */
+typedef struct openrac_front_coop_game {
+    uint64_t key;
+    uint32_t flags; /* OPENRAC_FRONT_GAME_FRIENDS, _INVITED, _STARTED, _REFUSED, _VOICE */
+    int ping;
+    int difficulty; /* 0 to 4 */
+    int players, most;
+    openrac_front_planet planet;
+    char host[33];
+    char mission[64];
+    char reason[128]; /* why this player cannot join it, "" when they can */
+} openrac_front_coop_game;
+
+/* A saved campaign of this player's. */
+typedef struct openrac_front_save {
+    int used;       /* 0: an empty place, which cannot be chosen */
+    int difficulty; /* -1: not known */
+    openrac_front_planet planet;
+    char bolts[16]; /* "148,250" */
+    char saved[32]; /* "12/24/2026 21:40" */
+} openrac_front_save;
+
+/* A mission the host may choose. */
+typedef struct openrac_front_mission {
+    int id;
+    int stars; /* the highest difficulty it was finished in, 0 for never, to 5 */
+    int open;  /* 0: it cannot be played yet */
+    char name[64];
+} openrac_front_mission;
+
+typedef struct openrac_front_coop {
+    int offered;   /* 1: this server has cooperative games */
+    int room;      /* 1: the room this player is in is one of them */
+    int searching; /* the list is being fetched */
+    const openrac_front_coop_game* games;
+    int game_count;
+
+    /* The game to host: a new one (-1) or one of the saves, and its options. Difficulty is an
+     * option too, OPENRAC_FRONT_DO_COOP_STEP changes it. */
+    const openrac_front_save* saves;
+    int save_count;
+    int save;
+    const openrac_front_option* options; /* in the room those the host may still change */
+    int option_count;
+
+    /* The game chosen to host, or the one of the room. */
+    openrac_front_planet planet;
+    int difficulty;
+    const char* difficulties[OPENRAC_FRONT_DIFFICULTIES];
+    char difficulty_about[512];
+    const openrac_front_mission* missions;
+    int mission_count;
+    int mission;     /* the chosen one, an index of `missions`, -1 for none */
+    char code[16];   /* what a friend types to come in, "" when there is none */
+    char access[48]; /* who may join, "Friends only" */
+} openrac_front_coop;
 
 /* The connection, for the menu's server line and the settings. */
 typedef struct openrac_front_link {
@@ -368,6 +506,12 @@ typedef struct openrac_front_link {
     char fingerprint[24];
 } openrac_front_link;
 
+/* A mode FIND GAME can show alone. */
+typedef struct openrac_front_mode {
+    int mode;         /* openrac_front_game::mode */
+    const char* name; /* "CONQUEST" */
+} openrac_front_mode;
+
 /* Everything a frame shows. Unknown counts are -1 unless a field says otherwise. */
 typedef struct openrac_front_state {
     int stage; /* openrac_front_stage */
@@ -379,6 +523,8 @@ typedef struct openrac_front_state {
     int quick_search; /* Quick Match is looking for a game */
     int filtered;     /* games the player's filters hide */
     int filters_on;   /* a filter is set */
+    const openrac_front_mode* modes; /* NULL for Up Your Arsenal's three */
+    int mode_count;
 
     openrac_front_person me;
     int losses, ladder_size;
@@ -386,6 +532,7 @@ typedef struct openrac_front_state {
     openrac_front_match match;
     openrac_front_notice notice;
     openrac_front_rules rules;
+    openrac_front_account account;
     openrac_front_invitation invitation;
     char motd[512];
 
@@ -419,6 +566,8 @@ typedef struct openrac_front_state {
     int setting_count;
     const char* const* setting_pages;
     int setting_page_count;
+    const char* setting_demo; /* Demo screen id, only on its first frame. */
+    int setting_start;        /* One-based tab to open, or 0 to keep the current tab. */
     const openrac_front_fact* facts;
     int fact_count;
     const char* const* fact_pages;
@@ -447,7 +596,10 @@ typedef struct openrac_front_state {
     int game_mutes;         /* this player's mutes end with the game: they have no length */
     int penalty_limit;      /* the longest ban or mute this player may give, minutes; 0 for any */
     int result_icons;       /* the results show everyone's platform and device */
+    int result_focus;       /* one-based result to open on before grouping, 0 for the first */
+    int result_last;        /* The room is gone, so there is no playing again. */
     char map_about[200];
+    openrac_front_coop coop;
 
     /* LOADING: what the match is about. */
     char goal[256];
@@ -471,6 +623,7 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_REMOVE_SERVER, /* key: a server the player added */
     OPENRAC_FRONT_DO_SHOW_RULES,    /* key: a server, whose rules to read */
     OPENRAC_FRONT_DO_ANSWER_RULES,  /* id: the rules; value 1 accepts, or tries again */
+    OPENRAC_FRONT_DO_ACCOUNT,       /* id: OPENRAC_FRONT_PROFILE_*; name, text: what was typed */
     OPENRAC_FRONT_DO_REFRESH,       /* id: the screen's list */
     OPENRAC_FRONT_DO_FILTER,    /* id: a filter, 0 to clear them all; value: a step or a toggle's */
     OPENRAC_FRONT_DO_JOIN_GAME, /* key: a game; text: its password when it has one */
@@ -509,7 +662,38 @@ enum openrac_front_command_kind {
     OPENRAC_FRONT_DO_ANSWER_NOTICE, /* id: the notice; value 1 accepts; text: a password */
     OPENRAC_FRONT_DO_ANSWER_INVITE, /* id: the invitation; value 1 accepts */
     OPENRAC_FRONT_DO_RANKS,         /* id: a board; value: the first place wanted */
-    OPENRAC_FRONT_DO_SERVER         /* name: the server's own action; value; text: what was typed */
+    OPENRAC_FRONT_DO_COOP_JOIN,     /* key: a game of coop.games, or 0 and text: a code */
+    OPENRAC_FRONT_DO_COOP_SAVE,     /* value: the save to host, -1 for a new game */
+    OPENRAC_FRONT_DO_COOP_STEP, /* id: an option of coop.options, in the room too; value: -1, 1 */
+    OPENRAC_FRONT_DO_COOP_HOST, /* open the game chosen; the room follows */
+    OPENRAC_FRONT_DO_COOP_MISSION, /* id: a mission; the host's */
+    OPENRAC_FRONT_DO_SERVER        /* name: the server's own action; value; text: what was typed */
+};
+
+/* The website and hub count password bytes in UTF-8. A fresh code awaits acknowledgement. */
+enum {
+    OPENRAC_FRONT_PASSWORD_BYTES = 72,
+    OPENRAC_FRONT_CODE_UNSEEN = 2
+};
+
+/* OPENRAC_FRONT_DO_ACCOUNT's ids. Those up to _DELETE are steps: openrac_front_account::step grows
+ * when one ends. */
+enum {
+    OPENRAC_FRONT_PROFILE_CREATE,  /* name */
+    OPENRAC_FRONT_PROFILE_ADOPT,   /* name, text: the password of a website account */
+    OPENRAC_FRONT_PROFILE_RESTORE, /* text: a code or recovery words */
+    OPENRAC_FRONT_PROFILE_UNLOCK,  /* text: the passphrase */
+    OPENRAC_FRONT_PROFILE_RENAME,  /* name */
+    OPENRAC_FRONT_PROFILE_WEBSITE, /* text: the code a website shows */
+    OPENRAC_FRONT_PROFILE_APPROVE, /* sign in on the website */
+    OPENRAC_FRONT_PROFILE_DECLINE,
+    OPENRAC_FRONT_PROFILE_OTHERS, /* sign the other devices out */
+    OPENRAC_FRONT_PROFILE_LEAVE,  /* take the profile off this device */
+    OPENRAC_FRONT_PROFILE_DELETE,
+    OPENRAC_FRONT_PROFILE_SHOW_CODE,
+    OPENRAC_FRONT_PROFILE_PLAY,     /* go on, with the profile or as a guest */
+    OPENRAC_FRONT_PROFILE_CANCEL,   /* not online after all */
+    OPENRAC_FRONT_PROFILE_HIDE_CODE /* the player has closed the code page */
 };
 
 /* OPENRAC_FRONT_DO_CLAN's ids. */
@@ -575,6 +759,10 @@ int openrac_front_take(openrac_front_command* out);
 /* Opens `screen` as the player would, over the online menu. OPENRAC_FRONT_PAGE is the server's first
  * page. */
 void openrac_front_open(int screen);
+
+/* The first screen of the menus from the next login or room on, until openrac_front_reset():
+ * OPENRAC_FRONT_ONLINE unless something else is said. Going back from it leaves them. */
+void openrac_front_begin(int screen);
 
 /* Takes what the server describes for these menus (docs/port/MULTIPLAYER_LOBBY.md, section 4): its
  * own pages, the screens that offer them, and the commands it leaves out. It stays until the next

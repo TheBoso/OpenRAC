@@ -8,6 +8,7 @@
 // section 5, and the order the test plugs in and presses its virtual gamepads.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -424,6 +425,28 @@ void test_player_two_does_not_switch_the_device() {
     unplug(input, a);
 }
 
+// Player 2's keys press nothing in a match that takes no keyboard, and do again after it.
+void test_a_refused_keyboard_presses_nothing() {
+    Input input;
+    const SDL_JoystickID a = attach("a");
+
+    pump(input);
+    tap(input, a);
+    input.set_local_players(2);
+    CHECK(input.keyboard_player() == 1);
+
+    // Before, in and after the match.
+    for (const bool refused : {false, true, false}) {
+        input.set_keyboard_refused(refused);
+        hold_key(input, SDL_SCANCODE_SPACE, true);
+        CHECK(input.pad(1).held(Button::Cross) != refused);
+        CHECK(!input.pad(0).held(Button::Cross));
+        hold_key(input, SDL_SCANCODE_SPACE, false);
+    }
+
+    unplug(input, a);
+}
+
 // Player 1 was on the keyboard and mouse, a controller connected, as the second player joins and
 // has the keyboard: player 1 is on the controller at once.
 void test_player_one_leaves_the_keyboard_to_player_two() {
@@ -646,6 +669,42 @@ void test_the_same_count_does_nothing() {
     CHECK(!input.take_devices_changed());
 }
 
+// A game for four: a third and a fourth controller play on ports of their own, and with the same
+// controllers in a game with two ports they are nobody's.
+void test_four_share_the_screen() {
+    Input input;
+    const std::array ids{attach("a"), attach("b"), attach("c"), attach("d")};
+
+    pump(input);
+
+    // Each is pressed in turn.
+    for (const SDL_JoystickID id : ids) {
+        tap(input, id);
+    }
+
+    input.set_local_players(4);
+    CHECK(input.ports() == 2 && input.local_players() == 2);
+    CHECK(port_of(input, ids[2]) == -1 && port_of(input, ids[3]) == -1);
+    input.set_ports(4);
+    input.set_local_players(4);
+    CHECK(input.local_players() == 4);
+
+    // Each has a port of their own.
+    for (std::size_t n = 0; n < ids.size(); ++n) {
+        CHECK(port_of(input, ids[n]) == static_cast<int>(n));
+        CHECK(input.player_input(static_cast<int>(n)) == PlayerInput::Controller);
+    }
+
+    // The second leaves: nobody moves up.
+    unplug(input, ids[1]);
+    CHECK(port_of(input, ids[2]) == 2 && port_of(input, ids[3]) == 3);
+    input.set_ports(2);
+    CHECK(input.local_players() == 2 && port_of(input, ids[3]) == -1);
+    unplug(input, ids[0]);
+    unplug(input, ids[2]);
+    unplug(input, ids[3]);
+}
+
 // A game drawn while everything is unplugged and plugged in at random keeps its ports apart: no
 // controller plays on both, and each player's own is on their port whenever it is connected.
 void test_controllers_coming_and_going_at_random() {
@@ -724,6 +783,7 @@ int main() {
     test_the_keyboard_is_player_two();
     test_a_key_held_as_player_two_joins();
     test_player_two_does_not_switch_the_device();
+    test_a_refused_keyboard_presses_nothing();
     test_player_one_leaves_the_keyboard_to_player_two();
     test_the_screen_beside_one_controller();
     test_player_two_joins_a_player_on_the_screen();
@@ -732,6 +792,7 @@ int main() {
     test_the_settings_swap_two_players();
     test_what_each_player_plays_with();
     test_the_same_count_does_nothing();
+    test_four_share_the_screen();
     test_controllers_coming_and_going_at_random();
     SDL_DestroyWindow(window);
     SDL_Quit();

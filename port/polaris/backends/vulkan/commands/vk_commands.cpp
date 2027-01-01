@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -320,6 +321,23 @@ void direct_depth_attachment(
     count_attachment(*t.depth, info.renderArea.extent, kept, true);
 }
 
+// UNORM conversion at a half-byte tie varies across drivers. Quantize RGBA8
+// clears once, consistently for direct, deferred and partial clears. Floating
+// point attachments and sRGB conversion keep their original values.
+VkClearColorValue attachment_clear(const Target& t, const State& s) {
+    VkClearColorValue value{};
+    std::memcpy(value.float32, s.clear_colour, sizeof s.clear_colour);
+    if (t.colour != nullptr
+        && (t.colour->format == VK_FORMAT_R8G8B8A8_UNORM
+            || t.colour->format == VK_FORMAT_B8G8R8A8_UNORM)) {
+        for (float& channel : value.float32) {
+            channel =
+                static_cast<float>(std::round(std::clamp(channel, 0.0f, 1.0f) * 255.0) / 255.0);
+        }
+    }
+    return value;
+}
+
 // Begins rendering into `t` as recording goes, the reference path: every attachment stored, and
 // loaded unless `clear` clears it.
 void begin_direct(const Target& t, const Clear& clear) {
@@ -343,7 +361,7 @@ void begin_direct(const Target& t, const Clear& clear) {
         colour.imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         colour.loadOp = clear.colour ? VK_ATTACHMENT_LOAD_OP_CLEAR : VK_ATTACHMENT_LOAD_OP_LOAD;
         colour.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        std::memcpy(colour.clearValue.color.float32, s.clear_colour, sizeof s.clear_colour);
+        colour.clearValue.color = attachment_clear(t, s);
         info.colorAttachmentCount = 1;
         info.pColorAttachments = &colour;
         count_attachment(*t.colour, area, !clear.colour, true);
@@ -391,7 +409,7 @@ bool begin_deferred(const Target& t, const Clear& clear) {
     pass.clear_colour = clear.colour;
     pass.clear_depth = clear.depth;
     pass.clear_stencil = clear.stencil;
-    std::memcpy(pass.colour_value.float32, s.clear_colour, sizeof s.clear_colour);
+    pass.colour_value = attachment_clear(t, s);
     pass.depth_value = {s.clear_depth, static_cast<std::uint32_t>(s.clear_stencil)};
     pass.commands_at_begin = commands_recorded(g->submission);
 
@@ -1157,7 +1175,7 @@ void clear_in_pass(const Target& t, const Clear& c, const VkRect2D& rect) {
     if (c.colour) {
         attachments[n].aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         attachments[n].colorAttachment = 0;
-        std::memcpy(attachments[n].clearValue.color.float32, s.clear_colour, sizeof s.clear_colour);
+        attachments[n].clearValue.color = attachment_clear(t, s);
         ++n;
     }
 

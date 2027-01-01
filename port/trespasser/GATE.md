@@ -87,7 +87,6 @@ also have a proof of their own, which reads every one of them.
 | `stub_calls` for rac3 | Its decompilation has about 1,400 calls to functions that have no C yet |
 | Removing the search at run time | Mods, functions without a place of their own, and calls that the map has no answer for still use it |
 | One match engine for the regions, `sync` | The release tables (`match/release*.py`) still pair the versions. The proofs check their result |
-| A cache for each generated file | Reading in batches gave the speed. After one edit the whole program is translated |
 | `guest.cpp` in smaller files | No gain, and it would break the open branches that touch it |
 | Regress routes for `rac2-ntsc2`, `rac2-pal`, `rac3-ntsc` and multiplayer | Need full discs of those versions and a run by hand to set each route |
 | Windows and macOS | Not run here. CI builds them |

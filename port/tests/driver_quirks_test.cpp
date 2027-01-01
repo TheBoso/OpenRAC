@@ -15,9 +15,12 @@ namespace {
 
 using openrac::vk::DriverQuirks;
 
-DriverQuirks quirks(std::uint32_t vendor, std::string_view name) {
+DriverQuirks quirks(
+    std::uint32_t vendor, std::string_view name, std::uint32_t version = VK_API_VERSION_1_3
+) {
     VkPhysicalDeviceProperties device{};
 
+    device.apiVersion = version;
     device.vendorID = vendor;
     std::copy(name.begin(), name.end(), device.deviceName);
 
@@ -49,7 +52,21 @@ int main() {
     CHECK(!quirks(0x5143, "Adreno (TM) 740").pass_tape);
     CHECK(!quirks(0x5143, "Qualcomm GPU").pass_tape);
 
+    // The material pages are left out on Qualcomm's own driver below Vulkan 1.3 only.
+    CHECK(quirks(0x5143, "Adreno (TM) 642L", VK_MAKE_API_VERSION(0, 1, 1, 128)).no_material_pages);
+    CHECK(!quirks(0x5143, "Adreno (TM) 740").no_material_pages);
+    CHECK(!quirks(0x5143, "Turnip Adreno (TM) 642L", VK_API_VERSION_1_1).no_material_pages);
+    CHECK(!quirks(0x13B5, "Mali-G715", VK_API_VERSION_1_1).no_material_pages);
+
     CHECK(quirks(0x10005, "llvmpipe (LLVM 19.1.1, 256 bits)").copy_damages_aspect);
+
+    // Only AMD's own driver resolves after the pass.
+    DriverQuirks resolve{};
+
+    openrac::vk::add_driver_id_quirks(resolve, VK_DRIVER_ID_AMD_PROPRIETARY);
+    CHECK(resolve.no_pass_resolve);
+    openrac::vk::add_driver_id_quirks(resolve, VK_DRIVER_ID_MESA_RADV);
+    CHECK(!resolve.no_pass_resolve);
 
     return openrac::test::result();
 }

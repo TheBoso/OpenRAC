@@ -904,13 +904,44 @@ LevelBakeProfile load_level_bake_profile(
 bool bake_identity_supported(std::string_view game, std::string_view version) {
     return (game == "rac1" && (version == "pal" || version == "ntsc"))
            || (game == "rac2" && (version == "ntsc" || version == "pal" || version == "ntsc2"))
-           || (game == "rac3" && (version == "pal" || version == "ntsc"));
+           || ((game == "rac3" || game == "rac4") && (version == "pal" || version == "ntsc"));
+}
+
+bool uses_placed_lighting(std::string_view game) {
+    return game == "rac3" || game == "rac4";
+}
+
+bool has_current_placed_lighting(std::string_view game, const std::filesystem::path& directory) {
+    const auto path = directory / "openrac-bake.json";
+    std::error_code missing;
+
+    // A single bake made by hand has no stamp.
+    if (!uses_placed_lighting(game) || !std::filesystem::is_regular_file(path, missing)) {
+        return true;
+    }
+
+    json::Value stamp;
+    std::string error;
+
+    // A stamp that does not parse says nothing for its bake.
+    if (!json::parse_file(path.string(), stamp, error)) {
+        return false;
+    }
+
+    return !stamp["regions"]["interior_lighting"].boolean()
+           || stamp["placed_lighting_revision"].number() == kPlacedLightingRevision;
 }
 
 int highest_level(std::string_view game) {
-    // Up Your Arsenal's levels go to 53.
+    // Deadlocked's levels go to 74, its co-op and split-screen copies included.
+    if (game == "rac4") {
+        return 74;
+    }
+
+    // Up Your Arsenal's levels go to 53 on PAL and to 55 on NTSC-U, which has two more split-screen
+    // maps.
     if (game == "rac3") {
-        return 53;
+        return 55;
     }
 
     // Going Commando's go to 30, the first game's to 18.

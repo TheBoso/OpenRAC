@@ -79,6 +79,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_00234B48_data gaddr
 #define RAC1_TYPE_func_002017C8_z int
 #define RAC1_TYPE_func_001F5988_u64 unsigned long long
+/* sbrk's result, an address or -1 (c_heap.c). */
+#define RAC1_TYPE_func_00119110_result int
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result gaddr
 /* The sprite's TEX0 (func_00200CA0). */

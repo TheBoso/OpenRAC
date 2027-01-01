@@ -22,6 +22,10 @@ typedef struct openrac_game_copy openrac_game_copy;
 /* Returns whether this program can start copies of itself. A phone's system does not allow it. */
 int openrac_game_copy_possible(void);
 
+/* Returns the logical processor count and available physical bytes, each 0 when unknown. */
+unsigned openrac_game_copy_threads(void);
+uint64_t openrac_game_copy_available(void);
+
 /* The longest message between a game and its copy, in bytes. */
 #define OPENRAC_GAME_COPY_MESSAGE 16384
 

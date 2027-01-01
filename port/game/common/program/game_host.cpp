@@ -45,8 +45,11 @@
 #include "openrac/memory.h"
 #include "openrac/picture.h"
 #include "program/program.h"
+#include "program/sound_places.h"
 
 #ifdef OPENRAC_FRONTEND
+#include <SDL3/SDL.h>
+
 #include "debug/overlay.h"
 #include "frontend.h"
 #include "game/common/frontend/game_image_sources.h"
@@ -225,7 +228,7 @@ void openrac_game_moby_colour(gaddr object, unsigned colour) {
 #ifdef OPENRAC_FRONTEND
         // Without a window there is no moby to colour.
         if (g_window) {
-            frontend::moby_colour(object, colour, openrac_game_loaded_overlay());
+            frontend::moby_colour(object, colour, openrac_game_loaded_level());
         }
 #else
         (void)object;
@@ -355,8 +358,48 @@ int openrac_game_vsync(void) {
     return c_boundary::call("openrac_game_vsync", 0, [&]() -> int { return end_game_tick(); });
 }
 
+int openrac_game_can_quit(void) {
+#if defined(OPENRAC_FRONTEND) && !defined(__ANDROID__) && !defined(OPENRAC_IOS)
+    return c_boundary::call("openrac_game_can_quit", 0, []() -> int { return g_window; });
+#else
+    return 0;
+#endif
+}
+
+void openrac_game_request_quit(void) {
+#ifdef OPENRAC_FRONTEND
+    c_boundary::call("openrac_game_request_quit", [] {
+        // The frame loop handles this exactly as a close from the window.
+        SDL_Event event{};
+        event.type = SDL_EVENT_QUIT;
+
+        // A full event queue can leave the game running.
+        if (!SDL_PushEvent(&event)) {
+            log::warn("cannot queue the quit event: {}", SDL_GetError());
+        }
+    });
+#endif
+}
+
+int64_t openrac_game_picture_delay_ns(void) {
+    return c_boundary::call("openrac_game_picture_delay_ns", int64_t{0}, [&]() -> int64_t {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a screen.
+        if (g_window) {
+            return frontend::picture_delay().count();
+        }
+#endif
+        return 0;
+    });
+}
+
 void openrac_game_tick_boundary(void) {
     c_boundary::call("openrac_game_tick_boundary", [&] {
+        // One local's place is enough: this function is always as deep under its caller.
+        const char here = 0;
+
+        g_boundary_depth =
+            static_cast<std::uint32_t>(g_game_stack - reinterpret_cast<std::uintptr_t>(&here));
         mods::tick_boundary(static_cast<std::uint32_t>(g_frame));
     });
 }
@@ -446,7 +489,7 @@ void openrac_game_set_display(const openrac_game_display* d) {
 // The video mode the game asks the console for (sceGsResetGraph, SetGsCrt): 2 is NTSC, 60 fields a
 // second, 3 is PAL, 50. The game's tick is one field: a PAL game that changes to its 60 Hz mode
 // counts its time in sixtieths from then on (rac1/pal: func_002157C0 sets the time base when a
-// level starts). The port keeps such a game in that mode and ticks it 60 times a second; a disc
+// level starts). The port keeps such a game in that mode and ticks it 59.94 times a second; a disc
 // whose code is written for 50 (Going Commando's PAL) ticks 50 (openrac_game.tick_rate).
 void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
     c_boundary::call("openrac_game_set_video_mode", [&] {
@@ -457,7 +500,7 @@ void openrac_game_set_video_mode(int interlace, int mode, int field_mode) {
             note = tick_rate() == 50 ? " (PAL 50 Hz)" : " (PAL 50 Hz: the port keeps 60)";
         }
 
-        // Logged only: the port paces the game at tick_rate() whatever the mode.
+        // Logged only: the port paces the game at field_rate() whatever the mode.
         log::info(
             "video mode {:#x} (interlace {}, field mode {}){}", mode, interlace, field_mode, note
         );
@@ -664,6 +707,14 @@ int openrac_game_play_movie_over(
     });
 }
 
+int openrac_game_play_movie_captioned(
+    uint32_t lsn, uint32_t bytes, int channel, int start_skips, void (*captions)(int blanks)
+) {
+    return c_boundary::call("openrac_game_play_movie_captioned", 0, [&]() -> int {
+        return play_movie(lsn, bytes, channel, start_skips, nullptr, captions);
+    });
+}
+
 int openrac_game_mobys_drawn(gaddr first, int count) {
     return c_boundary::call("openrac_game_mobys_drawn", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
@@ -699,6 +750,48 @@ void openrac_game_effect_quad(const openrac_game_quad* quad) {
 #else
         (void)quad;
 #endif
+    });
+}
+
+void openrac_game_weather(
+    const openrac_game_quad* quad, const openrac_weather_flake* flakes, uint32_t count
+) {
+    c_boundary::call("openrac_game_weather", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws effects.
+        if (g_window && count != 0) {
+            const auto* ram = runtime::Memory::get().base();
+            frontend::effect_quad(
+                std::span<const std::uint8_t>(ram, runtime::Memory::get().ram_size()),
+                *quad,
+                {flakes, count}
+            );
+        }
+#else
+        // A headless program records no weather.
+        (void)quad;
+        (void)flakes;
+        (void)count;
+#endif
+    });
+}
+
+void openrac_game_sound_blast(gaddr position, float radius) {
+    // The radius an ordinary blast hurts in, the largest worth a name, and the smallest, in the game's units. START
+    // VALUES.
+    constexpr float kOrdinary = 5.0f;
+    constexpr float kLargest = 15.0f;
+    constexpr float kSmallest = 2.0f;
+
+    // A shot, a swing, or nowhere.
+    if (position == 0 || !(radius >= kSmallest)) {
+        return;
+    }
+
+    c_boundary::call("openrac_game_sound_blast", [&] {
+        program::sound_blast(
+            guest_at<const float>(position), std::min(radius, kLargest) / kOrdinary
+        );
     });
 }
 
@@ -786,6 +879,17 @@ int openrac_game_hud_side(void) {
     });
 }
 
+float openrac_game_camera_distance(void) {
+    return c_boundary::call("openrac_game_camera_distance", 1.0f, [&]() -> float {
+#ifdef OPENRAC_FRONTEND
+        return static_cast<float>(settings::get().camera_distance) / 100.0f;
+#else
+        // The settings come with the window; without one it is the game's own distance (1).
+        return 1.0f;
+#endif
+    });
+}
+
 float openrac_game_view_opened(void) {
     return c_boundary::call("openrac_game_view_opened", 1.0f, [&]() -> float {
 #ifdef OPENRAC_FRONTEND
@@ -795,6 +899,34 @@ float openrac_game_view_opened(void) {
         }
 #endif
         return 1.0f;
+    });
+}
+
+float openrac_game_view_lens(void) {
+    return c_boundary::call("openrac_game_view_lens", 1.0f, [&]() -> float {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a lens of its own; without one it is the game's (1).
+        if (g_window) {
+            return frontend::view_lens();
+        }
+#endif
+        return 1.0f;
+    });
+}
+
+int openrac_game_free_camera([[maybe_unused]] float eye[3], [[maybe_unused]] float forward[3]) {
+    return c_boundary::call("openrac_game_free_camera", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has a free camera.
+        if (g_window) {
+            return frontend::free_camera(
+                       std::span<float, 3>(eye, 3), std::span<float, 3>(forward, 3)
+                   )
+                       ? 1
+                       : 0;
+        }
+#endif
+        return 0;
     });
 }
 
@@ -1181,6 +1313,19 @@ int openrac_game_player_input(int port, char* name, int size) {
     });
 }
 
+int openrac_game_controller(int port) {
+    return c_boundary::call("openrac_game_controller", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only the window has controllers.
+        if (g_window) {
+            return frontend::has_controller(port) ? 1 : 0;
+        }
+#endif
+        (void)port;
+        return 0;
+    });
+}
+
 int openrac_game_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
     return c_boundary::call("openrac_game_pad", 0, [&]() -> int {
         // A copy with no player is played by its own host code (openrac/game_copy.h).
@@ -1314,6 +1459,21 @@ int openrac_frame_ui_item(const openrac_game_ui_item* item) {
     });
 }
 
+int openrac_frame_glyph_ink(const openrac_game_ui_image* page, const float cell[4], float ink[4]) {
+    return c_boundary::call("openrac_frame_glyph_ink", 0, [&]() -> int {
+#ifdef OPENRAC_FRONTEND
+        // Only a window has decoded font pages.
+        if (g_window && page != nullptr) {
+            return frontend::recorder::glyph_ink(game_ram(), *page, cell, ink);
+        }
+#endif
+        (void)page;
+        (void)cell;
+        (void)ink;
+        return 0;
+    });
+}
+
 int openrac_frame_ui_quad(const struct openrac_game_ui_rect* quad) {
     return c_boundary::call("openrac_frame_ui_quad", 0, [&]() -> int {
 #ifdef OPENRAC_FRONTEND
@@ -1350,6 +1510,18 @@ int openrac_frame_strip(const openrac_frame_strip_desc* strip) {
 #endif
         (void)strip;
         return 0;
+    });
+}
+
+void openrac_frame_strips_follow(const openrac_frame_follow_desc* follow) {
+    c_boundary::call("openrac_frame_strips_follow", [&] {
+#ifdef OPENRAC_FRONTEND
+        // Only the window draws with a free camera.
+        if (g_window) {
+            frontend::recorder::strips_follow(follow);
+        }
+#endif
+        (void)follow;
     });
 }
 
@@ -1494,6 +1666,14 @@ void openrac_game_program_replaced(void) {
     });
 }
 
+void openrac_game_preload_level(int number) {
+#ifdef OPENRAC_FRONTEND
+    c_boundary::call("openrac_game_preload_level", [number] { frontend::preload_level(number); });
+#else
+    (void)number;
+#endif
+}
+
 void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int height) {
     OPENRAC_RECORD("openrac_frame_picture_set", picture_set(id, rgba, width, height));
     (void)id;
@@ -1505,6 +1685,12 @@ void openrac_frame_picture_set(uint32_t id, const uint8_t* rgba, int width, int 
 void openrac_frame_snapshot(uint32_t id) {
     OPENRAC_RECORD("openrac_frame_snapshot", snapshot(id));
     (void)id;
+}
+
+void openrac_frame_previous(uint32_t id, uint32_t run) {
+    OPENRAC_RECORD("openrac_frame_previous", previous(id, run));
+    (void)id;
+    (void)run;
 }
 
 void openrac_frame_target_begin(uint32_t id, int width, int height, uint32_t block) {
@@ -1529,11 +1715,16 @@ void openrac_frame_screen_effect(const openrac_screen_effect* effect) {
 #ifdef OPENRAC_FRONTEND
         // Only the window draws screen effects.
         if (g_window && effect != nullptr) {
-            frontend::recorder::screen_effect(*effect);
+            frontend::recorder::screen_effect(game_ram(), *effect);
         }
 #endif
         (void)effect;
     });
+}
+
+void openrac_frame_world_glow(uint32_t strength) {
+    OPENRAC_RECORD("openrac_frame_world_glow", world_glow(strength));
+    (void)strength;
 }
 
 void openrac_frame_snapshot_world(uint32_t id) {
@@ -1630,6 +1821,11 @@ void openrac_frame_view_begin(int view, const openrac_frame_viewport* rect) {
 
 void openrac_frame_view_end(void) {
     OPENRAC_RECORD("openrac_frame_view_end", view_end());
+}
+
+void openrac_frame_mute(int on) {
+    OPENRAC_RECORD("openrac_frame_mute", mute(on != 0));
+    (void)on;
 }
 
 #undef OPENRAC_RECORD

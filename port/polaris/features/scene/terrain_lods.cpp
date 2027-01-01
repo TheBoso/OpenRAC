@@ -632,10 +632,12 @@ void LevelScene::choose_terrain_lods(
 ) {
     // Drawing farther should not keep all terrain at its highest detail. Preserve a generous
     // distance margin over the original game's morph thresholds at extended draw distances.
-    const float extended = scale <= 0.f ? 2.f : std::clamp(scale, 1.f, 2.f);
+    const float extended = m_full_detail  ? kFullDetailReach
+                           : scale <= 0.f ? 2.f
+                                          : std::clamp(scale, 1.f, 2.f);
 
     m_terrain_morph_scale = 1.f / extended;
-    m_tie_morph_scale = scale > 1.f || scale <= 0.f ? 1.f / std::max(8.f, scale * 2.f) : 1.f;
+    m_tie_morph_scale = 1.f / tie_lod_reach(scale);
     m_terrain_morph_depth = {-view[2], -view[6], -view[10], -view[14]};
     bool changed = false;
     std::array<unsigned, 3> counts{};

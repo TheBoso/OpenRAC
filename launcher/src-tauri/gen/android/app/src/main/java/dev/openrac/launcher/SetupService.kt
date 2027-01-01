@@ -16,7 +16,6 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.app.ServiceCompat
-import androidx.core.content.ContextCompat
 
 /**
  * Keeps the launcher's process running while it sets a game up (a disc's copy, the extractor, the
@@ -51,7 +50,9 @@ class SetupService : Service() {
       val intent = Intent(context, SetupService::class.java)
         .putExtra("title", title).putExtra("text", text).putExtra("percent", percent ?: -1)
       try {
-        ContextCompat.startForegroundService(context, intent)
+        // Not startForegroundService: Android ends the launcher's process when a service started so
+        // is stopped before startForeground, or when startForeground is refused.
+        context.startService(intent)
         running = true
       } catch (e: Exception) {
         Log.w(TAG, "cannot keep the set-up running in the background: ${e.message}")

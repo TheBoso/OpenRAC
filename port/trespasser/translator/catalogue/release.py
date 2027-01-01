@@ -55,6 +55,11 @@ from translator.catalogue import derived as derived_mod  # noqa: E402
 # An address name: func_, FUN_ or D_, a release tag, a level, eight digits; a suffix after it stays. Also behind the
 # prefixes of rac1-decomp's VIA_BASE macro (include/via_base.h, OpenRAC's patch): VIA_BASE_D_0013F450.
 NAME = re.compile(r"(?:(?<![\w])|(?<=\bVIA_BASE_)|(?<=\bvia_))(func|FUN|D)_(?:(?!L\d\d_)([A-Z][A-Z0-9]{0,3})_)?(?:L(\d\d)_)?([0-9A-Fa-f]{8})(?![0-9A-Za-z])")
+# An address name in a file that is the release's already (rac4-decomp's src/pal/): one the primary has too for
+# something else is marked there, func_00406848__pal.
+OWN_NAME = re.compile(r"(?<!\w)((?:func|D|jtbl)_(?:L\d\d_)?[0-9A-F]{8})(__pal)?(?![0-9A-Za-z])")
+INCLUDE = re.compile(r'^([ \t]*#[ \t]*include[ \t]+)"([^"\n]+)"', re.M)
+FIRST_HEADERS = "port_first"  # Release.read_headers
 # A level's file: its level's number (src/levels/01_oozla/..., src/pal/levels/shared/L00_...), as
 # hostgen's program.py reads it.
 UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
@@ -62,6 +67,8 @@ UNIT_LEVEL = re.compile(r"(?:^|/)(?:L|levels/)(\d\d)_")
 SHORT = re.compile(r"(?<![\w])func_(80)?([0-9A-F]{6})(?![0-9A-Za-z_])")
 # Either, for a file with short names of its own.
 ANY = re.compile(r"(?<![\w])func_(?:80)?[0-9A-F]{6}(?![0-9A-Za-z_])|" + NAME.pattern)
+# rac4's: a datum too, with a name of the file's own after it (D_237000, D_30B358_text).
+SHORT_NAME = re.compile(r"(?<!\w)(func|D|jtbl)_([0-9A-F]{6})(?![0-9A-Za-z])")
 DEFINED = re.compile(r"^[A-Za-z_][\w \t\*]*?\b(func_(?:[A-Z][A-Z0-9]{0,3}_)?(?:L\d\d_)?[0-9A-F]{8})\s*\([^;{}]*\)\s*\{", re.M)
 # A definition under any name: an address name, or a readable one the names header gives it.
 DEFINED_ANY = re.compile(r"^[A-Za-z_][\w \t\*]*?\b([A-Za-z_]\w*)\s*\([^;{}]*\)\s*\{", re.M)
@@ -314,6 +321,14 @@ class Release:
         self.release_places: dict[str, dict[int, int]] = {}
         # The decompilation's readable names (names.h): readable name -> the primary's address name.
         self.readable: dict[str, str] = {}
+        # rac4: a level's files say a datum of its own by the address alone (D_00222D90), which each program
+        # has elsewhere: level -> names. And the folders whose files are the release's own C.
+        self.names_in: dict[str, dict[str, str]] = table.get("names_in", {})
+        self.own_trees: tuple[str, ...] = tuple(table.get("own", ()))
+        # Numbers of a file's C this release's program takes otherwise: file -> [[text, its replacement, how many]].
+        self.edits: dict[str, list] = table.get("edits", {})
+        # The primary's headers another text of which its files need here (read_headers): level -> paths under include/.
+        self.headers: dict[int | None, set[str]] = {}
         # The release's own tag (PAL, US2): its own data names are at its addresses already.
         self.own_tag: str | None = None
 
@@ -361,6 +376,11 @@ class Release:
         its definition, found by the function's name or a readable name the names header gives it;
         one for a function only the release has (func_<tag>_...) goes at the end."""
         from translator.csource import prep
+        for old, new, count in self.edits.get(unit, ()):
+            if text.count(old) != count:
+                raise ValueError(f"{unit}: the release changes {old!r} there {count} times, and it is there "
+                                 f"{text.count(old)} times")
+            text = text.replace(old, new)
         spans, tail = [], []
         own_readable = self._readable_of()
         for name in self.gone:
@@ -467,10 +487,57 @@ class Release:
         # can declare too with other types (func_002BEB90 and func_L01_002BEB90 in L01_002A7248.c).
         return f"func_L{level:02d}_{place:08X}{m.group(2) or '_local'}"
 
+    def read_headers(self, include: Path) -> None:
+        """The headers the primary's C reads in other names than the release's own C does: rac4's include/pal/ is
+        read by both (the release's as it is), and a header's bare names of level data (D_004A0640) are those of the
+        level of the file that includes it. A header that includes one of them is another too."""
+        texts = {path.relative_to(include).as_posix(): path.read_text(encoding="utf-8", errors="surrogateescape")
+                 for path in sorted(include.rglob("*")) if path.suffix in (".h", ".inc")}
+        plain = {name: self.text(text, f"include/{name}") for name, text in texts.items()}
+        headers: dict[int | None, set[str]] = {}
+        for level in (None, *map(int, self.names_in)):
+            found = {name for name, text in texts.items() if self.text(text, self.header(level, name)) != plain[name]}
+            while more := {name for name, text in texts.items() if name not in found
+                           and any(m[2] in found for m in INCLUDE.finditer(text))}:
+                found |= more
+            headers[level] = found
+        self.headers = headers
+
+    @staticmethod
+    def header(level: int | None, name: str) -> str:
+        """Where a header is for the primary's files of LEVEL (None: the executable's), from the top."""
+        return f"include/{FIRST_HEADERS}/{'main' if level is None else f'L{level:02d}_'}/{name}"
+
+    def _includes(self, text: str, unit: str) -> str:
+        """TEXT of one of the primary's files with its headers' own places (read_headers)."""
+        if not self.headers or unit.startswith("include/") and not unit.startswith(f"include/{FIRST_HEADERS}/"):
+            return text
+        home = UNIT_LEVEL.search(unit)
+        level = int(home[1]) if home and int(home[1]) in self.headers else None
+        return INCLUDE.sub(lambda m: f'{m[1]}"{self.header(level, m[2]).removeprefix("include/")}"'
+                           if m[2] in self.headers[level] else m[0], text)
+
     def text(self, text: str, unit: str | None = None) -> str:
         """A file's text in the release's names: every address name, in code, strings (assembler
         names) and comments alike, and the unit's own short names."""
+        out = self._text(text, unit)
+        if not self.own_trees or unit is None or unit.startswith(self.own_trees):
+            return out
+        home = UNIT_LEVEL.search(unit)
+        own = self.names_in.get(str(int(home.group(1))), {}) if home else {}
+
+        # Six digits stay six, so that a file's two declarations of one address stay two names.
+        def short(m: re.Match) -> str:
+            full = f"{m.group(1)}_00{m.group(2)}"
+            return (own.get(full) or self.names.get(full, full)).replace("_00", "_", 1)
+        return self._includes(SHORT_NAME.sub(short, out), unit)
+
+    def _text(self, text: str, unit: str | None = None) -> str:
         own = self.units.get(unit or "", {})
+        if self.own_trees and unit is not None and unit.startswith(self.own_trees):
+            return OWN_NAME.sub(lambda m: own.get(m.group(0)) or m.group(1), text)
+        if self.names_in and (home := UNIT_LEVEL.search(unit or "")):
+            own = {**self.names_in.get(str(int(home.group(1))), {}), **own}
         found = UNIT_LEVEL.search(unit or "") if self.level_local else None
         level = int(found.group(1)) if found else None
         exe_unit = level is None and unit is not None and UNIT_LEVEL.search(unit) is None
@@ -546,6 +613,8 @@ def configured(source: Path, config_dir: Path, cfg: dict) -> Release | None:
     if r.get("version") in RAC2_RELEASES:
         table.read_level_local(source, r["version"])
         table.own_tag = RAC2_RELEASES[r["version"]]["tag"]
+    if table.own_trees and (source / "include").is_dir():
+        table.read_headers(source / "include")
     if r.get("splice"):
         table.read_splices(source, r["splice"], RAC1_RELEASES.get(r["version"], {}).get("tag"))
     return table
@@ -553,8 +622,10 @@ def configured(source: Path, config_dir: Path, cfg: dict) -> Release | None:
 
 # ---------------------------------------------------------------- building the table
 
-def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counter, pair_hooks: bool = True) -> dict:
-    """A Going Commando release's table of names, built from the decompilation's catalogues."""
+def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counter, pair_hooks: bool = True,
+               port: frozenset[str] = frozenset()) -> dict:
+    """A Going Commando release's table of names, built from the decompilation's catalogues. PORT:
+    the names only the port states (port_tokens): one the release has no address for is left out."""
     us, rel = RAC2_RELEASES["us"], RAC2_RELEASES[version]
     tag = rel["tag"]
     evidence: Counter = Counter()
@@ -700,7 +771,19 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
         m = NAME.match(sym)
         if m:
             cores.add(core(m.group(1), int(m.group(3)) if m.group(3) else None, int(m.group(4), 16), m.group(2)))
-    for name in sorted(cores - set(names)):
+    # The catalogue's row at each place of v1.01, and each row's places in the release: a function by
+    # its address (func_00132A10) is the row there (func_001329F0), wherever the release has it.
+    us_row_at: dict[tuple[int | None, int], str] = {(None, a): n for n, a, _ in us_boot}
+    us_row_at.update((pl, n) for n, _, _, places in us_levels for pl in places)
+    r_row_place: dict[tuple[str, int | None], int] = {(n, None): a for n, a, _ in r_boot}
+    r_row_place.update(((n, lv), a) for n, _, _, places in r_levels for lv, a in places)
+
+    def at_place(level: int | None, address: int) -> int | None:
+        row = us_row_at.get((level, address))
+        return r_row_place.get((row, level)) if row else None
+
+    port_only = {n for n in port if (m := NAME.fullmatch(n)) and not m.group(2)} - cores
+    for name in sorted((cores | port_only) - set(names)):
         m = NAME.fullmatch(name)
         kind, tagged = m.group(1), m.group(2)
         level, address = (int(m.group(3)) if m.group(3) else None), int(m.group(4), 16)
@@ -715,6 +798,8 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
         value, how, at = None, None, level
         if name in r_values.get(home, {}):
             value, how = r_values[home][name], f"{what}: the release's build"
+        elif not tagged and kind == "func" and (v := at_place(level, address)) is not None:
+            value, how = v, "function: the catalogue's row at its address"
         elif not tagged and (v := (mapped(home, address) if kind == "D" else mapped_function(home, address))) is not None:
             value, how = v, f"{what}: versionmap ({'exact' if kind == 'D' else 'paired'})"
         elif (not tagged and kind == "D" and versionmap
@@ -732,6 +817,8 @@ def build_rac2(source: Path, version: str, versionmap: Path | None, uses: Counte
                     if kind == "func" and level is None and value >= level_base:
                         at = int(program)     # a level's copy: a function of that level
                     break
+        if value is None and name in port_only:
+            continue
         if value is None:
             names[name] = name.replace(f"{'func' if kind == 'func' else 'D'}_", f"{'func' if kind == 'func' else 'D'}_{DEAD}_", 1)
             evidence[f"{what}: no value (marked)"] += 1
@@ -1089,6 +1176,27 @@ def link_only_words(text: str, values: dict[str, dict[str, int]], readable: dict
     return out
 
 
+TWIN_DATA = re.compile(r"F[0-9a-f]{8}_D_([0-9A-F]{8})")
+
+
+def twin_data(text: str, readable: dict[str, str], release: Release) -> dict[str, str]:
+    """The executable's data a file reads under two names, which are one address in the release: PAL's
+    menu_label_draw.c has g_menu_system (D_001F2840, a MenuSystem) and g_hud_screen_data
+    (D_PAL_001F2840, bytes). One name cannot be declared with two types, so all but the first take
+    another spelling of the address (F<n>_D_<address>, one of the table's values)."""
+    spelled: dict[str, dict[str, set[str]]] = {}
+    for word in set(re.findall(r"(?<![\w])[A-Za-z_]\w*", text)):
+        name = readable.get(word, word)
+        new = release.name(name) if name.startswith("D_") else ""
+        if re.fullmatch(r"D_[0-9A-F]{8}", new):
+            spelled.setdefault(new, {}).setdefault(name, set()).update((name, word))
+    out = {}
+    for new, names in spelled.items():
+        for i, name in enumerate(sorted(names)[1:], 1):
+            out.update((word, f"F{i:08x}_{new}") for word in sorted(names[name]))
+    return out
+
+
 def names_word(text: str, word: str, address: bool) -> bool:
     """Whether TEXT has WORD: an address name (func_0026F790) as ANY reads one, so a suffix after
     an underscore is another name's; a readable one (stub_empty_17) whole."""
@@ -1186,6 +1294,10 @@ def units(source: Path, version: str, release: Release, parts: dict, sources: li
                         continue
                     out.setdefault(rel, {})[word] = new
                     evidence["function: one the release lacks, where its build linked the primary's C"] += 1
+            for word, new in twin_data(text, readable or {}, release).items():
+                if word not in out.get(rel, {}):
+                    out.setdefault(rel, {})[word] = new
+                    evidence["global: another spelling of an address its file has under two names"] += 1
             if unit_level is None:
                 continue
             found = {m.group(0) for m in SHORT.finditer(text)}
@@ -1332,6 +1444,18 @@ def used_tokens(source: Path, sources: list[str], skip: list[str] = (),
     return out
 
 
+def port_tokens(primary: Path) -> frozenset[str]:
+    """The address names the primary's port states itself (its hostgen.json, tables, hand and host
+    C, and the host C its releases share): the C can stop using one (a function that got a name of
+    the catalogue's), and the release's port still needs it in the release's names."""
+    out: set[str] = set()
+    for d in (primary, primary.parent / primary.name.partition("-")[0]):
+        for p in d.rglob("*"):
+            if p.suffix in (".c", ".h", ".cpp", ".tsv", ".json") and p.name != "derived_names.json" and "checks" not in p.parts:
+                out.update(m.group(0) for m in NAME.finditer(p.read_text(errors="replace")))
+    return frozenset(out)
+
+
 def main(argv: list[str] | None = None) -> int:
     """Run the build or name command and return the exit code."""
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -1379,10 +1503,11 @@ def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: P
         DEAD_NOW = RAC1_RELEASES[version]["dead"]
         source_note = {"commit": None, "version": version, "table": "version_relocs.py (rac1-decomp's tools/version_check.py)"}
     else:
-        parts = build_rac2(source, version, args.map, uses)
+        stated = port_tokens(args.game.resolve().parent.parent / FACTS[version]["primary"])
+        parts = build_rac2(source, version, args.map, uses, port=stated)
         if parts["hooks"]:
             # What the catalogues alone name each hook, for the release's own C (units).
-            unpaired = build_rac2(source, version, args.map, uses, pair_hooks=False)["names"]
+            unpaired = build_rac2(source, version, args.map, uses, pair_hooks=False, port=stated)["names"]
             parts["catalogue_hooks"] = {h: unpaired.get(h, h) for h in parts["hooks"]}
         release = Release({"names": parts["names"]})
         release.readable = readable
@@ -1392,6 +1517,10 @@ def write_table(args: argparse.Namespace, cfg: dict, table_path: Path, source: P
         derived = derived_values(parts, release, RAC2_RELEASES[version]["level_base"],
                                  json.loads(primary_table.read_text()) if primary_table.is_file() else None,
                                  args.map)
+        for new in {w for words in unit_names.values() for w in words.values()}:
+            if m := TWIN_DATA.fullmatch(new):
+                derived["values"][new] = f"{int(m.group(1), 16):#010x}"
+        derived["values"] = dict(sorted(derived["values"].items()))
         # Another spelling of a name (F<hash>_FUN_<address>, F<hash>_D_<address>) that no C the release's
         # build placed uses has no value of its own: the release's address of that name, never the primary's.
         if cfg.get("derived"):

@@ -8,18 +8,21 @@
  * Owns no state of its own: it reads the frames (mp_link.c) and applies them to `room`, `lobby`,
  * `stats`, `dme` and the net objects. */
 
+#include "../../common/lib/mp_account.h"
+#include "../../common/lib/mp_known.h"
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_bot.h"
 #include "mp_custom_map.h"
-#include "mp_known.h"
+#include "mp_front_live.h"
+#include "mp_late.h"
 #include "mp_net_internal.h"
-#include "mp_repeat.h"
 #include "mp_replay.h"
-#include "mp_rules.h"
 #include "mp_score_pings.h"
-#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
+#include "openrac/social.h"
 
 /* Do not let an oversized or embedded-NUL host silently select a different TLS peer. */
 static int region_address(reader* r, net_city* city) {
@@ -168,59 +171,14 @@ static void on_servers(reader* r) {
     }
 }
 
-/* Read high then low. C does not order the two operands of a bitwise OR. */
-static uint64_t read_time(reader* r) {
-    const uint32_t high = (uint32_t)mp_net_rd_i32(r);
-    const uint32_t low = (uint32_t)mp_net_rd_i32(r);
-
-    return (uint64_t)high << 32 | low;
-}
-
 /* func_0014EB98 uses low-delay samples for clock correction. Reject late echoes,
  * including TIME(0) from the loading worker. A long poll gap retires its probe. */
 int mp_net_clock_reply(reader r, int64_t now) {
-    if (r.n != 16) {
+    if (!openrac_net_clock_reply_smooth(&server_clock, r, now)) {
         return 0;
     }
 
-    const uint64_t sent = read_time(&r);
-    const uint64_t server = read_time(&r);
-
-    if (!sent || sent != (uint64_t)server_clock.probe || sent > (uint64_t)now
-        || server > INT64_MAX - CLOCK_SAMPLE_RTT_MS) {
-        return 0;
-    }
-
-    server_clock.probe = 0;
-    const int64_t rtt = now - (int64_t)sent;
-
-    if (rtt > CLOCK_SAMPLE_RTT_MS) {
-        return 0;
-    }
-
-    const int64_t sample = (int64_t)server + rtt / 2 - now;
-    const int best = !server_clock.accepted || rtt < server_clock.best_rtt;
-
-    if (best) {
-        server_clock.best_rtt = rtt;
-    }
-
-    if (!server_clock.known && best) {
-        server_clock.smoothed = (double)sample;
-    } else if (server_clock.known && rtt <= server_clock.best_rtt + 60) {
-        const double delta = ((double)sample - server_clock.smoothed) / CLOCK_SMOOTHING;
-
-        server_clock.smoothed += delta > 2 ? 2 : delta < -2 ? -2 : delta;
-    }
-
-    server_clock.offset = (int64_t)floor(server_clock.smoothed + 0.5);
-    server_clock.rtt = rtt;
-    server_clock.accepted++;
-
-    if (!server_clock.known && server_clock.accepted >= 2) {
-        server_clock.known = 1;
-        server_clock.last = 0;
-    }
+    const int64_t rtt = server_clock.rtt;
 
     for (int i = 0; i < ROOM_MAX; i++) {
         if (dme.reported[i]) {
@@ -383,15 +341,29 @@ static void refusal(net_link* link, int reason, reader* r) {
     }
 }
 
+/* Asks the launcher about the other game without holding up the refusal dialog. */
+static void report_conflict(void* record) {
+    (void)record;
+    openrac_player_conflict();
+}
+
+/* The line for a service that refused the launcher's signature; empty for any other error. */
+static const char* refused_key(const net_link* link, int reason) {
+    return link->login == LOGIN_PROOF && reason == ERROR_SESSION_INVALID
+               ? "The server did not accept your profile. Check it under PROFILE."
+               : "";
+}
+
 /* Both links run the same exchange. Closing a refused attempt prevents a late offer
- * or LOGGED_IN from granting a guest session after a failed signature. */
-static void login_failed(net_link* link, int reason) {
+ * or LOGGED_IN from granting a guest session after a failed signature. `why` is the port's line
+ * for the player, empty when the game's own words say enough. */
+static void login_failed(net_link* link, int reason, const char* why) {
     const int conflict =
         link == &srv && link->login == LOGIN_PROOF && reason == ERROR_ALREADY_PLAYING;
 
     if (conflict || reason == ERROR_MODS || reason == ERROR_ADDRESS_LIMIT) {
         if (conflict) {
-            openrac_player_conflict();
+            (void)openrac_player_post(report_conflict, NULL, &reason, sizeof reason);
         }
 
         /* A city login can fail during JOIN, before DME can queue the retail dialog. */
@@ -402,30 +374,44 @@ static void login_failed(net_link* link, int reason) {
     }
 
     /* The game's words: "Account already logged in." (0x1288) and "Login failed! Please check your
-     * account details and try again." (0x128B); mods have none, so "Login failed" over the
-     * reason. */
+     * account details and try again." (0x128B); mods and a known reason have none, so "Login
+     * failed" over the reason. */
     const int text = reason == ERROR_ADDRESS_LIMIT ? TEXT_CONNECTION_FAILED
                      : reason == ERROR_MODS        ? TEXT_LOGIN_FAILED
                      : conflict                    ? TEXT_LOGGED_IN
+                     : why[0]                      ? TEXT_LOGIN_FAILED
                                                    : TEXT_LOGIN_REFUSED;
-    const char* message = reason == ERROR_MODS ? "Please turn off mods and try again." : "";
+    const char* message = reason == ERROR_MODS ? "Please turn off mods and try again."
+                          : conflict           ? ""
+                                               : why;
 
     /* The address cap applies before either link has a session. */
     if (reason == ERROR_ADDRESS_LIMIT) {
         message = "Too many connections from your address.";
     }
 
-    if (mp_net_log()) {
-        rac3_mp_log(
-            "[warning] rac3: login refused link=%s session=%d phase=%d reason=%d\n",
-            link == &hub ? "hub" : "game",
-            link->session,
-            link->login,
-            reason
-        );
-    }
+    /* Always logged: a player's log has to say why the login failed. */
+    rac3_mp_log(
+        "[warning] rac3: online: login refused link=%s session=%d phase=%d reason=%d%s%s\n",
+        link == &hub ? "hub" : "game",
+        link->session,
+        link->login,
+        reason,
+        message[0] ? ": " : "",
+        message
+    );
 
     keep_refusal(link, text, message);
+
+    /* Nobody reads a bot's screen. */
+    if (reason == ERROR_ADDRESS_LIMIT && mp_bot()) {
+        mp_bot_refused();
+    }
+
+    /* A server can refuse an updated player card after admission. No seat survives it. */
+    if (link == &srv && link->login == LOGIN_READY) {
+        mp_late_abort("server refused player", 1);
+    }
 
     if (link == &hub) {
         rac3_mp_ui_game_notice_detail(text, message);
@@ -453,6 +439,15 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         );
     }
 
+    /* Only a named account can keep the spelling from its local profile. */
+    const char* spelling = mp_account_login_name(net_login.requested);
+
+    if (link->login == LOGIN_PROOF && account > 0 && mp_text_same(name, spelling)) {
+        name = spelling;
+    }
+
+    /* Chat and the menus share one background snapshot until logout. */
+    openrac_social_background(openrac_player_post);
     link->account = account;
     link->login = LOGIN_READY;
 
@@ -466,33 +461,20 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
         net_login.account = account;
         net_login.tried_ms = 0;
 
-        if (lobby.login_waiting) {
+        /* The first career request must see the correct profile and ladder. */
+        if (account > 0) {
+            mp_net_profile_load(account, link == &hub);
+        } else if (lobby.login_waiting) {
             mp_net_lobby_reply_login(M_SUCCESS);
         }
+    } else if (net_login.hubless && account > 0) {
+        mp_net_profile_load(account, 0);
     }
 
-    if (link == &hub) {
-        lobby.watching = 1;
-        lobby.watched_ms = mp_net_host_ms();
-        lobby.regions_count = 0;
-        mp_net_own_cities(0);
-        mp_net_hub_begin(PACKET_SERVERS, SERVERS_WATCH);
-        mp_net_srv_text(NET_FAMILY);
-        mp_net_srv_u8(2);
-        mp_net_srv_end();
-
-        if (account > 0) {
-            mp_net_profile_load(account, 1);
-        }
-    } else {
-        if (account > 0 && (net_login.direct || net_login.hubless)) {
-            mp_net_profile_load(account, 0);
-        }
-
-        mp_filters_profile(NULL, 0);
-
-        if (account > 0) {
-            mp_filters_refresh_blocks();
+    if (link == &srv) {
+        /* Guest and bot logins have no policy keys of their own. */
+        if (account == 0) {
+            mp_filters_profile(NULL, 0);
         }
 
         mp_chat_open();
@@ -502,6 +484,11 @@ static void login_ready(net_link* link, int32_t account, const char* name) {
             mp_net_srv_text(NET_FAMILY);
             mp_net_srv_u8(UI_SCHEMA);
             mp_net_srv_end();
+        }
+
+        /* A server without UI will never answer the pending news request. */
+        if (lobby.news_waiting && !(srv.features & FEATURE_UI)) {
+            mp_net_lobby_reply_news();
         }
 
         mp_net_lobby_ready();
@@ -515,7 +502,7 @@ static int rules_accepted(net_link* link, reader offer) {
     char policy[65];
 
     if (!mp_net_offer_policy(offer, policy)) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return 0;
     }
 
@@ -543,11 +530,14 @@ static int rules_accepted(net_link* link, reader offer) {
     return 0;
 }
 
+/* Asks the launcher worker for a proof, or checks guest eligibility for a legacy offer. */
+static void request_proof(net_link* link, const reader* challenge);
+
 /* The offer follows HELLO, including when OPENRAC_SERVER is a standalone server.
  * Never send a launcher proof or an installation id on a plain connection. */
 static void login_offer(net_link* link, reader* r) {
     if (!link->stream || link->state != 1 || link->login != LOGIN_OFFER || r->n < 12) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return;
     }
 
@@ -560,6 +550,7 @@ static void login_offer(net_link* link, reader* r) {
     link->quick_match = link->chat = link->notices = 0;
     int rebind = 0;
     size_t flags_after = 0;
+
     /* A server that repeats says before that byte how many of our frames it has. */
     if (link == &srv && mp_resume_repeating()
         && r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 4 + 1) {
@@ -569,10 +560,12 @@ static void login_offer(net_link* link, reader* r) {
         flags_after = 4;
         r->n -= 4;
     }
+
     if (link == &srv
         && (r->n == OFFER_RESUME_BYTES + 1
             || r->n == OFFER_RESUME_BYTES + OFFER_POLICY_BYTES + 1)) {
         const unsigned offer = r->p[--r->n + flags_after];
+
         link->chat = offer & OFFER_CHAT;
         link->filters = !!(offer & OFFER_FILTERS);
         link->quick_match = link->filters && (offer & OFFER_QUICK_MATCH);
@@ -608,25 +601,149 @@ static void login_offer(net_link* link, reader* r) {
         return;
     }
 
+    /* IncomingServersPacket accepts WATCH after HELLO. Collect its burst during authentication. */
+    if (link == &hub) {
+        lobby.watching = 1;
+        lobby.watched_ms = mp_net_host_ms();
+        lobby.regions_count = 0;
+        mp_net_own_cities(0);
+        mp_net_hub_begin(PACKET_SERVERS, SERVERS_WATCH);
+        mp_net_srv_text(NET_FAMILY);
+        mp_net_srv_u8(2);
+        mp_net_srv_end();
+    }
+
     if ((link->features & FEATURE_KEYS) && openrac_transport_secure(link->stream)) {
         link->login = LOGIN_CHALLENGE;
         tx = link;
         mp_net_srv_begin(PACKET_ACCOUNT, ACCOUNT_BEGIN);
         mp_net_srv_end();
-    } else if (openrac_env_string("OPENRAC_SIGNER")) {
-        login_failed(link, ERROR_SESSION_INVALID);
     } else {
+        request_proof(link, NULL);
+    }
+}
+
+/* The longest challenge accepted by openrac_player_answer. */
+#define CHALLENGE_BYTES 340
+
+/* One launcher request, independent of the link buffer and the lifetime of the socket. */
+typedef struct {
+    int hub;                              /* Challenge role. */
+    unsigned attempt;                     /* Identifies the requesting link on the game thread. */
+    size_t length;                        /* Zero only for a legacy offer. */
+    char challenge[CHALLENGE_BYTES];      /* Exact bytes, including any embedded zero. */
+    char blocks[MP_POLICY_KEYS * 65 + 1]; /* Comma-separated public keys. */
+    char answer[8193];                    /* Maximum launcher line and terminator. */
+    enum openrac_login_result result;     /* A failed signature never becomes a guest. */
+    enum openrac_login_failure failure;   /* Why there is no answer. */
+    int64_t ahead;                        /* This device's clock less the server's, in seconds. */
+} LoginProof;
+
+/* Reads the launcher pipe or the guest installation file on the worker. */
+static void sign_challenge(void* record) {
+    LoginProof* proof = record;
+
+    /* A legacy server cannot authenticate a profile. The launcher may be running for a guest. */
+    if (!proof->length) {
+        proof->result = openrac_player_signed() ? OPENRAC_LOGIN_FAILED : OPENRAC_LOGIN_GUEST;
+        return;
+    }
+
+    proof->result = openrac_player_answer(
+        proof->hub, proof->challenge, proof->length, proof->answer, sizeof proof->answer
+    );
+    proof->failure = openrac_player_failure(&proof->ahead);
+
+    /* The first city admission must already know the player's blocks. */
+    if (!proof->hub && proof->result == OPENRAC_LOGIN_PLAYER) {
+        (void)openrac_player_social("blockKeys", proof->blocks, sizeof proof->blocks);
+    }
+}
+
+/* Says why the launcher did not sign: a line for the player, and the clocks in the log. */
+static const char* unsigned_login(const LoginProof* proof) {
+    switch (proof->failure) {
+        case OPENRAC_LOGIN_FAILURE_SILENT:
+            return "The launcher did not answer. Restart the game from it and try again.";
+        case OPENRAC_LOGIN_FAILURE_CLOCK:
+            rac3_mp_log(
+                "[warning] rac3: online: this device's clock is %lld seconds %s the server's\n",
+                (long long)(proof->ahead < 0 ? -proof->ahead : proof->ahead),
+                proof->ahead < 0 ? "behind" : "ahead of"
+            );
+            return "Your device's clock is wrong. Set the right time and try again.";
+        case OPENRAC_LOGIN_FAILURE_REFUSED:
+            return "Your profile is locked. Open it under PROFILE and try again.";
+        default:
+            return "";
+    }
+}
+
+/* Sends the result only on the connection that supplied the challenge. */
+static void send_proof(void* record) {
+    const LoginProof* proof = record;
+    net_link* link = proof->hub ? &hub : &srv;
+
+    /* A cancelled challenge may finish while the next login is already waiting. */
+    if (!link->stream || link->attempt != proof->attempt || link->login != LOGIN_SIGNING
+        || mp_net_host_ms() - link->login_ms >= LOGIN_GIVE_UP_MS) {
+        return;
+    }
+
+    if (proof->result == OPENRAC_LOGIN_FAILED) {
+        login_failed(link, ERROR_SESSION_INVALID, unsigned_login(proof));
+        return;
+    }
+
+    /* Legacy offers need no further exchange and receive no installation id. */
+    if (!proof->length) {
         login_ready(link, 0, net_login.requested);
+        return;
+    }
+
+    const int guest = proof->result == OPENRAC_LOGIN_GUEST;
+
+    /* Only this city's proof may replace its block list. */
+    if (link == &srv && !guest) {
+        mp_filters_profile(NULL, 0);
+        mp_filters_read_blocks(proof->blocks);
+    }
+
+    link->login = guest ? LOGIN_GUEST : LOGIN_PROOF;
+    tx = link;
+    mp_net_srv_begin(PACKET_ACCOUNT, guest ? ACCOUNT_GUEST : ACCOUNT_PROOF);
+
+    if (guest) {
+        mp_net_srv_text(net_login.requested);
+    }
+
+    mp_net_srv_text(proof->answer);
+    mp_net_srv_end();
+}
+
+static void request_proof(net_link* link, const reader* challenge) {
+    LoginProof proof = {.hub = link == &hub, .attempt = link->attempt};
+
+    /* A legacy offer asks only whether the player has a profile. */
+    if (challenge) {
+        proof.length = challenge->n;
+        memcpy(proof.challenge, challenge->p, proof.length);
+    }
+
+    link->login = LOGIN_SIGNING;
+
+    /* A missing worker cannot authorize this account. */
+    if (!openrac_player_post(sign_challenge, send_proof, &proof, sizeof proof)) {
+        login_failed(link, ERROR_SESSION_INVALID, "");
     }
 }
 
 /* Pass exactly one complete challenge to the launcher, on the link that requested it. */
 static void login_challenge(net_link* link, reader* r) {
-    char answer[8193];
     const size_t length = (size_t)mp_net_rd_u16(r);
 
-    if (link->login != LOGIN_CHALLENGE || length != r->n || !length) {
-        login_failed(link, ERROR_SESSION_INVALID);
+    if (link->login != LOGIN_CHALLENGE || length != r->n || !length || length > CHALLENGE_BYTES) {
+        login_failed(link, ERROR_SESSION_INVALID, "");
         return;
     }
 
@@ -640,26 +757,7 @@ static void login_challenge(net_link* link, reader* r) {
         return;
     }
 
-    const enum openrac_login_result result =
-        openrac_player_answer(link == &hub, (const char*)r->p, length, answer, sizeof answer);
-
-    if (result == OPENRAC_LOGIN_FAILED) {
-        login_failed(link, ERROR_SESSION_INVALID);
-        return;
-    }
-
-    const int guest = result == OPENRAC_LOGIN_GUEST;
-
-    link->login = guest ? LOGIN_GUEST : LOGIN_PROOF;
-    tx = link;
-    mp_net_srv_begin(PACKET_ACCOUNT, guest ? ACCOUNT_GUEST : ACCOUNT_PROOF);
-
-    if (guest) {
-        mp_net_srv_text(net_login.requested);
-    }
-
-    mp_net_srv_text(answer);
-    mp_net_srv_end();
+    request_proof(link, r);
 }
 
 /* LOGGED_IN has a positive or zero 32-bit account, printable label, empty token and
@@ -708,7 +806,7 @@ static void on_account(net_link* link, reader* r) {
     if (opcode == ACCOUNT_CHALLENGE) {
         login_challenge(link, r);
     } else if (opcode != ACCOUNT_LOGGED_IN || !login_accepted(link, r)) {
-        login_failed(link, ERROR_SESSION_INVALID);
+        login_failed(link, ERROR_SESSION_INVALID, "");
     }
 }
 
@@ -889,6 +987,9 @@ static void on_frame(int id, reader* r) {
         case PACKET_SANCTION:
             if (!mp_admin_packet(id, *r)) {
                 mp_net_drop(srv.session, id, -1, "admin-frame");
+            } else if (id == PACKET_SANCTION && srv.refusal_text) {
+                /* A closing sanction can arrive before the room ends. */
+                mp_late_abort("server sanction", 1);
             }
 
             break;
@@ -900,7 +1001,7 @@ static void on_frame(int id, reader* r) {
 
             if (reason == ERROR_ADDRESS_LIMIT) {
                 if (!r->n) {
-                    login_failed(&srv, reason);
+                    login_failed(&srv, reason, refused_key(&srv, reason));
                 }
 
                 break;
@@ -913,6 +1014,9 @@ static void on_frame(int id, reader* r) {
             }
 
             if (reason == ERROR_GAME_DATA) {
+                /* The check can end the match before END or KICKED reaches the queue. */
+                mp_late_abort("game data check failed", 1);
+
                 /* The joint stop and the required check have texts of their own. Never echo another. */
                 static const char stopped[] = "Game data does not match.";
                 static const char required[] = "This server needs the game data check.";
@@ -937,12 +1041,17 @@ static void on_frame(int id, reader* r) {
             /* A card update can carry a mod refusal even after admission. */
             if (reason == ERROR_MODS || reason == ERROR_ALREADY_PLAYING
                 || (srv.login != LOGIN_READY && reason != ERROR_INCOMPATIBLE)) {
-                login_failed(&srv, reason);
+                login_failed(&srv, reason, refused_key(&srv, reason));
                 break;
             }
 
             if (mp_net_log()) {
                 rac3_mp_log("[warning] rac3: refusal session=%d reason=%d\n", srv.session, reason);
+            }
+
+            /* Keep the version notice through a disconnect in the same poll. */
+            if (reason == ERROR_INCOMPATIBLE) {
+                mp_late_abort("incompatible version", 1);
             }
 
             refusal(&srv, reason, r);
@@ -981,7 +1090,8 @@ static void on_frame(int id, reader* r) {
                 srv.state_relay = r->n == 81 && version == 1 && session == srv.session
                                   && (extensions & required) == required;
                 srv.state_repeat = srv.state_relay && (extensions & EXT_STATE_REPEAT);
-                mp_repeat_reset();
+                srv.state_compact = srv.state_repeat && (extensions & EXT_STATE_COMPACT);
+                openrac_net_repeat_reset(&repeats);
 
                 if (srv.state_repeat) {
                     mp_resume_repeats();
@@ -1005,7 +1115,15 @@ static void on_frame(int id, reader* r) {
                     if (!generation || !dme.state_generation) {
                         dme.state_first = generation;
                         memset(dme.movement, 0, sizeof dme.movement);
-                        mp_repeat_reset();
+                        dme.wanted = (struct openrac_net_wanted){0};
+                        dme.fought = 0;
+                        openrac_net_repeat_reset(&repeats);
+                    }
+
+                    /* A reconnect can still bring the other copy of a hit. Only a
+                     * confirmed end separates identical events of successive matches. */
+                    if (!generation) {
+                        mp_net_events_clear();
                     }
 
                     dme.state_generation = generation;
@@ -1149,10 +1267,11 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
     }
 
     const int64_t now = mp_net_host_ms();
+    const int logging_in = l->login != LOGIN_READY;
 
     /* A TIME response after HELLO cannot extend a missing offer or challenge.
      * A retry needs a new link so a late answer cannot complete the next login. */
-    if (l->login != LOGIN_READY && now - l->login_ms >= LOGIN_GIVE_UP_MS) {
+    if (logging_in && now - l->login_ms >= LOGIN_GIVE_UP_MS) {
         rac3_mp_log(
             "[warning] rac3: login timed out link=%s session=%d phase=%d\n",
             l == &hub ? "hub" : "game",
@@ -1175,6 +1294,8 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
     }
 
     l->pumped_ms = now;
+
+    int closed = 0;
 
     /* The socket is read until it has no more data, closes, or the buffer is full. */
     for (;;) {
@@ -1199,7 +1320,8 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
                 "[warning] rac3: online: the %s closed the connection\n",
                 l == &hub ? "hub" : "server"
             );
-            mp_net_link_close(l);
+            /* Dispatch the final complete frames first, including a server's refusal. */
+            closed = 1;
         }
 
         break;
@@ -1212,6 +1334,7 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
             SERVER_SILENT_MS / 1000
         );
         mp_net_link_close(l);
+        return 0;
     }
 
     size_t at = 0;
@@ -1264,7 +1387,18 @@ static int link_pump(net_link* l, void (*on)(int, reader*)) {
 
     memmove(l->in, l->in + at, l->in_len - at);
     l->in_len -= at;
+    /* A closed socket cannot take a reply, even to a complete frame. */
+    if (closed && l->stream) {
+        mp_net_link_close(l);
+        return 0;
+    }
+
     link_keep_alive(l);
+
+    /* The read publishes the worker's result. Send HELLO or the next login step immediately. */
+    if (logging_in && l->negotiated) {
+        mp_net_link_send(l);
+    }
 
     return l->stream != NULL;
 }
@@ -1296,6 +1430,12 @@ static void srv_lost(int greeted) {
     srv.session = 0;
     rac3_mp_ui_reset();
     mp_net_lobby_forget_server();
+
+    /* Forgetting the city clears its timer. A failed dial starts the retry interval here. */
+    if (!greeted && !srv.negotiated) {
+        net_login.tried_ms = mp_net_host_ms();
+    }
+
     mp_net_lobby_give_up(1);
 
     /* Reset discards the old session's notices. Report the refusal or the TLS error afterwards,
@@ -1329,7 +1469,8 @@ static void srv_pump(void) {
     if (srv.stream != NULL) {
         link_pump(&srv, on_frame);
 
-        if (srv.stream && srv.state_relay) {
+        /* The local pipes also carry JOIN on servers without a movement stream. */
+        if (srv.stream && (srv.state_relay || mp_bots_run() || mp_bot())) {
             mp_net_drain_state();
         }
 
@@ -1370,8 +1511,7 @@ static void hub_login_failed(int reason) {
                            : reason == ERROR_TRY_LATER        ? M_SERVER_ERROR
                                                               : M_LOGIN_FAILED;
     rac3_mp_log(
-        "[warning] rac3: online: the hub refused the login of %s: %s\n",
-        net_login.name,
+        "[warning] rac3: online: the hub refused the login: %s\n",
         reason >= 0 && reason < (int)(sizeof why / sizeof why[0]) && why[reason] != NULL
             ? why[reason]
             : "refused"
@@ -1422,7 +1562,7 @@ static void on_hub_frame(int id, reader* r) {
 
             if (reason == ERROR_ADDRESS_LIMIT) {
                 if (!r->n) {
-                    login_failed(&hub, reason);
+                    login_failed(&hub, reason, refused_key(&hub, reason));
                 }
 
                 break;
@@ -1433,7 +1573,7 @@ static void on_hub_frame(int id, reader* r) {
             /* An error answers the waiting login if there is one; otherwise it refuses the oldest
              * stats request. */
             if (reason == ERROR_MODS || (hub.login != LOGIN_OFFER && hub.login != LOGIN_READY)) {
-                login_failed(&hub, reason);
+                login_failed(&hub, reason, refused_key(&hub, reason));
             } else if (lobby.login_waiting) {
                 hub_login_failed(reason);
             } else {
@@ -1461,13 +1601,17 @@ static void hub_pump(void) {
         return;
     }
 
-    /* A lost hub link fails the stats requests and the waiting login. */
+    /* Close resets the login phase. Only an unanswered offer may fall back to saved cities. */
+    const int opening = hub.login == LOGIN_OFFER;
+
     if (!link_pump(&hub, on_hub_frame)) {
         mp_net_stats_forget();
+        const int watched = lobby.watching;
+
         lobby.watching = 0; /* a new hub link watches again */
 
         /* It took the connection and never answered: as good as none. */
-        if (lobby.login_waiting && hub.login == LOGIN_OFFER && !hub.refusal_text
+        if (lobby.login_waiting && opening && !hub.failure && !hub.refusal_text && !watched
             && !net_login.direct && mp_net_hubless_open()) {
             return;
         }
@@ -1489,6 +1633,9 @@ static void hub_pump(void) {
             net_login.host,
             net_login.port
         );
+
+        /* The direct server gets a fresh deadline after discovery. */
+        lobby.login_ms = mp_net_host_ms();
 
         /* The game's waiting login fails if the game server cannot be reached. */
         if (lobby.login_waiting && !mp_net_srv_open(net_login.name)) {
@@ -1524,6 +1671,10 @@ static void rules_pump(void) {
 
 /* Everything that waits for a frame of the game: the server's packets, the lobby's callbacks. */
 void mp_net_pump(void) {
+    /* The pipe never owns a link or runs a game callback on its worker. */
+    openrac_player_pump();
+    rac3_front_social_tick();
+
     /* Blocking Medius waits pump the links without necessarily calling SyncV.
      * Keep the usual once-per-tick batching during gameplay. */
     if (!dme.joined) {

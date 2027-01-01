@@ -12,19 +12,22 @@ namespace {
 namespace ls = lighting::shaders;
 namespace sources = enhanced::recipe_sources;
 
-// Enumerates normal, refinement and Hi-Z choices for one GTAO evaluation scale.
+// The filter depends only on scale and normals. Sampling and Hi-Z affect the horizons alone.
 void gtao_recipes(ShaderRecipes& recipes, int scale) {
-    // Every GTAO variant: with and without normals.
     for (const bool normals : {false, true}) {
-        // Quality and performance.
-        for (const bool performance : {false, true}) {
-            // With and without Hi-Z.
-            for (const bool hi_z : {false, true}) {
-                const auto [evaluate, composite] = sources::gtao(scale, normals, performance, hi_z);
-                recipes.compute("GTAO horizons", evaluate);
-                recipes.graphics("GTAO filter", shaders::gtao_vert, composite);
+        for (const bool hi_z : {false, true}) {
+            for (int i = 0; i < static_cast<int>(GtaoQuality::Count); ++i) {
+                recipes.compute(
+                    "GTAO horizons",
+                    sources::gtao_horizons(scale, normals, static_cast<GtaoQuality>(i), hi_z)
+                );
             }
+            recipes.compute(
+                "GTAO custom horizons", sources::gtao_horizons(scale, normals, std::nullopt, hi_z)
+            );
         }
+
+        recipes.graphics("GTAO filter", shaders::gtao_vert, sources::gtao_filter(scale, normals));
     }
 }
 
@@ -132,6 +135,12 @@ void emit_effect(
                 effect_sources::fragment(effect_sources::base_fragment(true), material),
                 "OPENRAC_EFFECT_LAYERS"
             )
+        );
+        // And the strips that an image is projected on (EffectRenderer::prepare_projected).
+        recipes.graphics(
+            "effect material projected",
+            effect_sources::with_define(effect_sources::vertex(vertex), "OPENRAC_EFFECT_PROJECTED"),
+            effect_sources::fragment(effect_sources::base_fragment(false), material)
         );
     }
 

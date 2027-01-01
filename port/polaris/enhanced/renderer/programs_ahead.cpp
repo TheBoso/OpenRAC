@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Every program of the Enhanced graphics made at once (programs_ahead.h).
+// The programs of the graphics made at once (programs_ahead.h).
 
 #include "polaris/enhanced/renderer/programs_ahead.h"
 
@@ -11,6 +11,7 @@
 #include "common/log.h"
 #include "polaris/backends/vulkan/vk.h"
 #include "polaris/gpu/backend.h"
+#include "polaris/gpu/device.h"
 #include "polaris/gpu/submit.h"
 
 namespace openrac::enhanced {
@@ -34,9 +35,19 @@ bool possible(const renderer::ShaderRecipe& recipe) {
 
 }  // namespace
 
-ProgramsAhead::ProgramsAhead() {
-    renderer::renderer_shader_recipes(m_recipes, true);
-    renderer::scene_shader_recipes(m_recipes, true);
+ProgramsAhead::ProgramsAhead(bool enhanced) : m_enhanced(enhanced) {
+    renderer::renderer_shader_recipes(m_recipes, enhanced);
+
+    // OpenGL cannot tell which of the scene's the game draws with: each level builds its own.
+    if (renderer::gpu::limits().compute) {
+        renderer::scene_shader_recipes(m_recipes, enhanced);
+    }
+
+    // The plain renderer has no more.
+    if (!enhanced) {
+        return;
+    }
+
     renderer::enhanced_shader_recipes(m_recipes);
     renderer::fsr_shader_recipes(m_recipes);
 }
@@ -74,7 +85,7 @@ void ProgramsAhead::release(bool whole) {
 
     // A run that ended early leaves the rest to the next one.
     if (whole) {
-        renderer::gpu::programs_made();
+        renderer::gpu::programs_made(m_enhanced);
         log::info("{} programs of the whole game made ahead", m_programs.size());
     }
 

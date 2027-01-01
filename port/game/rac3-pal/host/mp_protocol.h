@@ -16,50 +16,6 @@
 #ifndef OPENRAC_RAC3_MP_PROTOCOL_H
 #define OPENRAC_RAC3_MP_PROTOCOL_H
 
-/* Layer 1: PACKET_ACCOUNT. Keep the original password and token opcodes for old peers. */
-enum rac3_mp_account {
-    ACCOUNT_LOGIN,
-    ACCOUNT_LOGGED_IN,
-    ACCOUNT_TOKEN,
-    ACCOUNT_LOGOUT,
-    ACCOUNT_BEGIN,
-    ACCOUNT_CHALLENGE,
-    ACCOUNT_PROOF,
-    ACCOUNT_GUEST,
-    ACCOUNT_IDENTITY,
-    ACCOUNT_REPLY,
-    ACCOUNT_BOT /* The ticket of a bot (mp_bot.h). */
-};
-
-/* PACKET_ERROR's reasons. */
-enum rac3_mp_error {
-    ERROR_PARTY_NOT_FOUND,
-    ERROR_PARTY_FULL,
-    ERROR_ALREADY_IN_PARTY,
-    ERROR_NOT_IN_PARTY,
-    ERROR_NOT_HOST,
-    ERROR_RESUME_REFUSED,
-    ERROR_OTHER_GAME,
-    ERROR_REGION_KEY,
-    ERROR_HUB_FULL,
-    HUB_ERROR_WRONG_PASSWORD,
-    ERROR_INVALID_ACCOUNT,
-    ERROR_SESSION_INVALID,
-    ERROR_TRY_LATER,
-    ERROR_NOT_LOGGED_IN,
-    ERROR_MATCH_STARTED,
-    ERROR_INCOMPATIBLE,
-    ERROR_ALREADY_PLAYING,
-    ERROR_MODS,
-    ERROR_GAME_DATA,
-    ERROR_ROOM_PASSWORD,
-    ERROR_POLICY_CHANGED,
-    ERROR_FILTERED,
-    ERROR_SECURE_ONLY,
-    ERROR_RESERVATION_EXPIRED,
-    ERROR_ADDRESS_LIMIT
-};
-
 /* Layer 2: SCE-RT transport frame ids. */
 enum rac3_mp_transport_frame {
     TRANSPORT_TCP_CONNECT_REQUEST = 0x00,
@@ -304,6 +260,9 @@ enum rac3_mp_channel {
     CHANNEL_TALKING_FLAG = 19,
 };
 
+/* Optional RELAY_KINDS announcement for rooms wider than eight. */
+#define RELAY_WIDE_TEAMS 2
+
 /* Layer 6: the port's PACKET_RELAY payload kinds. The relay preserves the payload
  * and can classify it for queueing. A member is named by its server session id on the wire (the relay's
  * target and the sender), and by its DME client index inside a kind's bytes (MP_ROOMS.md, 2). */
@@ -333,7 +292,8 @@ enum rac3_mp_relay_kind {
     RELAY_ROOM_REQUEST = 7,
     /* Empty request for a directed replay of the publisher's current objects. */
     RELAY_REPLAY = 8,
-    /* Capable senders advertise once on admission. Until all targets opt in, use kind 1. */
+    /* An empty announcement or byte 1 advertises typed DME. A separate byte 2 advertises
+     * the extra team colours to peers that understand them. */
     RELAY_KINDS = 9,
     /* DME send flags followed by the same bytes as RELAY_ROOM_PACKET. */
     RELAY_TYPED = 10,
@@ -342,6 +302,10 @@ enum rac3_mp_relay_kind {
     /* The host's answer to one member: LE u32 request number, u8 part, u8 parts, then that part of
      * the snapshot (mp_world.h). */
     RELAY_WORLD = 12,
+    /* Zero byte for support, or the staging deadline and this console's load time in room ms. */
+    RELAY_MAP_READY = 13,
+    /* The host's staging deadline, map release time and bit per starting client, all LE u32. */
+    RELAY_MAP_START = 14,
 };
 
 #endif /* OPENRAC_RAC3_MP_PROTOCOL_H */

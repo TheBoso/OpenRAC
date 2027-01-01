@@ -10,8 +10,10 @@
 #include <cstdlib>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <string_view>
 
+#include "game/common/glyph_ink.h"
 #include "key_labels.h"
 #include "polaris/assets/textures/sharp_cells.h"
 
@@ -316,6 +318,7 @@ struct GlyphSet {
     std::array<float, kGlyphs> left{}, right{};
     std::array<float, kGlyphs> top{}, bottom{};
     int cap_top = 0, cap_bottom = 0;
+    bool fixed_baseline = false;  // Fixed cells keep every letter on the same rows.
     std::vector<renderer::sharp_cells::FontGlyph> cells;
     std::array<int, kGlyphs> in_font{};
 
@@ -758,18 +761,26 @@ bool on_the_line(char c) {
     return glyph_index(c) < kGameGlyphs || kMarks.find(c) != std::string_view::npos;
 }
 
-// The glyph row of `text` that goes on the key's middle: the capitals' middle, or that of its own
-// ink when it is signs alone.
-float line_middle(const GlyphSet& set, std::string_view text) {
-    // One glyph on the line puts the capitals' middle there.
-    if (std::any_of(text.begin(), text.end(), on_the_line)) {
-        return static_cast<float>(set.cap_top + set.cap_bottom) / 2.0f;
+// The centre and height of one line of ink in glyph texels.
+struct LineInk {
+    float middle;  // Row aligned with the line centre.
+    float height;  // Distance between the first and last edges.
+};
+
+// Measures the line's vertical extent, respecting a fixed baseline.
+LineInk line_ink(const GlyphSet& set, std::string_view text) {
+    // Fixed cells share the capitals' baseline, while variable cells can have different margins.
+    if (set.fixed_baseline && std::any_of(text.begin(), text.end(), on_the_line)) {
+        return {
+            static_cast<float>(set.cap_top + set.cap_bottom) * 0.5f,
+            static_cast<float>(set.cap_bottom - set.cap_top)
+        };
     }
 
     auto top = static_cast<float>(kGlyphCell);
     float bottom = 0.0f;
 
-    // The highest top and the lowest foot of its signs.
+    // Any letter or sign can set the top or bottom of the label.
     for (const char c : text) {
         const auto g = static_cast<std::size_t>(glyph_index(c));
 
@@ -777,16 +788,13 @@ float line_middle(const GlyphSet& set, std::string_view text) {
         bottom = std::max(bottom, set.bottom[g]);
     }
 
-    return (top + bottom) / 2.0f;
+    return {(top + bottom) * 0.5f, bottom - top};
 }
 
-// One line of glyphs at `fit`, centred across the face, its middle (line_middle) on sharp row
-// `middle`; every glyph starts on a whole sharp pixel.
-void draw_glyph_line(
-    Picture& p, const GlyphSet& set, std::string_view text, float middle, Fit fit
-) {
+// Draws a line of glyphs at the given sharp row, centred across the face on whole sharp pixels.
+void draw_glyph_line(Picture& p, const GlyphSet& set, std::string_view text, float top, Fit fit) {
     const auto face = static_cast<float>((p.x1 - p.x0) * kSharp);
-    const float y = std::round(middle - line_middle(set, text) * fit.step);
+    const float y = std::round(top);
 
     // The white centred on the face, as the game centres its own tab text. Not a whole pixel yet: the
     // glyphs below are rounded, and rounding twice would push the line to one side.
@@ -848,7 +856,7 @@ bool draw_glyph_text(Picture& p, const GlyphSet& set, std::string_view text, boo
             return false;
         }
 
-        draw_glyph_line(p, set, text, middle, fit);
+        draw_glyph_line(p, set, text, middle - line_ink(set, text).middle * fit.step, fit);
         return true;
     }
 
@@ -872,11 +880,15 @@ bool draw_glyph_text(Picture& p, const GlyphSet& set, std::string_view text, boo
 
     const Fit top = line_fit(set, first, face, step);
     const Fit bottom = line_fit(set, second, face, step);
-    // Each line's middle is half the capitals' height and half a face row from the key's middle.
-    const float apart = (static_cast<float>(set.cap_bottom - set.cap_top) * step + kSharp) / 2.0f;
+    const LineInk upper = line_ink(set, first);
+    const LineInk lower = line_ink(set, second);
 
-    draw_glyph_line(p, set, first, middle - apart, top);
-    draw_glyph_line(p, set, second, middle + apart, bottom);
+    // Leave one face row between the lines and centre their combined ink, even for a short sign.
+    const float above = (lower.height * step + kSharp) * 0.5f;
+    const float below = (upper.height * step + kSharp) * 0.5f;
+
+    draw_glyph_line(p, set, first, middle - above - upper.middle * step, top);
+    draw_glyph_line(p, set, second, middle + below - lower.middle * step, bottom);
 
     return true;
 }
@@ -1142,47 +1154,15 @@ std::pair<int, int> glyph_cell(int g) {
     return {(g - kLetters) * kGlyphCell, kDigitsRow * kGlyphCell};
 }
 
-// Where the ink of `alpha` starts and ends (glyph texels), across its rows or, with `down`, down its
-// columns: where, on any of them, its opacity read between texel centres (as the sharp picture
-// reads it) crosses one half.
-std::pair<float, float> ink_span(const std::array<float, kGlyphArea>& alpha, bool down) {
-    auto first = static_cast<float>(kGlyphCell);
-    float last = 0.0f;
-
-    // Every line, and every boundary between two of its texels, the cell's edges included.
-    for (int line = 0; line < kGlyphCell; ++line) {
-        // `i` runs one past the last texel so an edge at the cell's end is crossed too.
-        for (int i = 0; i <= kGlyphCell; ++i) {
-            // Reads the opacity at texel `t` of the line, clear past the cell; called below.
-            const auto at = [&](int t) {
-                // Past the cell is clear.
-                if (t < 0 || t >= kGlyphCell) {
-                    return 0.0f;
-                }
-
-                return alpha[down ? glyph_texel(line, t) : glyph_texel(t, line)];
-            };
-            const float a = at(i - 1);
-            const float b = at(i);
-
-            // The half crossed between texel i-1's centre and texel i's.
-            if ((a < 0.5f) != (b < 0.5f)) {
-                const float edge = static_cast<float>(i) - 0.5f + (0.5f - a) / (b - a);
-
-                // Clear to ink is the start, ink to clear the end.
-                first = a < 0.5f ? std::min(first, edge) : first;
-                last = a < 0.5f ? last : std::max(last, edge);
-            }
-        }
-    }
-
-    return {first, last};
-}
-
 // Sets where the ink of glyph `g` of `set` starts and ends, across and down.
 void ink_edges(GlyphSet& set, std::size_t g) {
-    std::tie(set.left[g], set.right[g]) = ink_span(set.alpha[g], false);
-    std::tie(set.top[g], set.bottom[g]) = ink_span(set.alpha[g], true);
+    // Read the same cell along its rows and then down its columns.
+    const auto alpha = [&](int y, int x) {
+        return set.alpha[g][glyph_texel(x, y)];
+    };
+    std::tie(set.left[g], set.right[g]) = glyphs::ink_span(kGlyphCell, kGlyphCell, alpha);
+    std::tie(set.top[g], set.bottom[g]) =
+        glyphs::ink_span(kGlyphCell, kGlyphCell, [&](int x, int y) { return alpha(y, x); });
 }
 
 // Draws own glyph `own` into `alpha`, its first row at row `top`; rows past the cell are left out.
@@ -1417,6 +1397,8 @@ std::unique_ptr<GlyphSet> read_font(
 ) {
     auto set = std::make_unique<GlyphSet>();
     GlyphSet& out = *set;
+
+    out.fixed_baseline = true;
     Ink ink;
 
     // Each game glyph, A-Z then 0-9, from its cell.
@@ -2903,6 +2885,14 @@ std::vector<int> letter_tops(const SheetLetters& l) {
     return tops;
 }
 
+// Reads the alpha channel of one letter texel through the sheet's RGBA palette.
+float sheet_alpha(const SheetLetters& letters, int x, int y) {
+    const std::uint8_t entry = sheet_texel(letters.texels, letters.width, x, y);
+    const std::uint8_t alpha = letters.palette[static_cast<std::size_t>(entry) * 4 + 3];
+
+    return static_cast<float>(std::min(alpha, kOpaque)) / kOpaque;
+}
+
 // Reads letter `g` of `l` into `out` at row `top` of its cell. Returns how many of its texels are
 // over half opaque; -1 when it is wider than a cell.
 int read_sheet_letter(
@@ -2921,9 +2911,7 @@ int read_sheet_letter(
     for (int y = 0; y < r.h; ++y) {
         // Across the row.
         for (int x = 0; x < r.w; ++x) {
-            const std::uint8_t e = sheet_texel(l.texels, l.width, r.x + x, r.y + y);
-            const std::uint8_t a = l.palette[static_cast<std::size_t>(e) * 4 + 3];
-            const float alpha = static_cast<float>(std::min(a, kOpaque)) / kOpaque;
+            const float alpha = sheet_alpha(l, r.x + x, r.y + y);
 
             out[glyph_texel(x, top + y)] = alpha;
             count += alpha >= 0.5f ? 1 : 0;
@@ -3442,6 +3430,28 @@ void Painter::update(const Fonts& f, const Labels& labels) {
         m_hash = hash(f);
         m_labels = labels;
     }
+}
+
+std::optional<float> sheet_cap_middle(const SheetLetters& letters) {
+    const Rect& cap = letters.cells['H' - 'A'];
+
+    // A missing or partial capital leaves the game's vertical bearing in place.
+    if (!letters.texels || !letters.palette || cap.x < 0 || cap.y < 0 || cap.w <= 0 || cap.h <= 0
+        || cap.w > letters.width - cap.x || cap.h > letters.height - cap.y) {
+        return std::nullopt;
+    }
+
+    // The flat top and foot of H define the line's capitals, including any transparent margins.
+    const auto [top, bottom] = glyphs::ink_span(cap.w, cap.h, [&](int x, int y) {
+        return sheet_alpha(letters, cap.x + x, cap.y + y);
+    });
+
+    // An empty cell has no baseline to align to.
+    if (top >= bottom) {
+        return std::nullopt;
+    }
+
+    return (top + bottom) * 0.5f;
 }
 
 bool paint_sheets(

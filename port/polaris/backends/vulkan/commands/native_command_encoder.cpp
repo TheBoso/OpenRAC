@@ -134,8 +134,13 @@ void NativeCommandEncoder::begin_debug_utils_label(const VkDebugUtilsLabelEXT* p
     vkCmdBeginDebugUtilsLabelEXT(m_buffer, p_label_info);
 }
 
-void NativeCommandEncoder::begin_query(VkQueryPool query_pool, std::uint32_t query) {
-    vkCmdBeginQuery(m_buffer, query_pool, query, 0);
+void NativeCommandEncoder::begin_query(
+    VkQueryPool query_pool, std::uint32_t query, VkQueryControlFlags flags
+) {
+    // Run now, or by CommandTape::replay at the pass's end, on the recording thread.
+    run_or_keep(m_buffer, [query_pool, query, flags](VkCommandBuffer cmd) {
+        vkCmdBeginQuery(cmd, query_pool, query, flags);
+    });
 }
 
 bool NativeCommandEncoder::supports_begin_debug_utils_label() {
@@ -473,7 +478,10 @@ void NativeCommandEncoder::end_debug_utils_label() {
 }
 
 void NativeCommandEncoder::end_query(VkQueryPool query_pool, std::uint32_t query) {
-    vkCmdEndQuery(m_buffer, query_pool, query);
+    // Run now, or by CommandTape::replay at the pass's end, on the recording thread.
+    run_or_keep(m_buffer, [query_pool, query](VkCommandBuffer cmd) {
+        vkCmdEndQuery(cmd, query_pool, query);
+    });
 }
 
 bool NativeCommandEncoder::supports_end_debug_utils_label() {

@@ -90,6 +90,18 @@ struct OffscreenTexture {
 // The targets of the last 2D pass.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
 inline std::vector<OffscreenTexture> g_offscreen_textures;
+
+// The frames the 2D path has kept (openrac_frame_snapshot), by id, each with its first row at the
+// bottom: a world quad with EffectQuad::kept_picture is drawn from one. Set with the targets above.
+struct KeptPicture {
+    std::uint32_t id = 0;
+    unsigned texture = 0;  // The GPU texture it is kept in.
+};
+
+// The frames kept as of the last 2D pass.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the effects
+inline std::vector<KeptPicture> g_kept_pictures;
+
 // Whether world quads sample them (GameProfile::own_mobys_into_narrow_buffers: Going Commando);
 // off, a world quad reads the block from the texture pool as before.
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): shared with the frontend
@@ -267,7 +279,7 @@ private:
     void fit_offscreen(int frame_height);
     // Frees every target.
     void release_offscreen();
-    // Puts the targets drawn to in g_offscreen_textures.
+    // Puts the targets drawn to in g_offscreen_textures and the frames kept in g_kept_pictures.
     void publish_offscreen();
 
     // The frame recorder's snapshots (openrac_frame_snapshot), by id: the target as it was, first
@@ -275,6 +287,11 @@ private:
     std::unordered_map<std::uint32_t, gpu::Texture> m_pictures;
     // Copies the target as drawn so far into snapshot `id`.
     void keep_snapshot(std::uint32_t id, const RenderTarget& target);
+    // The last PreviousPicture done, by its picture.
+    std::unordered_map<std::uint32_t, PreviousPicture> m_previous;
+    // Makes the frame that the recording before kept the picture of this one. Does nothing when the
+    // same recording is drawn again.
+    void turn_previous(const PreviousPicture& previous);
     // When a snapshot is asked for again after the device had no memory for one.
     gpu::AllocationRetry m_snapshot_retry;
     // The recorder's screen effects (openrac_frame_screen_effect), drawn where they come.

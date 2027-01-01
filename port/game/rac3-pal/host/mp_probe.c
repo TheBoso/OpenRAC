@@ -20,6 +20,7 @@
  *   probe unit ...   a unit-table entry (Rangers 0x109F, Ball Bots, Shock Droids and their
  *                    spawners): uid, class, owner (the creator's client), state, target, position
  *   probe guber ...  a type-7 guber (turrets, node columns): the same, owner is guber +4
+ *   probe base ...   Siege base slot, owner team, linked light's moby index, slot and state
  *   probe veh ...    a vehicle: id, type, its driver's slot, position
  *   probe corr ...   with OPENRAC_RAC3_MP_PROBE=SECONDS,corr, every frame for every remote hero: its
  *                    position-stream playback (state, frame in it, queue depth, the received
@@ -28,6 +29,10 @@
  *                    hit points, held item. netlab.py compares the owner's lines with the others'
  *   probe mine ...   with the same switch, every update of a thrown mine: its thrower, the shot,
  *                    whether it was thrown here, its state and position
+ *   probe shot ...   with the same switch, a shot of another console's player that waits in its gadget
+ *                    box: once when it is first seen, and with lost=1 when its weapon has left the
+ *                    hand and the shot is still there
+ *   probe score ...  every slot's kills and deaths as this console counts them, "slot:kills/deaths"
  *   probe flag ...   with the same switch, ten times a second for each flag of Capture the Flag: its
  *                    team, state (1 lies, 2 is carried), the carrier's slot, position, whether it is
  *                    at home, and both teams' captures
@@ -46,8 +51,8 @@
  *   vehicles (D_L39_00337700, 0x340 each, count D_L39_002461F8): +0 id, +0x2D0 moby, +0x2FC type
  *   moby: +0x10 position, +0x20 state, +0x68 pvars, +0xAA class
  *   pvars: +0x30 health (float); node and anti-vehicle turrets +0x200 target UID (-1 none),
- *     gatling turrets +0x220 (target_of), +0x24C link, +0x22C team, +0x250 and +0x25C the scan
- *     ranges r0 and r1 (node_turret_scan_players); Rangers +0x368 the applied target UID, +0x2B8
+ *     gatling turrets +0x220 (target_of). The link, targeting team and ranges depend on the
+ *     turret class (guber_line). Rangers +0x368 the applied target UID, +0x2B8
  *     team, +0x2C0 aggro range; node columns +0x1C and +0x2C (the node's index in the game
  *     mode's team table)
  *
@@ -69,6 +74,10 @@
  * the other team's flag, `home` brings that flag to the hero's base (and takes it first, if need be),
  * `die` kills the hero while it carries the flag, by the game's own damage, and `back` puts it at its
  * own team's flag when that lies away from home. `home` works on map 40 only. Nothing else is written.
+ * OPENRAC_RAC3_MP_PROBE_SPAWNS=1: once, two seconds into the match, the place every slot of a room of
+ * 24 would get at each of this map's spawn points, for the mode played (`probe spawn`). The hero stays.
+ * OPENRAC_RAC3_MP_PROBE_EVENTS=1: each frame takes all but the last free network event record, so a
+ * short match runs out of them.
  *
  * Maps: mp_map_tables.h has the addresses, one row a map for each disc. Game names stay in this .c file. */
 #include "mp_probe.h"
@@ -87,6 +96,7 @@
 
 #include "mp_log.h"
 #include "mp_map_tables.h"
+#include "mp_protected.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -169,10 +179,12 @@
 #define FLAG_SCORES (0x003573E0u + 0x210u)
 #endif
 #define SLOTS_MAX 24
+#define EVENT_NEXT 0x58u
 
-/* A game address that may be read (the guest's RAM below 32 MB, past the zero page). */
+/* A game address that may be read: the guest's RAM below 32 MB, past the zero page, or the port's
+ * own memory, where the players past 8 are. */
 static int readable(gaddr a) {
-    return a >= 0x00100000u && a < 0x01FFFF00u;
+    return a >= 0x00100000u && rac3_mp_wide_readable(a, 0x100u);
 }
 
 static int32_t rd32(gaddr a) {
@@ -217,6 +229,11 @@ static void wrf(gaddr a, float v) {
 
 /* ---- Names ---- */
 
+/* Classes checked by node_turret_update, gatling_turret_update and turret_link_is_base_light. */
+#define TURRET_CLASS 0x16FE
+#define GATLING_CLASS 0x1AD6
+#define BASE_LIGHT_CLASS 0x0CBE
+
 static const struct {
     int cls;
     const char* name;
@@ -229,9 +246,10 @@ static const struct {
     {0x1A91, "droid_spawner"},
     {0x1A63, "node_turret"},
     {0x1BBD, "av_turret"},
-    {0x1AD6, "gatling_turret"},
+    {TURRET_CLASS, "turret"},
+    {GATLING_CLASS, "gatling_turret"},
     {0x1A47, "node_column"},
-    {0x0CBE, "base_light"},
+    {BASE_LIGHT_CLASS, "base_light"},
     {FLAG_CLASS_RED, "flag_red"},
     {FLAG_CLASS_BLUE, "flag_blue"},
 };
@@ -246,8 +264,9 @@ static const char* class_name(int cls) {
     return "?";
 }
 
+/* Returns whether this class uses one of the two turret target layouts. */
 static int is_turret(int cls) {
-    return cls == 0x1A63 || cls == 0x1BBD || cls == 0x1AD6;
+    return cls == 0x1A63 || cls == 0x1BBD || cls == TURRET_CLASS || cls == GATLING_CLASS;
 }
 
 static int is_flag(int cls) {
@@ -313,6 +332,8 @@ static struct {
     int arm_count, arm_seconds;
     float duel; /* the distance, 0 off */
     int ride;
+    int spawns;
+    int events;
     struct flag_step flag_steps[FLAG_STEPS_MAX];
     int flag_step_count;
 } cfg;
@@ -355,6 +376,10 @@ static void config_read(void) {
     const char* ride = openrac_env_string("OPENRAC_RAC3_MP_PROBE_RIDE");
 
     cfg.ride = cfg.period > 0 && ride != NULL ? atoi(ride) : 0;
+
+    cfg.spawns = cfg.period > 0 && openrac_env_string("OPENRAC_RAC3_MP_PROBE_SPAWNS") != NULL;
+
+    cfg.events = cfg.period > 0 && openrac_env_string("OPENRAC_RAC3_MP_PROBE_EVENTS") != NULL;
 
     const char* flags = openrac_env_string("OPENRAC_RAC3_MP_PROBE_FLAGS");
 
@@ -488,9 +513,9 @@ static void moby_tail(gaddr moby) {
     );
 }
 
-/* The target UID of a unit or turret (0xFFFFFFFF for none), as every console has it: the UID the
- * owner's message carried, which names the same player or vehicle on every console (a hero's UID
- * is its slot << 28 | 1 everywhere). Never a local pointer or position:
+/* Returns the target UID sent by the owner of a unit or turret (0xFFFFFFFF for none). It names
+ * the same player or vehicle on every console (a hero's UID is its slot << 28 | 1 everywhere).
+ * Never a local pointer or position:
  *   node and anti-vehicle turrets: pvars +0x200, the UID their message receive
  *     (func_L39_0055DCE0) copies in; +0x220 is the target's moby there, a local pointer;
  *   gatling turrets: pvars +0x220, the UID their receive (func_L40_004250A0) copies in; +0x200 is
@@ -505,7 +530,8 @@ static uint32_t target_of(int cls, gaddr moby) {
         return 0xFFFFFFFFu;
     }
 
-    if (cls == 0x1AD6) {
+    /* The gatling stores its aim point where the other turrets store a UID. */
+    if (cls == GATLING_CLASS) {
         return (uint32_t)rd32(pv + 0x220);
     }
 
@@ -586,6 +612,7 @@ static uint32_t state_decode(int map, gaddr p) {
 #endif
 
     uint8_t b[8];
+
     uint32_t w0, w1;
     const int n = rd8(p);
 
@@ -600,13 +627,16 @@ static uint32_t state_decode(int map, gaddr p) {
     const int k = (int)((p - (gaddr)n) & 7u);
 
     for (int i = 0, j = 0; i < 40; i += 5, j++) {
-        b[j] = (uint8_t)rd8(table + (gaddr)(n + 1) + (gaddr)(((k + i) & 7) * 255));
+        const gaddr place = table + (gaddr)(n + 1) + (gaddr)(((k + i) & 7) * 255);
+
+        b[j] = *(const uint8_t*)G(rac3_mp_protected_of(p, place));
     }
 
     memcpy(&w0, b, 4);
     memcpy(&w1, b + 4, 4);
     w0 ^= (uint32_t)p;
     w1 ^= w0;
+
     return w1;
 }
 
@@ -621,6 +651,27 @@ static float hit_points(int map, gaddr hero) {
 /* Of a console's own hero. */
 static int is_dead(int map, gaddr hero) {
     return hit_points(map, hero) <= 0;
+}
+
+/* Every slot's kills and deaths as this console counts them: "slot:kills/deaths". */
+static void score_line(int slots, int me, int32_t nt, int64_t ms) {
+    char text[SLOTS_MAX * 24]; /* a slot and two shorts take 18 at most */
+    size_t used = 0;
+
+    text[0] = '\0';
+
+    /* A slot with no entry in this program's table is left out. */
+    for (int slot = 0; slot < slots; slot++) {
+        int16_t pair[2] = {0};
+
+        if (rac3_mp_wide_mode_copy(0x18u, slot, 1, (uint8_t*)pair, 1) > 0) {
+            used += (size_t)
+                snprintf(text + used, sizeof text - used, " %d:%d/%d", slot, pair[0], pair[1]);
+        }
+    }
+
+    head("score", 0, me, nt, ms);
+    rac3_mp_log("%s\n", text);
 }
 
 /* What this console shows of a hero this frame. */
@@ -667,6 +718,68 @@ void rac3_mp_probe_mine(gaddr moby) {
         rdf(moby + MOBY_POS + 4),
         rdf(moby + MOBY_POS + 8)
     );
+}
+
+/* The gadget box in the hero (mp_fixes.c has the rest) and the shots seen in it. */
+#define HERO_BOX_EVENTS (0x1A40u + 0x40u)
+#define BOX_EVENTS 10
+#define BOX_EVENT_BYTES 0x50u
+#define EVENT_SHOT 0x0800 /* the short at +2: item slot 0, type 8 */
+#define HERO_HAND 0x474u
+#define HAND_HOLDS 2
+#define SHOT_LATE_MS 100 /* after its stamp, a shot whose weapon is not in the hand is lost */
+
+void rac3_mp_probe_shots(gaddr hero) {
+    static struct {
+        int32_t stamp;
+        int seen, in_hand, lost;
+    } shots[SLOTS_MAX][BOX_EVENTS];
+
+    const int slot = rd32(hero + HERO_SLOT);
+
+    if (!cfg.corr || !st.started || slot < 0 || slot >= SLOTS_MAX || rd8(hero + HERO_LOCAL)) {
+        return;
+    }
+
+    for (int i = 0; i < BOX_EVENTS; i++) {
+        const gaddr event = hero + HERO_BOX_EVENTS + (gaddr)i * BOX_EVENT_BYTES;
+        const int gadget = rd16(event);
+        const int32_t stamp = rd32(event + 4);
+        const int waits = (rd16(event + 2) & 0xFFFF) == EVENT_SHOT;
+
+        if (!waits) {
+            shots[slot][i].seen = 0;
+            continue;
+        }
+
+        const int is_new = !shots[slot][i].seen || shots[slot][i].stamp != stamp;
+
+        if (is_new) {
+            shots[slot][i].seen = 1;
+            shots[slot][i].stamp = stamp;
+            shots[slot][i].in_hand = shots[slot][i].lost = 0;
+        }
+
+        const int held = rd32(hero + HERO_ITEM) == gadget;
+
+        shots[slot][i].in_hand |= held && rd32(hero + HERO_HAND) == HAND_HOLDS;
+
+        const int late = rd32(NET_TIME) - stamp > SHOT_LATE_MS;
+        const int lost = !held && (shots[slot][i].in_hand || late) && !shots[slot][i].lost;
+
+        shots[slot][i].lost |= lost;
+
+        if (is_new || lost) {
+            rac3_mp_log(
+                "probe shot ms=%" PRId64 " slot=%d gadget=%d stamp=%d lost=%d\n",
+                epoch_ms(),
+                slot,
+                gadget,
+                stamp,
+                lost
+            );
+        }
+    }
 }
 
 static void corr_line(int map, int slot, int me, int32_t nt, int64_t ms) {
@@ -767,6 +880,7 @@ static void unit_line(
     }
 }
 
+/* Logs the turret's targeting team separately from the client that controls it. */
 static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slots) {
     const gaddr moby = (gaddr)rd32(g + 0x18);
     const int cls = readable(moby) ? rd16(moby + MOBY_CLASS) & 0xFFFF : 0;
@@ -776,17 +890,26 @@ static void guber_line(gaddr g, int ev, int me, int32_t nt, int64_t ms, int slot
 
     if (readable(moby)) {
         const gaddr pv = (gaddr)rd32(moby + MOBY_PVARS);
+        const int turret = readable(pv) && is_turret(cls);
+        const int gatling = cls == GATLING_CLASS;
+
+        /* The gatling has one scan range and different link and team words (seen in game code:
+         * gatling_team_from_light, turret_team_from_link, gatling_choose_target,
+         * node_turret_choose_target and node_turret_scan_players). */
+        const gaddr link = gatling ? 0x238u : 0x24Cu;
+        const gaddr team = gatling ? 0x27Cu : 0x22Cu;
+        const gaddr range = gatling ? 0x254u : 0x250u;
 
         target_words(target_of(cls, moby), slots);
         rac3_mp_log(
             " hp=%.1f link=%d n1=%d n2=%d tteam=%d r0=%.1f r1=%.1f",
             readable(pv) && !is_flag(cls) ? rdf(pv + 0x30) : -1.0f,
-            readable(pv) && is_turret(cls) ? rd32(pv + 0x24C) : -1,
+            turret ? rd32(pv + link) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x1C) : -1,
             readable(pv) && cls == 0x1A47 ? rd32(pv + 0x2C) : -1,
-            readable(pv) && is_turret(cls) ? rd32(pv + 0x22C) : -9,
-            readable(pv) && is_turret(cls) ? rdf(pv + 0x250) : 0.0f,
-            readable(pv) && is_turret(cls) ? rdf(pv + 0x25C) : 0.0f
+            turret ? rd32(pv + team) : -9,
+            turret ? rdf(pv + range) : 0.0f,
+            turret && !gatling ? rdf(pv + 0x25C) : 0.0f
         );
         moby_tail(moby);
     } else {
@@ -1062,6 +1185,135 @@ static void warp_to(gaddr player, gaddr place) {
     warp_hero(player, rdf(place), rdf(place + 4), rdf(place + 8) + DUEL_LIFT);
 }
 
+/* Beside a flag, within its reach. The game gives no flag to a hero on the flag's own stand
+ * (class 0x10C3, func_L40_00430608), and a hero under fire may not get off it in time. */
+static void warp_beside(gaddr player, gaddr flag) {
+    const gaddr place = flag + MOBY_POS;
+
+    warp_hero(player, rdf(place) - 1.25f, rdf(place + 4) - 1.15f, rdf(place + 8) + DUEL_LIFT);
+}
+
+/* The mode's lists of spawn points: a node's first and second points, eight each, and their teams;
+ * deathmatch's 64. The hero's choice of node is a record of its own. */
+#define SPAWN_LISTS 0x20Cu /* in the game-mode struct */
+#define SPAWN_TEAMS 0x088u
+#define SPAWN_CHOICE 0xC60u
+#define SPAWN_NODES 16
+#define SPAWN_TURNS 8 /* deathmatch picks by chance */
+
+/* Siege's map assignments and the slot each Base Light publishes to its turrets (seen in game
+ * code: MpMatchSettings, mp_match_state_init and mp_node_update). */
+#define MODE_SIEGE 0
+#define SETTINGS_BASE_STRUCTURES 0x190u
+#define BASE_MOBYS 0x40u
+#define BASE_SLOTS 8
+#define BASE_BLUE 0x80u
+#define BASE_RED 0x84u
+#define LIGHT_SLOT 0x1Cu
+
+/* Reads the map's lights even when setup removed them before they got a guber. */
+static void base_lines(int map, int me, int32_t nt, int64_t ms) {
+    const gaddr settings = (gaddr)rd32(GS_POINTER);
+    const gaddr lists = (gaddr)rd32(rac3_mp_wide_mode() + SPAWN_LISTS);
+
+    /* The match controller installs the table when the map starts. */
+    if (!readable(lists) || rd32(settings + SETTINGS_MODE) != MODE_SIEGE) {
+        return;
+    }
+
+    /* The map chooses the slots for blue and red. A turret's link names the moby by index. */
+    for (int slot = 0; slot < BASE_SLOTS; slot++) {
+        const gaddr offset = (gaddr)slot * sizeof(int32_t);
+        const int index = rd32(lists + BASE_MOBYS + offset);
+        const gaddr light = mp_map_moby(map, (unsigned)index, BASE_LIGHT_CLASS);
+
+        /* Unused slots have no Base Light. */
+        if (!light) {
+            continue;
+        }
+
+        const gaddr vars = (gaddr)rd32(light + MOBY_PVARS);
+
+        head("base", 0, me, nt, ms);
+        rac3_mp_log(
+            " structures=%d blue=%d red=%d slot=%d team=%d idx=%d light_slot=%d",
+            rd8(settings + SETTINGS_BASE_STRUCTURES),
+            rd32(lists + BASE_BLUE),
+            rd32(lists + BASE_RED),
+            slot,
+            rd32(lists + SPAWN_TEAMS + offset),
+            index,
+            readable(vars) ? rd32(vars + LIGHT_SLOT) : -1
+        );
+        moby_tail(light);
+    }
+}
+
+static void log_spawn(int mode, int point, int slot, const float* at) {
+    rac3_mp_log(
+        "[info] probe spawn map=%d mode=%d point=%d slot=%d x=%.3f y=%.3f z=%.3f\n",
+        openrac_game_loaded_overlay(),
+        mode,
+        point,
+        slot,
+        at[0],
+        at[1],
+        at[2]
+    );
+}
+
+void rac3_mp_probe_spawns(gaddr player, void (*place)(gaddr, gaddr, gaddr, int)) {
+    static int done;
+    const gaddr settings = GREF(gaddr, GS_POINTER);
+
+    if (!cfg.spawns || done || !st.started || !settings || rd8(player + HERO_LOCAL) == 0
+        || GREF(int32_t, NET_TIME) - st.start_nt < 2000) {
+        return;
+    }
+
+    done = 1;
+
+    const int mode = rd32(settings + 0x180u);
+    const gaddr lists = (gaddr)rd32(rac3_mp_wide_mode() + SPAWN_LISTS);
+    const int32_t slot = GREF(int32_t, player + HERO_SLOT), team = rd32(player + HERO_TEAM);
+    const gaddr choice = GREF(gaddr, player + HERO_NET);
+
+    GFRAME(at, 32);
+    static gaddr record;
+
+    if (record == 0) {
+        record = openrac_guest_static(SPAWN_CHOICE + 16u);
+    }
+
+    const int32_t players = GREF(int32_t, settings + 0x178u);
+
+    GREF(int32_t, settings + 0x178u) = rac3_mp_wide_slots();
+
+    for (int n = 0; n < (mode == 2 ? SPAWN_TURNS : SPAWN_NODES); n++) {
+        if (mode != 2 && (!readable(lists) || rd32(lists + 4u * (uint32_t)n) == -1)) {
+            continue;
+        }
+
+        if (mode != 2) {
+            GREF(gaddr, player + HERO_NET) = record;
+            GREF(int32_t, record + SPAWN_CHOICE) = n < 8 ? n : -1;
+            GREF(int32_t, record + SPAWN_CHOICE + 4u) = n - 8;
+            GREF(int32_t, player + HERO_TEAM) = rd32(lists + SPAWN_TEAMS + 4u * (uint32_t)n);
+        }
+
+        for (int i = 0; i < rac3_mp_wide_slots(); i++) {
+            GREF(int32_t, player + HERO_SLOT) = i;
+            place(player, at, at + 16, 1);
+            log_spawn(mode, n, i, (const float*)G(at));
+        }
+    }
+
+    GREF(int32_t, settings + 0x178u) = players;
+    GREF(int32_t, player + HERO_SLOT) = slot;
+    GREF(int32_t, player + HERO_TEAM) = team;
+    GREF(gaddr, player + HERO_NET) = choice;
+}
+
 void rac3_mp_probe_flags(
     int map,
     gaddr player,
@@ -1102,6 +1354,7 @@ void rac3_mp_probe_flags(
 
     const int what = cfg.flag_steps[step].what;
     const int team = rd32(player + HERO_TEAM);
+
     gaddr flags[2], flag = 0;
     const int count = find_flags(mp_map_tables_of(map), flags);
 
@@ -1138,7 +1391,7 @@ void rac3_mp_probe_flags(
                                     : flag_at_home(flag, vars)) {
         done = 1;
     } else if (state == FLAG_LIES) {
-        warp_to(player, flag + MOBY_POS);
+        warp_beside(player, flag);
     }
 
     rac3_mp_log(
@@ -1154,6 +1407,7 @@ void rac3_mp_probe_flags(
     );
 }
 
+/* Records changes once per frame and full snapshots at the configured interval. */
 void rac3_mp_probe_tick(int map, int player) {
     (void)player;
     config_read();
@@ -1205,8 +1459,18 @@ void rac3_mp_probe_tick(int map, int player) {
         memset(st.heroes, 0, sizeof st.heroes);
     }
 
+    /* The free events (guber_event_free_list): only the last one stays. */
+    if (cfg.events) {
+        const gaddr head = OPENRAC_LDATA(39, RAC3_LADDR(39, 0x002461F0u));
+
+        while (GREF(gaddr, head) != 0 && GREF(gaddr, GREF(gaddr, head) + EVENT_NEXT) != 0) {
+            GREF(gaddr, head) = GREF(gaddr, GREF(gaddr, head) + EVENT_NEXT);
+        }
+    }
+
     const int64_t ms = epoch_ms();
     const int snapshot = nt >= st.next_nt;
+
     const struct mp_map_tables* pm = mp_map_tables_of(map);
 
     st.events_left = EVENTS_PER_FRAME;
@@ -1256,12 +1520,15 @@ void rac3_mp_probe_tick(int map, int player) {
             (nt - st.start_nt) / 1000,
             pm != NULL
         );
+        score_line(slots, me, nt, ms);
+        base_lines(map, me, nt, ms);
     }
 
     /* Heroes. */
     for (int s = 0; s < slots; s++) {
         const gaddr h = rac3_mp_wide_hero(s);
         const gaddr np = rac3_mp_wide_net_player(s);
+
         struct hero_seen now =
             {h,
              readable(np) ? rd16(np + NP_ATTACHED) : -1,
@@ -1310,6 +1577,7 @@ void rac3_mp_probe_tick(int map, int player) {
         const gaddr e = pm->units + UNIT_SIZE * (gaddr)i;
         const gaddr moby = (gaddr)rd32(e + 0x1C);
         const int cls = readable(moby) ? rd16(moby + MOBY_CLASS) & 0xFFFF : 0;
+
         struct unit_seen now =
             {rd8(e + 0x31) == 1,
              (uint32_t)rd32(e),

@@ -669,12 +669,12 @@ static void quat_rows(float *q, float *out) {
     out[1] = xy - wz;
     out[2] = xz + wy;
     out[3] = 0.0f;
-    out[4] = wz + xy;
+    out[4] = (0.0f + wz) + xy;
     out[5] = 1.0f - xx - zz;
     out[6] = yz - wx;
     out[7] = 0.0f;
-    out[8] = xz - wy;
-    out[9] = wx + yz;
+    out[8] = (0.0f - wy) + xz;
+    out[9] = (0.0f + wx) + yz;
     out[10] = 1.0f - xx - yy;
     out[11] = 0.0f;
 }

@@ -18,7 +18,9 @@
 #include <format>
 #include <future>
 #include <memory>
+#include <optional>
 #include <span>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -28,9 +30,6 @@
 #include "assets/disc/scene.h"
 #include "assets/disc/wad.h"
 #include "assets/geometry/moby_animation.h"
-#include "assets/sound/adpcm.h"
-#include "assets/sound/vag.h"
-#include "audio/ui_sounds.h"
 #include "common/breadcrumbs.h"
 #include "common/c_boundary.h"
 #include "common/env.h"
@@ -40,7 +39,10 @@
 #include "frontend.h"
 #include "game/common/frontend/effect_material.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/image_uploads.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/tick_picture.h"
+#include "game/common/frontend/weather.h"
 #include "game/common/mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -68,10 +70,26 @@
 #include "polaris/features/scene/vendor_preview.h"
 #include "polaris/features/scene/visual_model.h"
 #include "settings.h"
+#include "taunter/formats/adpcm.h"
+#include "taunter/formats/vag.h"
+#include "taunter/library/ui_sounds.h"
+
+#if defined(__GLIBC__)
+#include <malloc.h>
+#endif
 
 namespace openrac::frontend {
 
 namespace {
+
+// Gives what the last level's load and the level before it left free back to the system. glibc keeps
+// it: Deadlocked, going back and forth between two levels, held 1.4 GB it no longer used after five
+// changes. The other systems' allocators return it by themselves.
+void return_freed_memory() {
+#if defined(__GLIBC__)
+    malloc_trim(0);
+#endif
+}
 
 #include "special_acquisition.inc"
 
@@ -256,6 +274,7 @@ struct LevelSources {
     std::vector<std::filesystem::path> mod_roots;  // The loaded mods' folders for the level.
     std::filesystem::path original_texture_cache;
     void (*prepare_geometry)(scene::LevelData&) = nullptr;  // The profile's geometry step, or none.
+    bool glow_marks = false;  // The game's glow goes by its textures' alpha.
 };
 
 // Returns where level `wanted`'s files are read from.
@@ -264,14 +283,17 @@ LevelSources level_sources(int wanted) {
 
     sources.dir = g->levels / std::format("level_{:02d}", wanted);
 #if defined(__ANDROID__)
+    // Enhanced keeps the original textures beside the level's lighting probes.
     if (renderer::enhanced_rendering_available() && !lighting::probe_root().empty()) {
         sources.original_texture_cache = lighting::probe_root() / sources.dir.filename()
                                          / renderer::original_texture_cache::kDirectory;
     }
 #endif
 
-    // The profile prepares the geometry only for the enhanced renderer.
-    if (renderer::enhanced_rendering_available()) {
+    sources.glow_marks = g->render.profile->marked_glow();
+
+    // The profile prepares the geometry for the enhanced renderer, or for all.
+    if (renderer::enhanced_rendering_available() || g->render.profile->prepares_every_renderer()) {
         sources.prepare_geometry = g->render.profile->level_geometry_preparer();
     }
 
@@ -280,6 +302,7 @@ LevelSources level_sources(int wanted) {
     const char* edits =
         openrac_game_scene_dir != nullptr ? openrac_game_scene_dir : openrac_game_mods_dir;
 
+    // Without an edit folder the level uses its own placements.
     if (edits != nullptr) {
         sources.edited =
             std::filesystem::path(edits) / std::format("level_{:02d}", wanted) / "placements.json";
@@ -337,19 +360,42 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
          sources.prepare_geometry,
          false,
          true,
-         sources.original_texture_cache}
+         sources.original_texture_cache,
+         sources.glow_marks}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
 
     return read;
 }
 
-// Marks renderer initialisation without changing the existing caller's fallback handling.
-void init_level_renderer(int level, std::string& error) {
+// Starts a new renderer while it is still empty, so that each renderer added after this starts in
+// add(), as on every later level: one that fails is left out and its caller says why.
+void start_level_renderer(int level, std::string& error) {
     crash::level_breadcrumb("level renderer init", level);
-    const bool ready = g->render.renderer->init(error);
+
+    // An empty renderer has nothing that can fail.
+    if (!g->render.renderer->init(error)) {
+        throw std::runtime_error(error);
+    }
+}
+
+// Adds the 2D layer; false, with the reason in `error`, when it cannot start.
+bool add_hud(std::unique_ptr<renderer::DirectRenderer> hud, int level, std::string& error) {
+    const bool ready = g->render.renderer->add(std::move(hud), error) != nullptr;
 
     crash::level_breadcrumb(ready ? "level renderer ready" : "level renderer init failed", level);
+
+    return ready;
+}
+
+// Ends the game with the reason when the 2D layer could not start: it draws the menus and the text,
+// and the part before the world points at it. Not called on the graphics thread, which cannot end
+// the program.
+void require_hud(bool ready, const std::string& error) {
+    // Nothing is wrong on nearly every device.
+    if (!ready) {
+        log::fatal(std::format("the 2D layer could not start: {}", error));
+    }
 }
 
 // Adds the sky's renderers in the game's order: the shells it draws before the sky's sprites, the
@@ -424,7 +470,8 @@ std::future<BackdropRead> start_backdrop_read(int number) {
         sources.prepare_geometry,
         false,
         true,
-        sources.original_texture_cache
+        sources.original_texture_cache,
+        sources.glow_marks
     };
     return std::async(
         std::launch::async,
@@ -449,7 +496,12 @@ void preload_level(int number) {
         return;
     }
 
-    // A read of another level still under way is waited for here (its future ends with it).
+    // Replacing the last future of a running read would join its worker on the window thread.
+    if (g_preload.read.valid()
+        && g_preload.read.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
+        return;
+    }
+
     crash::level_breadcrumb("level preload requested", number);
     g_preload.level = number;
     g_preload.generation = openrac_game_mods_generation;
@@ -466,7 +518,8 @@ void preload_level(int number) {
              sources.prepare_geometry,
              false,
              true,
-             sources.original_texture_cache}
+             sources.original_texture_cache,
+             sources.glow_marks}
         );
         return read;
     });
@@ -557,9 +610,44 @@ gaddr occlusion_in_ram() {
                       : openrac_relocate_data(occlusion_address());
 }
 
+// Whether the whole level is drawn, all at full detail: a small planet at Unlimited draw distance
+// (GameProfile::small_planet).
+bool whole_planet_drawn() {
+    return settings::get().draw_distance == 0 && g->render.profile->small_planet(g->loaded);
+}
+
+// The occlusion mask the scene is culled by: the game's, or one that shows everything where the
+// whole planet is drawn. Empty for a game without a mask.
+std::optional<scene::Pvs::Mask> scene_occlusion(std::span<const std::uint8_t> ram) {
+    // The game names no mask.
+    if (occlusion_address() == 0) {
+        return std::nullopt;
+    }
+
+    // The planet's masks leave out ground that is in view.
+    if (whole_planet_drawn()) {
+        return scene::Pvs::all_visible();
+    }
+
+    const gaddr at = occlusion_in_ram();
+
+    // A mask past the end of the game's memory is not read.
+    if (at + sizeof(scene::Pvs::Mask) > ram.size()) {
+        return std::nullopt;
+    }
+
+    scene::Pvs::Mask mask;
+
+    std::memcpy(mask.data(), ram.data() + at, mask.size());
+
+    return mask;
+}
+
 // Installs an imported model after applying its mod-owned options to its private scene copy.
 void install_visual_model(scene::LevelData& level, int id, std::uint32_t model) {
+    // A mod can supply a mesh alone or give it a style and pixels too.
     if (const auto definition = mods::visual_definition(id)) {
+        // The mesh is still usable when the options cannot be applied.
         if (!scene::visual_model::apply(level, model, definition->style, definition->pixels)) {
             log::warn("cannot apply visual definition {}", id);
         }
@@ -610,7 +698,11 @@ void use_level(int number) {
     loaded_backdrop = g->backdrop.drawing;
     loaded_generation = openrac_game_mods_generation;
     loaded_visuals = mods::visual_classes_generation();
+    // Even the same map has different models when switching between backdrop and play.
+    forget_level_ticks(g->kept, g->prepared_tick);
     g->loaded = wanted;
+    g->playable =
+        number != -1 && !g->backdrop.drawing && !g->render.profile->level_is_menus(number);
     g->prop_scene_ready = false;
     // One renderer for the whole run: a new level replaces the subsystem renderers, but its texture
     // pool is the GS memory, which keeps what the game uploaded (a card's text uploaded through the
@@ -618,6 +710,8 @@ void use_level(int number) {
     const bool fresh = !g->render.renderer;
 
     g->hud = nullptr;
+    std::string error;
+
     // On the graphics thread: the first level makes the renderer, a later one empties it.
     run_graphics([&] {
         // The first level makes the renderer and gives it the images uploaded so far.
@@ -625,10 +719,8 @@ void use_level(int number) {
             g->render.renderer = std::make_unique<renderer::Renderer>();
             g->render.renderer->set_ambient_occlusion(std::make_unique<renderer::Gtao>());
 
-            // The GS memory as the game filled it before the first level.
-            for (const renderer::ImageUpload& image : g->images) {
-                g->render.renderer->textures().upload(image);
-            }
+            g->images.replay(g->render.renderer->textures());
+            start_level_renderer(wanted, error);
         } else {
             g->render.renderer->clear_renderers();
             g->render.renderer->textures().clear_upscaled_texture_colours();
@@ -649,7 +741,6 @@ void use_level(int number) {
     g->infobot_pickup_poses.clear();
     g->prop_failed.clear();
     g->picker.clear();
-    std::string error;
     const LevelSources sources = level_sources(wanted);
     const auto& dir = sources.dir;
 
@@ -670,6 +761,8 @@ void use_level(int number) {
         log::info(
             "level {}: no scenery for this game yet ({}); the 2D path is drawn alone", wanted, error
         );
+        bool hud_ready = false;
+
         run_graphics([&] {
             auto hud = std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud);
             g->render.renderer->add(std::make_unique<renderer::DirectBackground>(*hud), error);
@@ -685,13 +778,12 @@ void use_level(int number) {
                 log::error("the world's strips are not drawn: {}", error);
             }
 
-            g->render.renderer->add(std::move(hud), error);
-
-            // A new renderer is set up once its renderers are in.
-            if (fresh) {
-                init_level_renderer(wanted, error);
-            }
+            hud_ready = add_hud(std::move(hud), wanted, error);
         });
+        require_hud(hud_ready, error);
+        // A first run starts its work here, at the menus, not at the map of a match that has begun.
+        prepare_programs();
+        prepare_draws();
         return;
     }
 
@@ -712,16 +804,16 @@ void use_level(int number) {
             .tone = debug_overlay::Tone::Error,
             .seconds = 0.0,
         });
-        run_graphics([&] {
-            g->render.renderer->add(
-                std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud), error
-            );
+        bool hud_ready = false;
 
-            // A new renderer is set up once its renderers are in.
-            if (fresh) {
-                init_level_renderer(wanted, error);
-            }
+        run_graphics([&] {
+            hud_ready = add_hud(
+                std::make_unique<renderer::DirectRenderer>("hud", renderer::Bucket::Hud),
+                wanted,
+                error
+            );
         });
+        require_hud(hud_ready, error);
         return;
     }
 
@@ -937,6 +1029,7 @@ void use_level(int number) {
     bool uploaded = false;
     const auto upload_started = std::chrono::steady_clock::now();
 
+    finish_programs_ahead();
     prepare_programs();
     // The level's scene goes to the GPU on the graphics thread.
     run_graphics([&] {
@@ -960,10 +1053,14 @@ void use_level(int number) {
             .count()
     );
 
+    return_freed_memory();
+
     // An Android system that closes the game leaves no report: the log says how close it was.
     renderer::pcsx2_pack::log_memory();
 
     g->prop_scene_ready = true;
+    bool hud_ready = false;
+
     // The level's renderers, in drawing order, on the graphics thread.
     run_graphics([&] {
         // The 2D path: its part before the world first, the rest after the world renderers.
@@ -1055,12 +1152,8 @@ void use_level(int number) {
             == nullptr) {
             log::error("effect renderer: {}", error);
         }
-        g->render.renderer->add(std::move(hud), error);
+        hud_ready = add_hud(std::move(hud), wanted, error);
 
-        // A new renderer is set up once its renderers are in.
-        if (fresh) {
-            init_level_renderer(wanted, error);
-        }
         // The sky's textures at pool keys of their own (kSkyTextureKey + number), for its sprites.
         crash::level_breadcrumb("level sky upload", wanted);
         const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
@@ -1083,6 +1176,7 @@ void use_level(int number) {
             }
         }
     });
+    require_hud(hud_ready, error);
 
     // Build shader work now, behind the loading screen (docs/port/RENDER_PERF.md).
     crash::level_breadcrumb("level pipelines", wanted);
@@ -1093,26 +1187,33 @@ void use_level(int number) {
 
 namespace {
 
-// Joins the render in flight and drops the frames, images and renderers made from the game's
-// state before a savestate restore (savestate_restored).
-void forget_render_work() {
-    // Join any in-flight render before discarding its view of future guest state. use_level() will
-    // rebuild the scene and GPU renderers from the restored level on the next tick.
+// Drops the old tick's frames and renderers on a restore or a change of program.
+void forget_render_work(RenderReset reason) {
+    // The worker owns the scene and texture pool until its last job finishes.
     g->render_worker.reset();
     g->pending_frame.reset();
-    g->prepared_tick.reset();
-    g->pending_images.clear();
-    g->images_after_list.clear();
-    g->images.clear();
+    forget_level_ticks(g->kept, g->prepared_tick);
+    g->images.reset(reason);
     g->water_impulses.clear();
-    g->kept = std::make_shared<Kept>();
-    g->render.scene.release();
-    g->render.renderer.reset();
+    pacing.split = {};
+    pacing.picture = {};
 
     // The temporal pass, when there is one, forgets the frames before the restore.
     if (g->render.temporal) {
         g->render.temporal->reset();
     }
+
+    // Skipped ticks borrow the HUD from the renderer until it goes away.
+    g->hud = nullptr;
+
+    // A restore before the first level may have uploads but no renderer yet.
+    // The renderer's destructor leaves its GPU objects for release().
+    if (g->render.renderer) {
+        g->render.renderer->release();
+        g->render.renderer.reset();
+    }
+
+    g->render.scene.release();
 }
 
 // Drops the level, its scene and what the frames gathered from it, so use_level makes them again
@@ -1135,6 +1236,7 @@ void forget_level(std::uint64_t tick) {
     g->sky_sprites.clear();
     g->particles.clear();
     g->particle_textures.clear();
+    g->particle_alphas.clear();
     g->particle_textures_for = nullptr;
     g->particle_waits = {};
     g->particle_keys = 0;
@@ -1158,6 +1260,7 @@ void forget_frame_pictures() {
     g->picture.release();
     g->render.last_world.release();
     g->render.shown_before.release();
+    g->render.overlaid.release();
     g->render.shown_before_tick = 0;
 
     // Each split view's picture is made again.
@@ -1178,7 +1281,7 @@ void savestate_restored(std::uint64_t tick) {
         return;
     }
 
-    forget_render_work();
+    forget_render_work(RenderReset::Restore);
     forget_level(tick);
     forget_frame_pictures();
     g_route = {};
@@ -1194,7 +1297,7 @@ void program_replaced(std::uint64_t tick) {
         return;
     }
 
-    forget_render_work();
+    forget_render_work(RenderReset::ReplaceProgram);
     forget_level(tick);
     forget_frame_pictures();
 }
@@ -1219,7 +1322,11 @@ void water_explosion(const float* position, float radius, float strength) {
     }
 }
 
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad) {
+void effect_quad(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_quad& quad,
+    std::span<const openrac_weather_flake> weather
+) {
     // The tick's capture reads the image through the 2D layer's cache, on this (the game's) thread.
     const EffectImageLookup lookup = [ram](const openrac_game_ui_image& image) {
         return recorder::effect_image(ram, image);
@@ -1227,7 +1334,21 @@ void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& qua
 
     // No frontend state yet: nothing keeps the quad.
     if (g) {
+        const std::size_t before = g->effects.size();
+
         capture_quad(quad, lookup, g->effects, g->effect_images);
+
+        // A quad drawn in a player's view is that view's.
+        if (g->effects.size() > before) {
+            renderer::EffectQuad& drawn = g->effects.back();
+
+            drawn.view = g->recorder.open_view();
+
+            // Both pictures are borrowed only until this call returns.
+            if (!weather.empty()) {
+                capture_weather(drawn, weather);
+            }
+        }
     }
 }
 
@@ -1270,20 +1391,44 @@ int hud_side() {
 
 namespace {
 
-// How far the view is opened past the game's own (1: not at all), for view_opened.
-// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_opened and set_view_opened carry no state pointer (11.4)
-std::atomic<float> g_view_opened{1.0f};  // the game's thread reads it, the frame's writes it
+// The last frame's lens against the game's own (1: the same; below 1: a narrower view), for
+// view_lens and view_opened.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): view_lens and set_view_lens carry no state pointer (11.4)
+std::atomic<float> g_view_lens{1.0f};  // the game's thread reads it, the frame's writes it
 
 }  // namespace
 
-float view_opened() {
+float view_lens() {
     // Relaxed: one float on its own, no other memory is ordered by it.
-    return g_view_opened.load(std::memory_order_relaxed);
+    return g_view_lens.load(std::memory_order_relaxed);
 }
 
-void set_view_opened(float opened) {
+float view_opened() {
+    return std::max(1.0f, view_lens());
+}
+
+void set_view_lens(float lens) {
     // Relaxed: one float on its own, no other memory is ordered by it.
-    g_view_opened.store(std::max(1.0f, opened), std::memory_order_relaxed);
+    g_view_lens.store(lens, std::memory_order_relaxed);
+}
+
+bool free_camera(std::span<float, 3> eye, std::span<float, 3> forward) {
+    // No window, a split screen's view (its player's camera draws it), or the game's own camera.
+    if (!g || g->recorder.view_open() || !debug_overlay::free_camera_drawn()) {
+        return false;
+    }
+
+    const std::optional<DrawnView> view = DebugCamera::drawn_view();
+
+    // No world was drawn yet.
+    if (!view) {
+        return false;
+    }
+
+    std::ranges::copy(view->eye, eye.begin());
+    std::ranges::copy(view->forward, forward.begin());
+
+    return true;
 }
 
 void moby_colour(std::uint32_t object, unsigned colour, int level) {

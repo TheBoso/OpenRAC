@@ -51,6 +51,10 @@ inline constexpr GLenum GL_TIME_ELAPSED = 0x88BF;
 inline constexpr GLenum GL_QUERY_RESULT = 0x8866;
 inline constexpr GLenum GL_QUERY_RESULT_AVAILABLE = 0x8867;
 
+// Sample counts.
+inline constexpr GLenum GL_SAMPLES_PASSED = 0x8914;
+inline constexpr GLenum GL_ANY_SAMPLES_PASSED = 0x8C2F;
+
 // Shapes and indices.
 inline constexpr GLenum GL_LINES = 0x0001;
 inline constexpr GLenum GL_TRIANGLES = 0x0004;

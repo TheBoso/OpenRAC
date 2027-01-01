@@ -232,7 +232,7 @@ static void draw_quad(u32 prim, const Vec *corner) {
         colour[i] = W((prim + 0x40 & ~15u) + i * 4);
     }
     for (i = 0; i < 4; i++) {
-        D(at + 0x60 + i * 0x18) = colour[i] | (u64)float_bits(q[i]) << 32;
+        D(at + 0x60 + i * 0x18) = colour[i] | (u64)float_bits(1.0f * q[i]) << 32;
     }
 }
 

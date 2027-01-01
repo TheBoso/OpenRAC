@@ -6,7 +6,7 @@
 # at a pinned release, so a fresh checkout builds with nothing but a compiler.
 # Nothing is vendored in the repository.
 #
-#   SDL3      window, Vulkan surface, input, audio (zlib license)
+#   SDL3      window, Vulkan surface, input, and the sound on iOS (zlib license)
 #   cgltf     glTF 2.0 reader, for the level viewer (MIT)
 #   stb       stb_image and stb_image_write, for the viewer's PNGs (MIT or public domain)
 #   xxHash    PCSX2 texture replacement keys (BSD-2-Clause)
@@ -71,6 +71,10 @@ else()
     # are unused and would make the Store binary reference protected user APIs.
     set(SDL_CAMERA OFF CACHE BOOL "" FORCE)
     set(SDL_HIDAPI OFF CACHE BOOL "" FORCE)
+  endif()
+  # The sound plays through miniaudio (taunter/output/), but on iOS. Android's Java side of SDL calls into this part.
+  if(NOT OPENRAC_IOS AND NOT ANDROID)
+    set(SDL_AUDIO OFF CACHE BOOL "" FORCE)
   endif()
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   set(SDL_TESTS OFF CACHE BOOL "" FORCE)

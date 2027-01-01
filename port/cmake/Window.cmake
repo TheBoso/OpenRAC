@@ -3,7 +3,8 @@
 #
 # The programs that open a window, and their libraries:
 #
-#   openrac_platform   SDL3: window, pads, audio, clock
+#   openrac_platform   SDL3: window, pads, clock
+#   openrac_taunter_output  the sound's playback device: miniaudio, SDL3 on iOS (taunter/output/device.h)
 #   openrac_renderer   the GPU renderer (through polaris/gpu;
 #                      no SDL): per-subsystem renderers, the direct renderer,
 #                      the texture pool
@@ -60,7 +61,6 @@ endfunction()
 # ---- platform ----
 add_library(openrac_platform STATIC
   platform/active_device.cpp
-  platform/audio.cpp
   platform/bindings.cpp
   platform/clock.cpp
   platform/controls_file.cpp
@@ -88,6 +88,36 @@ target_link_libraries(openrac_platform PUBLIC openrac_common openrac_sdl3)
 # keybind setting and the settings file all share.
 target_include_directories(openrac_platform PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
 openrac_warnings(openrac_platform)
+# The sound output (cmake/Taunter.cmake has the rest of Taunter).
+# iOS plays through SDL: miniaudio needs an Objective-C build there.
+if(OPENRAC_IOS)
+  add_library(openrac_taunter_output STATIC taunter/output/device_sdl.cpp)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_sdl3 openrac_taunter)
+else()
+  include(Miniaudio)
+  add_library(openrac_taunter_output STATIC)
+  target_link_libraries(openrac_taunter_output PUBLIC openrac_common openrac_taunter)
+  target_sources(openrac_taunter_output PRIVATE
+    taunter/output/device_miniaudio.cpp
+    taunter/output/latency_android.cpp
+    taunter/output/latency_apple.cpp
+    taunter/output/latency_linux.cpp
+    taunter/output/latency_windows.cpp
+  )
+  target_link_libraries(openrac_taunter_output PRIVATE openrac_miniaudio ${CMAKE_DL_LIBS})
+endif()
+openrac_warnings(openrac_taunter_output)
+# How a real device serves the output, for whoever has one to look at.
+add_executable(openrac_taunter_device_probe EXCLUDE_FROM_ALL tests/taunter/device_probe.cpp)
+target_link_libraries(openrac_taunter_device_probe PRIVATE openrac_taunter_output)
+openrac_warnings(openrac_taunter_device_probe)
+# From the game's call to the device: Windows alone can record what a device is given.
+if(WIN32)
+  add_executable(openrac_taunter_call_to_sound EXCLUDE_FROM_ALL tests/taunter/call_to_sound.cpp)
+  target_link_libraries(openrac_taunter_call_to_sound PRIVATE
+    openrac_taunter_output openrac_audio_bench_sounds openrac_platform openrac_miniaudio)
+  openrac_warnings(openrac_taunter_call_to_sound)
+endif()
 # What the player bound each pad button to (platform/bindings.h).
 openrac_add_test(bindings SOURCES tests/bindings_test.cpp INCLUDES . LIBS openrac_platform)
 # Drive the real Multiplayer groups with a recording menu and no graphics device.
@@ -113,10 +143,50 @@ openrac_add_test(controls SOURCES tests/controls_test.cpp game/common/controls_s
 openrac_add_test(input_ports SOURCES tests/input_ports_test.cpp INCLUDES . LIBS openrac_platform)
 # Two players sharing the screen, each with their own controller or keyboard (platform/input.h).
 openrac_add_test(input_two_players INCLUDES . LIBS openrac_platform)
+# Where Size Matters' meshes were in the last picture (game/rac5-ntsc/host/mesh_motion.h).
+openrac_add_test(rac5_mesh_motion
+  SOURCES tests/rac5_mesh_motion_test.cpp game/rac5-ntsc/host/mesh_motion.cpp
+  INCLUDES . game/rac5-ntsc)
+# The same for its particles, which have no name, and for their batches in the world's strips
+# (game/rac5-ntsc/host/particle_motion.h, particle_batches.h).
+openrac_add_test(rac5_particle_motion
+  SOURCES tests/rac5_particle_motion_test.cpp game/rac5-ntsc/host/particle_motion.cpp
+  INCLUDES .)
+openrac_add_test(rac5_particle_batches
+  SOURCES tests/rac5_particle_batches_test.cpp game/rac5-ntsc/host/particle_batches.cpp
+          game/rac5-ntsc/host/particle_motion.cpp game/rac5-ntsc/host/strips.cpp
+  INCLUDES . game/rac5-ntsc/host game/common/include runtime/include)
+# And for the shadow that is projected on its ground (game/rac5-ntsc/host/shadow_motion.h).
+openrac_add_test(rac5_shadow_motion
+  SOURCES tests/rac5_shadow_motion_test.cpp game/rac5-ntsc/host/shadow_motion.cpp
+  INCLUDES . game/rac5-ntsc/host)
+# Size Matters' camera cut to another shot, or moved (game/rac5-ntsc/host/shot.h).
+openrac_add_test(rac5_shot SOURCES tests/rac5_shot_test.cpp game/rac5-ntsc/host/shot.cpp
+                 INCLUDES .)
+# What Size Matters' meshes look like, kept while it is the same (game/rac5-ntsc/host/repeats.h).
+openrac_add_test(rac5_repeats SOURCES tests/rac5_repeats_test.cpp INCLUDES .)
 # The game's motor commands as a gamepad plays them (platform/rumble.h).
 openrac_add_test(rumble SOURCES tests/rumble_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' pad library with SDL's virtual gamepads behind it (game/rac5-ntsc/host/pad.c).
+openrac_add_test(rac5_pad
+  SOURCES tests/rac5_pad_test.cpp game/rac5-ntsc/host/pad.c game/common/lib/pad.c
+  INCLUDES . runtime/include game/common/include LIBS openrac_platform openrac_runtime)
 # Start+Select opens the menu, which the game never sees (platform/menu_chord.h).
 openrac_add_test(menu_chord SOURCES tests/menu_chord_test.cpp INCLUDES . LIBS openrac_platform)
+# Size Matters' cameras under the mouse, its menus under the pointer and its options between two runs.
+openrac_add_c_test(rac5_input
+  SOURCES tests/rac5_input_test.c game/rac5-ntsc/host/camera_look.c
+          game/rac5-ntsc/host/camera_distance.c
+          game/rac5-ntsc/host/menu_mouse.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-ntsc/host
+  NO_STRICT_ALIASING MATH)
+# The page of languages of its PAL disc, by the mouse and between two runs.
+openrac_add_c_test(rac5_language_page
+  SOURCES tests/rac5_language_page_test.c game/rac5-ntsc/host/menu_grids.c
+          game/rac5-ntsc/host/options.c
+  INCLUDES tests/rac5_input . runtime/include game/common/include game/rac5-pal/host
+  NO_STRICT_ALIASING MATH)
 # Which device the player uses now, the gamepad or the keyboard and mouse (platform/active_device.h).
 openrac_add_test(active_device INCLUDES . LIBS openrac_platform)
 # Gyro aiming: the sensor's turn into the camera's (platform/gyro.h).
@@ -155,6 +225,7 @@ if(NOT APPLE)
     polaris/backends/opengl/draws.cpp
     polaris/backends/opengl/executables.cpp
     polaris/backends/opengl/gpu_timer.cpp
+    polaris/backends/opengl/sample_counter.cpp
     polaris/backends/opengl/opengl.cpp
     polaris/backends/opengl/program_cache.cpp
     polaris/backends/opengl/programs.cpp
@@ -216,27 +287,10 @@ add_library(openrac_renderer_vulkan STATIC
   polaris/backends/vulkan/pipelines/vk_pipeline_prewarm.cpp
   polaris/backends/vulkan/pipelines/vk_descriptors.cpp
   polaris/backends/vulkan/pipelines/vk_compute.cpp
-  polaris/backends/vulkan/pipelines/pipeline_seed.cpp
   polaris/backends/vulkan/presentation/vk_present.cpp
   polaris/backends/vulkan/resources/vk_resources.cpp
   polaris/backends/vulkan/resources/vma.cpp
 )
-# The pipeline seed (port/tools/pipeline_seed) as the bytes of a C array, a zero after them; with
-# no seed file in the tree, the zero alone. Written again only when the seed changes.
-set(openrac_pipeline_seed "${CMAKE_CURRENT_SOURCE_DIR}/polaris/backends/vulkan/pipelines/pipeline_seed.manifest")
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${openrac_pipeline_seed}")
-# CMake leaves a missing file out of the configure dependencies; a glob is checked at every build,
-# so a seed added after the configure is seen too.
-file(GLOB openrac_pipeline_seed_found CONFIGURE_DEPENDS "${openrac_pipeline_seed}")
-set(openrac_pipeline_seed_bytes "")
-if(EXISTS "${openrac_pipeline_seed}")
-  file(READ "${openrac_pipeline_seed}" openrac_pipeline_seed_hex HEX)
-  string(REGEX REPLACE "(..)" "'\\\\x\\1'," openrac_pipeline_seed_bytes "${openrac_pipeline_seed_hex}")
-endif()
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/pipeline_seed/pipeline_seed.inc"
-  CONTENT "${openrac_pipeline_seed_bytes}0\n")
-target_include_directories(openrac_renderer_vulkan PRIVATE
-  "${CMAKE_CURRENT_BINARY_DIR}/generated/pipeline_seed")
 if(OPENRAC_TRACY)
   target_sources(openrac_renderer_vulkan PRIVATE polaris/backends/vulkan/diagnostics/tracy.cpp)
 endif()
@@ -362,7 +416,9 @@ add_library(openrac_renderer STATIC
   polaris/features/direct/ui_painter.cpp
   polaris/features/effects/effect_state.cpp
   polaris/features/effects/effects.cpp
+  polaris/features/effects/effects_weather.cpp
   polaris/features/effects/effects_colour.cpp polaris/features/effects/effects_draw.cpp
+  polaris/features/effects/effects_glow.cpp
   polaris/core/framebuffer.cpp
   polaris/enhanced/renderer/agx.cpp
   polaris/enhanced/renderer/bloom.cpp
@@ -377,6 +433,8 @@ add_library(openrac_renderer STATIC
   polaris/features/effects/photo_dof.cpp
   polaris/features/effects/strip_clip.cpp
   polaris/features/effects/screen_effect.cpp
+  polaris/features/effects/sky_meter.cpp
+  polaris/features/effects/sky_reads.cpp
   polaris/core/renderer.cpp
   polaris/core/frame/colour_graph.cpp
   polaris/core/frame/frame_record.cpp
@@ -429,8 +487,10 @@ openrac_embed_shaders(openrac_renderer renderer openrac::renderer
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/shadow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/haze.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/effect_glow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/screen_effect.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/atmosphere.frag"
 )
 target_link_libraries(openrac_renderer PUBLIC openrac_common openrac_gpu openrac_sharp_cells
                       PRIVATE openrac_renderer_graph)
@@ -575,6 +635,7 @@ add_library(openrac_scene_renderer STATIC
   polaris/features/scene/level_renderer.cpp polaris/features/scene/level_upload.cpp
   polaris/features/scene/level_release.cpp polaris/features/scene/level_colour_inputs.cpp
   polaris/features/scene/level_layer_cull.cpp polaris/features/scene/level_layer_draw.cpp
+  polaris/features/scene/glow_marks.cpp
   polaris/features/scene/level_group_draw.cpp
   polaris/features/scene/level_transparency.cpp
   polaris/features/scene/object_preview.cpp
@@ -601,6 +662,7 @@ openrac_embed_shaders(openrac_scene_renderer scene openrac::scene
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.vert"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/mesh_depth.frag"
+  "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/glow_marks.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/terrain_morph.glsl"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/hero_shadow.frag"
   "${CMAKE_CURRENT_SOURCE_DIR}/polaris/shaders/viewer/shadow_depth.vert"
@@ -741,6 +803,10 @@ if(OPENRAC_ENHANCED_RENDERING)
   if(WIN32)
     set_property(TEST object_preview object_preview_classic_vulkan APPEND PROPERTY ENVIRONMENT "SDL_VIDEO_DRIVER=windows")
   endif()
+  openrac_add_test(programs_ahead SOURCES polaris/enhanced/tests/programs_ahead_test.cpp
+    LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
+  set_tests_properties(programs_ahead PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_VULKAN_VALIDATION=1")
   openrac_add_test(local_lights SOURCES polaris/enhanced/tests/local_lights_test.cpp
     LIBS openrac_enhanced_viewer openrac_platform openrac_renderer_vulkan)
   target_include_directories(local_lights_test PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -818,23 +884,40 @@ target_link_libraries(openrac_viewer_lib INTERFACE openrac_scene_renderer openra
   openrac_enhanced_textures)
 
 # MobyProc's distance test and fade (game/common/moby_proc.h) and the wind in trees and bushes
-# (game/common/scenery_sway.h), which the games' profiles share, and the reader of each game's draw
-# distance exceptions (game/common/draw_distance_list.h).
+# (game/common/scenery_sway.h), which the games' profiles share, the reader of each game's draw
+# distance exceptions (game/common/draw_distance_list.h), the point lights on the mobys
+# (game/common/moby_point_light.h) and the colours of the ties (game/common/tie_colours.h).
 add_library(openrac_game_moby_proc STATIC
-  game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp)
+  game/common/moby_proc.cpp game/common/draw_distance_list.cpp game/common/scenery_sway.cpp
+  game/common/sound_slots.cpp game/common/level_walls.cpp game/common/level_grid.cpp
+  game/common/sound_world.cpp game/common/moby_point_light.cpp
+  game/common/tie_colours.cpp)
 target_include_directories(openrac_game_moby_proc PRIVATE runtime/include)
 target_link_libraries(openrac_game_moby_proc PUBLIC openrac_scene_renderer)
 openrac_warnings(openrac_game_moby_proc)
-# Each game's draw_distance.tsv and Going Commando's draw_distance_ties.tsv, as text in draw_distance_lists.h.
+# Each game's draw_distance.tsv, Going Commando's draw_distance_ties.tsv and draw_distance_waiting.tsv,
+# and its and Deadlocked's draw_distance_places.tsv, as text in draw_distance_lists.h.
 set(draw_distance_rac1 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac1/draw_distance.tsv")
 set(draw_distance_rac2 "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance.tsv")
 set(draw_distance_rac2_ties "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_ties.tsv")
+set(draw_distance_rac2_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_places.tsv")
+set(draw_distance_rac2_waiting "${CMAKE_CURRENT_SOURCE_DIR}/game/rac2/draw_distance_waiting.tsv")
+set(draw_distance_rac4_places "${CMAKE_CURRENT_SOURCE_DIR}/game/rac4-ntsc/draw_distance_places.tsv")
+file(READ "${draw_distance_rac2_places}" draw_distance_rac2_places_text)
+file(READ "${draw_distance_rac4_places}" draw_distance_rac4_places_text)
 file(READ "${draw_distance_rac1}" draw_distance_rac1_text)
 file(READ "${draw_distance_rac2}" draw_distance_rac2_text)
 file(READ "${draw_distance_rac2_ties}" draw_distance_rac2_ties_text)
-set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}")
+file(READ "${draw_distance_rac2_waiting}" draw_distance_rac2_waiting_text)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${draw_distance_rac1}" "${draw_distance_rac2}" "${draw_distance_rac2_ties}" "${draw_distance_rac2_places}" "${draw_distance_rac2_waiting}" "${draw_distance_rac4_places}")
 file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/draw_distance_lists.h"
-  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; }\n" @ONLY)
+  CONTENT "#pragma once\nnamespace openrac::host { inline constexpr char kRac1DrawDistanceList[] = R\"tsv(${draw_distance_rac1_text})tsv\"; inline constexpr char kRac2DrawDistanceList[] = R\"tsv(${draw_distance_rac2_text})tsv\"; inline constexpr char kRac2DrawDistanceTies[] = R\"tsv(${draw_distance_rac2_ties_text})tsv\"; inline constexpr char kRac2DrawDistancePlaces[] = R\"tsv(${draw_distance_rac2_places_text})tsv\"; inline constexpr char kRac2DrawDistanceWaiting[] = R\"tsv(${draw_distance_rac2_waiting_text})tsv\"; inline constexpr char kRac4DrawDistancePlaces[] = R\"tsv(${draw_distance_rac4_places_text})tsv\"; }\n" @ONLY)
+# What the effects on the sound are told of the world (game/common/sound_world.h).
+openrac_add_test(sound_world SOURCES tests/sound_world_test.cpp LIBS openrac_game_moby_proc)
+# Size Matters' profile: where it has its sounds and the level around them.
+openrac_add_test(rac5_profile SOURCES tests/rac5_profile_test.cpp game/rac5-ntsc/profile.cpp
+                 INCLUDES . runtime/include game/common/include game/rac5-ntsc game/rac5-ntsc/host
+                 LIBS openrac_game_moby_proc)
 openrac_add_test(draw_distance_list INCLUDES "${CMAKE_CURRENT_BINARY_DIR}/generated"
   LIBS openrac_game_moby_proc)
 
@@ -855,6 +938,7 @@ openrac_add_test(camera_target LIBS openrac_game_rac1_profile)
 openrac_add_test(rac1_diagnostics LIBS openrac_game_rac1_profile)
 openrac_add_test(rac1_game_state LIBS openrac_game_rac1_profile)
 openrac_add_test(moby_fade LIBS openrac_game_rac1_profile openrac_ps2float)
+openrac_add_test(moby_point_light LIBS openrac_game_moby_proc)
 openrac_add_test(shrub_proc LIBS openrac_game_rac1_profile openrac_ps2float)
 openrac_add_test(water_interactions LIBS openrac_game_rac1_profile)
 # Ratchet & Clank's built-in keyboard and mouse (game/rac1/keyboard_mouse): its logic alone, with
@@ -877,6 +961,18 @@ openrac_add_test(keyboard_mouse_rac3
                          game/common/key_prompts.cpp platform/gyro.cpp
                  INCLUDES . ../sdk/include game/common/include runtime/include
                  LIBS openrac_sharp_cells)
+# Deadlocked's keyboard and mouse (game/rac4/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac4
+                 SOURCES tests/keyboard_mouse_rac4_test.cpp game/rac4/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
+# Size Matters' keyboard and mouse (game/rac5/keyboard_mouse), loaded as a built-in mod.
+openrac_add_test(keyboard_mouse_rac5
+                 SOURCES tests/keyboard_mouse_rac5_test.cpp game/rac5/keyboard_mouse/keyboard_mouse.cpp
+                         game/common/key_prompts.cpp platform/gyro.cpp
+                 INCLUDES . ../sdk/include game/common/include runtime/include
+                 LIBS openrac_sharp_cells)
 # Up Your Arsenal's key icons (game/rac3/keyboard_mouse/key_icons.hpp) on made-up fonts.
 openrac_add_test(key_icons_rac3 SOURCES tests/key_icons_rac3_test.cpp game/common/key_prompts.cpp
                                 INCLUDES . ../sdk/include LIBS openrac_sharp_cells)
@@ -896,13 +992,23 @@ openrac_add_test(rac2_moby_view LIBS openrac_game_rac2_profile)
 # library for its test and for openrac-rac3-ntsc, which finds it as the game's
 # (openrac_game_rac3_profile, cmake/Games.cmake): it holds both discs' tables, picked by the id.
 add_library(openrac_game_rac3_pal_profile STATIC game/rac3-pal/profile.cpp)
-target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include
+target_include_directories(openrac_game_rac3_pal_profile PRIVATE runtime/include game/common/include
   "${CMAKE_CURRENT_BINARY_DIR}/generated")
 target_link_libraries(openrac_game_rac3_pal_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
 openrac_warnings(openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile LIBS openrac_game_rac3_pal_profile)
 openrac_add_test(rac3_profile_state LIBS openrac_game_rac3_pal_profile)
 add_library(openrac_game_rac3_profile ALIAS openrac_game_rac3_pal_profile)
+
+# Deadlocked's profile (game/rac4-ntsc/profile.cpp), which openrac-rac4-ntsc compiles itself, as a
+# library for its test.
+add_library(openrac_game_rac4_ntsc_profile STATIC game/rac4-ntsc/profile.cpp)
+target_include_directories(openrac_game_rac4_ntsc_profile PRIVATE runtime/include
+  "${CMAKE_CURRENT_BINARY_DIR}/generated")
+target_link_libraries(openrac_game_rac4_ntsc_profile PUBLIC openrac_scene_renderer openrac_game_moby_proc)
+openrac_warnings(openrac_game_rac4_ntsc_profile)
+openrac_add_test(rac4_profile INCLUDES runtime/include LIBS openrac_game_rac4_ntsc_profile)
+openrac_add_test(moby_built_joints LIBS openrac_scene)
 
 # Tests are registered through openrac_add_test (cmake/Tests.cmake), which makes the program
 # <subject>_test and the ctest test <subject>; a program that runs under more names gets them with
@@ -1030,7 +1136,6 @@ endif()
 # Tests that draw open a hidden window on Vulkan (Mesa's lavapipe on a machine without a GPU) and
 # exit with 77, reported as skipped, when none can be made.
 openrac_add_test(platform LIBS openrac_platform)
-set_tests_properties(platform PROPERTIES ENVIRONMENT "SDL_AUDIO_DRIVER=dummy")
 
 openrac_add_test(touch_pad LIBS openrac_platform
   DEFINITIONS "OPENRAC_TOUCH_DIR=\"${PROJECT_SOURCE_DIR}/game/common/touch\"")
@@ -1049,8 +1154,19 @@ openrac_add_test(frontend_photo_output SOURCES tests/frontend_photo_output_test.
                  game/common/frontend/photo_output.cpp INCLUDES .)
 # Photo mode's held arrow repeats (frontend/held_repeat.h), pure arithmetic.
 openrac_add_test(held_repeat SOURCES tests/held_repeat_test.cpp INCLUDES .)
+# Which held keys of an OPENRAC_KEYS script a pause takes (debug/script_pause.h), pure logic.
+openrac_add_test(script_pause SOURCES tests/script_pause_test.cpp INCLUDES .)
 # Photo mode's Panorama projection (polaris/features/ui/photo_projection.h), pure arithmetic.
 openrac_add_test(photo_projection INCLUDES .)
+# Photo mode's look on a real context: light above white in an HDR frame, the cut in SDR.
+openrac_add_test(photo_look LIBS openrac_renderer_ui openrac_platform)
+set_tests_properties(photo_look PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# The strips that follow a free camera (frontend/camera_strips.cpp).
+openrac_add_test(camera_strips SOURCES tests/camera_strips_test.cpp
+                 game/common/frontend/camera_strips.cpp game/common/frontend/photo_hide.cpp
+                 INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
+
 # The effects that go with photo mode's hidden mobys (frontend/photo_hide.cpp).
 openrac_add_test(frontend_photo_hide SOURCES tests/frontend_photo_hide_test.cpp
                  game/common/frontend/photo_hide.cpp INCLUDES . LIBS openrac_renderer)
@@ -1069,6 +1185,10 @@ openrac_add_test(review_queue SOURCES tests/review_queue_test.cpp game/common/de
   openrac_add_test(effect_attachment SOURCES tests/effect_attachment_test.cpp
                    game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
                    INCLUDES . runtime/include)
+# Weather keeps the motion and draw order of individual world quads.
+openrac_add_test(weather SOURCES tests/weather_test.cpp game/common/frontend/weather.cpp
+                 game/common/frontend/effect_attachment.cpp game/common/frontend/geometry.cpp
+                 game/common/frontend/photo_hide.cpp INCLUDES . game/common/include runtime/include)
 openrac_add_test(scenery_capture SOURCES tests/scenery_capture_test.cpp
                  game/common/frontend/scenery_capture.cpp game/common/draw_distance_list.cpp INCLUDES . runtime/include)
 openrac_add_test(ui_images SOURCES tests/ui_images_test.cpp
@@ -1091,8 +1211,15 @@ openrac_add_test(draw_coverage SOURCES tests/draw_coverage_test.cpp
 # The effects recording (frontend/effects_dump.cpp): the frames it takes and what a snapshot holds.
 openrac_add_test(effects_dump SOURCES tests/effects_dump_test.cpp
                  game/common/frontend/effects_dump.cpp INCLUDES . LIBS openrac_renderer)
+# The effect strips between two of the game's pictures (frontend/picture_motion.h).
+openrac_add_test(picture_motion SOURCES tests/picture_motion_test.cpp
+                 game/common/frontend/picture_motion.cpp
+                 INCLUDES . LIBS openrac_renderer)
 openrac_add_test(frontend_pacing SOURCES tests/frontend_pacing_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
+openrac_add_test(split_motion SOURCES tests/split_motion_test.cpp
+                 game/common/frontend/split_motion.cpp game/common/frontend/geometry.cpp
+                 polaris/core/frame/frame_record.cpp INCLUDES .)
 openrac_add_test(frame_limiter SOURCES tests/frame_limiter_test.cpp
                  game/common/frontend/pacing.cpp INCLUDES .)
 openrac_add_test(frontend_latch_fade SOURCES tests/frontend_latch_fade_test.cpp
@@ -1118,6 +1245,10 @@ set_tests_properties(overlay_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
 # Draws, blends and constants through the renderer's own interface (polaris/gpu/draw.h).
 openrac_add_test(gpu_draw LIBS openrac_renderer openrac_platform)
 set_tests_properties(gpu_draw PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
+  "OPENRAC_VULKAN_VALIDATION=1")
+# How much sky shows around the sun, counted on a real context.
+openrac_add_test(sky_meter LIBS openrac_renderer openrac_platform)
+set_tests_properties(sky_meter PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
 # Photo mode's depth blur on a real context, its first frames included.
 openrac_add_test(photo_dof LIBS openrac_renderer openrac_platform)
@@ -1151,6 +1282,10 @@ set_tests_properties(texture_blocks_gl_rgba8 PROPERTIES SKIP_RETURN_CODE 77 ENVI
 openrac_add_test(renderer_math INCLUDES .)
 
 openrac_add_test(ui_painter LIBS openrac_renderer)
+# Deadlocked's HUD laid out in every shape of window: each group keeps together, in its place.
+openrac_add_test(rac4_hud_layout
+  SOURCES tests/rac4_hud_layout_test.cpp game/rac4-ntsc/host/hud.c ui/ui.cpp
+  INCLUDES . runtime/include game/common/include LIBS openrac_renderer)
 openrac_add_test(effect_rules LIBS openrac_renderer)
 # The 2D painter's draws pinned; "env" pins what OPENRAC_SHOW_MISSING changes.
 openrac_add_test(ui_painter_pin LIBS openrac_renderer)
@@ -1180,10 +1315,13 @@ openrac_add_test(rac1_letterbox SOURCES tests/rac1_letterbox_test.cpp
 
 # The rac1 strip program's cut, done on the CPU (polaris/features/effects/strip_clip.h).
 openrac_add_test(strip_clip SOURCES tests/strip_clip_test.cpp polaris/features/effects/strip_clip.cpp
-  INCLUDES .)
+  game/common/frontend/geometry.cpp INCLUDES .)
 # Screen pass scheduling with fake GPU resources.
 openrac_add_test(screen_effect SOURCES tests/screen_effect_test.cpp polaris/features/effects/screen_effect.cpp
   INCLUDES . "${CMAKE_CURRENT_BINARY_DIR}/generated" LIBS openrac_common)
+# The game's depth reads around the sun, matched with what the frames measured.
+openrac_add_test(sky_reads SOURCES tests/sky_reads_test.cpp polaris/features/effects/sky_reads.cpp
+                 INCLUDES . LIBS openrac_common)
 openrac_add_test(game_image_sources SOURCES tests/game_image_sources_test.cpp
                  game/common/frontend/game_image_sources.cpp INCLUDES . game/common/include runtime/include)
 # A world quad's native material (openrac/material.h): checked and captured on the game's thread
@@ -1206,7 +1344,8 @@ openrac_add_test(renderer_direct LIBS openrac_renderer openrac_platform)
 set_tests_properties(renderer_direct PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
 # Effect quads on a real GPU: an image of the game's and one the window keeps draw the same pixels,
-# and blends are weighed by the target's alpha (polaris/features/effects/effect_state.h).
+# blends are weighed by the target's alpha (polaris/features/effects/effect_state.h), and a bright
+# particle hides the later ones behind it.
 openrac_add_test(native_material_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(native_material_gpu PROPERTIES SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
@@ -1219,6 +1358,12 @@ set_tests_properties(layered_strips_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 7
 openrac_add_test(strip_options_gpu LIBS openrac_renderer openrac_platform)
 set_tests_properties(strip_options_gpu PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
   "OPENRAC_VULKAN_VALIDATION=1")
+# And with the shaders of the package alone, as a program without a shader compiler has them.
+if(OPENRAC_SHADER_PACKAGE)
+  openrac_add_test_run(strip_options_gpu_packaged strip_options_gpu)
+  set_tests_properties(strip_options_gpu_packaged PROPERTIES LABELS gpu SKIP_RETURN_CODE 77 ENVIRONMENT
+    "OPENRAC_SHADER_PACKAGE_STRICT=1;OPENRAC_VULKAN_PIPELINE_CACHE=0")
+endif()
 if(NOT APPLE)
   # SDL's offscreen driver needs EGL, which Windows does not have.
   set(gl_video "")

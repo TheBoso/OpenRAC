@@ -34,9 +34,9 @@ void func_L01_0040B858(W16Line *line, W16Params *p) {
     vec_sub_ba(&cam, D_L01_001E29C0, &line->from);
     func_0038CE90(&cross, &cam, &dir);
     func_0038CF68(&cross, &cross, 1.0f);
-    if (!p->a40) p->a40 = &D_001D6430_sda;
-    if (!p->a44) p->a44 = &D_001D6450_sda;
-    if (!p->a48) p->a48 = &D_001D6410_sda;
+    if (!p->unk_40) p->unk_40 = &D_001D6430_sda;
+    if (!p->unk_44) p->unk_44 = &D_001D6450_sda;
+    if (!p->unk_48) p->unk_48 = &D_001D6410_sda;
     r = func_L01_0040F518((f32)D_L01_001DFB40_0040B858, g16_60(1.0f / p->p0));
     t = g16_60(1.0f / p->p1);
     vals.v[1] = r / g16_60(1.0f / p->p0) - 8.0f;
@@ -51,7 +51,7 @@ void func_L01_0040B858(W16Line *line, W16Params *p) {
     draw.a = &from; draw.b = &to; draw.cross = &cross;
     draw.width = wide; draw.other = wide;
     draw.f0 = &vals.v[0]; draw.f1 = &vals.v[1]; draw.f2 = &vals.v[2]; draw.f3 = &vals.v[3];
-    draw.a28 = p->a; draw.b2c = p->b;
+    draw.unk_28 = p->a; draw.b2c = p->b;
     vals.v[2] = t;
     func_003A9440(8, 0);
     func_003A9440(20, 0xff9000000260UL);

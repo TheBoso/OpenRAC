@@ -38,6 +38,10 @@ Cards at the top of the screen with a title, a second line, an icon and a bar (p
 
 A prop lit by its mesh's own vertex colours alone, as a level's ground and buildings are, for a mesh that has another level's light in it (prop_pose_baked, OPENRAC_PROP_BAKED).
 
+Save states in Going Commando and Up Your Arsenal too, and states that outlive an update of the port: savestate_format says which ones still load.
+
+The mod's sounds from a place in the world (sound_play_at, openrac_sound_place), moved (sound_move), and with one of the port's effects on them (sound_effect_set, OPENRAC_SOUND_EFFECT_*).
+
 Annihilation Nation's own enemies fight in its arena too where no challenge is on, on Up Your Arsenal PAL (OPENRAC_SPAWN_FROM_ALONE).
 
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL (moby_spawn_from).
@@ -46,11 +50,17 @@ The game's texts from a mod, by their id, their line or their level, wherever th
 
 Mod-owned visual definitions (moby_visual_register): native model copies with caller-supplied colour ramps, texture overlays and preview framing; no game-specific assets or calibration values in the implementation.
 
+Going Commando answers the camera and drawn-moby calls Ratchet & Clank has: camera_view, camera_set and moby_model_at.
+
+More than one mod gets a place in Going Commando's pause menu Options: those that do not fit share a "Mods" row that lists them (ui_pause_item, up to OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), and a mod can show that list on its own page and open the other mods' pages from it (ui_pause_list_take, ui_pause_item_info, ui_pause_item_open). The limit of OPENRAC_UI_PAGES_MAX pages is now for each mod.
+
+Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vendor_paint_color_set) and rows of their own after the game's, in a list that scrolls through them all (vendor_row_add).
+
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`, `ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`.
 
 ## 1.42
 

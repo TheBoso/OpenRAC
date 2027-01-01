@@ -57,20 +57,22 @@ int func_00132C48(int command_arg, int bytes, int data_arg) {
 }
 
 /* The IOP mixer's settings the game sends, which the native mixer has no equivalent of: the mixer
- * mode (0x00132978), the effect settings block (0x001328C0) and the voice ranges (0x001329B0). The
- * reverb (0x00133710) goes to the native reverb. */
+ * mode (0x00132978) and the voice ranges (0x001329B0). The reverb (0x00133710) goes to the native
+ * reverb, the duckers (0x001328C0) to the native mixer. */
 void func_00132978(int a, int b) {
     const int32_t args[2] = {a, b};
 
     openrac_snd_request(NULL, args, 2, 0, 0);
 }
 
-/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (audio/reverb.h) takes the
- * effect when the request is sent. */
+/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (taunter/effects/reverb.h)
+ * takes the effect when the request is sent. */
 static int answer_reverb(const int32_t* a) {
     openrac_sound_set_reverb(a[0], a[1], a[2], a[3], a[4]);
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_reverb)
 
 /* Queues the reverb settings as a request; the native reverb takes them when it is sent. */
 void func_00133710(int core, int type, int depth, int delay, int feedback) {
@@ -79,11 +81,17 @@ void func_00133710(int core, int type, int depth, int delay, int feedback) {
     openrac_snd_request(answer_reverb, args, 5, 0, 0);
 }
 
-/* Queues the effect settings block as a request with nothing to do. */
-void func_001328C0(int value, gaddr settings) {
-    const int32_t args[2] = {value, (int32_t)settings};
+/* A ducker of the library's (command 0x60), when the request is sent: its number, then what it does. */
+static int answer_ducker(const int32_t* a) {
+    openrac_sound_set_ducker((uint32_t)a[0], a[1], (uint32_t)a[2], a[3], a[4], a[5]);
+    return 0;
+}
 
-    openrac_snd_request(NULL, args, 2, 0, 0);
+/* Sets ducker `index` (0x001328C0): while the volume group of the block's first word sounds, the groups of its second go down
+ * to its third, over its fourth, and back over its fifth. The game sets one as it starts its sound: the messages during
+ * play (group 6) turn the music and the effects down to 0.4. */
+void func_001328C0(int index, gaddr settings) {
+    openrac_snd_request_ducker(answer_ducker, index, settings);
 }
 
 /* Queues the voice ranges as a request with nothing to do. */

@@ -11,9 +11,16 @@ One workflow per system builds the launcher's installer:
 | Workflow | System | Agent |
 |---|---|---|
 | `dev-build-linux` | Linux x86_64: .deb, .rpm, AppImage | docker or podman, `platform=linux/amd64` |
+| `dev-build-linux-arm64` | Linux arm64: .deb, .rpm, AppImage | docker or podman, `platform=linux/amd64` (cross-built) |
 | `dev-build-windows` | Windows: NSIS and MSI | `backend=hyperv` (a fresh VM per run), `platform=windows/amd64` |
 | `dev-build-macos` | macOS: .dmg for Apple silicon and Intel | tart (a fresh VM per run), `platform=darwin/arm64` |
 | `dev-build-android` | Android: APK for arm64-v8a | docker or podman, `platform=linux/amd64` |
+
+`windows-games` builds a dev release's Windows games in the container, where their build folder
+stays, and runs their tests. It hands them over on the draft `launcher-staging-games`, and
+`dev-build-windows` makes the installers around them. By hand, `ONLY=windows-games,dev-build-windows`
+does the same on the branch's own drafts, `ONLY=dev-build-windows` builds the games in the VM, and
+`ONLY=windows-games` only builds and tests (`BUILD_GAMES` names the programs, all when empty).
 
 Windows' dev build, launcher check and SDK ask for the hyperv backend; the port check
 (`port-windows`) asks for docker (Windows containers, below). A plain host agent runs none. macOS asks for tart:
@@ -65,8 +72,8 @@ still names.
 1. Run a pipeline on `develop` (`DEV_RELEASE` is `true` by default; only `dev-release` runs). It merges
    develop into master's history on `release/dev` (develop's files as they are) and opens or
    updates the pull request to master. It stops when develop has nothing new.
-2. The push to `release/dev` runs every check and the signed dev build of Linux, Android,
-   Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
+2. The push to `release/dev` runs every check and the signed dev build of Linux (x86_64 and
+   arm64), Android, Windows and macOS. Each uploads to the draft release `launcher-staging`, in place of
    its own files from an earlier run.
 3. When all of them pass, `dev-publish` checks the draft, adds `latest.json`, tags the commit
    `launcher-dev-X.Y.Z-dev.N`, publishes the draft under that tag, points `launcher-dev-develop`
@@ -87,7 +94,7 @@ only a file the same system put there (`remove` in `tools/forge_release.py`).
 
 Run a pipeline with `STABLE_VERSION=X.Y.Z` (any branch). Nothing to commit or tag first.
 
-1. `dev-build-*` for Linux, Android, Windows and macOS each check out the commit of the dev build
+1. `dev-build-*` for Linux (both), Android, Windows and macOS each check out the commit of the dev build
    `launcher-dev-develop` names, take that build's games (`openrac-games-<system>.tar.zst` on its
    release, every file checked) and build only the launcher, with version X.Y.Z in this checkout
    only. The installers go to the draft `launcher-vX.Y.Z`.
@@ -147,7 +154,8 @@ Crow stops a workflow that names a secret it does not have, so the signed steps 
 Pull requests into `develop` merge through the queue in `OpenRAC/merge-queue`: click "Merge
 when checks succeed". Every 5 minutes it merges up to 10 queued pull requests onto `develop` on
 the branch `queue/develop`, which runs the checks the batch's change against `develop` needs
-(`tools/ci_scope.py`). The lighting baker's and Vulkan tests of `enhanced-vulkan` run only for a dev
+(`tools/ci_scope.py`). A batch that moves a decomp's pin or changes its patches also builds that game's
+programs on Linux. The lighting baker's and Vulkan tests of `enhanced-vulkan` run only for a dev
 release or by hand. Pull requests run no CI of their own. When the checks pass, `develop`
 moves to that commit. Set-up: `develop` protected with the required status `queue` and
 `openrac-ci` allowed to push; "Autodetect manual merge" on; `OpenRAC/OpenRAC` in the matrix of
@@ -180,6 +188,10 @@ only in the job's process. One environment per `pixi.lock`; others unused for a 
 Deleting the cache folder removes everything.
 
 To change a version, edit `pixi.toml` and run `pixi lock`; commit both files.
+
+Linux arm64 is cross-built: Ubuntu's arm64 packages and cross compiler come from the same fixed
+snapshot as WebKitGTK, libc++ from LLVM's source, once per environment (`arm64_libcxx` in
+`scripts/lib.sh`), and what was built is started in QEMU.
 
 What no package may carry is installed when missing, the smallest set only:
 
@@ -217,6 +229,11 @@ sections are not used.
 Dev builds also keep their build folders there (`build/<system>/`, Embree too), so the next
 build of a system redoes only what changed: a warm build is a fraction of a cold one. Give the
 folder room: about 30 GB per system.
+Each `pixi.lock` has build folders of its own. When the disk has less than 40 GB free, a job's setup
+removes those of other `pixi.lock`s, the longest unused first, until there is room (`make_room` in
+`scripts/lib.sh`). One used in the last 12 hours stays, and one being built.
+On Windows only the containers have that folder (`windows-games`). Each run is a new clone, so there
+`tools/source_times.py` gives unchanged sources their old file times, which Ninja goes by.
 
 ccache in a shared folder starts at 30 GB; change `max_size` in its `ccache.conf`. A pull
 request only reads ccache, so its code cannot leave objects for the builds that ship. Jobs on one

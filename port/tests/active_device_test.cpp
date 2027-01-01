@@ -89,6 +89,32 @@ void test_motion() {
     CHECK(d.active() == ActiveDevice::KeyboardMouse);
 }
 
+// Checks that a mouse and a stick used at the same time switch a few times, not at every
+// event (each switch repaints the button icons), and that the pad takes over once the mouse rests.
+void test_both_at_once() {
+    DeviceSwitch d;
+    int changes = 0;
+
+    // Three seconds of aiming with the mouse while a stick moves the hero.
+    for (std::uint64_t ms = 1000; ms < 4000; ms += 8) {
+        d.mouse_motion(8.0f, 0.0f, ms * kMs);
+        changes += d.take_changed() ? 1 : 0;
+        d.gamepad((ms + 4) * kMs);
+        changes += d.take_changed() ? 1 : 0;
+    }
+
+    CHECK(changes == 1 + 2 * DeviceSwitch::kBackAndForth);
+    CHECK(d.active() == ActiveDevice::KeyboardMouse);
+    d.gamepad(4900 * kMs);
+    CHECK(d.active() == ActiveDevice::KeyboardMouse);
+    d.gamepad(5100 * kMs);
+    CHECK(d.active() == ActiveDevice::Gamepad);
+    // No keyboard left for this player: at once.
+    d.key(26, 5200 * kMs);
+    d.keyboard_gone();
+    CHECK(d.active() == ActiveDevice::Gamepad);
+}
+
 }  // namespace
 
 int main() {
@@ -96,6 +122,7 @@ int main() {
     test_starts_on_gamepad();
     test_keyboard_and_back();
     test_motion();
+    test_both_at_once();
 
     return openrac::test::result();
 }

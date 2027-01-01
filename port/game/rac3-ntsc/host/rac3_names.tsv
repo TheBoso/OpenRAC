@@ -1,5 +1,11 @@
 # The shared host C's function names (PAL's, port/game/rac3-pal/host) and NTSC-U's. Written by
 # port/trespasser/translator/match/release_carry_rac3.py from config/us/map.tsv; do not edit.
+func_00381FF0__frontbin	func_0037DF98__frontbin
+func_00381FF0__frontbin__game	func_0037DF98__frontbin__game
+func_003820C8__frontbin	func_0037E070__frontbin
+func_003823D0	func_003823F0
+func_003823D0__game	func_003823F0__game
+func_003824A8	func_003824C8
 func_00389598__frontbin	func_00384EC0__frontbin
 func_00389598__frontbin__game	func_00384EC0__frontbin__game
 func_00389978	func_00389920
@@ -261,6 +267,8 @@ func_L01_00302118	func_L01_00301F58
 func_L01_00302118__game	func_L01_00301F58__game
 func_L01_003287D8	func_L01_003282D8
 func_L01_003287D8__game	func_L01_003282D8__game
+func_L01_0033D0E8	func_L01_0033C9F8
+func_L01_0033D0E8__game	func_L01_0033C9F8__game
 func_L01_00346668	func_L01_00345D48
 func_L01_00346668__game	func_L01_00345D48__game
 func_L01_0036DB78	func_L01_0036CBC0
@@ -291,6 +299,10 @@ func_L01_003F3D58	func_L01_003F1BE0
 func_L01_003F3D58__game	func_L01_003F1BE0__game
 func_L01_003FA5F0	func_L01_003F8448
 func_L01_003FA5F0__game	func_L01_003F8448__game
+func_L01_003FD378	func_L01_003FB1D0
+func_L01_003FD378__game	func_L01_003FB1D0__game
+func_L01_00400720	func_L01_003FE7B0
+func_L01_00400720__game	func_L01_003FE7B0__game
 func_L01_00400868	func_L01_003FE8F8
 func_L01_00400868__game	func_L01_003FE8F8__game
 func_L01_00403440	func_L01_004010D0
@@ -604,12 +616,14 @@ mp_func_00196208	mp_func_001962F8
 mp_func_00198248	mp_func_00198388
 mp_func_00198608	mp_func_00198748
 mp_func_00198660	mp_func_001987A0
+mp_func_0019AE90	mp_func_0019AFD0
 mp_func_001B8C20	mp_func_001B8DA0
 mp_func_001BAB70	mp_func_001BACF0
 mp_func_001BABA0	mp_func_001BAD20
 mp_func_001BAC40	mp_func_001BADC0
 mp_func_001BB9F0	mp_func_001BBB70
 mp_func_0027E360	mp_func_0027E3A0
+mp_func_0027E360__game	mp_func_0027E3A0__game
 mp_func_0027EDA8	mp_func_0027EDE8
 mp_func_0027EDA8__game	mp_func_0027EDE8__game
 mp_func_0027EEB8	mp_func_0027EEF8
@@ -661,6 +675,7 @@ mp_func_L39_00586108	mp_func_L39_00585398
 mp_func_L39_00589538	mp_func_L39_005883C8
 mp_func_L39_00589668	mp_func_L39_005884F8
 mp_func_L39_00589890	mp_func_L39_00588720
+mp_func_L39_00589890__game	mp_func_L39_00588720__game
 mp_func_L39_0058B1B8	mp_func_L39_00589FE8
 mp_func_L39_0058B1B8__game	mp_func_L39_00589FE8__game
 mp_func_L39_0058B2C8	mp_func_L39_0058A0F8

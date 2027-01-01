@@ -8,12 +8,14 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <unordered_map>
 #include <vector>
 
+#include "game/common/glyph_ink.h"
 #include "openrac/ui_item.h"
 #include "polaris/assets/textures/interface_run.h"
 #include "polaris/core/frame/ui_records.h"
@@ -39,6 +41,13 @@ UiPixels decode_ui_image(
     std::span<const std::uint8_t> palette
 );
 
+// Returns the texels of an 8-bit image whose pixels are in the order of the console's chip (`width` by
+// `height`, a byte a texel in `pixels`; OPENRAC_UI_SWIZZLED_PIXELS) in rows. Deadlocked's particle
+// textures are stored so (GameProfile::particles_tiled).
+std::vector<std::uint8_t> untiled_texels(
+    std::span<const std::uint8_t> pixels, std::size_t width, std::size_t height
+);
+
 // What an image's content hashes to: its description's shape, its pixels and its palette.
 std::uint64_t ui_image_hash(
     const openrac_game_ui_image& image,
@@ -60,6 +69,14 @@ public:
         renderer::interface_run::Category category = renderer::interface_run::Category::Interface
     );
 
+    // Measures a font cell on the game thread. A new image or palette gets fresh measurements.
+    [[nodiscard]] bool glyph_ink(
+        std::span<const std::uint8_t> ram,
+        const openrac_game_ui_image& page,
+        const float cell[4],
+        float ink[4]
+    );
+
     // Whether decoded 8-bit images keep their indices and palette (renderer::UiImage::indexed), for
     // a PCSX2-format texture pack's names: only while such a pack is loaded.
     void set_keep_indexed(bool keep) { m_keep_indexed = keep; }
@@ -77,6 +94,7 @@ private:
         std::shared_ptr<const renderer::Rgba8Image> image;   // The decoded RGBA8 pixels.
         std::shared_ptr<const renderer::UiIndexed> indexed;  // Indices and palette, when kept.
         std::uint32_t last_tick = 0;                         // The tick it was last asked for.
+        glyphs::PageInk ink{};  // Game thread only, discarded with the decoded content.
     };
 
     // An image found this tick: an effect's quads ask for the same few a thousand times.

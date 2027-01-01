@@ -6,13 +6,13 @@
 #include "vu0.h"
 
 void func_L01_00367EE0(void *m) {
- extern void func_L01_0043A800(void *,s32,S_38C110v *);
- extern void func_0038CE20(s128 *,s128 *,f32);
+ extern void func_L01_0043A800(void *,s32,vu0_v4 *);
+ extern void func_0038CE20(vu0_q *,vu0_q *,f32);
  extern f32 func_003824E0(f32,f32);
  extern s32 func_0038DBD8(s32,s32,f32);
  extern void func_L01_00470150(void *,void *,u32,s32,s32,f32,f32,s32,s32,s32,f32,s32,s32);
- S_38C110v point;
- S_38C110v ground;
+ vu0_v4 point;
+ vu0_v4 ground;
  s32 color;
  s32 mode;
  func_L01_0043A800(m,0,&point);
@@ -21,7 +21,7 @@ void func_L01_00367EE0(void *m) {
  if(mode==1) {
   f32 amount=D_L01_001E1C70;
   if(D_L01_001E1C64>0.0f) {
-   func_0038CE20((s128 *)&ground,&D_L01_001E1C50,0.75f);
+   func_0038CE20((vu0_q *)&ground,&D_L01_001E1C50,0.75f);
    vec_add_ab(&ground,&ground,&D_L01_001E1C40);
    amount=D_L01_001E1C70;
   }

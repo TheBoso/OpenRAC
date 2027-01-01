@@ -4,11 +4,11 @@
  * Private room policy, the city password exchange and server-issued chat
  * receipts. These are control frames, independent of DME map loading.
  */
+#include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
 #include "mp_custom_map.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
-#include "mp_text.h"
 #include "openrac/game_host.h"
 #include "openrac/player_login.h"
 #include "openrac/social.h"
@@ -23,6 +23,11 @@ typedef struct {
     int port, ms;
     char host[255];
 } city_probe;
+
+/* A running match of this game takes new players (mp_late.c). */
+__attribute__((constructor)) static void offer_late_rule(void) {
+    mp_filter_offer_late();
+}
 
 static struct {
     city_probe jobs[NET_CITIES], results[NET_CITIES];
@@ -83,8 +88,37 @@ static const char* probe_host(const net_city* city) {
     return city->host[0] ? city->host : net_login.host;
 }
 
+/* A repeated city list must not restart a sweep of the same destinations. Called under the lock. */
+static int measuring_current_list(void) {
+    /* New and removed cities both need a fresh sweep. */
+    if (!probes.workers || probes.count != lobby.regions_count) {
+        return 0;
+    }
+
+    /* A city id can survive a change of address. */
+    for (int i = 0; i < probes.count; ++i) {
+        const city_probe* job = &probes.jobs[i];
+        const net_city* city = &lobby.regions[i];
+
+        /* A replacement endpoint has no usable result in this sweep. */
+        if (job->id != city->id || job->port != city->port || strcmp(job->host, probe_host(city))) {
+            return 0;
+        }
+    }
+
+    return 1;
+}
+
+/* Measures cities on workers while the menu uses the last complete results. */
 void mp_city_open(void) {
     PROBE_LOCK();
+
+    /* Medius and the server browser can ask for the same list together. */
+    if (measuring_current_list()) {
+        PROBE_UNLOCK();
+        return;
+    }
+
     ++probes.generation;
     probes.next = probes.count = 0;
     memset(probes.jobs, 0, sizeof probes.jobs);
@@ -261,163 +295,6 @@ static int toggle_key(char keys[][65], int* count, const char* key) {
     return 1;
 }
 
-/* Read settings through the same store as the Multiplayer tab. */
-static void option_key(char key[40], int host, int row) {
-    snprintf(key, 40, "game_%s_filter_%d", host ? "host" : "list", row);
-}
-
-int mp_filter_count(int host) {
-    (void)host;
-    return MP_FILTER_COUNT;
-}
-
-const char* mp_filter_name(int host, int row) {
-    static const char* const labels[] =
-        {"Input",
-         "Windows",
-         "Linux",
-         "macOS",
-         "Android",
-         "Other platforms",
-         "Highest ping",
-         "Trusted only",
-         "Voice",
-         "Blocked players",
-         "Hide locked",
-         "Hide full",
-         "Joinable only"};
-
-    if (host && row == MP_FILTER_LOCKED) {
-        return "Hidden game";
-    }
-
-    if (host && row == MP_FILTER_FULL) {
-        return "Remove idle players";
-    }
-
-    if (host && row == MP_FILTER_LATE) {
-        return "Join during a match";
-    }
-
-    return (unsigned)row < (unsigned)mp_filter_count(host) ? labels[row] : NULL;
-}
-
-/* Menu labels and millisecond limits use the same order. */
-static const int limits[] = {0, 50, 75, 100, 125, 150, 200, 250, 300, 400, 500};
-
-const char* mp_filter_value(int host, int row, int choice) {
-    static const char* const inputs[] =
-        {"All", "Pads and touch", "Keyboard and mouse only", "Pads only", "Touch only"};
-    static const char* const ping[] =
-        {"Any",
-         "50 ms",
-         "75 ms",
-         "100 ms",
-         "125 ms",
-         "150 ms",
-         "200 ms",
-         "250 ms",
-         "300 ms",
-         "400 ms",
-         "500 ms"};
-    static const char* const voice[] = {"Off", "On", "Team only"};
-
-    if (!mp_filter_name(host, row) || choice < 0) {
-        return NULL;
-    }
-
-    if (row == MP_FILTER_INPUT) {
-        return choice < (host ? 3 : 5) ? inputs[choice] : NULL;
-    }
-
-    if (row == MP_FILTER_PING) {
-        return (size_t)choice < sizeof limits / sizeof *limits ? ping[choice] : NULL;
-    }
-
-    if (row == MP_FILTER_VOICE && host) {
-        return choice < 3 ? voice[choice] : NULL;
-    }
-
-    if (choice > 1) {
-        return NULL;
-    }
-
-    if (row == MP_FILTER_BLOCKS) {
-        return choice ? (host ? "Keep out" : "Hide games") : "Allow";
-    }
-
-    if (!host && row == MP_FILTER_VOICE) {
-        return choice ? "On only" : "Any";
-    }
-
-    return choice ? "Yes" : "No";
-}
-
-int mp_filter_choice(int host, int row) {
-    if (!mp_filter_name(host, row)) {
-        return -1;
-    }
-
-    char key[40];
-
-    option_key(key, host, row);
-    int fallback = (row >= MP_FILTER_WINDOWS && row <= MP_FILTER_OTHER) || row == MP_FILTER_BLOCKS;
-
-    if (host && row == MP_FILTER_VOICE) {
-        fallback = !!openrac_game_option("game_voice", 0);
-    }
-
-    /* A match takes new players unless its host turned that off. */
-    if (host && row == MP_FILTER_LATE) {
-        fallback = 1;
-    }
-
-    const int current = openrac_game_option(key, fallback);
-
-    return mp_filter_value(host, row, current) ? current : fallback;
-}
-
-int mp_filter_platforms(int host) {
-    int mask = 0;
-
-    for (int i = 0; i < 5; i++) {
-        mask |= mp_filter_choice(host, MP_FILTER_WINDOWS + i) << i;
-    }
-
-    return mask ? mask : 31;
-}
-
-int mp_filter_ping(int host) {
-    return limits[mp_filter_choice(host, MP_FILTER_PING)];
-}
-
-int mp_filter_step(int host, int row, int by) {
-    int choice = mp_filter_choice(host, row);
-
-    if (choice < 0 || !by) {
-        return 0;
-    }
-
-    if (choice && row >= MP_FILTER_WINDOWS && row <= MP_FILTER_OTHER
-        && mp_filter_platforms(host) == (1 << (row - MP_FILTER_WINDOWS))) {
-        return 0;
-    }
-
-    int count = 1;
-
-    while (mp_filter_value(host, row, count)) {
-        count++;
-    }
-
-    char key[40];
-
-    option_key(key, host, row);
-    choice = (choice + count + (by > 0 ? 1 : -1)) % count;
-    openrac_game_set_option(key, choice);
-
-    return 1;
-}
-
 int mp_filter_protocol(int* lower, int* upper) {
     if (!srv.admin || !lower || !upper) {
         return 0;
@@ -452,13 +329,8 @@ int mp_filters_profile(const char (*keys)[65], int count) {
     return 1;
 }
 
-void mp_filters_refresh_blocks(void) {
-    char answer[MP_POLICY_KEYS * 65 + 1];
-
-    if (!openrac_player_social("blockKeys", answer, sizeof answer)) {
-        return;
-    }
-
+/* Applies one complete list of public keys received from the launcher. */
+void mp_filters_read_blocks(const char* answer) {
     char keys[MP_POLICY_KEYS][65];
     size_t n = strlen(answer);
 
@@ -467,7 +339,8 @@ void mp_filters_refresh_blocks(void) {
         return;
     }
 
-    if (n % 65 != 64) {
+    /* Each key fills 64 hex characters, with one comma between successive keys. */
+    if (n % 65 != 64 || n >= sizeof keys) {
         return;
     }
 
@@ -481,6 +354,15 @@ void mp_filters_refresh_blocks(void) {
     }
 
     mp_filters_profile(keys, (int)((n + 1) / 65));
+}
+
+void mp_filters_refresh_blocks(void) {
+    char answer[MP_POLICY_KEYS * 65 + 1];
+
+    /* An explicit edit that failed must leave the previous blocks in place. */
+    if (openrac_player_social("blockKeys", answer, sizeof answer)) {
+        mp_filters_read_blocks(answer);
+    }
 }
 
 int mp_filters_secure(void) {
@@ -638,9 +520,16 @@ static int server_endpoint(char* hex, size_t size) {
     return 1;
 }
 
+/* Reports a batch of names without waiting for the launcher's acknowledgement. */
+static void send_names(void* record) {
+    char answer[16];
+
+    (void)openrac_player_social(record, answer, sizeof answer);
+}
+
 /* Keep display names in the launcher until a signed result confirms who played. */
 static void remember_names(void) {
-    char request[1201] = "met2", answer[16];
+    char request[1201] = "met2";
     size_t used = 4;
     int rows = 0;
 
@@ -654,7 +543,7 @@ static void remember_names(void) {
         }
 
         if (rows == 16 || used + 65 + 2 * n >= sizeof request) {
-            (void)openrac_player_social(request, answer, sizeof answer);
+            (void)openrac_player_post(send_names, NULL, request, used + 1);
             used = 4;
             rows = 0;
         }
@@ -674,19 +563,19 @@ static void remember_names(void) {
     }
 
     if (rows) {
-        (void)openrac_player_social(request, answer, sizeof answer);
+        (void)openrac_player_post(send_names, NULL, request, used + 1);
     }
 }
 
 /* A visible player can share a lobby. Room codes stay private to invitations. */
 void mp_filters_activity(int platform, int input, const char* label) {
-    const openrac_social_profile* profile = openrac_social_read();
+    const openrac_social_profile* social = openrac_social_read();
 
-    if (profile && !profile->locked) {
+    if (social && !social->locked) {
         remember_names();
     }
 
-    if (!profile || profile->invisible) {
+    if (!social || social->invisible) {
         return;
     }
 
@@ -820,24 +709,50 @@ static int read_opened(const char* answer, mp_opened* out) {
     return 1;
 }
 
+/* The last invitation and its poll time belong to the game thread. */
+static mp_opened last_invitation;
+static int64_t asked_ms;
+
+/* One invitation check, including the login that can take it. */
+typedef struct {
+    unsigned generation; /* Logout retires any invitation still on the pipe. */
+    mp_opened result;    /* Zero serial when none was opened. */
+} InvitationRead;
+
+/* Checks the launcher or the scripted invitation file on the worker. */
+static void read_invitation(void* record) {
+    InvitationRead* request = record;
+    char answer[320];
+
+    /* Only a complete invitation may move the player to another server. */
+    if (ask_launcher("invitation", "", answer, sizeof answer)) {
+        (void)read_opened(answer, &request->result);
+    }
+}
+
+/* Ignores invitations addressed to a previous player. */
+static void publish_invitation(void* record) {
+    const InvitationRead* request = record;
+
+    /* The profile generation changes even when the next account has the same name. */
+    if (request->generation == stats.generation) {
+        last_invitation = request->result;
+    }
+}
+
 const mp_opened* mp_filters_invitation(void) {
-    static mp_opened opened;
-    static int64_t asked_ms;
     const int64_t now = mp_net_host_ms();
 
+    /* Check for a new invitation every five seconds. */
     if (!asked_ms || now - asked_ms >= 5000) {
-        char answer[320];
+        const InvitationRead request = {.generation = stats.generation};
 
         asked_ms = now ? now : 1;
-        memset(&opened, 0, sizeof opened);
-
-        if (ask_launcher("invitation", "", answer, sizeof answer)
-            && !read_opened(answer, &opened)) {
-            memset(&opened, 0, sizeof opened);
-        }
+        memset(&last_invitation, 0, sizeof last_invitation);
+        (void)openrac_player_post(read_invitation, publish_invitation, &request, sizeof request);
     }
 
-    return &opened;
+    return &last_invitation;
 }
 
 /* The world of the listed game whose room code is `code`, -1 for none. */
@@ -1368,6 +1283,8 @@ void mp_filters_delivered(int32_t sender, int32_t message) {
 }
 
 void mp_filters_logout(void) {
+    memset(&last_invitation, 0, sizeof last_invitation);
+    asked_ms = 0;
     mp_filters_profile(NULL, 0);
     openrac_social_clear();
     nblocks = nallowed = 0;

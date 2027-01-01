@@ -2,7 +2,7 @@
 // when its output says so. No Svelte or Tauri here, so it can be tested. The raw output stays
 // behind "Details" (JobProgress.svelte).
 import { levelName } from "./labels";
-import type { Job, Line } from "./queue";
+import { type Job, type Line, startsGame } from "./queue";
 
 /** How long after it began the game still counts as "starting", in milliseconds. */
 export const STARTING_MS = 10_000;
@@ -329,7 +329,8 @@ export interface BackgroundStatus {
 /**
  * The notification for a disc image being copied or unpacked (`copy`, null when none is) or the
  * running job; null when there is nothing to keep the launcher alive for. The game itself runs in
- * its own activity and needs none. A job waiting for the next one in a chain keeps it.
+ * its own activity, and neither it nor its start needs any. A job waiting for the next one in a
+ * chain keeps it.
  */
 export function backgroundStatus(
   running:
@@ -346,7 +347,7 @@ export function backgroundStatus(
     };
   }
 
-  if (running?.state === "running" && !isGame(running)) {
+  if (running?.state === "running" && !startsGame(running)) {
     const { percent } = readProgress(running.actionId, running.lines);
 
     return {

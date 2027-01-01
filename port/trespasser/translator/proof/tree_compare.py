@@ -37,7 +37,9 @@ NOT_OUTPUT = ("prep", ".trees", "inputs.cache", "inputs.sha256", "hostgen.stamp"
               "translate.log")
 # The games' C flags (cmake/Games.cmake OPENRAC_GAME_C_FLAGS and the release preset's).
 C_FLAGS = ("-O2", "-DNDEBUG", "-std=gnu11", "-fno-strict-aliasing", "-fwrapv", "-fsigned-char",
-           "-ffp-contract=off", "-w", "-fPIC", "-g0")
+           "-ffp-contract=off", "-w", "-g0",
+           # Windows has no -fPIC, and its objects have the time in them without the other.
+           "-mno-incremental-linker-compatible" if sys.platform == "win32" else "-fPIC")
 SHOWN = 3
 
 

@@ -127,10 +127,10 @@ constexpr const char* kShapes[] = {
     // TARGET
     "<circle cx='12' cy='12' r='7'/><path d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/>",
     // LEFT, RIGHT, UP, DOWN
-    "<path " F "d='M16.5 4v16L6 12z'/>",
-    "<path " F "d='M7.5 4v16L18 12z'/>",
-    "<path " F "d='M4 16.5h16L12 6z'/>",
-    "<path " F "d='M4 7.5h16L12 18z'/>",
+    "<path " F "d='M17.25 4v16L6.75 12z'/>",
+    "<path " F "d='M6.75 4v16L17.25 12z'/>",
+    "<path " F "d='M4 17.25h16L12 6.75z'/>",
+    "<path " F "d='M4 6.75h16L12 17.25z'/>",
     // PLAY
     "<path " F "d='M6 3.5v17L20.5 12z'/>",
     // EYE
@@ -163,13 +163,13 @@ constexpr const char* kShapes[] = {
     // SEND
     "<path " F "d='M2.5 3.5L22 12 2.5 20.5l3-7L14 12 5.5 10.5z'/>",
     // SHIFT
-    "<path d='M12 3.5L4 12h4v7.5h8V12h4z'/>",
+    "<path d='M12 4L4 12.5h4V20h8V12.5h4z'/>",
     // BACKSPACE
-    "<path d='M8 5h13v14H8l-6-7zM11.5 9l6 6M17.5 9l-6 6'/>",
+    "<path d='M8.5 5h13v14H8.5l-6-7zM12 9l6 6M18 9l-6 6'/>",
     // CROSS_BUTTON, CIRCLE_BUTTON, TRIANGLE_BUTTON, SQUARE_BUTTON
     "<path stroke-width='2.6' d='M6.5 6.5l11 11M17.5 6.5l-11 11'/>",
     "<circle stroke-width='2.6' cx='12' cy='12' r='6.3'/>",
-    "<path stroke-width='2.6' d='M12 5l7.2 12.5H4.8z'/>",
+    "<path stroke-width='2.6' d='M12 5.75l7.2 12.5H4.8z'/>",
     "<rect stroke-width='2.6' x='6' y='6' width='12' height='12'/>",
     // MOUSE_LEFT
     "<rect x='6' y='2.5' width='12' height='19' rx='6'/><path d='M12 3v7.5M6 10.5h12'/><path " F

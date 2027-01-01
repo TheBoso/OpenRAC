@@ -46,6 +46,38 @@ void test_directional() {
     CHECK(out[2] == 0x80C0C0C0u);
 }
 
+// Checks that a slot's brightness scales its lit colour, its alpha kept at 0x80 or more.
+void test_brightness() {
+    const float set[16] = {1, 1, 1, 0, 0, 0, -1, 0, 0, 0, 0, 0, 0, 0, 1, 0};
+    std::vector<std::uint32_t> out;
+    const std::uint32_t slots[2] = {kGrey, kGrey};
+    TieRelightClass bright = two_slots();
+
+    bright.brightness = {0x40, 0x80};
+    relight_tie(bright, slots, identity(), std::span<const float, 16>(set, 16), out);
+    CHECK(out.size() == 3);
+    CHECK(out[0] == 0x80606060u);
+    CHECK(out[1] == 0x80C0C0C0u);
+
+    // It takes the point lights down too: 32 of red on the first slot, as in test_point_light.
+    const float dark[16] = {};
+    TiePointLight p;
+
+    p.colour = {1, 0, 0};
+    p.position = {0, 0, 2};
+    p.reach = 4;
+    relight_tie(
+        bright,
+        slots,
+        identity(),
+        std::span<const float, 16>(dark, 16),
+        out,
+        std::span<const TiePointLight>(&p, 1),
+        {0, 0, 0.5f, 1}
+    );
+    CHECK((out[0] & 0xFF) == (0x40 + 32) / 2);
+}
+
 // Checks that a point light adds by distance and facing, clamps at 255, and adds nothing out of
 // reach.
 void test_point_light() {
@@ -108,6 +140,7 @@ void test_point_light() {
 
 int main() {
     test_directional();
+    test_brightness();
     test_point_light();
     return openrac::test::result();
 }

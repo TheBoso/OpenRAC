@@ -422,7 +422,8 @@ void draw(platform::TouchPad& touch, int width, int height) {
              .textures = {&quad.texture, 1},
              .blend = gpu::kOver,
              .topology = gpu::Topology::TriangleStrip,
-             .count = 4}
+             .count = 4,
+             .may_wait = true}
         );
     }
 

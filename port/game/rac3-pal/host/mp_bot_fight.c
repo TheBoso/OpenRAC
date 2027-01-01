@@ -22,10 +22,19 @@
 #define TURRET_HEALTH 0x30u
 /* A turret that lost no health for this long is not reached from here. */
 #define NO_HARM_TICKS 240
-/* Who runs for a flag passes the foes that are farther away than this. */
+/* A blocker this close is worth jumping over. */
 #define RAID_ROOM 7.0f
+/* Switch from travelling to fighting within sight of the wheel. */
+#define WHEEL_ROOM 25.0f
+/* A runner can afford one short burst every six seconds. Turning to track
+ * someone who has already passed costs the runner the crossing. */
+#define PASS_BURST (MIND_SECOND / 2)
+#define PASS_AGAIN (6 * MIND_SECOND)
+#define PASS_ANGLE 0.5f
 /* How far out of a turret's reach to stand: it stays awake, and its shots fall short after one step. */
 #define TURRET_EDGE 0.7f
+/* A runner minds the vehicle or manned turret that hit it for this long. */
+#define SEAT_GUN_TICKS (3 * MIND_SECOND)
 /* How far such a runner turns to each side of its way, in radians. */
 #define WEAVE_ANGLE 0.7f
 
@@ -79,6 +88,7 @@ static struct {
     int side; /* Which way the strafe goes: 1 or -1. */
     unsigned side_until;
     unsigned hop_at;
+    unsigned pass_shot; /* First tick of a running burst, shared across targets. */
     unsigned flip_at; /* The tick of a flip's jump, 0 for none. */
     float cover[3];
     unsigned cover_until; /* 0 while it is not hiding. */
@@ -125,6 +135,20 @@ static float weapon_worth(int id, float away) {
         worth *= 0.3f;
     }
 
+    /* Prefer direct damage against armour, without spending a rocket inside its blast radius. */
+    const int sees = mind.foe >= 0 && mind.foes[mind.foe].visible;
+    const int armour = sees ? mind.foes[mind.foe].seat != 0 : mind.turret || mind.task == TASK_CORE;
+
+    /* A Morph shot or a mine is a poor answer to a turret. */
+    if (armour && (id == WEAPON_MORPH || id == WEAPON_MINES)) {
+        return 0;
+    }
+
+    /* Two otherwise equal shots favour the rocket at a safe distance. */
+    if (armour && id == WEAPON_ROCKET && away >= h->near) {
+        worth *= 1.5f;
+    }
+
     return worth * (id == mind.held ? HELD_BONUS : 1.0f)
            * (id == mind.favourite ? FAVOURITE_BONUS : 1.0f);
 }
@@ -161,9 +185,12 @@ static void take_weapon(float away, int but) {
 void mind_take_weapon(float away) {
     const unsigned since = mind.tick - fight.weapon_since;
 
-    /* An empty weapon is changed at once, a good one now and then. */
-    if (!loaded(mind.held) ? since > RELEASE_TICKS
-                           : since > WEAPON_KEPT && mind.tick % WEAPON_EVERY == 0) {
+    /* A wrench counts as loaded but cannot answer a rifle on the way into a base. */
+    const int change = (unsigned)mind.held >= WEAPONS || !loaded(mind.held)
+                       || (away >= habits[mind.held].far && mind_raids_core());
+
+    /* Allow the last switch to finish. A usable weapon is reconsidered less often. */
+    if (change ? since > RELEASE_TICKS : since > WEAPON_KEPT && mind.tick % WEAPON_EVERY == 0) {
         take_weapon(away, WEAPON_NONE);
     }
 }
@@ -365,8 +392,9 @@ static int dodge(void) {
     return 1;
 }
 
-/* Finds a place nearby that the foe cannot see. Returns 0 when there is none. */
-static int find_cover(const float foe[3]) {
+/* Finds a place nearby that the foe cannot see. The foe sits in the moby `seat`, 0 on foot. Returns 0
+ * when there is none. */
+static int find_cover(const float foe[3], gaddr seat) {
     const float eyes[3] = {foe[0], foe[1], foe[2] + MIND_EYES};
     const float from[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_CHEST};
     const float turn = mind_chance() * 2.0f * MIND_PI;
@@ -377,7 +405,7 @@ static int find_cover(const float foe[3]) {
         const float to[3] = {from[0] + cosf(angle) * far, from[1] + sinf(angle) * far, from[2]};
 
         /* A place the bot can reach and the foe cannot see is cover. */
-        if (mp_nav_clear(from, to) && !mp_nav_clear(eyes, to)
+        if (mp_nav_clear(from, to) && !mp_nav_clear_past(eyes, to, seat)
             && step_safe(cosf(angle), sinf(angle))) {
             memcpy(fight.cover, to, sizeof fight.cover);
             fight.cover[2] = mind.at[2];
@@ -388,8 +416,8 @@ static int find_cover(const float foe[3]) {
     return 0;
 }
 
-/* Hides while hurt. Returns 1 while it does. */
-static int hide(const float foe[3], float away) {
+/* Hides while hurt, from a foe that sits in the moby `seat`, 0 on foot. Returns 1 while it does. */
+static int hide(const float foe[3], float away, gaddr seat) {
     const float least = mind.traits->careful * (1.3f - 0.6f * mind.daring) * 15.0f;
 
     /* The bot is on its way to the cover it chose. */
@@ -414,7 +442,7 @@ static int hide(const float foe[3], float away) {
     fight.cover_again = mind.tick + mind_ticks(5, 9);
 
     /* No cover near: run, and shoot backwards while the foe is in sight. */
-    if (!find_cover(foe)) {
+    if (!find_cover(foe, seat)) {
         mind_flee(foe);
         fight.flee_until = mind.tick + mind_ticks(3, 5);
         return 0;
@@ -563,6 +591,11 @@ static int fight_turret(void) {
     mind_take_weapon(away);
     mind_shoot_at(place);
 
+    /* Keep the stick on the route to the open entrance. */
+    if (mind_raids_core()) {
+        return 0;
+    }
+
     /* A Ranger is shot on the way: it is not worth a stop. Nor is a turret for whoever is after a
      * flag: only a runner gets past it alive. */
     if (mind_turret_walks(mind.turret) || mind.task == TASK_CARRY
@@ -573,7 +606,7 @@ static int fight_turret(void) {
     }
 
     /* Staying alive comes first. */
-    if (dodge() || hide(place, away)) {
+    if (dodge() || hide(place, away, 0)) {
         return 1;
     }
 
@@ -585,16 +618,25 @@ static int fight_turret(void) {
     const float reach = mind_turret_reach(mind.turret);
 
     /* At the edge of its reach a step back is enough to get away. */
-    strafe(place, away, reach > 0 ? reach + TURRET_EDGE : right_distance());
+    if (!mind_board()) {
+        strafe(place, away, reach > 0 ? reach + TURRET_EDGE : right_distance());
+    }
 
     return 1;
+}
+
+/* Returns 1 when foe `f` hit the bot a moment ago from a vehicle or a manned turret. */
+static int seat_gun_hits(const struct mind_foe* f) {
+    return f->seat != 0 && mind.hurt_by == (int)(f - mind.foes)
+           && mind.tick - mind.hurt < SEAT_GUN_TICKS;
 }
 
 /* Returns 1 for one who runs for a flag past the foe `f`: a raid that stops for each foe never
  * gets there. */
 static int runs_past(const struct mind_foe* f) {
-    const int raids =
-        mind.task == TASK_CARRY || (mind.task == TASK_FETCH && mind.daring > MIND_RAID);
+    /* Such a gun reaches too far to run past, but who has the flag runs on. */
+    const int raids = mind.task == TASK_CARRY
+                      || (mind.task == TASK_FETCH && mind.daring > MIND_RAID && !seat_gun_hits(f));
 
     /* The thief of the own flag is worth a stop, and so is a foe right here. */
     return mind.mode == MODE_CTF && raids && GREF(gaddr, f->hero + HERO_FLAG) == 0
@@ -608,13 +650,102 @@ static int fight_unseen(const struct mind_foe* f) {
         return dodge();
     }
 
-    const int hidden = hide(f->place, f->distance);
+    const int hidden = hide(f->place, f->distance, f->seat);
 
     return hidden || hunt(f) || dodge();
 }
 
+/* Returns 1 during a short burst straight ahead on a flag run. */
+static int passing_shot(float turn, float away) {
+    /* A carrier needs to turn for the road. Only shoot what is straight ahead
+     * on the way in, and leave the long shots to the escort. */
+    if (mind.carrying || mind_dashes() || turn > PASS_ANGLE || (unsigned)mind.held >= WEAPONS) {
+        return 0;
+    }
+
+    mind_take_weapon(away);
+
+    /* Don't spend the burst before the weapon can reach. */
+    if (away >= habits[mind.held].far) {
+        return 0;
+    }
+
+    /* Losing sight or acquiring another opponent must not restart the burst. */
+    if (!fight.pass_shot || mind.tick - fight.pass_shot >= PASS_AGAIN) {
+        fight.pass_shot = mind.tick;
+    }
+
+    return mind.tick - fight.pass_shot < PASS_BURST;
+}
+
+/* Lets the route guide a flag runner past opponents. Only a dodge takes over the feet. */
+static int run_flag(void) {
+    mind.hunt = HUNT_NONE;
+
+    /* Dodge a live shot, but never stop to hunt a radar contact. */
+    if (dodge()) {
+        return 1;
+    }
+
+    const int visible = mind.foe >= 0 && mind.foes[mind.foe].visible;
+    float place[3];
+
+    /* On a wall keep the stick on the climb. On foot only react to visible threats. */
+    if (mind.held_fast || (!visible && !mind.turret)) {
+        return 0;
+    }
+
+    /* A turret in the path gets the same short burst as a player. */
+    if (visible) {
+        memcpy(place, mind.foes[mind.foe].place, sizeof place);
+    } else {
+        mind_turret_place(mind.turret, place);
+    }
+
+    const float away = mind_distance(mind.at, place);
+    const float angle = atan2f(place[1] - mind.at[1], place[0] - mind.at[0]);
+    const float turn = fabsf(mind_wrap(angle - mind.yaw));
+
+    /* A leap clears a close opponent. Leave room to land before jumping again. */
+    if (visible && away < RAID_ROOM && turn < PASS_ANGLE && mind.tick >= fight.hop_at) {
+        mind.jump = 1;
+        fight.hop_at = mind.tick + MIND_SECOND;
+    } else if (away < habits[WEAPON_N60].far) {
+        /* Vary the jump timing under fire at rifle range. */
+        hop(0);
+    }
+
+    /* Let the route turn the view once the burst ends. */
+    if (!passing_shot(turn, away)) {
+        return 0;
+    }
+
+    /* Only a moving player needs a lead on the shot. */
+    if (visible) {
+        shoot(away);
+    } else {
+        mind_shoot_at(place);
+    }
+
+    return 0;
+}
+
 int mind_fight(void) {
     fight.weaves = 0;
+
+    const int raid = mind_raids_core();
+
+    /* Keep the view on a climb. From the start of the trip the generator gets the next shot. */
+    if (raid && (mind.held_fast || GREF(uint8_t, mind.hero + kHeroInBase))) {
+        return 0;
+    }
+
+    /* Cross midfield in both directions. A scout still fights at the wheel. */
+    if (mind.mode == MODE_CTF
+        && (mind.route.raid || mind.carrying
+            || (mind.task == TASK_CRANK && mind_distance(mind.at, mind.goal) > WHEEL_ROOM))) {
+        return run_flag();
+    }
 
     /* The boots need the eyes on the way, so nothing is shot. */
     if (mind_dashes()) {
@@ -626,12 +757,27 @@ int mind_fight(void) {
         return fight_turret();
     }
 
-    /* Without a foe only a shot can be a danger. */
+    /* A sidestep can miss the pad. */
     if (mind.foe < 0) {
-        return dodge();
+        return !raid && dodge();
     }
 
     const struct mind_foe* f = &mind.foes[mind.foe];
+    const unsigned reaction = (unsigned)mind.traits->reaction;
+
+    /* A raider can start reacting to a hit before turning to see who fired. */
+    if (raid
+        && (!f->visible
+            || (mind.tick - f->seen_since < reaction && mind.tick - mind.hurt < reaction))) {
+        /* Face the last hit without hunting or firing blind. */
+        if (mind.foe == mind.hurt_by) {
+            mind_judge(mind.foe, 0, mind.look);
+            mind.look[2] += MIND_CHEST;
+            mind.look_tense = 1;
+        }
+
+        return 0;
+    }
 
     /* A bot that flees does not hunt. */
     if (!f->visible && mind.tick < fight.flee_until) {
@@ -648,14 +794,19 @@ int mind_fight(void) {
     cycle_weapon(f->distance);
     shoot(f->distance);
 
+    /* Strafing around the guard would take the raider off the pad. */
+    if (raid) {
+        return 0;
+    }
+
     /* Staying alive comes first. */
-    if (dodge() || hide(f->place, f->distance)) {
+    if (dodge() || hide(f->place, f->distance, f->seat)) {
         return 1;
     }
 
     /* One who has a flag or turns a crank does not stay to fight a far foe. */
     if (mind.task == TASK_CARRY || mind.tick < fight.flee_until
-        || (mind.task == TASK_CRANK && f->distance > 25)) {
+        || (mind.task == TASK_CRANK && f->distance > WHEEL_ROOM)) {
         return 0;
     }
 
@@ -666,8 +817,11 @@ int mind_fight(void) {
         return 0;
     }
 
-    strafe(f->place, f->distance, right_distance());
-    flip();
+    /* Keep firing while walking to a gunner seat or a manned turret. */
+    if (!mind_board()) {
+        strafe(f->place, f->distance, right_distance());
+        flip();
+    }
 
     return 1;
 }

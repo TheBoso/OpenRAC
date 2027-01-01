@@ -33,8 +33,10 @@ from __future__ import annotations
 
 import bisect
 import json
+import multiprocessing
 import struct
 import sys
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -255,12 +257,29 @@ class Retail:
             parts[k] = Part(part.name, part.base, bytes(data), part.code)
         return left
 
+    @property
+    def high(self) -> int:
+        """Where the executable's own memory starts again, above every level's program: a game can load its levels
+        below the executable (Size Matters). The end of memory for the others."""
+        ends = [p.base + len(p.data) for parts in self.levels.values() for p in parts]
+        start = min((p.base for p in self.exe), default=0)
+        return start if ends and start >= max(ends) else RAM[1]
+
+    def home_of(self) -> Callable[[int, int], int]:
+        """home_of()(program, address): whose memory ADDRESS is while PROGRAM is loaded, PROGRAM's or the
+        executable's (-1): below `low` and from `high` on. Past the end of memory nothing is the executable's:
+        a word of data can look like a call there."""
+        low, high = self.low, self.high
+        return lambda program, address: -1 if address < low or high <= address < RAM[1] else program
+
     def program(self, level: int) -> list[Part]:
         """Everything in game memory while program `level` (-1 the executable) is loaded."""
         if level < 0:
             return self.exe
+        high = self.high
         out = [Part(p.name, p.base, p.data[:max(0, self.low - p.base)], p.code) for p in self.exe
                if p.base < self.low]
+        out += [p for p in self.exe if p.base >= high]
         return out + self.levels.get(level, [])
 
     def code_parts(self, home: int) -> list[Part]:
@@ -285,6 +304,7 @@ class Retail:
     def _called_both(self, homes: list[int]) -> dict[bool, set[tuple[int, int]]]:
         """called's answers, without and with the j's targets."""
         calls, jumps = set(), set()
+        home_of = self.home_of()
         for home in homes:
             parts = self.code_parts(home)
             in_code = lambda t: any(q.holds(t) for q in parts) or any(q.holds(t) for q in self.code_parts(-1))
@@ -308,8 +328,7 @@ class Retail:
                         if not in_code(t):
                             t = None
                     if t is not None:
-                        # Below `low` is the executable's code whatever program is loaded.
-                        into.add((home if t >= self.low else -1, t))
+                        into.add((home_of(home, t), t))
         return {False: calls, True: calls | jumps}
 
     def word(self, level: int, addr: int) -> int | None:
@@ -506,7 +525,7 @@ def overlay_parts(overlay: bytes) -> list[Part]:
 
 def read_wad_levels(image: Path) -> dict[int, list[Part]]:
     """Each level's program from Going Commando's or Up Your Arsenal's disc, through the editor's
-    reader of the later games' discs. Deadlocked's port reads no level programs yet."""
+    reader of the later games' discs."""
     return read_wad_programs(image)[0]
 
 
@@ -515,6 +534,8 @@ def read_wad_levels(image: Path) -> dict[int, list[Part]]:
 # (rac3-decomp's tools/levels.py, read_core).
 RAC3_MISC_HEADER = 0x648
 RAC3_FRONTBIN = 0x20
+# Deadlocked's MISC wad header is the global header of this size; frontbin is at the same offset in it.
+RAC4_MISC_SIZE = 0x50
 
 
 def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, list[Part]]]:
@@ -530,7 +551,7 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
     try:
         with Disc(image) as disc:
             version = wads.identify(disc)
-            if version is None or version.game not in ("rac2", "rac3"):
+            if version is None or version.game not in ("rac2", "rac3", "rac4"):
                 return levels, named
             wad = wads.WadDisc(disc, version)
             for entry in wad.levels():
@@ -539,7 +560,8 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
                     continue
                 r = wads.level_ranges(part["header"], version)["data"]
                 start = part["lba"] + r["sector"]
-                offset, size = unpack("<ii", disc.sectors(start, 1), 0)
+                # Deadlocked's level data has another range in front of the program's.
+                offset, size = unpack("<ii", disc.sectors(start, 1), 8 if version.game == "rac4" else 0)
                 if size > 0:
                     levels[int(entry["id"])] = overlay_parts(decoded(disc.read(start * 2048 + offset, size)))
             if version.game == "rac3":
@@ -547,6 +569,14 @@ def read_wad_programs(image: Path) -> tuple[dict[int, list[Part]], dict[str, lis
                 if size == 0x48:
                     first, count = unpack("<ii", wad.toc, RAC3_MISC_HEADER + RAC3_FRONTBIN)
                     named["frontbin"] = overlay_parts(records_only(disc.sectors(sector + first, count)))
+            if version.game == "rac4":
+                at = 0
+                while at < wad.level_table():
+                    size, sector = unpack("<ii", wad.toc, at)
+                    if size == RAC4_MISC_SIZE:
+                        first, count = unpack("<ii", wad.toc, at + RAC3_FRONTBIN)
+                        named["frontbin"] = overlay_parts(records_only(disc.sectors(sector + first, count)))
+                    at += size
     except FormatError as e:
         print(f"hostgen: {image}: its level programs cannot be read: {e}", file=sys.stderr)
     return levels, named
@@ -620,7 +650,10 @@ class RetailCode:
                 else:
                     todo.append((key, job))
         if jobs > 1 and len(todo) > 1:
-            with ProcessPoolExecutor(min(jobs, len(todo))) as ex:
+            # A worker needs only its job. Forked, which Python before 3.14 does on Linux, each would soon hold a
+            # copy of this process: 1.8 GB for Deadlocked, 16 times (the kernel ended the run at 15 GB).
+            small = multiprocessing.get_context("forkserver") if sys.platform == "linux" else None
+            with ProcessPoolExecutor(min(jobs, len(todo)), mp_context=small) as ex:
                 results = list(ex.map(_pairs_of, [job for _key, job in todo]))
         else:
             results = [_pairs_of(job) for _key, job in todo]

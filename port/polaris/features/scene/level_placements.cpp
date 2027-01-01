@@ -9,6 +9,7 @@
 #include <format>
 #include <limits>
 #include <map>
+#include <utility>
 
 #include "assets/world/gameplay.h"
 #include "common/json.h"
@@ -78,7 +79,9 @@ std::optional<fs::path> animated_model_path(
         return std::nullopt;
     }
 
-    return model_path;
+    // Keep the resolved path inside the mod, but spell the root as override_of does. Otherwise a
+    // link in the root makes the model's textures look unrelated to both the mod and the level.
+    return load.out.overrides / contained;
 }
 
 // The model of animated object `object`, inside the mod folder `mod_root`; objects that name the
@@ -607,8 +610,9 @@ bool place(LevelLoad& load, const PlacedFamily& family, const json::Value& p) {
         add_shrub_relight(load, family, id, p);
     }
 
-    // The draw distance exceptions go by a tie's class (GameProfile::game_distance_ties).
-    if (family.layer == Layer::Ties) {
+    // The draw distance exceptions go by a tie's class (GameProfile::game_distance_ties); an edited
+    // list's are the disc's (match_game_records).
+    if (family.layer == Layer::Ties && !family.from_mod) {
         load.out.tie_classes.push_back(id);
     }
 
@@ -616,6 +620,54 @@ bool place(LevelLoad& load, const PlacedFamily& family, const json::Value& p) {
     add_draw_data(load, family, id, p);
 
     return true;
+}
+
+// A placement's class and place, by which an edited list's entry is known as the disc's.
+using PlacementKey = std::pair<int, Mat4>;
+
+// Finds which of the disc's placements, the only ones in the game's tables, each instance of the
+// edited list `family` is, into `edited`. Each of the disc's is taken once.
+void match_game_records(LevelLoad& load, const PlacedFamily& family, EditedScenery& edited) {
+    std::multimap<PlacementKey, int> disc;
+
+    // The disc's placements, numbered as place() would load them.
+    for (const json::Value& p : load.placements[family.key].items()) {
+        PlacementKey key{static_cast<int>(p["class"].number(-1)), {}};
+
+        // One place() leaves out has no number.
+        if (!family.table.contains(key.first) || !read_matrix(p["matrix"], key.second)) {
+            continue;
+        }
+
+        // The game's ties keep their classes for the draw distance exceptions.
+        if (family.layer == Layer::Ties) {
+            load.out.tie_classes.push_back(key.first);
+        }
+
+        disc.emplace(key, static_cast<int>(edited.game_count));
+        ++edited.game_count;
+    }
+
+    // The edited list's, in the order place() loaded them.
+    for (const json::Value& p : load.edits[family.key].items()) {
+        PlacementKey key{static_cast<int>(p["class"].number(-1)), {}};
+
+        // place() left it out.
+        if (!family.table.contains(key.first) || !read_matrix(p["matrix"], key.second)) {
+            continue;
+        }
+
+        const auto own = disc.lower_bound(key);  // the first of several alike
+
+        // Added, moved or of another class: the game holds nothing there.
+        if (own == disc.end() || own->first != key) {
+            edited.records.push_back(-1);
+            continue;
+        }
+
+        edited.records.push_back(own->second);
+        disc.erase(own);
+    }
 }
 
 }  // namespace
@@ -643,6 +695,11 @@ bool place_instances(LevelLoad& load) {
             if (!place(load, family, p)) {
                 return false;
             }
+        }
+
+        // The game's tables stay the disc's when the ties or shrubs are edited.
+        if (family.from_mod && family.layer != Layer::Mobys) {
+            match_game_records(load, family, load.out.edited[family.layer == Layer::Ties ? 0 : 1]);
         }
     }
 

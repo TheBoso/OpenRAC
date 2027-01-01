@@ -9,9 +9,10 @@
 (a dev release, a manual run).
 
 The games (hostgen and each version's build) and Windows build only when everything is checked.
-A game that breaks there is fixed on develop. The exceptions are Going Commando and Up Your
-Arsenal on Windows (windows_parts): a change to that game, hostgen or the games' build builds
-them too, since no other run builds them on Windows. Otherwise a change builds the port's shared
+A game that breaks there is fixed on develop. There are two exceptions. A decomp's new pin or
+patch builds that game's programs on Linux (decomp_parts): new C can stop the translator. And
+Going Commando and Up Your Arsenal on Windows (windows_parts): a change to that game, hostgen or
+the games' build builds them too, since no other run builds them on Windows. Otherwise a change builds the port's shared
 part alone, and skips what its files cannot affect: the launcher's jobs when it changes only
 port/, the port's jobs when it changes only launcher/, and any build for Markdown that no build or
 test reads (MARKDOWN_READ). Anything unclear (CI files, this file, a failed git call) checks
@@ -113,8 +114,8 @@ def shared_game_dirs(root=ROOT):
 # when everything is checked: rac1-pal with the runtime's tests and hostgen's, Going Commando's
 # PAL release (its own code and release tables), and Up Your Arsenal's programs, whose ~34,000
 # generated files and two translations (the game and its multiplayer executable) are the biggest a
-# player's Windows build makes.
-WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc")
+# player's Windows build makes. A disc held back (game.json "unready") has none.
+WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc", "rac4-ntsc", "rac5-ntsc")
 # The Windows parts a change builds when it touches what they read: the game's own
 # folders and its decomp, hostgen (which translates the decomp's C on the player's computer), and
 # the build the launcher runs (tools/build_port.py, the games' CMake). Up Your Arsenal had never
@@ -124,6 +125,8 @@ WINDOWS_PARTS = ("rac1-pal", "rac2-pal", "rac3-pal", "rac3-ntsc")
 WINDOWS_GAME_PARTS = {
     "rac2": ("rac2-pal",),
     "rac3": ("rac3-pal", "rac3-ntsc"),
+    "rac4": ("rac4-ntsc",),
+    "rac5": ("rac5-ntsc",),
 }
 WINDOWS_BUILD_READS = ("port/trespasser/", "port/cmake/Games.cmake", "port/CMakePresets.json",
                        "tools/build_port.py", "tools/build_port_tools.py", "tools/openrac_common/")
@@ -144,23 +147,49 @@ def sdk_needed(paths):
                for path in paths)
 
 
+def ready_parts(parts):
+    """PARTS without those of a game or a version whose manifest says "unready": no Windows installer
+    carries it yet (tools/openrac_common/games.py, shipped)."""
+    def unready(part):
+        name, _, version = part.partition("-")
+        manifest = Path(__file__).resolve().parents[1] / "games" / name / "game.json"
+        if not manifest.is_file():
+            return False
+        game = json.loads(manifest.read_text(encoding="utf-8"))
+        return bool(game.get("unready") or game["versions"].get(version, {}).get("unready"))
+    return [part for part in parts if not unready(part)]
+
+
 def windows_parts(paths):
     """The Windows parts PATHS (None: everything) need."""
+    parts = ready_parts(WINDOWS_PARTS)
     if paths is None:
-        return list(WINDOWS_PARTS)
+        return parts
     wanted = set()
-    for game, parts in WINDOWS_GAME_PARTS.items():
+    for game, game_parts in WINDOWS_GAME_PARTS.items():
         reads = (f"port/game/{game}/", f"port/game/{game}-", f"games/{game}/", *WINDOWS_BUILD_READS)
         if any(path.startswith(WINDOWS_CI) or (path.startswith(reads) and not path.endswith(".md"))
                for path in paths):
-            wanted.update(parts)
-    return [part for part in WINDOWS_PARTS if part in wanted]
+            wanted.update(game_parts)
+    return [part for part in parts if part in wanted]
+
+
+# A decomp's pin (a submodule is one path) and the port's patches of it.
+DECOMP = re.compile(r"^games/(?P<game>[^/]+)/(?:[^/]+-)?decomp(?:-patches/.*)?$")
+
+
+def decomp_parts(paths, known):
+    """The programs of the games whose decomp's pin or patches PATHS change."""
+    games = {found["game"] for found in map(DECOMP.match, paths) if found}
+    return sorted(program for program in known if program.split("-")[0] in games)
 
 
 def plan(paths, known, shared=frozenset(), removed=frozenset()):
     """What to run for PATHS (None: everything), with KNOWN from programs(), SHARED from
     shared_game_dirs() and REMOVED the paths the change deletes."""
     result = full_plan(paths, known, shared, removed)
+    if paths is not None:
+        result["port_parts"] = result["port_parts"] + decomp_parts(paths, known)
     # Windows: every part of WINDOWS_PARTS with everything, else the parts of WINDOWS_GAME_PARTS
     # whose game, hostgen or the games' build the change touches.
     result["windows_parts"] = windows_parts(paths) if not result["docs_only"] else []
@@ -173,7 +202,8 @@ def plan(paths, known, shared=frozenset(), removed=frozenset()):
 
 def full_plan(paths, known, shared=frozenset(), removed=frozenset()):
     """Every check PATHS can affect (None: everything, every game's build too); the arguments are
-    plan()'s. Short of everything, the port builds only its shared part (port_parts ["common"])."""
+    plan()'s. Short of everything, the port builds only its shared part (port_parts ["common"]);
+    plan() adds the programs of a decomp that changes."""
     every = sorted(known)
     everything = {"docs_only": False, "launcher": True, "pages": True, "port": True,
                   "enhanced": True, "port_parts": ["common", *every]}
@@ -202,7 +232,7 @@ def full_plan(paths, known, shared=frozenset(), removed=frozenset()):
                 common = common or bits[2] in shared
                 continue
         if bits[0] == "games" and len(bits) > 2:
-            # A decomp: the repository job checks its tools; the games build for a dev release.
+            # A decomp: the repository job checks its tools, and decomp_parts builds its game.
             continue
         # Anything else the port reads: the shared part and its tests.
         common = True

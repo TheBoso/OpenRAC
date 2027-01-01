@@ -149,20 +149,20 @@ void glide_back(CameraDebugFrame& result, std::uint64_t now) {
                          && result.since_off < tools.return_seconds;
     s.camera_gliding.store(gliding, std::memory_order_relaxed);
 
-    // The walls are only needed while the freecam is on or gliding back.
-    if (tools.enabled || gliding) {
+    // The walls are only needed while the freecam is on or gliding back. They are in the game's
+    // axes, and a game with Y up has none here.
+    if ((tools.enabled || gliding) && !result.up_is_y) {
         result.walls = camera_walls(s.level);
     }
 
     // While it glides back, the hero's chest: the view swings round him, not through him.
     if (gliding) {
         constexpr float kChest = 1.0f;  // units above his feet
-        float hero[3]{};
-        float rotation[3]{};
-        std::int32_t state = 0;
+        scene::Vec3 hero{};
+        float yaw = 0.0f;
 
         // No hero now: the glide has no pivot.
-        if (openrac_game_hero != nullptr && openrac_game_hero(hero, rotation, &state) != 0) {
+        if (hero_for_camera(hero, yaw)) {
             result.pivot = scene::Vec3{hero[0], hero[1], hero[2] + kChest};
         }
     }
@@ -282,7 +282,7 @@ bool face_the_hero() {
     return true;
 }
 
-bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward) {
+bool hero_for_camera(scene::Vec3& feet, float& yaw) {
     float position[3]{};
     float rotation[3]{};
     std::int32_t state = 0;
@@ -292,7 +292,24 @@ bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forw
         return false;
     }
 
-    face_hero({position[0], position[1], position[2]}, rotation[2], distance, height, eye, forward);
+    const bool up_is_y = game_up_is_y();
+
+    feet = to_camera_axes({position[0], position[1], position[2]}, up_is_y);
+    yaw = up_is_y ? rotation[1] : rotation[2];
+
+    return true;
+}
+
+bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward) {
+    scene::Vec3 feet{};
+    float yaw = 0.0f;
+
+    // No hero to look at.
+    if (!hero_for_camera(feet, yaw)) {
+        return false;
+    }
+
+    face_hero(feet, yaw, distance, height, eye, forward);
 
     return true;
 }
@@ -373,6 +390,8 @@ void camera_pad_chord() {
 // Samples the display clock and controls once before the scene handoff.
 CameraDebugFrame camera_debug_frame() {
     CameraDebugFrame result;
+
+    result.up_is_y = game_up_is_y();
     const bool focused = s.window && SDL_GetKeyboardFocus() == s.window;
     const bool typing = ImGui::GetCurrentContext() && ImGui::GetIO().WantTextInput;
 

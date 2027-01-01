@@ -61,6 +61,22 @@ def core_float16_support(backend):
     deviceCapabilities->fp16Supported = openracCore12.shaderFloat16 != VK_FALSE;''')
 
 
+def history_filter(text):
+    """Keep the half samples, but normalize each four-tap sum at full precision.
+    Rounding the weights and their sum to half biases the next frame's history.
+    """
+    for name in ('Lanczos2', 'Lanczos2_UseLUT', 'Lanczos2Approx'):
+        signature = f'FFX_MIN16_F4 {name}(FFX_MIN16_F4 fColor0,'
+        if text.count(signature) != 1:
+            raise ValueError(f'unexpected half history filter: {name}')
+        start = text.index('{', text.index(signature))
+        end = text.index('}', start)
+        colours = ', '.join(f'FfxFloat32x4(fColor{i})' for i in range(4))
+        text = text[:start] + ('{\n    return FFX_MIN16_F4(' + name + '(' + colours
+                               + ', FfxFloat32(t)));\n') + text[end:]
+    return text
+
+
 def prepare(source, output):
     """Embed original GLSL and allow SDK device-local allocations on unified-memory GPUs."""
     output.mkdir(parents=True, exist_ok=True)
@@ -87,6 +103,8 @@ def prepare(source, output):
             text = text.replace(
                 'FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba8)',
                 'FSR3UPSCALER_BIND_UAV_LUMA_HISTORY, rgba16f)')
+        if path.name == 'ffx_fsr3upscaler_sample.h':
+            text = history_filter(text)
         entries.append((path.relative_to(gpu).as_posix(), text))
     for path in sorted(shaders.glob('*.glsl')):
         entries.append((path.name, path.read_text(encoding='utf-8-sig')))

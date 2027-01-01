@@ -48,38 +48,52 @@ void EffectRenderer::record_draws(
             m_material->prepare_scene(input, draw_inputs.target, state.pre_particle_colour_texture);
     }
 
-    // The game's frame copy, made natively: the target as drawn so far, before the strips
-    // that sample it (EffectStrip::frame_copy).
-    if (draws_frame_copy(input)) {
-        draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
-    }
+    // Draws one step of the pass, in a colour pass of its own when the inputs are shared.
+    const auto draw = [&](DrawStep step) {
+        // Local passes retain the order of callbacks that prepare their own material state.
+        if (!shared) {
+            draw_prepared(input, state, *prepared, draw_inputs, false, step);
+            return;
+        }
 
-    // Local passes retain the order of callbacks that prepare their own material state.
-    if (!shared) {
-        draw_prepared(input, state, *prepared, draw_inputs, false);
+        const std::array reads{
+            RasterTexture{draw_inputs.frame_copy, 1, "game effect frame copy"},
+            RasterTexture{draw_inputs.scene.colour, 1, "effect background colour"},
+            RasterTexture{draw_inputs.scene.depth, 1, "effect background depth"}
+        };
+
+        const auto drawn = colour_pass(
+            name() + " colour",
+            draw_inputs.target,
+            [this, &input, &state, prepared, draw_inputs, step] {
+                draw_prepared(input, state, *prepared, draw_inputs, true, step);
+            },
+            ColourAttachments::ColourDepth,
+            {.recording = ColourRecording::Ordered, .raster_textures = reads}
+        );
+
+        // Invalid snapshot dependencies reject the scope before any copy or draw executes.
+        if (!drawn) {
+            throw std::runtime_error(drawn.error().message);
+        }
+    };
+
+    // Only quads sample the game's frame copy: it holds the strips, which are drawn first (the
+    // Thermanator's haze over Notak's ice, which had none in it).
+    if (!prepared->strips_copy && !prepared->strip_counts.empty() && prepared->quads_copy) {
+        draw(DrawStep::Strips);
+        draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
+        draw(DrawStep::Quads);
         return;
     }
 
-    const std::array reads{
-        RasterTexture{draw_inputs.frame_copy, 1, "game effect frame copy"},
-        RasterTexture{draw_inputs.scene.colour, 1, "effect background colour"},
-        RasterTexture{draw_inputs.scene.depth, 1, "effect background depth"}
-    };
-
-    const auto drawn = colour_pass(
-        name() + " colour",
-        draw_inputs.target,
-        [this, &input, &state, prepared, draw_inputs] {
-            draw_prepared(input, state, *prepared, draw_inputs, true);
-        },
-        ColourAttachments::ColourDepth,
-        {.recording = ColourRecording::Ordered, .raster_textures = reads}
-    );
-
-    // Invalid snapshot dependencies reject the scope before any copy or draw executes.
-    if (!drawn) {
-        throw std::runtime_error(drawn.error().message);
+    // The game's frame copy, made natively: the target as drawn so far, before the strips
+    // that sample it (EffectStrip::frame_copy).
+    if (prepared->strips_copy || prepared->quads_copy) {
+        draw_inputs.frame_copy = snapshot_frame_copy(draw_inputs.target);
     }
+
+    draw(DrawStep::All);
 }
 
 void EffectRenderer::record_colour(

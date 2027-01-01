@@ -128,6 +128,26 @@ unsigned long long mp_func_L39_005A4ED8__game(int header) {
     return 0;
 }
 
+/* Both loading screens request the spinner at this index (seen in game code: mp_draw_splash_backdrop
+ * and draw_splash_backdrop_mp). */
+static const int kSpinner = 0x31;
+
+/* A shared TEX0 for a 128 x 128 PSMT8 image, with the palette four blocks before the pixels
+ * (seen in game code: mp_effect_tex0). */
+static const uint64_t kSpinnerHandle = 0x2A44ull | (2ull << 14) | (0x13ull << 20) | (7ull << 26)
+                                       | (7ull << 30) | (1ull << 34) | (0x2A40ull << 37)
+                                       | (1ull << 63);
+
+/* Returns the core's cached TEX0 from its 16-byte entry (seen in game code: mp_effect_tex0). */
+long long mp_func_0027E360__game(int n) {
+    return (long long)GREF(uint64_t, 0x00246700u + 16u * (gaddr)n);
+}
+
+/* Returns level 39's cached TEX0 from its own table (seen in game code: texture_tex0_get). */
+unsigned long long mp_func_L39_00589890__game(int n) {
+    return GREF(uint64_t, 0x0025DDC0u + 16u * (gaddr)n);
+}
+
 /* Each map's EffectTex0 body: no effect texture is asked for here. */
 #define MP_MAP_DRAW(m, frame, effect_tex0, ...)                                                    \
     long long mp_func_L##m##_##effect_tex0##__game(int n) {                                        \
@@ -339,6 +359,47 @@ static void another_executable_forgets(void) {
     CHECK(rac3_texture_image(HUD_HANDLE, 0, &image) && image.pixels == 0x00B00000u);
 }
 
+/* The test palette has 256 four-byte colours. */
+static const uint32_t kPaletteBytes = 256u * 4u;
+
+/* Sets up a spinner with the palette at the base and the pixels after it.
+ * The entry stores offsets in 64-byte units and log2 sides (seen in game code: mp_effect_tex0). */
+static void spinner_image(gaddr table, gaddr count, gaddr base) {
+    const gaddr entry = table + 16u * (gaddr)kSpinner;
+    put_u32(count, kSpinner + 1);
+    put_u32(count + 4u, base);
+    GREF(uint64_t, entry) = kSpinnerHandle;
+    put_u16(entry + 8u, kPaletteBytes / 64u);
+    put_u16(entry + 0xAu, 0);
+    GREF(uint8_t, entry + 0xCu) = 7;
+    GREF(uint8_t, entry + 0xDu) = 7;
+    put_u16(entry + 0xEu, 0x13);
+}
+
+/* Checks that the last getter wins even when both loading screens cache the same handle. */
+static void test_loading_effect_reuse(void) {
+    const gaddr core = 0x00B00000u;
+    const gaddr menus = 0x00C00000u;
+    openrac_game_ui_image image;
+
+    g_program = RAC3_EXEC_MULTIPLAYER;
+    rac3_textures_forget();
+    spinner_image(0x00246700u, 0x002441C0u, core);
+    CHECK((uint64_t)mp_func_0027E360(kSpinner) == kSpinnerHandle);
+    CHECK(rac3_texture_image(kSpinnerHandle, 0, &image));
+    CHECK(image.pixels == core + kPaletteBytes && image.palette == core);
+    CHECK(image.width == 128 && image.height == 128 && image.bits == 8);
+
+    spinner_image(0x0025DDC0u, 0x0024BA00u, menus);
+    CHECK(mp_func_L39_00589890(kSpinner) == kSpinnerHandle);
+    CHECK(rac3_texture_image(kSpinnerHandle, 0, &image));
+    CHECK(image.pixels == menus + kPaletteBytes && image.palette == menus);
+
+    CHECK((uint64_t)mp_func_0027E360(kSpinner) == kSpinnerHandle);
+    CHECK(rac3_texture_image(kSpinnerHandle, 0, &image));
+    CHECK(image.pixels == core + kPaletteBytes && image.palette == core);
+}
+
 /* The multiplayer core's HUD bank, and level 39's, are read as the boot program's is. */
 static void multiplayer_hud_banks(void) {
     openrac_game_ui_image image;
@@ -467,6 +528,7 @@ int main(void) {
     CHECK(openrac_guest_base != NULL);
     multiplayer_send_image();
     another_executable_forgets();
+    test_loading_effect_reuse();
     multiplayer_hud_banks();
     pause_map();
     menu_groups_kept();

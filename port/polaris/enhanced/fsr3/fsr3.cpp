@@ -301,6 +301,11 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
 
     dispatch.near_plane = near_plane > 0.05f * 1.01f ? near_plane : 0.05f;
 
+    // The far plane the same way: 2000 unless the level is drawn farther out.
+    const float far_plane = p14 > 0.0f && p10 > 1.0f ? p14 / (p10 - 1.0f) : 0.0f;
+
+    dispatch.far_plane = far_plane > 2000.0f * 1.01f ? far_plane : 2000.0f;
+
     next_jitter(size[0], frame.display.width());
 
     renderer::Mat4 offset = renderer::identity();
@@ -336,6 +341,8 @@ bool Fsr3::State::prepare_camera(TemporalFrame frame, float sharpness, std::stri
     view.size = size;
 
     if (!plain) {
+        // Reuse the horizontal Halton sample to rotate the AO rays once per displayed frame.
+        frame.input.gtao_slice_offset = dispatch.jitter[0];
         frame.input.camera.unjittered_projection = camera.projection;
         // Halton jitter is in [-0.5, 0.5) render pixels. The bound is independent of phase.
         frame.input.camera.temporal_jitter_margin = {1.f / float(size[0]), 1.f / float(size[1])};
@@ -393,6 +400,7 @@ bool Fsr3::begin(
 
     frame.input.camera.unjittered_projection.reset();
     frame.input.camera.temporal_jitter_margin = {};
+    frame.input.gtao_slice_offset = 0;
 
     vk::set_texture_lod_bias(0.0f);
 

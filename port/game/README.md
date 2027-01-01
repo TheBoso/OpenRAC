@@ -14,16 +14,20 @@ share. The build makes a program for every folder whose decompilation is present
 | [rac2-pal](rac2-pal/README.md) | Going Commando, PAL (SCES-51607) | `games/rac2/decomp`, release view | `func_00131B48` |
 | [rac3-ntsc](rac3-ntsc/README.md) | Up Your Arsenal, NTSC-U (SCUS-97353) | `games/rac3/decomp`, release view of rac3-pal | as rac3-pal |
 | [rac3-pal](rac3-pal/README.md) | Up Your Arsenal, PAL (SCES-52456); its host C and profile are both discs' | `games/rac3/decomp` | `func_0013ADA8` (the port's loader and crt0) |
-| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U | `games/rac4/decomp` | not known yet |
+| [rac4-ntsc](rac4-ntsc/README.md) | Deadlocked, NTSC-U (SCUS-97465) | `games/rac4/decomp` | `func_001574E8` |
+| [rac4-pal](rac4-pal/README.md) | Gladiator, PAL (SCES-53285) | `games/rac4/decomp`, release view of rac4-ntsc | as rac4-ntsc |
+| [rac5-ntsc](rac5-ntsc/README.md) | Size Matters, NTSC-U (SCUS-97615); its host C and profile are both discs' | `games/rac5/decomp` | `_start` (the port's, then `main`) |
+| [rac5-pal](rac5-pal/README.md) | Size Matters, PAL (SCES-55019) | `games/rac5/decomp`, release view of rac5-ntsc | as rac5-ntsc |
 
 A port that is only being tried has a `hostgen.trial.json` in place of `hostgen.json`: CI, the launcher and a
 build of all games leave it out, and `python3 tools/build_port.py <id>` (CMake's `OPENRAC_TRIAL_GAMES`) builds it.
-[rac5-ntsc](rac5-ntsc/README.md) (Size Matters, NTSC-U, `games/rac5/decomp`) is one.
+None is one now.
 
 A *release view* builds a disc from another disc's C: the same functions at the release's
 addresses, plus the release's own C where its code differs. Its tables are generated, never
-edited by hand. [rac1](rac1/README.md) and [rac2](rac2/README.md) hold what a game's discs share:
-host C, the profile, game fixes (`differences.json`) and parity reasons (`parity.tsv`).
+edited by hand. [rac1](rac1/README.md), [rac2](rac2/README.md), [rac3](rac3/README.md) and
+[rac5](rac5/README.md) hold what a game's discs share: host C, the profile, game fixes
+(`differences.json`), parity reasons (`parity.tsv`) and the built-in mods.
 
 Everything else is shared by all games: game memory ([runtime](../runtime)), the translator
 ([hostgen](../trespasser/README.md)), library replacements and the program itself
@@ -47,7 +51,7 @@ file needs no CMake line.
 |---|---|
 | `hostgen.json` | what the game is and how to read its decompilation (keys below) |
 | `libraries.tsv` | every library entry point the game calls that the port answers: symbol, library, name, kind (`host`, `game`, `wrap`, `todo`), note, optional C type. A `host` row binds the address to the shared replacement ([common/libraries.tsv](common/libraries.tsv)) |
-| `host/` | the program's own C, if any: `wrap` functions, the overlay hook. Discs of one game share theirs (`"host_shared"`), each with a table of its names and addresses |
+| `host/` | the program's own C, if any, and the C++ it calls: `wrap` functions, the overlay hook. Discs of one game share theirs (`"host_shared"`), each with a table of its names and addresses |
 | `hand/` | C for functions the decompilation has only as assembly |
 | `no_c.tsv` | the functions hostgen has no C for, and whether the port needs C for them (below) |
 | `icon.png`, `icon-macos.png` | the window's icon; macOS draws the Dock icon as given, so it has its own |

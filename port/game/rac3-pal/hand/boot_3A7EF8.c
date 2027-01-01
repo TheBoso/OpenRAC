@@ -6,14 +6,14 @@
 #include "common.h"
 #include "vu0.h"
 
-void func_003A7EF8(void *arg) {
-    ShipGlassQuad q;
-    V_003A7EF8 mtx[4];
-    V_003A7EF8 nrm_w;
-    V_003A7EF8 ref;
-    V_003A7EF8 eye;
-    V_003A7EF8 *verts;
-    V_003A7EF8 *norms;
+void func_003A7EF8(struct Moby *arg) {
+    UpdateCutsceneShipGlassQuad q;
+    vu0_v4 mtx[4];
+    vu0_v4 nrm_w;
+    vu0_v4 ref;
+    vu0_v4 eye;
+    vu0_v4 *verts;
+    vu0_v4 *norms;
     ShipGlassIndex (*quads)[4];
     s32 nverts;
     s32 nquads;
@@ -34,10 +34,10 @@ void func_003A7EF8(void *arg) {
     tex = func_00389978(0x15);
     col = 0x3CA5A281;
     if (D_001D5B94_003A7EF8 == 2) col = 0x28A5A281;
-    q.f80 = 0xFF9000000260UL;
-    q.f78 = tex;
-    q.f88 = 0x8000000044UL;
-    q.f70 = 0;
+    q.unk_80 = 0xFF9000000260UL;
+    q.texture = tex;
+    q.unk_88 = 0x8000000044UL;
+    q.unk_70 = 0;
     q.col[3] = col;
     q.col[2] = col;
     q.col[1] = col;
@@ -45,8 +45,8 @@ void func_003A7EF8(void *arg) {
     func_003C3278(arg, 0, (u8 *)mtx);
     show = 0;
     if (D_001D5B94_003A7EF8 == 0 || D_001D5B94_003A7EF8 == 2) {
-        if (fabs_asm(D_002222C0_003A7EF8.x - ((ShipGlassOwner *)arg)->x) < 16.0f
-            && fabs_asm(D_002222C0_003A7EF8.y - ((ShipGlassOwner *)arg)->y) < 16.0f) show = 1;
+        if (fabs_asm(D_002222C0_003A7EF8.x - arg->position.x) < 16.0f
+            && fabs_asm(D_002222C0_003A7EF8.y - arg->position.y) < 16.0f) show = 1;
     } else {
         show = 1;
     }
@@ -95,10 +95,10 @@ void func_003A7EF8(void *arg) {
     for (i = 0; i < nquads; i++) {
         for (j = 0; j < 4; j++) {
             s32 k = quads[i][j].i;
-            q.v[j].q = D_0022D9C0[k].q;
+            q.v[j].unk_00 = D_0022D9C0[k].unk_00;
             q.uv[j][0] = D_0022DC70[k].u;
             q.uv[j][1] = D_0022DC70[k].v;
         }
-        ((void (*)(void *, s32, s32, void *))func_003D3158)(&q, 0, 0, &q.f70);
+        ((void (*)(void *, s32, s32, void *))func_003D3158)(&q, 0, 0, &q.unk_70);
     }
 }

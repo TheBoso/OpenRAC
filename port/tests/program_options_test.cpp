@@ -190,6 +190,16 @@ void test_a_bad_number_throws() {
     CHECK(thrown);
 }
 
+// Checks that a copy can share the files while leaving session logs to its parent.
+void test_game_copy() {
+    CHECK(!parse({"--data", "d"}).game_copy);
+    const Options child = parse({"--data", "d", "--game-copy", "--no-mods", "--skip-movies"});
+
+    CHECK(child.game_copy);
+    CHECK(child.skip_movies);
+    CHECK(child.no_mods);
+}
+
 // --control asks for the control and skips the movies; with --level it starts straight in it.
 void test_control_skips_movies_and_starts_directly() {
     openrac_game_direct_start = 0;
@@ -298,6 +308,7 @@ int main() {
     test_keep_going_is_the_last_one_named();
     test_defaults_come_from_data_and_the_data_home();
     test_a_bad_number_throws();
+    test_game_copy();
     test_control_skips_movies_and_starts_directly();
     test_moby_states_runs_without_the_players_files();
     test_a_map_pack_in_mods_is_read();

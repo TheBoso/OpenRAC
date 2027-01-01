@@ -17,9 +17,10 @@
  * jumping, the flux rifle's muzzle light, collision flags, the net clock (turret targets, lagging
  * out, a silent host), unit spawns and movement, gadget event times, the end of a match in a wide
  * room, the camera's first frame, input lag, the camera's ease-in, the camera's settings, mines
- * that land somewhere else, and the Morph-o-Ray's end sound. Each says which game function it
- * wraps (rac3-decomp's name, source file and level 39's address), what that function does, what
- * the fix changes, and whether it can make one client's world differ from another's.
+ * that land somewhere else, the Morph-o-Ray's end sound, shots that wait while the weapon changes,
+ * and the flags' events. Each says which game function it wraps (rac3-decomp's name, source file
+ * and level 39's address), what that function does, what the fix changes, and whether it can make
+ * one client's world differ from another's.
  *
  * Every wrap runs on every client, for local and remote players alike, unless its section says it
  * acts on this console's players only. The fixes keep their state in this file, and the translated
@@ -39,10 +40,13 @@
 #include "mp_front_local.h"
 #include "mp_hits.h"
 #include "mp_log.h"
+#include "mp_names.h"
 #include "mp_net_internal.h"
+#include "mp_pause_options.h"
 #include "mp_ping.h"
 #include "mp_playback.h"
 #include "mp_probe.h"
+#include "mp_protected.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -68,14 +72,20 @@
  * hero's update, func_L39_00656F28). */
 #define METROPOLIS_DEATH_HEIGHT RAC3_MADDR(0x00248130u)
 
+/* The game looks this far down for the ground, and says this much when it finds none (func_L39_00630548).
+ * Metropolis's bases are 15 high and over 130 below its death height, so a player in one always has
+ * its floor in reach, and one who starts to fall past the edge of the map has nothing. */
+#define GROUND_NONE 32.0f
+
 /* ---- The hero's struct ---- */
 
 /* A player is the game's hero struct, one per player (seen in game code: the hero's update,
  * func_L39_00656F28, and the gadget equip, func_L39_0063FDA8). Offsets from its address. */
-#define PLAYER_Z 0xA8u            /* its position's height (a float) */
-#define PLAYER_NO_INPUT 0x320u    /* frames left with no input (a short) */
-#define PLAYER_HAND_STATE 0x474u  /* 2 equipped, 3 leaving, 0 empty */
-#define PLAYER_FIRE_LAYER 0x748u  /* the upper-body firing animation */
+#define PLAYER_Z 0xA8u           /* its position's height (a float) */
+#define PLAYER_GROUND 0x2ACu     /* how far the ground is below it (a float), 32 when none is */
+#define PLAYER_NO_INPUT 0x320u   /* frames left with no input (a short) */
+#define PLAYER_HAND_STATE 0x474u /* 2 equipped, 3 leaving, 0 empty */
+#define PLAYER_FIRE_LAYER 0x748u /* the upper-body firing animation */
 #define PLAYER_LAYER_FADE 0x754u
 #define PLAYER_FIRE_LOOP 0x1A05u
 #define PLAYER_FIRING 0x1A07u
@@ -137,6 +147,11 @@ enum fix_kind {
     FIX_MORPH_SOUND,
     FIX_TURRET_HITS,
     FIX_FLAG_HAND,
+    FIX_SHOT_AT_SWITCH,
+    FIX_OLD_SHOT,
+    FIX_FLAG_CARRIERS,
+    FIX_FLAG_LATE_DROP,
+    FIX_FLAG_RETURNED,
     FIX_KINDS
 };
 
@@ -161,6 +176,11 @@ static const char* const FIX_NAMES[FIX_KINDS] = {
     "the Morph-o-Ray's end sound started again every tick",
     "a hit on a node turret another console is in charge of",
     "the wrench in the hand of a remote player with a flag",
+    "a shot still waiting when its weapon left the hand",
+    "an old shot of a weapon no longer in the hand",
+    "a flag with two carriers",
+    "a drop of a flag that nobody carries",
+    "a return of a flag that is at home",
 };
 
 /* Returns 0 when OPENRAC_RAC3_MP_STOCK asks for the game's own code, 1 otherwise. The setting is
@@ -250,9 +270,12 @@ static gaddr g_equip_player;
 
 static int fix_equip(int hero, int (*game)(int)) {
     const gaddr outer = g_equip_player;
+
     g_equip_player = (gaddr)hero;
     const int result = game(hero);
+
     g_equip_player = outer;
+
     return result;
 }
 
@@ -285,6 +308,7 @@ static void log_missing_gadget(int map, int oclass) {
 
     if (!(seen[id / 8] & bit)) {
         const gaddr net = GREF(gaddr, g_equip_player + PLAYER_NET);
+
         seen[id / 8] |= bit;
         rac3_mp_log(
             "[warning] rac3: gadget_moby_drop map=%d slot=%d client=%d type=%04x reason=class\n",
@@ -308,6 +332,7 @@ static int fix_create_moby(int map, int oclass, int vars_size, int (*game)(int, 
     }
 
     fixed(FIX_GADGET_CLASS, map);
+
     return 0;
 }
 
@@ -332,6 +357,7 @@ static int fix_player_hit(int map, int player, int source, int (*game)(int, int)
     GREF(int32_t, p + PLAYER_ATTACKER) = attacker;
     GREF(int32_t, p + PLAYER_WEAPON) = weapon;
     fixed(FIX_KILL_STEALING, map);
+
     return result;
 }
 
@@ -494,6 +520,7 @@ void rac3_mp_dpad_update(void) {
     if (free != openrac_online.dpad && mp_net_log()) {
         rac3_mp_log("[info] rac3: d-pad in play: %u\n", free);
     }
+
     openrac_online.dpad = free;
 }
 
@@ -523,8 +550,10 @@ static void touch_player_update(gaddr p) {
  *
  * Fixes, for a local player only: a dead one with no input lock gets one just for this
  * call, so it cannot jump or crouch. A longer lock set by the game counts down normally. On
- * Metropolis, the base flag follows the player's height against the death height instead
- * of the base's triggers alone, so a player who falls off the map dies, not teleports into a base.
+ * Metropolis, where the bases lie far below the death height, a player with ground in reach there
+ * gets the base flag, as a respawn in a base leaves it clear and a jump then kills. One who falls
+ * off the map has no ground in reach and keeps the flag clear, so it dies at the death height. Above
+ * that height the flag is cleared, so a player who left a base can die by falling too.
  *
  * Clients: both change this console's player only, which the other clients learn through the
  * player's own state as always, never from a rule they apply themselves. A remote hero is
@@ -565,11 +594,11 @@ static int fix_player_update(int map, int player, int (*game)(int)) {
             const float z = GREF(float, p + PLAYER_Z);
             const uint8_t in_base = GREF(uint8_t, p + PLAYER_IN_BASE);
 
-            /* The flag follows the height: cleared above the death height, set below it. */
+            /* Cleared above the death height, set below it only with a base's floor below. */
             if (in_base != 0 && z > death) {
                 GREF(uint8_t, p + PLAYER_IN_BASE) = 0;
                 fixed(FIX_METROPOLIS_BASE, map);
-            } else if (in_base == 0 && z < death) {
+            } else if (in_base == 0 && z < death && GREF(float, p + PLAYER_GROUND) < GROUND_NONE) {
                 GREF(uint8_t, p + PLAYER_IN_BASE) = 1;
                 fixed(FIX_METROPOLIS_BASE, map);
             }
@@ -710,6 +739,7 @@ static int fix_state_fresh(int map, int player, int (*game)(int), int (*in_sessi
 
     GREF(uint32_t, NET_TIME) = now - (MP_RELAY_FRESH_MS - MP_STOCK_FRESH_MS);
     const int fresh = game(player);
+
     GREF(uint32_t, NET_TIME) = now;
 
     if (fresh) {
@@ -744,6 +774,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
     }
 
     const int32_t stamp = GREF(int32_t, data + NET_DATA_RECEIVED);
+
     GREF(int32_t, data + NET_DATA_RECEIVED) = oldest;
     const int result = game(player);
 
@@ -753,6 +784,7 @@ static int fix_net_apply(int map, int player, int (*game)(int), int (*in_session
     }
 
     fixed(FIX_LAG_OUT, map);
+
     return result;
 }
 
@@ -801,6 +833,7 @@ static float fix_local_update(int map, int player, float (*game)(int)) {
 
     rac3_mp_playback_own_begin((gaddr)player, removed_delay(GREF(gaddr, player + PLAYER_PAD)));
     const float result = game(player);
+
     rac3_mp_playback_own_end();
 
     /* Put back, unless the update heard from the host meanwhile. */
@@ -911,23 +944,30 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
         || GREF(int32_t, msg + UNIT_CLASS) != DROID_ATTACK) {
         return;
     }
+
     const int32_t uid = GREF(int32_t, msg + UNIT_UID);
     const gaddr unit = (gaddr)find_unit(uid);
     const gaddr moby = unit ? GREF(gaddr, unit + UNIT_MOBY) : 0;
     const int32_t target = GREF(int32_t, msg + UNIT_DATA);
+
     if (!moby || GREF(uint16_t, moby + MOBY_OCLASS) != SHOCK_DROID_CLASS || target == -1) {
         return;
     }
+
     for (int slot = 0; slot < HANDOVER_SLOTS; slot++) {
         const gaddr hero = rac3_mp_wide_hero(slot);
+
         if (!hero || GREF(int32_t, hero + HERO_UID) != target) {
             continue;
         }
+
         const gaddr net = GREF(gaddr, hero + PLAYER_NET);
+
         /* The target's own console takes the droid in the game's code. */
         if (!net || GREF(uint8_t, hero + PLAYER_IS_LOCAL)) {
             return;
         }
+
         if (g_handover_count < HANDOVER_MAX) {
             g_handovers[g_handover_count].unit = unit;
             g_handovers[g_handover_count].uid = uid;
@@ -936,6 +976,7 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
             g_handovers[g_handover_count].map = map;
             g_handover_count++;
         }
+
         return;
     }
 }
@@ -944,15 +985,19 @@ static void droid_handover_seen(int map, gaddr msg, int (*find_unit)(int)) {
 static void droid_handovers_due(int map) {
     const int32_t now = GREF(int32_t, NET_TIME);
     int kept = 0;
+
     for (int i = 0; i < g_handover_count; i++) {
         const gaddr unit = g_handovers[i].unit;
+
         if (g_handovers[i].map != map) {
             continue; /* another map's: dropped */
         }
+
         if (g_handovers[i].time > now) {
             g_handovers[kept++] = g_handovers[i];
             continue;
         }
+
         if (GREF(int32_t, unit) == g_handovers[i].uid && GREF(uint8_t, unit + UNIT_ACTIVE) == 1) {
             GREF(int32_t, unit + UNIT_CLAIM_TIME) = g_handovers[i].time;
             GREF(int32_t, unit + UNIT_OWNER) = g_handovers[i].client;
@@ -960,6 +1005,7 @@ static void droid_handovers_due(int map) {
             fixed(FIX_DROID_HANDOVER, map);
         }
     }
+
     g_handover_count = kept;
 }
 
@@ -977,6 +1023,7 @@ static int fix_unit_receive(
 ) {
     const gaddr msg = (gaddr)message;
     const int type = GREF(int32_t, msg + UNIT_TYPE);
+
     g_receive_head = 0;
     const int result = game(a0, a1, a2, message);
 
@@ -1020,6 +1067,9 @@ static int fix_unit_pending(
     int map, int (*game)(void), int (*find_class)(int), int (*release)(int, int)
 ) {
     const gaddr head = g_pending_heads[map - FIRST_FIX_MAP];
+
+    /* The game calls this only once the map has all its heroes. */
+    dme.running = 1;
 
     if (!fixes_on() || !head || !GREF(gaddr, head)) {
         return game();
@@ -1307,6 +1357,31 @@ static void insert_gadget_event(gaddr box, gaddr event) {
     GREF(gaddr, link) = event;
 }
 
+/* The Flux Rifle's shot on the other consoles. The shooter's game sends it only when it hit something
+ * or flew its whole way, up to 9 ticks after the press. Net times by player slot, 0 for none: when
+ * this console saw the press of a remote player who holds the rifle, and when a shot came. */
+#define FLUX_RIFLE 3
+
+static struct {
+    int32_t press, came;
+} g_flux[RAC3_ROOM_MAX];
+
+/* The two gloves throw with the hero's arm. The hero looks for a shot that is due and starts the throw
+ * (hero_attack_input_mp, 39:0065D0A0), and the glove takes the shot out of the box in its own update
+ * later in the same tick. A shot already due at the press is taken before the hero saw it, and nothing
+ * is thrown. */
+#define MINE_GLOVE 6
+#define HOLOSHIELD_GLOVE 12
+
+static void flux_shot_came(gaddr player, int32_t now) {
+    const int slot = GREF(int32_t, player + PLAYER_SLOT);
+
+    if (slot >= 0 && slot < RAC3_ROOM_MAX) {
+        g_flux[slot].came = now;
+        g_flux[slot].press = 0;
+    }
+}
+
 /* func_L39_00672DD8 (L39_00672828.c) stamps local events with net time plus the pad delay.
  * func_L39_00677A20 passes the sender's stamp back here on the other consoles. They already
  * share DME's server clock. Preserve even late stamps for ordering and func_L39_00672C30's
@@ -1350,9 +1425,11 @@ static float fix_gadget_event(
 
     if (!fixes_on()) {
         const float result = game(gadgets, type, time, gadget, slot, message);
+
         if (message && type == 8) {
             mp_fairplay_fire(player, gadget, (uint32_t)time);
         }
+
         return result;
     }
 
@@ -1385,9 +1462,11 @@ static float fix_gadget_event(
     /* Allocation scans the ten slot bytes, independent of the list. Give the game an empty
      * head so its insert yields exactly the new node, with the final weapon-specific stamp. */
     const gaddr head = GREF(gaddr, box + GADGET_HEAD);
+
     GREF(gaddr, box + GADGET_HEAD) = 0;
     const float result = game(gadgets, type, time, gadget, slot, message);
     const gaddr event = GREF(gaddr, box + GADGET_HEAD);
+
     GREF(gaddr, box + GADGET_HEAD) = head;
 
     if (lead > 0) {
@@ -1402,11 +1481,20 @@ static float fix_gadget_event(
             GREF(int32_t, event + GADGET_EVENT_TIME) = time - SHOT_EARLY_MS;
         } else if (lead > 0 && GREF(int32_t, event + GADGET_EVENT_TIME) > now) {
             /* The player's own weapon acts at the press. The message keeps the stamp it was sent
-             * with, so the other consoles still play the shot in step with this player's body. */
-            GREF(int32_t, event + GADGET_EVENT_TIME) = now;
+             * with, so the other consoles still play the shot in step with this player's body.
+             * A glove's shot is due on the next tick. */
+            const int thrown = GREF(int16_t, event);
+
+            GREF(int32_t, event + GADGET_EVENT_TIME) =
+                now + (thrown == MINE_GLOVE || thrown == HOLOSHIELD_GLOVE);
         }
 
         insert_gadget_event(box, event);
+
+        if (message && type == 8 && GREF(int16_t, event) == FLUX_RIFLE) {
+            flux_shot_came(player, now);
+        }
+
         if (message && type == 8) {
             mp_fairplay_fire(
                 player, GREF(int16_t, event), GREF(uint32_t, event + GADGET_EVENT_TIME)
@@ -1706,6 +1794,8 @@ static void follow_mouse(gaddr camera, gaddr x, gaddr y) {
 #define CAMERA_UP_DOWN 0x14u    /* words [mode][local player], 1 inverted */
 #define CAMERA_LEFT_RIGHT 0x44u /* words [mode][local player], 1 inverted */
 #define CAMERA_SPEED 0x74u      /* words [mode][local player] */
+#define HELP_TEXT_SHOWN 0x5u    /* a byte: the helpdesk's text, D_001A5815 */
+#define PAD_VIBRATION 0xAEu     /* bytes [controller] */
 /* Level 39's words [local player] of the camera page (the pause menu's), each map's own copy. */
 #define CAMERA_PAGE_MODE RAC3_LADDR(39, 0x0024C890u)
 #define CAMERA_PAGE_MODE_OPENED RAC3_LADDR(39, 0x0024C880u)
@@ -1773,6 +1863,70 @@ static void camera_to_profile(int map, int local) {
     }
 
     fixed(FIX_CAMERA_PROFILE, map);
+}
+
+/* A local player's hero in a match, 0 for none. */
+static gaddr local_hero(int local) {
+    const int overlay = openrac_game_loaded_overlay();
+
+    if (local < 0 || local >= LOCAL_PLAYERS || overlay < 40 || overlay > 55) {
+        return 0;
+    }
+
+    const gaddr hero = OPENRAC_LDATA(39, LOCAL_HEROES) + (gaddr)local * LOCAL_HERO_SIZE;
+
+    return GREF(uint8_t, hero + PLAYER_IS_LOCAL) != 0 ? hero : 0;
+}
+
+int rac3_mp_player_options(int local, MpPlayerOptions* out) {
+    const gaddr hero = local_hero(local);
+    const gaddr asked = hero ? rac3_mp_wide_camera_mode(GREF(int32_t, hero + PLAYER_SLOT)) : 0;
+
+    if (asked == 0 || CAMERA_SETTINGS == 0) {
+        return 0;
+    }
+
+    const int32_t mode = GREF(int32_t, asked);
+
+    out->mode = mode >= 0 && mode < CAMERA_MODES ? mode : CAMERA_LOCK_STRAFE;
+    out->up_down = GREF(int32_t, camera_setting(CAMERA_UP_DOWN, out->mode, local)) != 0;
+    out->left_right = GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, out->mode, local)) != 0;
+    out->speed = GREF(int32_t, camera_setting(CAMERA_SPEED, out->mode, local));
+    out->vibration = GREF(uint8_t, CAMERA_SETTINGS + PAD_VIBRATION + (gaddr)local) != 0;
+    out->help_text = GREF(uint8_t, CAMERA_SETTINGS + HELP_TEXT_SHOWN) != 0;
+
+    return 1;
+}
+
+void rac3_mp_set_player_options(int local, const MpPlayerOptions* options) {
+    MpPlayerOptions old;
+
+    if (!rac3_mp_player_options(local, &old)) {
+        return;
+    }
+
+    const int slot = GREF(int32_t, local_hero(local) + PLAYER_SLOT);
+    const int mode = options->mode;
+
+    GREF(uint8_t, CAMERA_SETTINGS + PAD_VIBRATION + (gaddr)local) = options->vibration != 0;
+    GREF(uint8_t, CAMERA_SETTINGS + HELP_TEXT_SHOWN) = options->help_text != 0;
+
+    /* The other mode brings its own movements. */
+    if (mode != old.mode) {
+        GREF(int32_t, rac3_mp_wide_camera_mode(slot)) = mode;
+    } else {
+        GREF(int32_t, camera_setting(CAMERA_UP_DOWN, mode, local)) = options->up_down;
+        GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, mode, local)) = options->left_right;
+        GREF(int32_t, camera_setting(CAMERA_SPEED, mode, local)) = options->speed;
+        rac3_mp_wide_set_camera(slot, mode, options->up_down, options->left_right, options->speed);
+    }
+
+    if (camera_profile_on() && g_local_profile[local] >= 0) {
+        const gaddr record = PROFILES + PROFILE_SIZE * (gaddr)g_local_profile[local];
+
+        GREF(uint8_t, record + PROFILE_MODE) = (uint8_t)mode;
+        camera_to_profile(openrac_game_loaded_overlay(), local);
+    }
 }
 
 /* The camera page's update, then each local player's changed settings into the profile and a
@@ -1885,7 +2039,7 @@ static int fix_camera_commit(int map, int (*game)(void)) {
  * where the first one did, or a player hit from close by would not be hurt.
  *
  * Clients: every copy lies in the thrower's place, which is what the event is for. */
-#define MINE_PLAYERS 8
+#define MINE_PLAYERS 24
 #define MINE_EVENT_TYPE 0x10u  /* a mine event's kind; its position is at +0 */
 #define MINE_EVENT_QUIET 0x14u /* of an explosion: 1 for a mine only taken away */
 #define MINE_EVENT_KEY 0x18u   /* the thrower's slot << 16 | the shot's id */
@@ -2204,6 +2358,259 @@ static void fix_remote_update(
     GREF(int32_t, data + DATA_HELD) = told;
 }
 
+/* ---- Shots that wait while the weapon changes ----
+ * Game: a shot waits in the player's gadget box for its stamp, and the weapon takes it out in its own
+ * update. func_L39_00640738 (hero_item_switch_mp) starts a change of the item in the hand, and the
+ * next tick func_L39_00644448 removes the old weapon. A shot that still waits then has no weapon to
+ * take it. The ammo is spent, but nothing comes out: a wrench swing right after a Gravity Bomb eats
+ * the bomb. The shot stays in the box for 6 s. It comes out late if the weapon comes back, and until
+ * then a start or a stop of another weapon's fire behind it is not played (func_L39_00672C30).
+ *
+ * Fix: on the tick the weapon starts to leave, it fires what still waits. A Flux Rifle whose shot is
+ * still to come stays in the hand until the shot came, at most FLUX_WAIT_MS after the press. A shot
+ * that came too late for that is dropped after a second.
+ *
+ * Clients: the shooter's own console fires at the press, so only the others lose the shot. Each one
+ * fires its copy sooner, by less than the time the shot had left to wait. They see a change from the
+ * Flux Rifle right after a shot a little later. */
+#define PLAYER_BOX 0x1A40u
+#define HAND_MOBY 0x450u /* the item's moby in the first slot */
+#define HAND_EQUIPPED 2
+#define HAND_LEAVING 3
+#define MOBY_UPDATE 0x64u       /* its update function */
+#define GADGET_EVENT_SLOT 0x2u  /* a byte: the item slot, 0xFF in a free entry */
+#define GADGET_EVENT_TYPE 0x3u  /* a byte */
+#define GADGET_EVENT_TICK 0x2Cu /* a byte: the shooter's tick in its movement packet */
+#define GADGET_EVENT_PACKET 0x2Du
+#define GADGET_EVENT_FREE 0xFF
+#define GADGET_SHOTS 0xCu        /* the types 8, a shot, and 4, a press without ammo */
+#define NET_PLAYED_TICK 0xC31u   /* the net player's tick that is played now, a byte */
+#define NET_PLAYED_PACKET 0xC34u /* and its packet */
+#define SHOT_OLD_MS 1000
+#define FLUX_WAIT_MS 250
+#define PAD_PRESSED 0x1A4u /* the buttons that went down this tick */
+#define PAD_FIRE 0x28u     /* circle, or R1 in the lock-strafe controls */
+
+/* Whether a queued event is a shot of the weapon in the first item slot. */
+static int is_shot(gaddr event) {
+    return GREF(uint8_t, event + GADGET_EVENT_SLOT) == 0
+           && (GREF(uint8_t, event + GADGET_EVENT_TYPE) & GADGET_SHOTS) != 0;
+}
+
+/* Returns the first waiting shot of `gadget`, or 0. */
+static gaddr waiting_shot(gaddr box, int gadget) {
+    gaddr event = GREF(gaddr, box + GADGET_HEAD);
+
+    while (event != 0 && !(is_shot(event) && GREF(int16_t, event) == gadget)) {
+        event = GREF(gaddr, event + GADGET_NEXT);
+    }
+
+    return event;
+}
+
+/* Lets the weapon that leaves the hand fire its waiting shots. */
+static void fire_waiting_shots(int map, gaddr player) {
+    const gaddr box = player + PLAYER_BOX;
+    const gaddr net = GREF(gaddr, player + PLAYER_NET);
+    const gaddr weapon = GREF(gaddr, player + HAND_MOBY);
+    const int32_t now = GREF(int32_t, NET_TIME);
+    const int gadget = GREF(int32_t, player + PLAYER_HELD);
+
+    if (weapon == 0 || GREF(gaddr, weapon + MOBY_UPDATE) == 0) {
+        return;
+    }
+
+    /* The box has no more shots than this. */
+    for (int i = 0; i < GADGET_CAPACITY; i++) {
+        const gaddr event = waiting_shot(box, gadget);
+
+        if (event == 0) {
+            break;
+        }
+
+        /* Mines wait for the shooter's movement packet too (func_L39_006732D0). */
+        if (net != 0) {
+            GREF(uint8_t, event + GADGET_EVENT_PACKET) =
+                (uint8_t)GREF(int32_t, net + NET_PLAYED_PACKET);
+            GREF(uint8_t, event + GADGET_EVENT_TICK) = GREF(uint8_t, net + NET_PLAYED_TICK);
+        }
+
+        if (GREF(int32_t, event + GADGET_EVENT_TIME) > now) {
+            GREF(int32_t, event + GADGET_EVENT_TIME) = now;
+        }
+
+        /* The Flux Rifle does not fire while it leaves. */
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+        openrac_guest_call_a0(GREF(gaddr, weapon + MOBY_UPDATE), weapon);
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_LEAVING;
+        fixed(FIX_SHOT_AT_SWITCH, map);
+    }
+}
+
+/* Drops the old shots of weapons that are not in the hand. */
+static void drop_old_shots(int map, gaddr player) {
+    const gaddr box = player + PLAYER_BOX;
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    const int held = GREF(int32_t, player + PLAYER_HAND_STATE) == HAND_EQUIPPED
+                         ? GREF(int32_t, player + PLAYER_HELD)
+                         : 0;
+    gaddr link = box + GADGET_HEAD;
+
+    while (GREF(gaddr, link) != 0) {
+        const gaddr event = GREF(gaddr, link);
+
+        if (!is_shot(event) || GREF(int16_t, event) == held
+            || now - GREF(int32_t, event + GADGET_EVENT_TIME) <= SHOT_OLD_MS) {
+            link = event + GADGET_NEXT;
+            continue;
+        }
+
+        /* As the game frees an entry (func_L39_00672C30). */
+        GREF(gaddr, link) = GREF(gaddr, event + GADGET_NEXT);
+        GREF(uint8_t, event + GADGET_EVENT_SLOT) = GADGET_EVENT_FREE;
+        GREF(uint8_t, box + GADGET_COUNT)--;
+        fixed(FIX_OLD_SHOT, map);
+    }
+}
+
+/* Whether a remote player's Flux Rifle has a shot to come. Called on each tick. */
+static int flux_shot_due(gaddr player) {
+    const int slot = GREF(int32_t, player + PLAYER_SLOT);
+    const gaddr pad = GREF(gaddr, player + PLAYER_PAD);
+    const int32_t now = GREF(int32_t, NET_TIME);
+
+    if (slot < 0 || slot >= RAC3_ROOM_MAX || GREF(uint8_t, player + PLAYER_IS_LOCAL)
+        || GREF(int32_t, player + PLAYER_HELD) != FLUX_RIFLE || is_dead(player)) {
+        return 0;
+    }
+
+    /* The shot of a near target can be here before the press. */
+    if (pad && GREF(uint32_t, pad + PAD_PRESSED) & PAD_FIRE
+        && (!g_flux[slot].came || (uint32_t)(now - g_flux[slot].came) > FLUX_WAIT_MS)) {
+        g_flux[slot].press = now;
+    }
+
+    if (g_flux[slot].press && (uint32_t)(now - g_flux[slot].press) <= FLUX_WAIT_MS) {
+        return 1;
+    }
+
+    return g_flux[slot].came && (uint32_t)(now - g_flux[slot].came) <= FLUX_WAIT_MS
+           && waiting_shot(player + PLAYER_BOX, FLUX_RIFLE) != 0;
+}
+
+/* Runs a player's change of the item in `slot`, each tick. */
+static void fix_item_switch(int map, gaddr player, int slot, void (*game)(gaddr, int)) {
+    static uint32_t s_held_back; /* the player slots whose Flux Rifle would have left already */
+
+    const int before = GREF(int32_t, player + PLAYER_HAND_STATE);
+
+    game(player, slot);
+
+    if (!fixes_on() || slot != 0) {
+        return;
+    }
+
+    const int due = flux_shot_due(player);
+    const uint32_t bit = 1u << (GREF(uint32_t, player + PLAYER_SLOT) & 31);
+    const int leaves = GREF(int32_t, player + PLAYER_HAND_STATE) == HAND_LEAVING;
+
+    if (before != HAND_EQUIPPED) {
+        s_held_back &= ~bit;
+    } else if ((leaves || s_held_back & bit) && due) {
+        s_held_back |= bit;
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    } else if (leaves || s_held_back & bit) {
+        s_held_back &= ~bit;
+        GREF(int32_t, player + PLAYER_HAND_STATE) = HAND_LEAVING;
+        fire_waiting_shots(map, player);
+    }
+
+    drop_old_shots(map, player);
+}
+
+/* ---- The flags' events ----
+ * Game: func_L40_004301D8 (flag_net_event) applies what a console tells about a flag. A pickup and
+ * a drop run 250 ms after they are sent, a return or a score at once. The game applies each one as it
+ * comes, whatever happened to the flag meanwhile:
+ * - Two consoles can each give the flag to a player. The first one keeps it in the hand for good.
+ * - A carrier can score while its drop waits. The drop then puts the flag, which is home again, on
+ *   the ground at the other base. When a carrier leaves, every console sends a drop.
+ * - Two returns count as two saves and show two messages.
+ *
+ * Fix: the flag leaves its first carrier's hand, a return of a flag at home does nothing, and neither
+ * does a drop right after the flag was dropped, returned or scored. Nobody can take it for that long
+ * (func_L40_00430608). A later drop counts: a player who joined late may not know the carrier.
+ *
+ * Clients: every console follows the same rule, and the flag ends at the same place whether the
+ * drop or the score comes first there. Before, those consoles differed until the next pickup. */
+#define FLAG_HOME 0x00u       /* in its variables: its place in the base */
+#define FLAG_CARRIER 0x10u    /* the carrier's slot, -1 for none */
+#define FLAG_FREE_SINCE 0x1Cu /* the net time of its last drop, return or score */
+#define FLAG_FREE_MS 1500     /* nobody can take it for so long after that */
+#define FLAG_AT_HOME 0.1f     /* the game's own limit for a return, squared */
+#define FLAG_EVENT_KIND 0xFu
+#define FLAG_EVENT_SCORED 0xCu /* a byte: the first one of a return's data */
+
+enum flag_event {
+    FLAG_TAKEN = 0,
+    FLAG_RETURNED = 1,
+    FLAG_DROPPED = 2,
+};
+
+/* Whether a flag lies in its base. */
+static int flag_at_home(gaddr flag, gaddr vars) {
+    float distance = 0.0f;
+
+    for (gaddr i = 0; i < 12; i += 4) {
+        const float d = GREF(float, flag + MOBY_POSITION + i) - GREF(float, vars + FLAG_HOME + i);
+
+        distance += d * d;
+    }
+
+    return GREF(int32_t, vars + FLAG_CARRIER) < 0 && distance <= FLAG_AT_HOME;
+}
+
+/* Applies a flag's net event, unless the flag is past it. */
+static void fix_flag_event(
+    int map, gaddr flag, gaddr event, void (*game)(gaddr, gaddr), void (*let_go)(gaddr, int)
+) {
+    const gaddr vars = GREF(gaddr, flag + MOBY_VARS);
+    const int carrier = GREF(int32_t, vars + FLAG_CARRIER);
+    const uint32_t kind = GREF(uint32_t, event) & FLAG_EVENT_KIND;
+
+    if (!fixes_on()) {
+        game(flag, event);
+        return;
+    }
+
+    const int32_t free_ms = GREF(int32_t, NET_TIME) - GREF(int32_t, vars + FLAG_FREE_SINCE);
+
+    if (kind == FLAG_DROPPED && carrier < 0 && free_ms >= 0 && free_ms <= FLAG_FREE_MS) {
+        fixed(FIX_FLAG_LATE_DROP, map);
+        return;
+    }
+
+    if (kind == FLAG_RETURNED && !GREF(uint8_t, event + FLAG_EVENT_SCORED)
+        && flag_at_home(flag, vars)) {
+        fixed(FIX_FLAG_RETURNED, map);
+        return;
+    }
+
+    game(flag, event);
+
+    if (kind != FLAG_TAKEN || carrier < 0 || carrier == GREF(int32_t, vars + FLAG_CARRIER)) {
+        return;
+    }
+
+    const gaddr first = rac3_mp_wide_player(carrier);
+
+    if (first != 0 && GREF(gaddr, first + PLAYER_FLAG) == flag) {
+        let_go(first, 1);
+        fixed(FIX_FLAG_CARRIERS, map);
+    }
+}
+
 /* ---- Direct hits (mp_hits.c) ---- */
 
 /* func_L39_005B60C8 takes the same hit in pieces. As a record for func_L39_005B5FD0. */
@@ -2350,6 +2757,77 @@ void mp_func_L39_006AE3D8(gaddr screen) {
 
 /* ---- The maps' wraps ---- */
 
+/* ---- The protected values of a player's hero ----
+ *
+ * The game keeps a hero's health, state, ammo and more in pools. The hero has a one-byte handle for
+ * each value, the number of its column, and a handle of 0 reads as 0. func_L39_00662C30 clears the
+ * record of another player's hero.
+ *
+ * Port: the record keeps its handles, and their values become 0. */
+typedef struct hero_values {
+    uint32_t pool; /* level 39's */
+    uint16_t stride;
+    uint8_t step; /* the order of a value's bytes: 5 a word, 3 a halfword kept twice */
+    uint16_t first, last;
+} hero_values;
+
+static const hero_values k_hero_values[] = {
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x311, 0x31C}, /* hero_value_decode_table */
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x19E4, 0x19EB},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x1A04, 0x1A04},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x1A17, 0x1A18},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 3, 0x1A31, 0x1A31},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x2476, 0x2476},
+    {RAC3_LADDR(39, 0x004997E0u), 255, 5, 0x2554, 0x2554},
+    {RAC3_LADDR(39, 0x004814A8u), 193, 5, 0x19EC, 0x1A03}, /* hero_history_decode_table */
+    {RAC3_LADDR(39, 0x00480760u), 193, 3, 0x1A19, 0x1A30}, /* hero_value16_decode_table */
+    {RAC3_LADDR(39, 0x00483A00u), 209, 3, 0x1A32, 0x1A41}, /* hero_weapon_bits_decode_table */
+    {RAC3_LADDR(39, 0x00483A00u), 209, 3, 0x1A52, 0x1A61},
+    {RAC3_LADDR(39, 0x0049AAC0u), 193, 5, 0x1A42, 0x1A51}, /* hero_fire_frame_decode_table */
+    {RAC3_LADDR(39, 0x0049AAC0u), 193, 3, 0x1A72, 0x1A79},
+    {RAC3_LADDR(39, 0x0049C340u), 129, 3, 0x1A62, 0x1A71}, /* hero_weapon_kills_decode_table */
+};
+
+#define HERO_VALUES_FIRST 0x311u
+#define HERO_VALUES_BYTES (0x2555u - HERO_VALUES_FIRST)
+
+static void fix_hero_construct(gaddr hero, void (*game)(gaddr)) {
+    static uint8_t before[HERO_VALUES_BYTES];
+
+    memcpy(before, G(hero + HERO_VALUES_FIRST), sizeof before);
+    game(hero);
+
+    if (!fixes_on()) {
+        return;
+    }
+
+    for (size_t i = 0; i < sizeof k_hero_values / sizeof k_hero_values[0]; i++) {
+        const hero_values* v = &k_hero_values[i];
+        /* The constructor cleared the handles, so select the hero's bank explicitly. */
+        const gaddr pool = rac3_mp_protected_of(hero, OPENRAC_LDATA(39, v->pool));
+
+        for (uint32_t at = v->first; pool != 0 && at <= v->last; at++) {
+            const uint8_t handle = before[at - HERO_VALUES_FIRST];
+            const gaddr address = hero + at;
+
+            /* A handle the pool does not have is from a map before this one. */
+            if (handle == 0 || handle > *(const uint8_t*)G(pool)) {
+                continue;
+            }
+
+            /* The value's key, which is its address with a mask of 0, then the value. */
+            for (uint32_t byte = 0; byte < 8; byte++) {
+                const uint32_t row = (address - handle + byte * v->step) & 7;
+
+                *(uint8_t*)G(pool + handle + 1 + row * v->stride) =
+                    byte < 4 ? (uint8_t)(address >> (8 * byte)) : 0;
+            }
+
+            GREF(uint8_t, address) = handle;
+        }
+    }
+}
+
 /* The last argument of MP_FIX is present only on maps with Shock Droids. */
 #define DROID_WRAP(m, motion)                                                                      \
     void mp_func_L##m##_##motion(gaddr a0) {                                                       \
@@ -2401,6 +2879,7 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     moby_sound,                                                                                    \
     remote_update,                                                                                 \
     remote_pad,                                                                                    \
+    hero_construct,                                                                                \
     damage_queue,                                                                                  \
     damage_add,                                                                                    \
     hit_attacker,                                                                                  \
@@ -2409,6 +2888,11 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     turret_think,                                                                                  \
     moby_guber,                                                                                    \
     weapon_give,                                                                                   \
+    spawn_point,                                                                                   \
+    player_names,                                                                                  \
+    item_switch,                                                                                   \
+    flag_event,                                                                                    \
+    drop_flag,                                                                                     \
     ...                                                                                            \
 )                                                                                                  \
     int mp_func_L##m##_##equip(int a0) {                                                           \
@@ -2461,6 +2945,9 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     }                                                                                              \
     static const struct mp_hits_map k_hits_L##m =                                                  \
         {mp_func_L##m##_##damage_queue##__game, mp_func_L##m##_##hit_attacker##__game};            \
+    void mp_func_L##m##_##hero_construct(gaddr a0) {                                               \
+        fix_hero_construct(a0, mp_func_L##m##_##hero_construct##__game);                           \
+    }                                                                                              \
     void mp_func_L##m##_##damage_queue(gaddr a0, gaddr a1) {                                       \
         if (!fixes_on() || rac3_mp_hits_queue(&k_hits_L##m, a0, a1)) {                             \
             mp_func_L##m##_##damage_queue##__game(a0, a1);                                         \
@@ -2487,8 +2974,10 @@ void mp_func_L39_006AE3D8(gaddr screen) {
         fix_vehicle_motion(a0, a1, mp_func_L##m##_##vehicle_motion##__game);                       \
     }                                                                                              \
     int mp_func_L##m##_##player_update(int a0) {                                                   \
+        rac3_mp_hits_lines(fixes_on() ? &k_hits_L##m : NULL);                                      \
         rac3_mp_hits_update(&k_hits_L##m, (gaddr)a0);                                              \
         rac3_mp_probe_arm((gaddr)a0, mp_func_L##m##_##weapon_give, mp_func_L##m##_##gadget_equip); \
+        rac3_mp_probe_spawns((gaddr)a0, mp_func_L##m##_##spawn_point);                             \
         rac3_mp_probe_flags(m, (gaddr)a0, mp_func_L##m##_##damage_add##__game);                    \
         return fix_player_update(m, a0, mp_func_L##m##_##player_update##__game);                   \
     }                                                                                              \
@@ -2497,6 +2986,21 @@ void mp_func_L39_006AE3D8(gaddr screen) {
     }                                                                                              \
     float mp_func_L##m##_##head_point(int a0) {                                                    \
         return fix_head_point(m, a0, mp_func_L##m##_##head_point##__game);                         \
+    }                                                                                              \
+    void mp_func_L##m##_##player_names(gaddr a0) {                                                 \
+        mp_names_draw(a0, mp_func_L##m##_##player_names##__game);                                  \
+    }                                                                                              \
+    void mp_func_L##m##_##item_switch(gaddr a0, int a1) {                                          \
+        fix_item_switch(m, a0, a1, mp_func_L##m##_##item_switch##__game);                          \
+        rac3_mp_probe_shots(a0);                                                                   \
+    }                                                                                              \
+    void mp_func_L##m##_##flag_event(gaddr a0, gaddr a1) {                                         \
+        fix_flag_event(                                                                            \
+            m, a0, a1, mp_func_L##m##_##flag_event##__game, mp_func_L##m##_##drop_flag             \
+        );                                                                                         \
+    }                                                                                              \
+    void mp_func_L##m##_##spawn_point(gaddr a0, gaddr a1, gaddr a2, int a3) {                      \
+        rac3_mp_wide_spawn(a0, a1, a2, a3, mp_func_L##m##_##spawn_point##__game, mp_ping_line(m)); \
     }                                                                                              \
     int mp_func_L##m##_##end_results(int a0) {                                                     \
         return fix_end_results(                                                                    \

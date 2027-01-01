@@ -68,6 +68,7 @@ private:
 
     // One recipe's requests and the labels its names carry.
     struct Job {
+        std::string programs;           // Its lines of programs.tsv.
         std::string variant;            // Capability label for build diagnostics.
         std::vector<Request> requests;  // In the order a one-thread run would make them.
     };
@@ -103,6 +104,14 @@ private:
     vk::CompiledProgram program(
         Job& job, std::string_view name, ProgramSources sources, Precision precision
     );
+    // Lists a program the game links, with its identity and its feature modes, in programs.tsv.
+    static void list_program(
+        Job& job,
+        std::string_view name,
+        const vk::CompiledProgram& compiled,
+        const std::vector<std::string>& modes,
+        bool materials
+    );
     // Compiles explicit native Vulkan bindings using the pinned embedded SDK includes.
     void native(Job& job, const renderer::ShaderRecipe& recipe);
     // Enumerates feature modes, colour clamps, material buffers and draw-uniform variants.
@@ -122,6 +131,7 @@ private:
     void recipe(Job& job, const renderer::ShaderRecipe& recipe, bool enhanced);
 
     std::filesystem::path m_output;  // Generated output and cache directory.
+    std::string m_programs;          // The lines of programs.tsv, in recipe order.
     CompiledVariants m_results;      // Owned compressed results in key order.
     std::unordered_map<std::string, std::string> m_includes;  // Owned embedded native SDK headers.
     BuildReport m_report;                                     // Invocation timing and counts.

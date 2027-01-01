@@ -24,7 +24,9 @@
 #include "game/common/frontend/energy_effects.h"
 #include "game/common/frontend/game_image_sources.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/particle_depth.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/ui_images.h"
 #include "game/common/mods.h"
 #include "game/common/particle_texture_cache.h"
 #include "openrac/guest.h"
@@ -159,7 +161,7 @@ void sky_sprite(const std::uint8_t* record, std::uint64_t tex0) {
     }
 
     std::memcpy(r.data(), record, r.size());
-    g->sky_sprites.emplace_back(r, tex0);
+    g->sky_sprites.push_back({r, tex0, g->recorder.open_view()});
 }
 
 namespace {
@@ -263,6 +265,13 @@ std::optional<renderer::EffectQuad> sky_sprite_quad(
     return q;
 }
 
+// Returns the state of split-screen view `view` (plus one), or the tick's own `state` for none.
+const host::GameState& view_state(std::uint32_t view, const host::GameState& state) {
+    return view > 0 && view <= g->view_states.size() && g->view_states[view - 1]
+               ? *g->view_states[view - 1]
+               : state;
+}
+
 }  // namespace
 
 // The sky sprites as effect quads, as SkySpriteProc draws them with the particle program (ReRAC's
@@ -271,13 +280,16 @@ std::optional<renderer::EffectQuad> sky_sprite_quad(
 // far out along their direction (kSkyDistance, inside the far plane) and scaled to match, between
 // the sky's shells as the game draws them (EffectPart::Sky), so the world goes over them.
 void sky_sprite_quads(const host::GameState& state) {
-    // A state with no field of view takes tan 0.476 (about 51 degrees in all) (assumed).
-    const SkyView view{
-        state.camera_position,
-        state.forward,
-        {-state.left[0], -state.left[1], -state.left[2]},
-        {-state.up[0], -state.up[1], -state.up[2]},
-        state.tan_half_fov_y > 0.0f ? state.tan_half_fov_y : 0.476f
+    // The sky as a camera sees it.
+    const auto seen_from = [](const host::GameState& from) {
+        // A state with no field of view takes tan 0.476 (about 51 degrees in all) (assumed).
+        return SkyView{
+            from.camera_position,
+            from.forward,
+            {-from.left[0], -from.left[1], -from.left[2]},
+            {-from.up[0], -from.up[1], -from.up[2]},
+            from.tan_half_fov_y > 0.0f ? from.tan_half_fov_y : 0.476f
+        };
     };
     std::vector<renderer::EffectQuad> quads;
 
@@ -285,15 +297,18 @@ void sky_sprite_quads(const host::GameState& state) {
 
     // Grouped by texture, then by blend.
     std::ranges::stable_sort(g->sky_sprites, {}, [](const auto& sprite) {
-        return std::pair{sprite.first[2], sprite.first[3]};
+        return std::pair{sprite.record[2], sprite.record[3]};
     });
 
-    // Each sprite the game drew this frame becomes one quad; the game's texture word is not used,
-    // as the texture is the sky's own.
+    // Each sprite the game drew this frame becomes one quad, turned to its view's eye;
+    // the game's texture word is not used, as the texture is the sky's own.
     for (const auto& sprite : g->sky_sprites) {
+        const SkyView view = seen_from(view_state(sprite.view, state));
+
         // A sprite that is not drawn adds no quad.
-        if (const auto q = sky_sprite_quad(view, sprite.first)) {
+        if (const auto q = sky_sprite_quad(view, sprite.record)) {
             quads.push_back(*q);
+            quads.back().view = sprite.view;
         }
     }
 
@@ -304,28 +319,18 @@ void sky_sprite_quads(const host::GameState& state) {
 
 namespace {
 
-// A particle's image address as it is read: in the port's memory as it is (another level's sprite,
-// rac3-pal/host/foreign_class.c), else in game memory: 32 MiB, or more for a level mounted in
-// expanded memory. The size is a power of two, so the mask wraps the address into memory.
-std::uint32_t particle_address(std::uint32_t address) {
-    const bool port =
-        address >= GUEST_PORT_LOW && address - GUEST_PORT_LOW < GUEST_PORT_IMPORTS_SIZE;
-
-    return port ? address : address & (openrac_guest_ram_size - 1);
+// Whether `address` is in the port's own regions of game memory: GUEST_PORT, or another level's
+// imports (rac3-pal/host/foreign_class.c). They are not part of the console's RAM and must not be
+// wrapped into it.
+bool in_port_region(std::uint32_t address) {
+    return (address >= GUEST_PORT && address - GUEST_PORT < GUEST_PORT_SIZE)
+        || (address >= GUEST_PORT_LOW && address - GUEST_PORT_LOW < GUEST_PORT_IMPORTS_SIZE);
 }
 
-// The `size` bytes at `address` (particle_address): the port's memory's, or `ram`'s; none when they
-// are not all there.
-std::span<const std::uint8_t> particle_bytes(
-    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t size
-) {
-    // In game memory, unless the bytes run past its end.
-    if (address < ram.size()) {
-        return ram.size() - address >= size ? ram.subspan(address, size)
-                                            : std::span<const std::uint8_t>{};
-    }
-
-    return game_image_sources().find(address, size);
+// A particle texture's address as the frame keeps it. In game memory: 32 MiB, or more for a level
+// mounted in expanded memory; the size is a power of two, so the mask wraps the address into it.
+std::uint32_t texture_address(std::uint32_t address) {
+    return in_port_region(address) ? address : address & (openrac_guest_ram_size - 1);
 }
 
 }  // namespace
@@ -351,17 +356,44 @@ void particle(
     }
 
     p.attachment = g->render.profile->particle_attachment(p.record);
-    p.pixels = particle_address(pixels);
-    p.clut = particle_address(clut);
+    p.pixels = texture_address(pixels);
+    p.clut = texture_address(clut);
     p.log2_side = log2_side;
+    p.view = g->recorder.open_view();
     g->particles.push_back(p);
 }
 
 namespace {
 
+// The `size` bytes of a particle texture at game address `address`: in the game memory `ram`, or
+// in the port's regions (another level's sprite, or a mod's registered texture, kept in the port's
+// statics). Empty when they are in neither.
+std::span<const std::uint8_t> texture_bytes(
+    std::span<const std::uint8_t> ram, std::uint32_t address, std::size_t size
+) {
+    if (address >= GUEST_PORT_LOW && address - GUEST_PORT_LOW < GUEST_PORT_IMPORTS_SIZE) {
+        return game_image_sources().find(address, size);
+    }
+
+    if (in_port_region(address)) {
+        if (size > GUEST_PORT_SIZE - (address - GUEST_PORT)) {
+            return {};
+        }
+
+        return {static_cast<const std::uint8_t*>(G(address)), size};
+    }
+
+    if (address == 0 || address + size > ram.size()) {
+        return {};
+    }
+
+    return ram.subspan(address, size);
+}
+
 // A particle texture made for the pool (make_particle_texture).
 struct MadeParticle {
     renderer::TextureHandle handle = 0;  // Its texture.
+    std::uint8_t highest_alpha = 0;      // The highest alpha of its texels (0x80 = opaque).
     bool waiting = false;                // A pack's picture of it is still being read.
 };
 
@@ -402,7 +434,7 @@ MadeParticle make_particle_texture(
     // After set_replacement, which sets the pack's blocks and would clear these.
     g->render.renderer->textures().set_drawn(h, drawn);
 
-    return {h, waiting};
+    return {h, particle_depth::highest_alpha(indices, palette), waiting};
 }
 
 // A particle texture's pool key: its PSMT8 pixels, 1 << log2_side a side and its 16 x 16 CSM1 palette (both in game
@@ -419,11 +451,11 @@ std::uint32_t particle_texture(
     constexpr std::uint32_t kParticleTextureKey = 0x30000;  // past the sky's (kSkyTextureKey)
     const std::size_t side = std::size_t{1} << log2_side;
 
-    const std::span<const std::uint8_t> indices = particle_bytes(ram, pixels, side * side);
-    const std::span<const std::uint8_t> colours = particle_bytes(ram, clut, 1024);
+    const std::span<const std::uint8_t> indices = texture_bytes(ram, pixels, side * side);
+    const std::span<const std::uint8_t> colours = texture_bytes(ram, clut, 1024);
 
     // No renderer, or texels or a 256-colour CLUT (1024 bytes) that are not in memory.
-    if (!g->render.renderer || pixels == 0 || clut == 0 || indices.empty() || colours.empty()) {
+    if (!g->render.renderer || indices.empty() || colours.empty()) {
         return 0;
     }
 
@@ -431,6 +463,7 @@ std::uint32_t particle_texture(
     if (g->particle_textures_for
         != g->render.renderer.get()) {  // a new renderer (a level loaded): a new pool
         g->particle_textures.clear();
+        g->particle_alphas.clear();
         g->particle_waits = {};
         g->particle_keys = 0;
         g->particle_textures_for = g->render.renderer.get();
@@ -446,12 +479,19 @@ std::uint32_t particle_texture(
         return found->second;
     }
 
-    const MadeParticle made = make_particle_texture(indices, colours, side, pixels, clut);
+    // A side under 16 fills no block of the stored order.
+    const bool tiled = g->render.profile->particles_tiled() && side >= 16;
+    const std::vector<std::uint8_t> rows =
+        tiled ? untiled_texels(indices, side, side) : std::vector<std::uint8_t>{};
+    const MadeParticle made = make_particle_texture(
+        tiled ? std::span<const std::uint8_t>(rows) : indices, colours, side, pixels, clut
+    );
     // A key of its own: a texture made again never takes the key of one still drawn.
     const std::uint32_t key = kParticleTextureKey + g->particle_keys++;
 
     g->render.renderer->textures().place(key, made.handle);
     g->particle_textures.emplace(id, key);
+    g->particle_alphas.emplace(key, made.highest_alpha);
 
     // A picture still being read: the original is drawn, and the texture is made again later.
     if (made.waiting) {
@@ -1040,13 +1080,15 @@ public:
         std::span<const std::uint8_t> ram, const host::GameState& state, bool reuse_textures
     )
         : m_ram(ram),
-          m_state(state),
+          m_tick(state),
           m_reuse_textures(reuse_textures),
           m_coverage(ram) {}
 
     // Adds particle `p` as a quad, or notes why it is left out.
     void add(const State::Particle& p) {
         const std::uint8_t* r = p.record.data();
+        // A split-screen view's particle is turned to that view's camera.
+        const host::GameState& state = view_state(p.view, m_tick);
         // The kind is the low two bits of byte 1: 2 is a line, 3 a ribbon.
         const int kind = r[1] & 3;
 
@@ -1059,14 +1101,21 @@ public:
         // A line is drawn as a thin quad of its own; the other kinds go on below.
         if (kind == 2) {
             // A line with no width adds nothing.
-            if (auto item = line_particle(p, m_state, m_coverage)) {
+            if (auto item = line_particle(p, state, m_coverage)) {
+                item->quad.view = p.view;
+
+                // Untextured: the vertices' alpha is the pixels'.
+                if (item->quad.rgba[0] >> 24 >= particle_depth::kOpaque) {
+                    write_depth(item->quad);
+                }
+
                 m_items.push_back(*item);
             }
 
             return;
         }
 
-        const ParticleDepth depth = particle_depth(r, m_state);
+        const ParticleDepth depth = particle_depth(r, state);
 
         // Outside its own near and far it is not drawn.
         if (depth.beyond()) {
@@ -1078,7 +1127,7 @@ public:
         renderer::EffectQuad q{};
 
         // A ribbon with no width adds nothing.
-        if (!shape_particle(q, r, depth, m_state)) {
+        if (!shape_particle(q, r, depth, state)) {
             return;
         }
 
@@ -1089,9 +1138,18 @@ public:
 
         q.state = particle_state(r[3]);  // byte 3 is the blend (assumed)
         q.id = p.id;
+        q.view = p.view;
         q.attachment = p.attachment;
         q.owners = g->render.profile->particle_owners(p.record);
         q.rigid = kind != 3;
+
+        const auto alpha = g->particle_alphas.find(q.key);
+
+        // Every corner has colour 1's alpha.
+        if (alpha != g->particle_alphas.end()
+            && particle_depth::writes(q.rgba[0] >> 24, alpha->second)) {
+            write_depth(q);
+        }
 
         // Made by a moby a mod draws as energy: in its colour, a sprite or flat quad larger.
         if (const auto look = m_looks.of(p)) {
@@ -1105,12 +1163,17 @@ public:
     void finish() {
         stats::gauge("particle texture resolves", double(m_texture_resolves));
         stats::gauge("particle texture reuse", m_reuse_textures ? 1 : 0);
+
         // Back to front, as the game draws them.
-        std::stable_sort(
-            m_items.begin(), m_items.end(), [](const ParticleItem& a, const ParticleItem& b) {
-                return a.depth > b.depth;
-            }
-        );
+        if (m_depth_writes) {
+            // In its steps of depth, the last slot first: the order says which one hides the other.
+            std::ranges::reverse(m_items);
+            std::ranges::stable_sort(m_items, std::ranges::greater{}, [](const ParticleItem& item) {
+                return particle_depth::step(static_cast<int>(item.depth * 4096.0f));
+            });
+        } else {
+            std::ranges::stable_sort(m_items, std::ranges::greater{}, &ParticleItem::depth);
+        }
 
         // The sorted quads join the frame's effects.
         for (const ParticleItem& it : m_items) {
@@ -1119,6 +1182,15 @@ public:
     }
 
 private:
+    // Lets `q` write its depth where it is opaque, in a game whose particles do.
+    void write_depth(renderer::EffectQuad& q) const {
+        // The others are only tested against the world.
+        if (m_depth_writes) {
+            particle_depth::set_test(q.state);
+            q.in_turn = true;
+        }
+    }
+
     // Sets `q`'s texture to particle `p`'s. False when the texture is not in memory (key 0).
     bool texture(renderer::EffectQuad& q, const State::Particle& p) {
         // Makes or finds the texture of texels `pixels` and CLUT `palette`, counting each call.
@@ -1138,8 +1210,10 @@ private:
     }
 
     std::span<const std::uint8_t> m_ram;  // The game's memory; the caller's, for the frame.
-    const host::GameState& m_state;       // The tick's state; the caller's, for the frame.
+    const host::GameState& m_tick;        // The tick's state; the caller's, for the frame.
     bool m_reuse_textures = false;        // True when textures resolve through m_texture_cache.
+    // True when bright particles hide those drawn after them (GameProfile::particles_write_depth).
+    const bool m_depth_writes = g->render.profile->particles_write_depth();
     // RAM cannot change during extraction. Resolve each visible address pair once,
     // retaining the content cache in particle_texture across passes/animation.
     game::ParticleTextureCache m_texture_cache;

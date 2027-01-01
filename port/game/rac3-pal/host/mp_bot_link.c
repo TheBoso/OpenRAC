@@ -6,7 +6,7 @@
  * On the machine a message goes through a pipe, which loses nothing: a bot tells its session and
  * one sample, the player's game sends each bot the same list of samples, every second tick.
  *
- * To the server a body looks like a bundle (mp_repeat.h) with BOT_BUNDLE for its number of acks:
+ * To the server a body looks like a bundle (openrac/net_state.h) with BOT_BUNDLE for its number of acks:
  * then each sample with its length and its bot in front. The server answers each datagram with the
  * newest sample it has of every bot. A sample goes along three times, and again once its answer is
  * late, so two lost datagrams in a row cost nothing and a good line gets few repeats. */
@@ -16,7 +16,6 @@
 
 #include "mp_bot.h"
 #include "mp_net_internal.h"
-#include "mp_repeat.h"
 #include "openrac/game_copy.h"
 #include "openrac/game_host.h"
 
@@ -30,6 +29,8 @@
 #define SHARE_HEADER 6
 /* A session in front of what a bot tells. */
 #define TELL_HEADER 4
+/* The length of a refused bot's message, shorter than any other. */
+#define REFUSED 1
 
 /* Where a sample's third word, its channel and what a movement packet holds are. */
 #define SAMPLE_WHO 8
@@ -57,12 +58,16 @@ static struct {
         int32_t bot;
         int sends, over_tcp;
         size_t length;
-        uint8_t bytes[STATE_SAMPLE_MAX];
+        uint8_t bytes[OPENRAC_NET_SAMPLE];
     } waiting[WAITING]; /* The oldest first. */
 
     int count;
     int64_t flush_ms;              /* The last flush. */
     int32_t session[MP_BOTS_MOST]; /* Each bot's, 0 until it told something. */
+
+    /* A two-byte role message is shorter than any framed movement record. */
+    uint8_t rank, team_size;
+    uint8_t assigned[MP_BOTS_MOST][2];
 
     size_t share_size; /* The message that waits for the next flush. */
     uint8_t share[OPENRAC_GAME_COPY_MESSAGE];
@@ -81,11 +86,24 @@ static void write_length(uint8_t* out, size_t length) {
     out[1] = (uint8_t)length;
 }
 
+void mp_bot_link_join(void) {
+    uint8_t message[TELL_HEADER];
+
+    state_word(message, (uint32_t)srv.session);
+    openrac_game_copy_tell(message, sizeof message);
+}
+
+void mp_bot_link_refuse(void) {
+    const uint8_t message[REFUSED] = {0};
+
+    openrac_game_copy_tell(message, sizeof message);
+}
+
 void mp_bot_link_tell(const uint8_t* sample, size_t length) {
-    uint8_t message[TELL_HEADER + STATE_BODY_MAX];
+    uint8_t message[TELL_HEADER + OPENRAC_NET_STATE_BODY];
 
     /* No sample of the game is this long. */
-    if (length > STATE_BODY_MAX) {
+    if (length > OPENRAC_NET_STATE_BODY) {
         return;
     }
 
@@ -102,6 +120,7 @@ static void take_shared(const uint8_t* message, size_t size, mp_bot_link_take ta
     while (size - at > SHARE_HEADER) {
         const size_t length = (size_t)message[at] << 8 | message[at + 1];
         const int32_t target = (int32_t)word_at(message + at + 2);
+
         const uint8_t* const sample = message + at + SHARE_HEADER;
 
         /* The player's game writes whole samples only. */
@@ -126,13 +145,55 @@ void mp_bot_link_hear(mp_bot_link_take take) {
 
     /* After a long load many messages wait. */
     while ((size = openrac_game_copy_hear(message)) != 0) {
-        take_shared(message, size, take);
+        /* The host can reassign roles until START. */
+        if (size == 2 && message[0] < message[1]) {
+            link.rank = message[0];
+            link.team_size = message[1];
+        } else {
+            take_shared(message, size, take);
+        }
     }
 }
 
 void mp_bot_link_reset(void) {
     link.count = 0;
     link.share_size = 0;
+}
+
+int mp_bot_link_role(int* count) {
+    *count = link.team_size;
+
+    return link.rank;
+}
+
+void mp_bot_link_assign(int32_t session, int rank, int count) {
+    const uint8_t role[] = {(uint8_t)rank, (uint8_t)count};
+
+    /* In a game of computers the host also has a role. */
+    if (session == srv.session) {
+        link.rank = role[0];
+        link.team_size = role[1];
+        return;
+    }
+
+    /* Roles change only on a roster edit. */
+    for (int i = 0; i < MP_BOTS_MOST; i++) {
+        /* The private pipe reaches only this seat. */
+        if (session == link.session[i] && memcmp(link.assigned[i], role, sizeof role)) {
+            memcpy(link.assigned[i], role, sizeof role);
+            openrac_game_copy_send(mp_bots_copy(i), role, sizeof role);
+            return;
+        }
+    }
+}
+
+int32_t mp_bot_link_session(int number) {
+    return link.session[number];
+}
+
+void mp_bot_link_closed(int number) {
+    link.session[number] = 0;
+    memset(link.assigned[number], 0, sizeof link.assigned[number]);
 }
 
 int mp_bot_link_owns(int32_t session) {
@@ -144,7 +205,7 @@ int mp_bot_link_owns(int32_t session) {
     /* A bot is known by the session it told. */
     for (int i = 0; i < MP_BOTS_MOST; i++) {
         /* It is one of this player's bots. */
-        if (link.session[i] == session) {
+        if (link.session[i] == session && mp_bots_copy(i) != NULL) {
             return 1;
         }
     }
@@ -160,13 +221,15 @@ static int is_part(const uint8_t* sample, size_t length) {
 }
 
 void mp_bot_link_share(int32_t from, int32_t target, const uint8_t* sample, size_t length) {
-    uint8_t* const out = link.share + link.share_size;
+    const size_t left = sizeof link.share - link.share_size;
 
-    /* Without a bot there is nobody to tell. */
-    if (!mp_bots_run() || is_part(sample, length)
-        || length > sizeof link.share - link.share_size - SHARE_HEADER) {
+    /* A full message may have too little room even for the next header. */
+    if (!mp_bots_run() || is_part(sample, length) || left < SHARE_HEADER
+        || length > left - SHARE_HEADER) {
         return;
     }
+
+    uint8_t* const out = link.share + link.share_size;
 
     write_length(out, length);
     state_word(out + 2, (uint32_t)target);
@@ -186,7 +249,7 @@ static void drop_waiting(int i) {
 /* Keeps a bot's sample for the server. */
 static void keep(int32_t bot, const uint8_t* sample, size_t length, int64_t now) {
     /* The server would refuse one this long. */
-    if (length > STATE_SAMPLE_MAX) {
+    if (length > OPENRAC_NET_SAMPLE) {
         return;
     }
 
@@ -244,7 +307,7 @@ static int is_due(const struct waiting_sample* sample, int tcp, int64_t now) {
 
 /* Sends the samples that are due, in as many bodies as they take, the oldest first. */
 static void send_due(int tcp, int64_t now) {
-    uint8_t body[STATE_BODY_MAX] = {0, 0, 0, 0, BOT_BUNDLE};
+    uint8_t body[OPENRAC_NET_STATE_BODY] = {0, 0, 0, 0, BOT_BUNDLE};
     size_t size = BODY_HEADER;
 
     /* The oldest first, so the server gets them in order. */
@@ -295,6 +358,19 @@ static void take_told(mp_bot_link_take take, int64_t now) {
         /* All that it told since the last update. */
         while ((size = openrac_game_copy_receive(copy, message)) != 0) {
             uint8_t* const sample = message + TELL_HEADER;
+
+            /* A session alone announces the bot in staging, even if it never fires a shot. */
+            if (size == TELL_HEADER) {
+                link.session[i] = (int32_t)word_at(message);
+                rac3_mp_log("[info] rac3: bot %d joined session=%d\n", i + 1, link.session[i]);
+                continue;
+            }
+
+            /* The others would get the same answer. */
+            if (size == REFUSED) {
+                mp_bots_refused();
+                continue;
+            }
 
             /* A stamp and a message are the least. */
             if (size <= TELL_HEADER + SAMPLE_CHANNEL) {

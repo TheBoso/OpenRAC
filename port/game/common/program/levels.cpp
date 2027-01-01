@@ -18,6 +18,7 @@
 
 #include "common/breadcrumbs.h"
 #include "common/log.h"
+#include "game/common/lib/program_records.h"
 #include "openrac/elf.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -26,7 +27,7 @@
 
 #ifdef OPENRAC_HAS_DISC
 #include "assets/disc/disc.h"
-#include "assets/disc/wad.h"
+#include "assets/disc/later_level.h"
 #endif
 #ifdef OPENRAC_FRONTEND
 #include "polaris/features/scene/level.h"
@@ -98,41 +99,17 @@ bool rac2_level_program(int level, std::vector<std::uint8_t>* bytes) {
 #endif
 
 #ifdef OPENRAC_HAS_DISC
-// Up Your Arsenal's levels (extractor/wads.py, WadDisc and level_ranges, the editor's reader of the
-// disc): the disc's table of contents from sector 1001, global headers (each sized by its first
-// word, the last padded with zeros) and then the level table, three (header sector, sector count)
-// pairs a level. A level's header is 0x60 bytes: +4 the file's first sector, +8 the level's number,
-// +0x10 the level data's sector in the file, +0x20 the gameplay file's sector and sector count. The
-// level data opens with (offset, size) pairs: the program, the core index at +8 and the core data
-// at +0x48, each WAD-compressed or as it is.
-constexpr std::uint32_t kRac3TocSector = 1001;
-constexpr std::uint64_t kRac3Sector = 2048;
-constexpr std::size_t kRac3TocLimit = 0x200000;
-constexpr std::size_t kRac3Pair = 24;
-constexpr std::uint32_t kRac3LevelHeader = 0x60;
-
-// The disc and its table of contents, read once.
-struct Rac3Disc {
+// Up Your Arsenal's disc and its table of contents (assets/disc/later_level.h), which Deadlocked's
+// follows, read once.
+struct LaterDisc {
     std::optional<assets::disc::IsoImage> iso;
     std::vector<std::uint8_t> toc;
 };
 
-// Returns the little-endian word at `at` of `from`, 0 past its end.
-std::int32_t rac3_word(const std::vector<std::uint8_t>& from, std::size_t at) {
-    std::int32_t value = 0;
-
-    // A word that does not fit in `from` reads as 0.
-    if (at + 4 <= from.size()) {
-        std::memcpy(&value, from.data() + at, sizeof(value));
-    }
-
-    return value;
-}
-
 // Returns the disc, opened on the first call only; null when it did not open or has no table of
 // contents. Throws when it cannot be read.
-const Rac3Disc* rac3_disc() {
-    static Rac3Disc disc;
+const LaterDisc* later_disc() {
+    static LaterDisc disc;
     static bool tried = false;
 
     // The image and its table of contents are read on the first call only.
@@ -142,227 +119,91 @@ const Rac3Disc* rac3_disc() {
         disc.iso.emplace(
             assets::disc::IsoImage::open(g_options.data / "iso_data" / openrac_game.game)
         );
-        const std::uint64_t sectors = disc.iso->sector_count();
-        const std::uint64_t size =
-            sectors > kRac3TocSector ? (sectors - kRac3TocSector) * kRac3Sector : 0;
-
-        disc.toc = disc.iso->read_bytes(
-            kRac3TocSector * kRac3Sector, std::min<std::uint64_t>(kRac3TocLimit, size)
-        );
+        disc.toc = assets::disc::read_later_toc(*disc.iso);
     }
 
     return disc.iso && !disc.toc.empty() ? &disc : nullptr;
 }
 
-// Returns the size of the header at sector `lba` of the table, 0 when it is not a header the games
-// use (wads.HEADER_KINDS).
-std::uint32_t rac3_header_size(const std::vector<std::uint8_t>& toc, std::int32_t lba) {
-    // A header lies after the table's first sector.
-    if (lba <= static_cast<std::int32_t>(kRac3TocSector)) {
-        return 0;
-    }
-
-    const std::size_t at = (static_cast<std::size_t>(lba) - kRac3TocSector) * kRac3Sector;
-    const auto size = static_cast<std::uint32_t>(rac3_word(toc, at));
-
-    // A header's first word is its size, one of the sizes the games use (assumed).
-    switch (size) {
-        // The known header sizes; one whose 8 bytes run past the table is not a header.
-        case 0x60:
-        case 0xC68:
-        case 0x1018:
-        case 0x1818:
-        case 0x2A0:
-        case 0x137C:
-        case 0x26F0:
-            return at + 8 <= toc.size() ? size : 0;
-        // Any other first word is not a header.
-        default:
-            return 0;
-    }
-}
-
-// Returns the offset of the level table in `toc`: the first entry whose first two pairs point at
-// headers and whose third does too or is empty. Nothing when there is none.
-std::optional<std::size_t> rac3_level_table(const std::vector<std::uint8_t>& toc) {
-    std::size_t table = 0;
-
-    // Ends at the level table, or when the table of contents runs out or makes no sense.
-    while (table + kRac3Pair <= toc.size()) {
-        // Each pair is a header's sector and its sector count, 8 bytes apart.
-        const std::int32_t first = rac3_word(toc, table);
-        const std::int32_t second = rac3_word(toc, table + 8);
-        const std::int32_t third = rac3_word(toc, table + 16);
-
-        // This is the level table.
-        if (rac3_header_size(toc, first) != 0 && rac3_header_size(toc, second) != 0
-            && (third == 0 || rac3_header_size(toc, third) != 0)) {
-            return table;
-        }
-
-        // Zero padding goes a word at a time.
-        if (first == 0) {
-            table += 4;
-            continue;
-        }
-
-        // A global header is 8 bytes to 64 KiB, in whole words; anything else is not one.
-        if (first < 8 || first > 0x10000 || first % 4 != 0) {
-            return std::nullopt;
-        }
-
-        table += static_cast<std::size_t>(first);
-    }
-
-    return std::nullopt;
-}
-
-// Returns the offset of level `level`'s header in `toc`; nothing for a level the disc has not.
-std::optional<std::size_t> rac3_level_header(const std::vector<std::uint8_t>& toc, int level) {
-    const std::optional<std::size_t> table = rac3_level_table(toc);
-
-    // A disc with no level table has no levels.
-    if (!table) {
-        return std::nullopt;
-    }
-
-    // At most 100 levels, as wads.MAX_LEVELS has it.
-    for (std::size_t at = *table; at + kRac3Pair <= toc.size() && at < *table + 100 * kRac3Pair;
-         at += kRac3Pair) {
-        // Each of the level's three pairs may point at its level header.
-        for (std::size_t pair = 0; pair < 3; ++pair) {
-            const std::int32_t lba = rac3_word(toc, at + pair * 8);
-
-            // Only a level header has the level's number and data.
-            if (rac3_header_size(toc, lba) != kRac3LevelHeader) {
-                continue;
-            }
-
-            const std::size_t header =
-                (static_cast<std::size_t>(lba) - kRac3TocSector) * kRac3Sector;
-
-            // The level's own header.
-            if (rac3_word(toc, header + 8) == level) {
-                return header;
-            }
-        }
-    }
-
-    return std::nullopt;
-}
-
-// Reads the `size` bytes at byte `at` of the disc into `bytes`, decompressed when they are a WAD
-// stream. False when there are none.
-bool rac3_read_part(
-    const Rac3Disc& disc,
-    std::uint64_t at,
-    std::int32_t size,
-    std::vector<std::uint8_t>* bytes
+// Reads part `part` of a level (game_host.h, OPENRAC_LEVEL_PART_*), empty when it has none. Throws
+// as the reads do.
+std::vector<std::uint8_t> read_level_part(
+    const assets::disc::IsoImage& iso, const assets::disc::LaterLevelPlace& place, int part
 ) {
-    // The level has no such part.
-    if (size <= 0) {
-        return false;
+    using assets::disc::LaterLevelPart;
+
+    // The sound banks follow each other.
+    if (part >= OPENRAC_LEVEL_PART_SOUND_BANK && part < OPENRAC_LEVEL_PART_SOUND_BANKS_END) {
+        return assets::disc::read_later_sound_bank(
+            iso, place, static_cast<std::size_t>(part - OPENRAC_LEVEL_PART_SOUND_BANK)
+        );
     }
 
-    std::vector<std::uint8_t> raw = disc.iso->read_bytes(at, static_cast<std::uint64_t>(size));
-
-    // A part that is not WAD-compressed is used as it is.
-    *bytes = assets::disc::is_wad(raw) ? assets::disc::wad_decompress(raw) : std::move(raw);
-    return !bytes->empty();
+    // Each other part has its own place.
+    switch (part) {
+        case OPENRAC_LEVEL_PART_PROGRAM:
+            return assets::disc::read_later_part(iso, place, LaterLevelPart::Program);
+        case OPENRAC_LEVEL_PART_CORE_INDEX:
+            return assets::disc::read_later_part(iso, place, LaterLevelPart::CoreIndex);
+        case OPENRAC_LEVEL_PART_CORE_DATA:
+            return assets::disc::read_later_part(iso, place, LaterLevelPart::CoreData);
+        case OPENRAC_LEVEL_PART_GAMEPLAY: return assets::disc::read_later_gameplay(iso, place);
+        default: return {};
+    }
 }
 
-// Reads part `part` of level `level` (game_host.h, OPENRAC_LEVEL_PART_*) into `bytes`. False when the disc
-// cannot be read (warned about) or has no such part.
-bool rac3_level_part(int level, int part, std::vector<std::uint8_t>* bytes) {
+// Reads part `part` of level `level` into `bytes`. The functions every level carries are written
+// with Veldin's (level 1's) addresses, so any level other than Veldin needs Veldin's program to
+// pair them. False when the disc cannot be read (warned about) or has no such part.
+bool later_level_part(int level, int part, std::vector<std::uint8_t>* bytes, bool deadlocked) {
     // A disc that cannot be read is warned about and gives nothing.
     try {
-        const Rac3Disc* disc = rac3_disc();
-        const std::optional<std::size_t> header =
-            disc != nullptr ? rac3_level_header(disc->toc, level) : std::nullopt;
+        const LaterDisc* disc = later_disc();
 
-        // The image did not open, or it has no such level.
-        if (!header) {
+        // The image did not open.
+        if (disc == nullptr) {
             return false;
         }
 
-        const auto file = static_cast<std::uint64_t>(rac3_word(disc->toc, *header + 4));
-
-        std::size_t range = 0;
-
-        // The gameplay file and the sound banks have their own sectors, named by the header
-        // (docs/engine/formats/LATER_GAMES.md).
-        if (part == OPENRAC_LEVEL_PART_GAMEPLAY) {
-            range = 0x20;
-        } else if (part == OPENRAC_LEVEL_PART_SOUND_BANK) {
-            range = 0x18;
-        } else if (part > OPENRAC_LEVEL_PART_SOUND_BANK
-                   && part < OPENRAC_LEVEL_PART_SOUND_BANKS_END) {
-            range = 0x48 + static_cast<std::size_t>(part - OPENRAC_LEVEL_PART_SOUND_BANK - 1) * 8;
-        }
-
-        if (range != 0) {
-            const auto sector = static_cast<std::uint64_t>(rac3_word(disc->toc, *header + range));
-            const std::int32_t sectors = rac3_word(disc->toc, *header + range + 4);
-
-            // A level with fewer chunks names none.
-            if (sector == 0 || sectors <= 0) {
-                return false;
+        // Deadlocked's menu has a program only.
+        if (deadlocked && level == 99) {
+            if (part == OPENRAC_LEVEL_PART_PROGRAM) {
+                *bytes = assets::disc::read_frontend_program(*disc->iso, disc->toc);
             }
 
-            return rac3_read_part(
-                *disc,
-                (file + sector) * kRac3Sector,
-                sectors * static_cast<std::int32_t>(kRac3Sector),
-                bytes
-            );
+            return !bytes->empty();
         }
 
-        // The rest are in the level data, whose first words are (offset, size) pairs.
-        const std::uint64_t data =
-            (file + static_cast<std::uint64_t>(rac3_word(disc->toc, *header + 0x10))) * kRac3Sector;
-        const std::vector<std::uint8_t> slots = disc->iso->read_bytes(data, 0x50);
-        std::size_t slot = 0;
+        const std::optional<assets::disc::LaterLevelPlace> place =
+            assets::disc::find_later_level(disc->toc, level, deadlocked);
 
-        // Each part's pair.
-        switch (part) {
-            case OPENRAC_LEVEL_PART_PROGRAM: slot = 0; break;
-            case OPENRAC_LEVEL_PART_CORE_INDEX: slot = 8; break;
-            case OPENRAC_LEVEL_PART_CORE_DATA: slot = 0x48; break;
-            default: return false;
+        // The disc has no such level.
+        if (!place) {
+            return false;
         }
 
-        return rac3_read_part(
-            *disc,
-            data + static_cast<std::uint32_t>(rac3_word(slots, slot)),
-            rac3_word(slots, slot + 4),
-            bytes
-        );
+        *bytes = read_level_part(*disc->iso, *place, part);
+        return !bytes->empty();
     } catch (const std::exception& e) {
         log::warn("level {}'s part {} cannot be read from the disc: {}", level, part, e.what());
     }
 
     return false;
 }
-
-// Up Your Arsenal's programs. The functions every level carries are written with Veldin's (level
-// 1's) addresses, so any level other than Veldin needs Veldin's program to pair them.
-bool rac3_level_program(int level, std::vector<std::uint8_t>* bytes) {
-    return rac3_level_part(level, OPENRAC_LEVEL_PART_PROGRAM, bytes);
-}
 #endif
 
 // A level's program straight from the player's image (<data>/iso_data/<game>/disc.iso, kept by the
 // set-up), for the games whose disc layout is known. The image is opened once.
-bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
+bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes, bool deadlocked) {
 #ifdef OPENRAC_HAS_DISC
     // Going Commando reads its own disc layout.
     if (std::string(openrac_game.game) == "rac2") {
         return rac2_level_program(level, bytes);
     }
 
-    // Up Your Arsenal reads its own disc layout.
-    if (std::string(openrac_game.game) == "rac3") {
-        return rac3_level_program(level, bytes);
+    // Up Your Arsenal's disc layout, which Deadlocked's follows.
+    if (std::string(openrac_game.game) == "rac3" || deadlocked) {
+        return later_level_part(level, OPENRAC_LEVEL_PART_PROGRAM, bytes, deadlocked);
     }
 
     static std::optional<assets::disc::Disc> disc;
@@ -407,6 +248,7 @@ bool level_program_from_disc(int level, std::vector<std::uint8_t>* bytes) {
 #else
     (void)level;
     (void)bytes;
+    (void)deadlocked;
 #endif
 
     return false;
@@ -423,8 +265,12 @@ void load_level_program(int level) {
         g_options.data / "decompiler_out" / openrac_game.game / "levels" / name / "overlay.bin";
     std::vector<std::uint8_t> bytes;
 
+    // A cached program has the same record spacing as the one on the disc.
+    const bool deadlocked = std::string(openrac_game.game) == "rac4";
+    const auto layout = deadlocked ? OPENRAC_RECORD_WORDS : OPENRAC_RECORD_PACKED;
+
     // The decompiler's copy comes first; the disc is read only when it is missing.
-    if (!runtime::read_file(path, &bytes) && !level_program_from_disc(level, &bytes)) {
+    if (!runtime::read_file(path, &bytes) && !level_program_from_disc(level, &bytes, deadlocked)) {
         crash::level_breadcrumb("level program missing", level);
         log::error(
             "level {}'s program is in neither {} nor the disc's files: the functions levels share "
@@ -458,7 +304,7 @@ void load_level_program(int level) {
         }
 
         openrac_guest_add_level_program(level, head[0], bytes.data() + at + 16, head[1]);
-        at += 16 + head[1];
+        at += sizeof(head) + head[1] + openrac_record_padding(layout, head[1]);
     }
 
     crash::level_breadcrumb("level program ready", level);
@@ -474,7 +320,7 @@ extern "C" int openrac_game_level_part(
     std::vector<std::uint8_t> bytes;
 
     // Up Your Arsenal's disc layout is the only one read here.
-    if (std::string(openrac_game.game) == "rac3" && rac3_level_part(level, part, &bytes)) {
+    if (std::string(openrac_game.game) == "rac3" && later_level_part(level, part, &bytes, false)) {
         take(user, bytes.data(), bytes.size());
         return 1;
     }
@@ -564,7 +410,7 @@ int check_levels(const fs::path& levels, const fs::path& mods) {
         if (!scene::load_level(dir, level, error, {.edited = edited})) {
             log::error("level {:02d}: {}", id, error);
             ++bad;
-            newer += error.find("newer than this game") != std::string::npos;
+            newer += error.find("newer than this program") != std::string::npos;
             continue;
         }
 

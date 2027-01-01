@@ -84,15 +84,16 @@ def trim(node: dict) -> None:
 def store(folder: Path, unit: clangast.Unit, rel: str) -> None:
     """Keeps a unit for the second pass."""
     trim(unit.ast)
-    with open(stored(folder, rel), "wb") as f:
-        marshal.dump((unit.fixes, unit.ast), f)
+    stored(folder, rel).write_bytes(marshal.dumps((unit.fixes, unit.ast)))
 
 
 def load(folder: Path, root: Path, rel: str) -> clangast.Unit | None:
     """The unit kept, or None."""
     try:
-        with open(stored(folder, rel), "rb") as f, quiet_collector():
-            fixes, ast = marshal.load(f)
+        # The whole file at once: marshal.load asks the file for each small piece, ten times slower.
+        data = stored(folder, rel).read_bytes()
+        with quiet_collector():
+            fixes, ast = marshal.loads(data)
     except FileNotFoundError:
         return None
     return clangast.Unit(root / rel, ast, fixes)
@@ -133,8 +134,10 @@ def read_batch(command: list[str], root: Path, rels: list[str], use) -> None:
         return
     text = out.decode("utf-8", "replace")
     del out
+    # The compiler proper has a -D's name apart from it.
+    continued = clangast.SHARED_VU0.removeprefix("-D") in command
     for rel, ast in _documents(text, rels):
-        unit = clangast.finish(root, rel, ast)
+        unit = clangast.finish(root, rel, ast, continued=continued)
         if unit is not None:
             use(rel, unit)
 

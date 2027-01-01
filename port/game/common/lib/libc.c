@@ -7,6 +7,7 @@
 #include "guest_span.h"
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
+#include "openrac/ps2float.h"
 
 /* memcmp */
 int openrac_lib_memcmp(gaddr a, gaddr b, unsigned int n) {
@@ -109,22 +110,22 @@ long long openrac_lib___moddi3(long long a, long long b) {
 }
 
 /* libgcc's soft-float double arithmetic (dp-bit.c), which the console did in software on 64-bit
- * integer registers: the host's doubles are the same IEEE format, rounded to nearest as dp-bit's.
+ * integer registers: openrac/ps2float.h's, rounded to nearest where the game's thread cuts.
  * __cmpdf2 gives -1, 0 or 1, and 1 when either is a NaN, as dp-bit's dpcmp does. */
 double openrac_lib___adddf3(double a, double b) {
-    return a + b;
+    return openrac_ps2_dadd(a, b);
 }
 
 double openrac_lib___subdf3(double a, double b) {
-    return a - b;
+    return openrac_ps2_dsub(a, b);
 }
 
 double openrac_lib___muldf3(double a, double b) {
-    return a * b;
+    return openrac_ps2_dmul(a, b);
 }
 
 double openrac_lib___divdf3(double a, double b) {
-    return a / b;
+    return openrac_ps2_ddiv(a, b);
 }
 
 int openrac_lib___cmpdf2(double a, double b) {
@@ -176,9 +177,9 @@ unsigned int openrac_lib___fixunsdfsi(double d) {
     return (unsigned int)d;
 }
 
-/* __truncdfsf2: a double to a float, rounded to nearest. */
+/* __truncdfsf2: a double to a float in the host's rounding mode. */
 float openrac_lib___truncdfsf2(double d) {
-    return (float)d;
+    return openrac_ps2_dtof(d);
 }
 
 /* __fixunsdfdi: a double to an unsigned 64-bit integer (libgcc's soft-float

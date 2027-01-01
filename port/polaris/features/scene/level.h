@@ -66,9 +66,10 @@ inline constexpr int kManifestFormat = 4;
 // in the flights too; 23 with the skeleton of a class whose bind pose has a sheared joint; 24 with
 // the ties' second pass that covers their faces (Hrugis Cloud's strut lamps).
 // Rac1 and Going Commando, 25 with authored terrain, tie, shrub and moby LODs. Going Commando's 26
-// with the ties' second pass as the reflection it is (Feltzin's stations).
+// with the ties' second pass as the reflection it is (Feltzin's stations); 27 with the colours of the
+// ties that have fewer of them than their class (Aranos' monitors).
 inline constexpr int kRac1ManifestFormat = 25;
-inline constexpr int kManifestFormatNewest = 26;
+inline constexpr int kManifestFormatNewest = 27;
 
 // One vertex of the level's shared vertex array, as every model's primitives index it.
 struct Vertex {
@@ -255,6 +256,8 @@ struct Instance {
     // at its alpha with the fading alpha test (fading out towards its draw distance). A shrub
     // drawn as ShrubProc draws it (LevelScene::add_shrub_effects): 4 its mesh fading (TEST AREF
     // 0x0C), 5 its billboard blended without depth. 6: depth only (LevelScene::with_fade_depth).
+    // 7: its own depth, then its nearest faces blended at its alpha (kBlendDepthFirst). 8: only its
+    // texels at or above the alpha reference (kBlendCovered).
     int blend = 0;
     // Blend 1 fading in as one piece: its depth is drawn first, so only its front faces take
     // colour. Render only; the game shows its back faces through until its alpha reaches 0x60
@@ -278,6 +281,7 @@ struct Instance {
     bool floats_on_water = false;     // Visual rigid attachment to the local water height.
     bool lighting_only = false;       // An offscreen emitter captured for lighting, never geometry.
     bool gameplay_essential = false;  // Eligible for enhanced lighting's subtle GI-coloured rim.
+    bool front_only = false;  // Its faces turned away are left out (GameScenery::tie_near_faces).
     // A mod's render-only material on a live moby (OPENRAC_MOBY_MATERIAL_*: 0 none, 2 platinum),
     // which mesh.frag draws; LevelScene::instance_data packs it beside the shine distance.
     std::uint16_t mod_material = 0;
@@ -379,6 +383,14 @@ struct SwappedTexture {
     std::vector<int> images;
 };
 
+// Which of the game's records each instance of an edited list is.
+struct EditedScenery {
+    std::size_t game_count = 0;  // The disc's instances, as many as the game's tables hold.
+    // Each loaded instance's record, -1 for one the game does not hold there (added, moved or of
+    // another class). Empty: the list is the disc's own, in the records' order.
+    std::vector<int> records;
+};
+
 // Everything one level holds for the viewer and the game's renderer: meshes, textures, placements
 // and the lighting data, filled by load_level.
 class LevelReadAhead;
@@ -453,6 +465,10 @@ struct LevelData {
     std::shared_ptr<LevelReadAhead> read_ahead;
     // Parallel to images: the file each was read from.
     std::vector<std::string> image_paths;
+    // Parallel to images (or shorter): the alpha of one that goes above 0x80 as the game stores it,
+    // in red; else empty. Read with LevelLoadOptions::glow_marks.
+    std::vector<renderer::Rgba8Image> image_glow;
+    bool glow_marks = false;  // The load's option.
     // Parallel to images: whether some texel is below full alpha (under the chip's 0x80), which
     // the GS blends however the export's alpha mode reads (material_index).
     std::vector<bool> translucent_images;
@@ -482,8 +498,13 @@ struct LevelData {
     // The ties' and shrubs' lit colours, 64 or 24 per instance, RGBA bytes (0x80 = 1.0), from
     // placements.json.
     std::vector<std::uint32_t> light_colours;
-    // Each tie's class number, parallel to the ties.
+    // The class number of each of the game's own ties, in its records' order: the loaded ties',
+    // unless `edited` lists them.
     std::vector<int> tie_classes;
+    // The ties (0) and shrubs (1) of an edited list (a mod's placements or a shared map's). The game
+    // still loads the disc's list, so its tables do not hold what was added, and hold what was
+    // removed.
+    std::array<EditedScenery, 2> edited;
     // Going Commando's ties, lit again when the game moves one (polaris/features/scene/tie_relight.h, format 15):
     // the classes' relighting data, each tie's (parallel to the ties; empty without), and the
     // ties' slots before lighting that those index.
@@ -551,6 +572,9 @@ struct LevelLoadOptions {
     bool render_lods = false;
     // Optional baker-produced cache for the original textures on ASTC-capable devices.
     std::filesystem::path original_texture_cache{};
+    // Keep what a texture's alpha has above 0x80, for a game that adds a glow by it
+    // (docs/port/SCREEN_EFFECTS.md, The marked glow).
+    bool glow_marks = false;
 };
 
 void load_moby_lods(LevelData& level);

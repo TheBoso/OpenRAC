@@ -86,7 +86,7 @@ Bytes Capture::process(const Settings& settings, Mono& input, std::int64_t now, 
 // The audio worker starts only on request. No callbacks acquire locks.
 struct Session::Worker {
     Session& owner;
-    Devices devices;
+    std::unique_ptr<taunter::ChatDevices> devices = owner.make_devices_();
     Capture capture;
     Mixer mixer;
     Status status{};
@@ -101,7 +101,63 @@ struct Session::Worker {
     float tone_phase = 0;
     std::int64_t tone_until = 0;  // The time the test tone has been made up to.
 
+    taunter::ChatSound* engine = nullptr;  // The one that has the voices now.
+
     explicit Worker(Session& session) : owner(session) {}
+
+    ~Worker() { play_through(nullptr); }
+
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
+
+    // Gives the voices to `next`, or to none: what the last one still has is not heard any more.
+    void play_through(taunter::ChatSound* next) {
+        if (engine && engine != next) {
+            silence();
+        }
+        engine = next;
+    }
+
+    // Takes everything back from the engine.
+    void silence() {
+        for (std::size_t voice = 0; engine && voice <= taunter::kOwnVoice; ++voice) {
+            engine->cut(voice);
+        }
+    }
+
+    // The voices for the engine, or in a test of the microphone the player's own.
+    void feed(const Settings& settings, std::int64_t now, const Mono& monitor) {
+        if (!settings.test) {
+            mixer.feed(settings.scene, now, *engine);
+            return;
+        }
+        // The others go on, unheard.
+        Stereo unheard{};
+        mixer.render(settings.scene, now, unheard);
+        engine->set_volume(settings.scene.gain);
+        if (!status.input || engine->queued(taunter::kOwnVoice) > 3 * kBlock) {
+            return;
+        }
+        Mono own = monitor;
+        for (auto& sample : own) {
+            sample = std::clamp(sample, -.5F, .5F);
+        }
+        engine->push(taunter::kOwnVoice, {.samples = own, .place = {}, .volume = 1, .first = true});
+    }
+
+    // The voices as one block, for the output the player chose.
+    void play(const Settings& settings, std::int64_t now, const Mono& monitor) {
+        Stereo block{};
+        mixer.render(settings.scene, now, block);
+        if (settings.test && status.input) {
+            for (std::size_t i = 0; i < block.size(); ++i) {
+                block[i] = std::clamp(monitor[i / 2], -.5F, .5F) * settings.scene.gain;
+            }
+        }
+        if (settings.output && !status.separate_failed) {
+            devices->playback.push(block);
+        }
+    }
 
     void network(const Scene& scene, std::int64_t now) {
         status.connected = owner.transport_.connected();
@@ -128,19 +184,16 @@ struct Session::Worker {
     }
 
     void select_devices(const Settings& settings, std::int64_t now) {
-        const bool changed = devices.changed();
-        if (output != settings.output) {
-            owner.flush_.fetch_add(1);
-        }
+        const bool changed = devices->changed();
         if (changed || now >= next_scan) {
-            owner.devices_.publish(devices.scan());
+            owner.devices_.publish(devices->scan());
             next_scan = now + 5000;
         }
         if (changed || settings.output != output
             || (status.separate_failed && now >= retry_output)) {
-            devices.close(false);
+            devices->close(false);
             output = settings.output;
-            status.separate_failed = output && !devices.open(false, output);
+            status.separate_failed = output && !devices->open(false, output);
             retry_output = now + 3000;
         }
         // The test tone needs no microphone: no lease, no permission, no device.
@@ -155,7 +208,7 @@ struct Session::Worker {
         status.denied = permission == Permission::Denied;
         const bool want = owned && capture.wanted(settings, now, permission);
         if (changed || input != settings.input || (!want && status.input)) {
-            devices.close(true);
+            devices->close(true);
             capture.reset();
             input = settings.input;
             status.input = false;
@@ -163,7 +216,7 @@ struct Session::Worker {
             status.meter = 0;
         }
         if (want && !status.input && now >= retry_input) {
-            status.input = settings.tone || devices.open(true, input);
+            status.input = settings.tone || devices->open(true, input);
             retry_input = now + 3000;
         }
         if (want && !status.input) {
@@ -176,6 +229,7 @@ struct Session::Worker {
             settings.held = false;
             settings.mute = settings.mute || settings.test;
             settings.scene.listener.spatial = false;
+            settings.scene.listener.radio = false;
         }
         network(settings.scene, now);
         // Older servers can only reject a voice frame with a short mute notice.
@@ -189,32 +243,35 @@ struct Session::Worker {
         const bool talk = status.input && !settings.test && !settings.mute && !settings.blocked
                           && (!settings.push || settings.held);
         if (revision != settings.scene.revision || testing != settings.test) {
-            owner.flush_.fetch_add(1);
-            devices.flush_playback();
+            devices->flush_playback();
+        }
+        play_through(settings.output ? nullptr : settings.engine);
+        if (testing != settings.test) {
+            silence();
         }
         if (revision != settings.scene.revision || testing != settings.test
             || transmitting != talk) {
             revision = settings.scene.revision;
             testing = settings.test;
             transmitting = talk;
-            devices.capture.discard();
+            devices->capture.discard();
             capture.reset();
             sending_until = 0;
         }
         if (settings.tone && status.input) {
             // As a microphone would: every sample since the last turn, however late this one is.
             for (tone_until = std::max(tone_until, now - 40); tone_until < now; tone_until += 10) {
-                devices.capture.push(tone_block(tone_phase));
+                devices->capture.push(tone_block(tone_phase));
             }
         }
-        if (devices.capture.available() > 8 * kBlock) {
-            devices.capture.discard();
+        if (devices->capture.available() > 8 * kBlock) {
+            devices->capture.discard();
             capture.reset();
             ++status.dropped;
         }
         Mono monitor{};
-        while (devices.capture.available() >= kBlock) {
-            devices.capture.pop(monitor);
+        while (devices->capture.available() >= kBlock) {
+            devices->capture.pop(monitor);
             const Bytes encoded = capture.process(settings, monitor, now, status.meter);
             if (!encoded.empty()) {
                 std::array<std::uint8_t, 8 + kOpusBytes> body{};
@@ -231,20 +288,13 @@ struct Session::Worker {
         }
         status.sending =
             now < sending_until && !settings.blocked && !settings.mute && !settings.test;
-        Stereo block{};
-        mixer.render(settings.scene, now, block);
-        if (settings.test && status.input) {
-            for (std::size_t i = 0; i < block.size(); ++i) {
-                block[i] = std::clamp(monitor[i / 2], -.5F, .5F) * settings.scene.gain;
-            }
+        if (engine) {
+            feed(settings, now, monitor);
+        } else {
+            play(settings, now, monitor);
         }
         status.speaking = mixer.speaking(now);
         status.levels = mixer.levels();
-        if (!settings.output) {
-            owner.game_.push(block);
-        } else if (!status.separate_failed) {
-            devices.playback.push(block);
-        }
         owner.status_.publish(status);
     }
 };
@@ -287,7 +337,6 @@ void Session::stop() {
     if (active_.exchange(false)) {
         thread_.join();
         transport_.listen(false);
-        flush_.fetch_add(1);
         status_.publish({});
     }
 }
@@ -295,17 +344,5 @@ void Session::stop() {
 void Session::close() {
     stop();
     transport_.close();
-}
-
-// The only consumer of this queue is SDL's output thread. A flush cannot race the producer's
-// buffer ownership, even when voice is toggled off and immediately back on.
-void Session::mix(std::span<float> output, float gain) {
-    const auto epoch = flush_.load();
-    if (!active_ || epoch != observed_) {
-        observed_ = epoch;
-        game_.discard();
-        return;
-    }
-    game_.pop(output, true, gain);
 }
 }  // namespace openrac::voice

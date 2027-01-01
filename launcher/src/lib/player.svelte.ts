@@ -2,9 +2,8 @@
 // shelf and the game's page, so the main button says and does the same thing in both.
 import type { IconName } from "$components/Icon.svelte";
 
-import { beforeOnline } from "./account.svelte";
 import type { ActionView, GameView, VersionView } from "./api";
-import { api, errorText, onAndroid, pickFolder, pickIso } from "./api";
+import { onAndroid, pickFolder, pickIso } from "./api";
 import {
   acceptWarning,
   app,
@@ -17,9 +16,13 @@ import {
   guard,
   installGame,
   jobs,
+  otherGameRuns,
+  quitFirst,
+  readGame,
   refresh,
   run,
   runChain,
+  runningGame,
   saveConfig,
   showLaunch,
   toast,
@@ -39,6 +42,7 @@ export type PlayerKind =
   | "other-disc" // the player's disc is another version of this game
   | "playing"
   | "return" // Android: the game runs beside the launcher, in a window of its own
+  | "waiting" // Android: ready to start, but another game runs, and only one can
   | "building"
   | "play"
   | "build"
@@ -77,10 +81,17 @@ function jobOf(v: VersionView, ids: string[]): Job | null {
 }
 
 /** The launcher is running V's game, which writes its memory card too. The game with
- *  the player's mods counts too: it is the same program, writing the same card. */
+ *  the player's mods counts too: it is the same program, writing the same card. On Android no job
+ *  stays for it: the game beside the launcher counts, also one whose name is not known. */
 export function isPlaying(v: VersionView): boolean {
+  if (onAndroid && app.game?.running) return !otherGameRuns(v.game) || !runningGame();
+
   return jobOf(v, PLAY_ACTIONS) !== null;
 }
+
+/** Why a game that this launcher can play is held back (core/src/installed_copy.rs). */
+export const OLD_FOLDER =
+  "Your OpenRAC folder is older than this launcher and holds this game back. Update that folder, or turn off Developer tools in Settings.";
 
 const action = (v: VersionView, id: string): ActionView | null =>
   v.actions.find((a) => a.id === id && a.thisPlatform) ?? null;
@@ -260,7 +271,34 @@ export function updateStep(
   return usable(full) ? { action: full, incremental: false, cleanBecause } : null;
 }
 
+/** The update a built game waits for (updateStep, with the player's setting); null when it is up to
+ *  date or cannot be built here. */
+export function waitingUpdate(v: VersionView): ReturnType<typeof updateStep> {
+  return v.portOutdated ? updateStep(v, app.config?.incrementalBuilds ?? false) : null;
+}
+
 export function playerState(game: GameView, v: VersionView): PlayerState {
+  const state = ownState(game, v);
+  const starts = state.kind === "play" || state.kind === "build" || state.kind === "levels";
+
+  // Another game runs: the button keeps its words, greyed out.
+  if (starts && otherGameRuns(v.game)) {
+    return {
+      ...state,
+      kind: "waiting",
+      hint: quitFirst(),
+      primary: false,
+      disabled: true,
+      status: "Another game is open",
+      tone: "info",
+    };
+  }
+
+  return state;
+}
+
+/** The game's state by itself, whatever other game runs. */
+function ownState(game: GameView, v: VersionView): PlayerState {
   const play = action(v, "play");
   const build = action(v, "port-build");
   const levels = action(v, "port-levels");
@@ -290,6 +328,20 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       job: installing,
       status: "Setting up…",
       tone: "warn",
+    };
+  }
+
+  // Before all that could keep it from starting (its SD card out, another region picked): it runs.
+  if (onAndroid && runningGame() === v.game) {
+    return {
+      ...base,
+      kind: "return",
+      label: "Resume",
+      icon: "play",
+      hint: "It waits where you left it while the launcher is open.",
+      primary: true,
+      status: "Paused",
+      tone: "info",
     };
   }
 
@@ -333,11 +385,13 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       icon: "disc",
       hint: notInApp
         ? `${noBuildHint} You can run Setup now.`
-        : planned
-          ? "Not playable yet. You can run Setup now, so it is ready later."
-          : found
-            ? `${found.inFolder ? "Found in your games folder" : "Your disc image"}: ${fileName(found.path)}`
-            : "Choose the image (.iso or .chd) of your own disc. OpenRAC never downloads a game.",
+        : play?.oldFolder
+          ? OLD_FOLDER
+          : planned
+            ? "Not playable yet. You can run Setup now, so it is ready later."
+            : found
+              ? `${found.inFolder ? "Found in your games folder" : "Your disc image"}: ${fileName(found.path)}`
+              : "Choose the image (.iso or .chd) of your own disc. OpenRAC never downloads a game.",
       primary: !planned,
       status: planned ? "Not playable yet" : "No setup yet",
       tone: planned ? "info" : "warn",
@@ -350,7 +404,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       kind: "unavailable",
       label: "Not playable yet",
       icon: "play",
-      hint: "Setup done. The PC port is not ready yet.",
+      hint: play?.oldFolder ? OLD_FOLDER : "Setup done. The PC port is not ready yet.",
       disabled: true,
       status: "Not playable yet",
       tone: "info",
@@ -382,23 +436,6 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       disabled: true,
       status: "Setup from another disc",
       tone: "info",
-    };
-  }
-
-  if (
-    onAndroid &&
-    app.game?.running &&
-    (!app.game.library || app.game.library.startsWith(`openrac-${v.game}`))
-  ) {
-    return {
-      ...base,
-      kind: "return",
-      label: "Return to game",
-      icon: "play",
-      hint: "The game is running. It waits where you left it while the launcher is open.",
-      primary: true,
-      status: "Running",
-      tone: "ok",
     };
   }
 
@@ -442,7 +479,7 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
   }
 
   if (play.runnable) {
-    // Play never builds: an outdated game is recommended a rebuild, in a notice on its page.
+    // Play alone never builds: an outdated game is recommended a rebuild, in a notice on its page.
     return {
       ...base,
       kind: "play",
@@ -452,6 +489,25 @@ export function playerState(game: GameView, v: VersionView): PlayerState {
       primary: true,
       status: "Ready to play",
       tone: "ok",
+    };
+  }
+
+  // An update and more to get ready: one press does both, the update first. The notice waits for a
+  // game that is ready to play, and a press that only got the levels started the old build past it.
+  if (
+    play.done &&
+    waitingUpdate(v) &&
+    ((files?.runnable && !files.done) || levelsNeeded(levels, check))
+  ) {
+    return {
+      ...base,
+      kind: "levels",
+      label: "Update and play",
+      icon: "build",
+      hint: "Builds the game again with the update, gets its files and levels ready from your disc, then starts it. A few minutes. Your saves are kept.",
+      primary: true,
+      status: "Update ready",
+      tone: "warn",
     };
   }
 
@@ -589,14 +645,17 @@ async function addVisibility(v: VersionView): Promise<void> {
 
 /**
  * Everything playing still needs, in order: the game built for this computer if it is not built
- * yet, then the levels read and checked (prepareLevels). A game already built is not built again
- * here: only Rebuild now, in the update notice, or Rebuild the game, in the menu, does that. True
- * when the game can be played.
+ * yet, then the levels read and checked (prepareLevels). A game already built is built again here
+ * only when an update waits and Play needs more anyway: the levels are for the new build, and are
+ * checked by it. Else Rebuild now, in the update notice, or Rebuild the game, in the menu, does
+ * that. True when the game can be played.
  */
 export async function prepare(v: VersionView): Promise<boolean> {
   const scope = { kind: "version" as const, key: v.key };
   // The disc's files first: the game reads them, never the image (a set-up made before has none).
   const files = action(v, "disc-files");
+  // Read before anything runs: unpacking the files alone can make Play ready, on the old build.
+  const update = action(v, "play")?.runnable ? null : waitingUpdate(v);
 
   if (files?.runnable && !files.done) {
     if (!(await runChain(scope, [files]))) return false;
@@ -607,6 +666,10 @@ export async function prepare(v: VersionView): Promise<boolean> {
 
   if (build?.runnable && !action(v, "play")?.done) {
     if (!(await runChain(scope, [build]))) return false;
+    await refresh();
+  } else if (update) {
+    // A failed update starts nothing: the old build cannot be trusted with the new levels.
+    if (!(await runChain(scope, [update.action]))) return false;
     await refresh();
   }
 
@@ -693,25 +756,8 @@ async function prepareLevels(v: VersionView): Promise<boolean> {
 // eslint-disable-next-line svelte/prefer-svelte-reactivity
 const acting = new Set<string>();
 
-/** Before an online game: the player signs in, or stays a guest. False to not start. */
-export async function readyOnline(): Promise<boolean> {
-  try {
-    const view = await api.playerAccount({ action: "state" });
-
-    return await beforeOnline(view.state);
-  } catch (e) {
-    toast(errorText(e), "error");
-
-    return false;
-  }
-}
-
-/** Does what the state's button says. `online`: Play online; "ready" when readyOnline() said yes. */
-export async function playerAct(
-  v: VersionView,
-  state: PlayerState,
-  online: boolean | "ready" = false,
-): Promise<void> {
+/** Does what the state's button says. */
+export async function playerAct(v: VersionView, state: PlayerState): Promise<void> {
   if (state.job) {
     await cancel(state.job);
 
@@ -722,14 +768,13 @@ export async function playerAct(
   acting.add(v.key);
 
   try {
-    if (online === true && !(await readyOnline())) return;
-    await act(v, state, !!online);
+    await act(v, state);
   } finally {
     acting.delete(v.key);
   }
 }
 
-async function act(v: VersionView, state: PlayerState, online: boolean): Promise<void> {
+async function act(v: VersionView, state: PlayerState): Promise<void> {
   if (state.kind === "return") {
     await gameWindow(false);
 
@@ -751,7 +796,7 @@ async function act(v: VersionView, state: PlayerState, online: boolean): Promise
     if (start && !(await acceptWarning(scope, start, true))) return;
 
     try {
-      if (await prepare(v)) await play(v, online);
+      if (await prepare(v)) await play(v);
     } finally {
       forgetWarning(scope, "play");
     }
@@ -773,7 +818,7 @@ async function act(v: VersionView, state: PlayerState, online: boolean): Promise
 
   if (state.kind !== "play") return;
   await addVisibility(v);
-  await play(v, online);
+  await play(v);
 }
 
 /** Rebuilds the version (rebuildSteps), on demand or when it is not built. True when every step ran. */
@@ -793,17 +838,17 @@ export async function rebuild(v: VersionView): Promise<boolean> {
  *  and the packs that are on are put together first (overrides-stack), then the game starts with
  *  them and its gameplay mods (play-edited). A version without those actions plays as it is, its
  *  gameplay mods following the switch (actions.rs). */
-async function play(v: VersionView, online: boolean): Promise<void> {
+async function play(v: VersionView): Promise<void> {
   const fresh = freshVersion(v);
   const start = action(fresh, "play");
 
   if (!start?.runnable) return;
 
-  // Keep the saved switch for ordinary Play. Online skips updates and edited level stacks.
-  if (online) {
-    if (app.config?.playWithMods) toast("Online play turns mods off for this session");
-    showLaunch(v.game, v.title);
-    await run({ kind: "version", key: v.key }, start, { option: "online" });
+  // Getting ready took minutes, and another game was started meanwhile.
+  await readGame();
+
+  if (otherGameRuns(v.game)) {
+    toast(quitFirst());
 
     return;
   }

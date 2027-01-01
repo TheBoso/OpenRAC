@@ -7,12 +7,12 @@ rac5-sm-decomp names its boot functions and globals by the executable's own symb
 (`MEMCARD_Update__Fv`), so a name states no address. The addresses are in three places there:
 config/boot/symbols.tsv (the executable's symbol table), and tools/boot_c_campaign.py's accepted
 bodies (REPLACEMENTS) and other names its link uses (LINKER_SYMBOLS). This puts the three into one
-splat symbol file, which hostgen.trial.json's "derived" reads. Names and addresses only.
+splat symbol file, which hostgen.json's "derived" reads. Names and addresses only.
 
     python3 port/game/rac5-ntsc/symbols.py --source games/rac5/decomp          # write it again
     python3 port/game/rac5-ntsc/symbols.py --source games/rac5/decomp --check  # is it up to date?
-    python3 port/game/rac5-ntsc/symbols.py --source games/rac5/decomp --sources  # hostgen.trial.json's
-        # "sources": src/boot and the boot bodies whose C the decompilation keeps with the levels'
+    python3 port/game/rac5-ntsc/symbols.py --source games/rac5/decomp --sources  # hostgen.json's
+        # "sources": src/boot, its C++ files, and the boot bodies whose C is with the levels'
 """
 from __future__ import annotations
 
@@ -55,22 +55,23 @@ def symbols(source: Path) -> dict[str, int]:
     return {name: address for name, address in out.items() if address < RAM_END}
 
 
-def level_sources(source: Path) -> list[str]:
-    """The accepted boot bodies whose C is outside src/boot (shared with the level programs)."""
+def other_sources(source: Path) -> list[str]:
+    """The accepted boot bodies that naming src/boot does not take in: its C++, and the C kept with the
+    levels'. Not the levels' C++: that is the C++ runtime, which the port answers (libraries.tsv)."""
     boot = campaign(source)
     paths = {boot.source_path(body.name).relative_to(boot.ROOT).as_posix() for body in boot.accepted_replacements()}
-    return sorted(p for p in paths if not p.startswith("src/boot/") and p.endswith(".c"))
+    return sorted(p for p in paths if p.endswith(".cc" if p.startswith("src/boot/") else ".c"))
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--source", type=Path, required=True, help="the decompilation's directory")
     ap.add_argument("--check", action="store_true", help="only say whether the table is up to date")
-    ap.add_argument("--sources", action="store_true", help="print hostgen.trial.json's \"sources\" and stop")
+    ap.add_argument("--sources", action="store_true", help="print hostgen.json's \"sources\" and stop")
     args = ap.parse_args()
     source = args.source.resolve()
     if args.sources:
-        print("\n".join(["src/boot", *level_sources(source)]))
+        print("\n".join(["src/boot", *other_sources(source)]))
         return 0
     lines = ["// The names of SCUS_976.15's functions and data that rac5-sm-decomp's boot C uses, and their",
              "// addresses. Written by ../symbols.py from the decompilation's tables: do not edit."]

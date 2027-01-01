@@ -71,7 +71,10 @@ gets focus, and when settings change.
 - A _detached_ action (the game, OpenRAC Editor) is started at once through
   `run_action`, which returns id 0. The launcher does not follow it.
 - Anything else joins the queue (`lib/queue.ts`). Jobs run one at a time in
-  order, so two builds never share the build container or a folder. When it
+  order, so two builds never share the build container or a folder. A game is
+  the exception (`mayRunBeside`): it runs beside the jobs of other games, but
+  waits for its own game's jobs, for another game, and for a Rebuild, which
+  deletes the build folder all games share. When it
   is a job's turn, `run_action` starts it and returns its id; output arrives
   as `job-output` events and the end as `job-exit`. Events that arrive before
   `run_action` has returned are kept until the id is known.
@@ -105,8 +108,9 @@ Every command run and every exit is written to `launcher.log`
 **The switch to the game.** Play gives the game `OPENRAC_SESSION`
 (`core/src/session.rs`). The game opens with the OpenRAC logo on black and
 writes `openrac-session: shown <id>` once its window draws: the launcher's
-window hides then (`src-tauri/src/play_window.rs`). It
-comes back on `leaving <id>` (the player quit) or when the job ends (a crash).
+window is minimised then (`src-tauri/src/play_window.rs`; on Wayland it stays
+open), so the player can open it for logs and settings. It comes back on
+`leaving <id>` (the player quit) or when the job ends (a crash).
 See [docs/port/LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md).
 
 **Cancelling.** `cancel_job` stops the job's whole process tree (its own
@@ -184,6 +188,8 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `save_copy_sources` / `preview_save_copy` / `copy_saves`                                           | `{serial}` / `{from, serial}` / `{from, serial, choice}`                           | the game's other discs with saves (`SaveCopySource`); what copying one's saves would do (`SaveImportPreview`); the copy, after a backup                                     |
 | `read_save`                                                                                        | `{serial, slot}`                                                                   | one slot for the save editor (`core/src/save_edit.rs`, `SaveView`)                                                                                                          |
 | `write_save`                                                                                       | `{serial, slot, fingerprint, change}`                                              | writes the editor's fields or raw chunks, safely (below); the backup and the slot as it now is                                                                              |
+| `read_save_rac3` / `write_save_rac3`                                                               | `{serial, slot}` / add `fingerprint, fields`                                       | Up Your Arsenal slot or the backup and updated slot (`core/src/save_edit_rac3.rs`)                                                                                          |
+| `read_save_rac4` / `write_save_rac4` / `undo_save_rac4`                                            | `{serial, slot, party}` / add `fingerprint, fields` / add `fingerprint, backup`    | Deadlocked slot, backup and updated slot, or undo for just that slot (`core/src/save_edit_rac4.rs`)                                                                         |
 | `reports_list`                                                                                     | `{game}`                                                                           | the game's session logs and crash reports, newest first (`core/src/reports.rs`)                                                                                             |
 | `latest_crash`                                                                                     | `{game, since}`                                                                    | the newest crash report since a time: after the game stopped                                                                                                                |
 | `report_text` / `report_save`                                                                      | `{game, file}`                                                                     | the text to copy; the .zip saved in Downloads and shown (its path, home as `~`)                                                                                             |
@@ -195,6 +201,7 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `sync_progress_from_web`                                                                           |                                                                                    | fetches openrac.dev's progress (`core/src/progress_sync.rs`), keeps it in the launcher's progress copy (never the checkout's `progress/summary.json`), returns `Library`    |
 | `apply_progress_json`                                                                              | `{json}`                                                                           | the same from JSON the page fetched                                                                                                                                         |
 | `set_discord_status`                                                                               | `{status}`                                                                         | sets Discord Rich Presence (idle, viewing, playing)                                                                                                                         |
+| `profile_visibility` / `appear_online`                                                             | none                                                                               | the desk's `ProfileVisibility` / turns off Invisible with the same signed change as the game ([SOCIAL.md](SOCIAL.md#discord))                                               |
 | `pick_disc` (Android)                                                                              |                                                                                    | the system's picker; the image copied into the app (`disc-copy` events), its path or null                                                                                   |
 | `gpu_drivers` (Android)                                                                            |                                                                                    | the GPU driver packages, the one chosen, the device (`OpenracPlugin.kt`)                                                                                                    |
 | `gpu_driver_import` / `_select` / `_remove` (Android)                                              | - / `{id}` (null: the system's) / `{id}`                                           | adds a package's zip; chooses the one the game loads; removes one                                                                                                           |
@@ -205,13 +212,14 @@ camelCase) and generated from there into `src/lib/generated/` (below).
 | `update_check` / `update_install` (Android)                                                        | `{channel}` / `{url, signature}`                                                   | a newer launcher on the releases (`core/src/update.rs`), or null; downloads its APK, checks the signature and hands it to Android's installer                               |
 | `game_status` / `game_window` (Android)                                                            | - / `{stop}`                                                                       | `{running, library}`: whether the game runs; brings it back in front, or ends it                                                                                            |
 
-| Event         | Payload                                                                   |
-| ------------- | ------------------------------------------------------------------------- |
-| `job-output`  | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
-| `job-exit`    | `{type: "exit", id, code, cancelled}`                                     |
-| `disc-copy`   | `{name, copied, total}` (Android: a picked disc's copy)                   |
-| `index-apply` | `{id, step, at, total}`: each mod of a change set being installed         |
-| `open-game`   | the version key: a `--play` start of the open launcher could not start it |
+| Event                | Payload                                                                   |
+| -------------------- | ------------------------------------------------------------------------- |
+| `job-output`         | `{type: "output", id, stream: "stdout" \| "stderr", line}`                |
+| `job-exit`           | `{type: "exit", id, code, cancelled}`                                     |
+| `disc-copy`          | `{name, copied, total}` (Android: a picked disc's copy)                   |
+| `index-apply`        | `{id, step, at, total}`: each mod of a change set being installed         |
+| `open-game`          | the version key: a `--play` start of the open launcher could not start it |
+| `profile-visibility` | the desk's new `ProfileVisibility`, also when the game changes it         |
 
 ### Adding a command
 
@@ -332,8 +340,17 @@ that changes state.
 
 ## The save editor
 
-On the Play page, **Edit** beside a slot of the Save files list opens
-`components/SaveEditor.svelte` over that slot. The format and every field
+On the Play page, **Edit** beside a slot loads the game's editor from
+`components/SaveManagerBlock.svelte`. [Up Your Arsenal](RAC3_SAVE_FORMAT.md)
+and [Deadlocked and Gladiator](RAC4_SAVE_FORMAT.md) share `SaveEditorDialog.svelte`
+and the checked sections and backup write in `core/src/save_sections.rs`.
+`SaveEditorRac3.svelte` and `SaveEditorRac4.svelte` supply the tabs and
+commands with draft checks in `lib/saveEditRac3.ts` and `lib/saveEditRac4.ts`.
+Deadlocked can also edit a party save. Its Undo backs up and restores one
+slot because the regular card restore preserves existing party folders.
+
+For Ratchet & Clank, **Edit** opens `components/SaveEditor.svelte`.
+The format and every field
 are in `core/src/save_edit.rs`, with unit tests on saves built in code (no
 real save file is kept in the repository).
 
@@ -584,11 +601,13 @@ else.
 
 **The webview.** Two of WebKitGTK's settings draw nothing on some systems, and
 are turned off there, before GTK starts (`core/src/webkit.rs`): its DMA-BUF
-renderer under Wayland with NVIDIA's own driver, and its accelerated
+renderer under Wayland with an NVIDIA card, and its accelerated
 compositing mode there and on a Steam Deck, where the window opens empty unless the
 launcher is started with `WEBKIT_DISABLE_COMPOSITING_MODE=1`. A value the
 player set is left as it is.
-Elsewhere Settings' Safe rendering turns the same mode off. The launcher turns
+With that mode off, WebKitGTK 2.54 still paints on the GPU, so from there on
+`WEBKIT_DISABLE_DMABUF_RENDERER=1` goes with it, which paints on the CPU.
+Elsewhere Settings' Safe rendering turns the same things off. The launcher turns
 it on by itself when the last start crashed before its window drew a click: a
 `webview-check` file beside `launcher.json` holds the process id until then.
 

@@ -244,6 +244,26 @@ void test_the_hud_at_the_sides() {
     CHECK(vertices(flat_rect({595.5, 100}, {637.5, 292}), kPicture, false) == 0);
 }
 
+// Drawn unclipped (FrameOp::Unclipped), a quad wholly past the picture's side on a wider target is
+// seen without the HUD at the sides too: a disc of the sun's flare in Going Commando. After it, the
+// picture's own columns are all there is again.
+void test_unclipped_past_the_picture() {
+    const UiQuad past = flat_rect({540, 100}, {560, 120});
+    TexturePool textures;
+    UiPainter painter(textures);
+    UiFrame frame;
+
+    painter.set_picture(0.75f, false);
+    frame.command(FrameOp::Unclipped, 1);
+    frame.quad(past);
+    // Past the target's own side too.
+    frame.quad(flat_rect({600, 100}, {620, 120}));
+    frame.command(FrameOp::Unclipped, 0);
+    frame.quad(past);
+    frame.paint(painter);
+    CHECK(painter.vertices().size() == 6);
+}
+
 // A plain fill over the screen's last column or line goes on to its edge: the game's fills run
 // from -0.5 to 511.5, and drawn there they left the right and bottom half pixel unfilled (a line
 // of the old picture along them under a fade). Edges inside the screen stay where they are.
@@ -616,6 +636,120 @@ void test_recorded_frame() {
     }
 }
 
+// A strip of the 2D layer keeps its place among the quads, and its depth, its material and its
+// projected image with it; one that samples a snapshot has that turned over.
+void test_a_strip_among_the_quads() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+    UiItem flat;
+
+    flat.flags = kUiItemFlat;
+    flat.x[1] = flat.x[3] = 64.0f;
+    flat.y[2] = flat.y[3] = 64.0f;
+    r.ui_items = {flat};
+    r.images = {{1, std::make_shared<const Rgba8Image>(8, 8), nullptr}};
+    r.strip_vertices = {
+        {0.0f, 0.0f, 0.25f, 0.0f, 0.0f, kGrey, 1.0f},
+        {128.0f, 0.0f, 0.25f, 0.5f, 0.0f, kGrey, 0.5f},
+        {0.0f, 208.0f, 1.0f, 0.0f, 0.5f, kGrey, 0.5f},
+        {128.0f, 208.0f, 1.0f, 0.5f, 0.5f, kGrey, 0.5f},
+    };
+    StripRecord strip;
+
+    strip.count = 4;
+    strip.projected = strip.tested = true;
+    strip.state.blend.enabled = false;
+    strip.state.depth_write = true;
+    strip.state.alpha_test = {Compare::Greater, 0, FailWrites::Nothing};
+    strip.state.repeat_s = false;
+    StripRecord copy = strip;
+
+    copy.snapshot = 7;
+    r.strips = {strip, copy};
+    FrameCommand item;
+
+    item.op = FrameOp::UiItem;
+    FrameCommand first;
+
+    first.op = FrameOp::ScreenStrip;
+    first.screen_height = 416.0f;
+    FrameCommand second = first;
+
+    second.index = 1;
+    // One that the recording does not hold.
+    FrameCommand missing = first;
+
+    missing.index = 2;
+    r.commands = {item, first, item, second, missing};
+    const std::vector<FrameSplice> splices{{0, 0}, {0, 1}, {0, 2}, {0, 3}, {0, 4}};
+
+    painter.run(r, splices);
+    CHECK(painter.draws().size() == 4);
+
+    // The draws are read only when all are there.
+    if (painter.draws().size() == 4) {
+        const DirectState& s = painter.draws()[1].state;
+        const DirectVertex* v = &painter.vertices()[painter.draws()[1].first];
+
+        CHECK(painter.draws()[1].count == 6 && s.textured && s.texture != 0);
+        CHECK(s.depth.enabled && s.depth.compare == DepthCompare::GreaterEqual && s.depth_write);
+        CHECK(!s.blend.enabled && s.alpha_test.compare == Compare::Greater);
+        CHECK(s.clamp_s && !s.clamp_t && s.tcc);
+        // A quarter across, half down; the depth from 0 to 1 is -1 to 1.
+        CHECK(near(v[1].x, -0.5f) && near(v[1].y, 1.0f) && near(v[1].z, -0.5f));
+        CHECK(near(v[2].x, -1.0f) && near(v[2].y, 0.0f) && near(v[2].z, 1.0f));
+        CHECK(near(v[1].s, 0.5f) && near(v[1].q, 0.5f));
+
+        const DirectState& kept = painter.draws()[3].state;
+        const DirectVertex* k = &painter.vertices()[painter.draws()[3].first];
+
+        CHECK(kept.snapshot_picture == 7 && kept.texture == 0);
+        CHECK(near(k[0].t, 1.0f) && near(k[2].t, 0.0f));
+    }
+}
+
+// The stencil of the 2D layer: a shape goes into the depth alone, a quad outside it is tested
+// against it, and a quad may add its colour.
+void test_shapes() {
+    TexturePool textures;
+    UiPainter painter(textures);
+    FrameRecording r;
+    std::vector<FrameSplice> splices;
+
+    for (const std::uint32_t flags : {kUiItemShape, kUiItemOutside, kUiItemAdd}) {
+        UiItem item;
+
+        item.flags = kUiItemFlat | flags;
+        item.x[1] = item.x[3] = 512.0f;
+        item.y[2] = item.y[3] = 448.0f;
+
+        FrameCommand command;
+
+        command.op = FrameOp::UiItem;
+        command.index = static_cast<std::uint32_t>(r.ui_items.size());
+        splices.push_back({0, command.index});
+        r.ui_items.push_back(item);
+        r.commands.push_back(command);
+    }
+
+    painter.run(r, splices);
+    CHECK(painter.draws().size() == 3);
+
+    // Each kind keeps a state of its own.
+    if (painter.draws().size() == 3) {
+        const DirectState& shape = painter.draws()[0].state;
+        const DirectState& outside = painter.draws()[1].state;
+        const DirectState& added = painter.draws()[2].state;
+
+        CHECK(shape.colour_writes == 0 && shape.depth_write && shape.depth.enabled);
+        CHECK(shape.alpha_test.compare == Compare::Greater && shape.alpha_test.reference == 0);
+        CHECK(outside.depth.enabled && outside.depth.compare == DepthCompare::Greater);
+        CHECK(!outside.depth_write);
+        CHECK(added.blend == Blend::of(BlendMode::Add) && !added.depth.enabled);
+    }
+}
+
 // An item of light is added to what is there; the next one is mixed with it again.
 void test_added_light() {
     TexturePool textures;
@@ -914,11 +1048,18 @@ void test_hud_placement_takes_its_scissor_along() {
     scissor.screen_width = 512.0f;
     scissor.screen_height = 448.0f;
     r.commands.push_back(scissor);
+    // A slanted shape of an element that goes to the right as a whole.
+    UiItem slanted = placed_item({30.0f, 0.0f, 90.0f, 10.0f}, 2, kSide);
+
+    slanted.x[2] += 10.0f;
+    slanted.x[3] += 10.0f;
+    slanted.flags |= kUiItemWhole | kUiItemShape;
     // Over the box's left edge, wholly past its right edge, and over its left edge but not placed.
     r.ui_items =
         {placed_item({8.0f, 0.0f, 40.0f, 10.0f}, 1, kSide),
          placed_item({120.0f, 0.0f, 140.0f, 10.0f}, 1, kSide),
-         placed_item({8.0f, 0.0f, 40.0f, 10.0f}, 0, 0.0f)};
+         placed_item({8.0f, 0.0f, 40.0f, 10.0f}, 0, 0.0f),
+         slanted};
     std::vector<FrameSplice> splices{{0, 0}};
 
     // Each item is a command after the scissor.
@@ -932,10 +1073,10 @@ void test_hud_placement_takes_its_scissor_along() {
     }
 
     painter.run(r, splices);
-    CHECK(painter.vertices().size() == 12 && painter.draws().size() == 2);
+    CHECK(painter.vertices().size() == 18 && painter.draws().size() == 3);
 
-    // The vertices are only read when both items' are there.
-    if (painter.vertices().size() != 12 || painter.draws().size() != 2) {
+    // The vertices are only read when the three items' are there.
+    if (painter.vertices().size() != 18 || painter.draws().size() != 3) {
         return;
     }
 
@@ -949,6 +1090,9 @@ void test_hud_placement_takes_its_scissor_along() {
     // The part no placement moves keeps its corners and is cut by the scissor as before.
     CHECK(near(painter.vertices()[6].x, x(8.0f)));
     CHECK(painter.draws()[1].state.scissor.x0 == 20 && painter.draws()[1].state.scissor.x1 == 99);
+    // The slanted one cannot be cut by its corners: its box goes out with it.
+    CHECK(near(painter.vertices()[12].x, x(30.0f + kSide)));
+    CHECK(painter.draws()[2].state.scissor.x0 == 52 && painter.draws()[2].state.scissor.x1 == 131);
 }
 
 // An item of a split-screen view is cut to the view, past the screen's sides too, and goes out from
@@ -1312,6 +1456,7 @@ int main() {
     test_draw_groups();
     test_no_sample_no_pixel();
     test_the_hud_at_the_sides();
+    test_unclipped_past_the_picture();
     test_fill_to_the_edges();
     test_fill_over_the_world();
     test_recorded_clear();
@@ -1325,8 +1470,10 @@ int main() {
     test_image_that_runs_over_a_panel();
     test_panel_left_open();
     test_recorded_frame();
+    test_shapes();
     test_masked_zoom();
     test_added_light();
+    test_a_strip_among_the_quads();
     test_recorded_screen_effect();
     test_flat_item_to_the_edges();
     test_recorded_native_hud_placement();

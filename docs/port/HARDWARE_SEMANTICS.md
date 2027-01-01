@@ -59,37 +59,35 @@ FPCR.FZ on AArch64), for the game's thread only. `OPENRAC_DENORMALS=1` keeps the
 behaviour, as `OPENRAC_ROUND_NEAREST=1` does for the rounding. Test: `runtime_test`
 (`ee_float_mode`: 1.5 plus and minus 12582912 is 1, 1/3 truncates, denormals are zero).
 
-## 2. No infinities or NaNs
+## 2. No infinities or NaNs, and other last bits
 
-**b, in part.** The game's float `/` becomes `openrac_fdiv`, which gives ±FLT_MAX with the XOR of
-the signs for a zero (or denormal) divisor and saturates an overflowing quotient (`23cecd12`);
-`div.s` and VU0's `vdiv` in translated assembly use it too. `sqrt.s`, `rsqrt.s`, `vsqrt` and
-`vrsqrt` take the root of the magnitude (`4afc86af`; the camera snaps of 2026-10-11 were a root of
-a negative number). `cvt.w.s` and `vftoi` saturate (item 5).
+**b.** Every function hostgen translates computes its float `+ - * /`, comparisons and conversions
+through [ps2float.h](../../port/runtime/include/openrac/ps2float.h) (hostgen.json `"ps2_float":
+"every"`, in every game). The port's own C for the game's routines calls the same functions. The
+model is [ps2_float.h](../../port/common/ps2_float.h):
 
-Not modelled: an operand with exponent 255 in an addition or a multiplication, and a sum or a
-product that overflows. The host computes those in IEEE arithmetic, so a value such as
-`0x7FFFEF02` is a NaN that spreads where the VU would have read a large number. Clamping every
-operand and every result would cost each float operation of the game a compare or two; the
-port fixes such places where they show (`OPENRAC_WATCH`, docs/port/DEBUGGING.md) rather than
-everywhere. The MAC flags of item 9 do report an exponent-255 result as an overflow.
+- An overflow is ±`0x7FFFFFFF`, and so is a divide by zero. An exponent of 255 is an ordinary number.
+- The adder drops the smaller operand's bits more than one place below the larger one's last bit
+  before it adds: `1 - 1.5 * 2^-24` is `0x3F7FFFFF`, where the host cuts to `0x3F7FFFFE`.
+- The multiplier drops some low bits of its partial products, so a product can be one place too
+  small, and `a * b` is not always `b * a`.
+- The divider and the root do not correct their last digit: the result is the cut one or the one
+  above it (`1 / 3` is `0x3EAAAAAB`).
+- `sqrt.s`, `rsqrt.s`, `vsqrt` and `vrsqrt` take the root of the magnitude. `cvt.w.s` and `vftoi`
+  saturate (item 5).
 
-Where a function needs all of it, it can have it: a function named in its game's hostgen.json
-`"ps2_float"` computes its float `+ - * /`, comparisons and conversions through
-[ps2float.h](../../port/runtime/include/openrac/ps2float.h), the model of
-[ps2_float.h](../../port/common/ps2_float.h) in software: an overflow is ±`0x7FFFFFFF`, an
-exponent of 255 an ordinary number, and the adder drops the smaller operand's bits more than one
-place below the larger one's last bit before it adds (where the host, even rounding toward zero,
-cuts the exact sum: `1 - 1.5 * 2^-24` is `0x3F7FFFFF` on the console, `0x3F7FFFFE` on the host).
-The port's own C calls the same functions. A name there whose function is still assembly (or a
-call-site variant of it, `NAME_N`) has its translation's FPU and VU0 arithmetic computed the same way
-(asmc.py `ps2_float_named`): Going Commando names its vector and matrix leaves (0x282890 to
-0x2839D0), whose last places otherwise moved the hero's position and rotation off retail's within
-a few hundred ticks. Up Your Arsenal names the same library in every program that carries it, its
-animation steps, collision, springs and the multiplayer camera's chain (the table in
-[rac3-pal's README](../../port/game/rac3-pal/README.md#the-ees-floats)). That is for functions whose result the game cuts to an
-integer or compares, or that a value goes through every tick, where one last place decides; the test is `ps2float` (ctest) and
-`test_ps2_float_computes_as_the_ee_does`.
+Since the order of a product's factors matters, hostgen writes them as the game's compiler had them
+([ee_products.py](../../port/trespasser/translator/lower/ee_products.py)). C that is not matched
+keeps the order it is written in.
+
+A `double` is computed in software on the console too (its compiler's library), rounded to nearest:
+`openrac_ps2_dadd` and the others.
+
+The generated C uses [ps2float_fast.h](../../port/runtime/include/openrac/ps2float_fast.h): the host's
+own instruction where its result is the console's, the model where it may not be. The bits are the same.
+
+Tests: `ps2float` (ctest) has 174 results a console gave (ps2autotests) and compares the fast forms with
+the model. The multiplier, divider and root follow PCSX2's software floats.
 
 ## 3. 128-bit registers, 64-bit branches, the upper halves across system calls
 
@@ -268,7 +266,7 @@ late starts the schedule again from now (`kResyncFields`). The interpolated pres
 
 **c.** There is no IOP. `sceSifCallRpc` answers the game's calls in host code
 ([kernel.c](../../port/game/common/lib/kernel.c)), and the sound engine is the port's own
-([snd.c](../../port/game/common/lib/snd.c), [sound_engine.cpp](../../port/game/common/lib/sound_engine.cpp));
+([snd.c](../../port/game/common/lib/snd.c), [taunter](../../port/taunter/README.md));
 nothing waits on another IOP thread.
 
 ## What to check in play

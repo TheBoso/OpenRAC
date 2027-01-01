@@ -25,6 +25,7 @@
 #include "polaris/backends/opengl/gpu_timer.h"
 #include "polaris/backends/opengl/program_cache.h"
 #include "polaris/backends/opengl/program_info.h"
+#include "polaris/backends/opengl/sample_counter.h"
 #include "polaris/backends/opengl/state.h"
 #include "polaris/gpu/backend.h"
 #include "polaris/gpu/format.h"
@@ -62,6 +63,10 @@ public:
     [[nodiscard]] int place_of(unsigned program, const char* name) const override;
     void set_constant(unsigned program, int place, std::span<const std::byte> values) override;
     [[nodiscard]] unsigned make_buffer() override;
+
+    [[nodiscard]] bool buffer_filled(unsigned name) const override {
+        return m_filled_buffers.contains(name);
+    }
     void write_buffer(
         unsigned buffer, const std::byte* bytes, std::size_t size, Usage usage
     ) override;
@@ -124,11 +129,16 @@ public:
     // OpenGL draws the Classic graphics alone.
     void prepare_enhanced(bool /*on*/) override {}
 
-    [[nodiscard]] bool wants_programs() const override { return false; }
+    void expect_frame(int /*samples*/, bool /*float_colour*/) override {}
 
-    void programs_made() override {}
+    // The first level's load builds them all, from the driver's own form of them in a later run, and
+    // the levels take them from there (make_program).
+    [[nodiscard]] bool wants_programs(bool /*enhanced*/) const override { return !m_programs_made; }
+
+    void programs_made(bool /*enhanced*/) override { m_programs_made = true; }
 
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
+    [[nodiscard]] std::vector<SampleCount> take_sample_counts() override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
     void clear_whole(
         unsigned framebuffer, const std::array<float, 4>& colour, std::optional<float> depth
@@ -276,11 +286,14 @@ private:
     unsigned m_read = 0;                     // The framebuffer that is read, as the context has it.
     unsigned m_empty = 0;                    // A vertex array without inputs.
     unsigned m_own = 0;                      // The vertex array of record_draws().
+    std::unordered_set<unsigned> m_filled_buffers;  // Buffer names with non-empty storage.
     Mesh m_mesh;                             // What it reads.
     std::array<unsigned, 32> m_samplers{};   // name_of()'s.
     ProgramCache m_cache;                    // The programs of earlier runs.
     DrawnBefore m_drawn_before;              // How they were drawn.
     GpuTimer m_timer;                        // Times the sections of a frame.
+    SampleCounter m_counter;                 // Counts the samples of counted draws.
+    bool m_programs_made = false;            // Whether this run built them all (programs_made).
     bool m_rehearsing = false;               // Whether prepare_draws() draws, not the game.
     int m_prepared = 0;                      // Draws of the prepare_draws() going on so far.
     SeenDraw m_last_draw;                    // The last draw.

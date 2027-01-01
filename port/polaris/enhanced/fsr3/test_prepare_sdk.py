@@ -104,6 +104,16 @@ class PrepareSdkTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "FP16 capability"):
             prepare_sdk.prepare(self.source, self.output)
 
+    def test_history_filter_keeps_half_storage_and_normalizes_in_float(self):
+        names = ('Lanczos2', 'Lanczos2_UseLUT', 'Lanczos2Approx')
+        source = ''.join(f'FFX_MIN16_F4 {n}(FFX_MIN16_F4 fColor0, ...) {{ old_sum; }}' for n in names)
+        result = prepare_sdk.history_filter(source)
+        self.assertNotIn("old_sum", result)
+        for name in names:
+            self.assertIn(f"return FFX_MIN16_F4({name}(FfxFloat32x4(fColor0)", result)
+        with self.assertRaisesRegex(ValueError, 'unexpected half history filter'):
+            prepare_sdk.history_filter(source.replace("Lanczos2Approx", "changed"))
+
     def test_raw_string_collision_is_rejected(self):
         (self.gpu / "fixture.h").write_text(')fsrsdk"', encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "delimiter"):

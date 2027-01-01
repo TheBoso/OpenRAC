@@ -18,6 +18,10 @@
 #include "pal60_data.h"
 #include "rac3_version.h"
 
+extern "C" {
+#include "exec.h"
+}
+
 // The functions of host/program.c under test, declared here as the game's C calls them.
 extern "C" {
 // NOLINTNEXTLINE(readability-identifier-naming): the decompilation's name of the game's function
@@ -75,12 +79,17 @@ struct Context {
     std::uint32_t kept_value = 0;              // Owned copy of the captured word.
     int before_overlay = OPENRAC_OVERLAY_EXE;  // Overlay observed inside the loader boundary.
 
-    gaddr gp = 0;               // Last configured small-data base.
-    gaddr low = 0;              // Last configured program range.
-    gaddr high = 0;             // Last configured program range.
-    int calls = 0;              // Requests to call a game routine.
-    int leaving = 0;            // Whether a flight was on inside level_switch.
-    bool change_level = false;  // Stress-tests capture of pre-load caller state.
+    // The first payload need not fill a word.
+    std::uint32_t first_size = sizeof(kValue);
+
+    gaddr gp = 0;                     // Last configured small-data base.
+    gaddr low = 0;                    // Last configured program range.
+    gaddr high = 0;                   // Last configured program range.
+    int calls = 0;                    // Requests to call a game routine.
+    int leaving = 0;                  // Whether a flight was on inside level_switch.
+    int executable = RAC3_EXEC_BOOT;  // The executable that runs.
+    int card_busy = 0;                // Whether a memory card command is on its way.
+    bool change_level = false;        // Stress-tests capture of pre-load caller state.
 };
 
 // The mocked C runtime callbacks have no user pointer.
@@ -119,6 +128,21 @@ void prepare(int level, gaddr entry) {
     const std::array<std::uint32_t, 5> record{kDestination, sizeof(kValue), 1, entry, kValue};
 
     std::memcpy(G(kRecord), record.data(), sizeof(record));
+}
+
+// The next header follows the last payload byte, even when it falls inside a word.
+void test_packed_level_records() {
+    Context context;
+
+    use(context);
+    prepare(1, kLevelEntry);
+    context.first_size = 1;
+
+    // Keep a complete copy immediately after the shortened first record.
+    std::memmove(G(kPayload + context.first_size), G(kRecord), kPayload - kRecord + sizeof(kValue));
+    poke(kRecord + sizeof(gaddr), context.first_size);
+    rac3_program_keep_level(1, kBufferWord);
+    CHECK(context.kept == 2 && context.kept_value == kValue);
 }
 
 // A returned frontbin record selects its own table, including NTSC's distinct program entry.
@@ -332,6 +356,29 @@ void test_level_switch_flies_until_the_next_program() {
     CHECK(rac3_program_leaving() == 0);
 }
 
+// A savestate goes back only into the level it is of, in the single player game, with the card idle.
+void test_savestate_fits_only_its_own_level() {
+    Context context;
+
+    use(context);
+    rac3_program_set_overlay(3);
+    CHECK(openrac_game_snapshot_fits(3) == 1);
+    CHECK(openrac_game_snapshot_fits(4) == 0);
+    CHECK(openrac_game_snapshot_fits(OPENRAC_OVERLAY_EXE) == 0);
+
+    context.card_busy = 1;
+    CHECK(openrac_game_snapshot_fits(3) == 0);
+    context.card_busy = 0;
+
+    context.executable = RAC3_EXEC_MULTIPLAYER;
+    CHECK(openrac_game_snapshot_fits(3) == 0);
+    context.executable = RAC3_EXEC_BOOT;
+
+    // The title's program.
+    rac3_program_set_overlay(kFrontbin);
+    CHECK(openrac_game_snapshot_fits(kFrontbin) == 0);
+}
+
 }  // namespace
 
 extern "C" {
@@ -382,14 +429,22 @@ void openrac_guest_set_level_range(gaddr low, gaddr high) {
     g_context->order += 'g';
 }
 
-// Records the one level program piece the wrapper keeps, and copies its word.
+// Checks each piece against its fixture and copies its payload.
 void openrac_guest_add_level_program(
     int level, gaddr base, const std::uint8_t* bytes, std::uint32_t size
 ) {
-    CHECK(base == kDestination && size == sizeof(kValue));
+    CHECK(
+        base == kDestination
+        && size == (g_context->kept == 0 ? g_context->first_size : sizeof(kValue))
+    );
     ++g_context->kept;
     g_context->kept_level = level;
-    std::memcpy(&g_context->kept_value, bytes, sizeof(kValue));
+
+    // Copy only the bytes present in a short record.
+    if (size <= sizeof(kValue)) {
+        std::memcpy(&g_context->kept_value, bytes, size);
+    }
+
     g_context->order += 'k';
 }
 
@@ -397,6 +452,24 @@ void openrac_guest_add_level_program(
 std::uint64_t openrac_guest_call_regs(gaddr, const std::uint64_t*, const float*, float*, int) {
     ++g_context->calls;
     return 0;
+}
+
+// No disc: the shared record reader's other half (common/lib/program_records.c) is not run here.
+std::uint64_t openrac_disc_file_size(const char*) {
+    return 0;
+}
+
+int openrac_disc_read_file(const char*, void*, std::uint64_t) {
+    return 0;
+}
+
+// Answers which executable runs, and whether the card is at work, as the case has set them.
+int rac3_exec_program() {
+    return g_context->executable;
+}
+
+int openrac_mc_busy() {
+    return g_context->card_busy;
 }
 
 // Answers that no OPENRAC_* variable is set.
@@ -408,6 +481,7 @@ const char* openrac_env_string(const char*) {
 
 // Runs both release builds against the production wrapper, not a duplicate classifier.
 int main() {
+    test_packed_level_records();
     test_frontbin_return_selects_frontbin();
     test_boot_frontend_identity_stays_separate();
     test_level_capture_precedes_load_and_uses_caller_state();
@@ -418,6 +492,7 @@ int main() {
     test_level_data_gets_ntsc_numbers();
     test_moby_settings_get_ntsc_numbers();
     test_level_switch_flies_until_the_next_program();
+    test_savestate_fits_only_its_own_level();
 
     return openrac::test::result();
 }

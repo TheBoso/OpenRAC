@@ -94,6 +94,28 @@ void test_opaque_fragments_precede_blended_fragments() {
     }
 }
 
+// A moby that lays its own depth first (Tabora's waterfalls) is drawn in one step of either list,
+// one that writes depth.
+void test_depth_first_mobys_draw_once() {
+    int plain = 0;
+    int split = 0;
+
+    // The list without the opacity split.
+    for (const MobyPassStep& step : kMobyPassSteps) {
+        plain += draws_depth_first(step);
+        CHECK(!draws_depth_first(step) || step.depth_write);
+    }
+
+    // The list with it.
+    for (const MobyPassStep& step : kMobyOpaqueSplitSteps) {
+        split += draws_depth_first(step);
+        CHECK(!draws_depth_first(step) || step.depth_write);
+    }
+
+    CHECK(plain == 1);
+    CHECK(split == 1);
+}
+
 void test_effect_alpha_split_bounds() {
     constexpr float reference = 0.75f;
     const MobyPassStep depth{kMobyEffects, 1, true};
@@ -101,14 +123,16 @@ void test_effect_alpha_split_bounds() {
     const MobyPassStep opaque{kMobyEffects, 1, true, 1};
     const MobyPassStep nonopaque{kMobyEffects, 1, true, -1};
 
-    CHECK(!effect_alpha_split_possible(depth, 0, 0.5f, reference, false));
-    CHECK(effect_alpha_split_possible(depth, 0, reference, reference, false));
-    CHECK(effect_alpha_split_possible(blend, reference, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(blend, 0.9f, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(opaque, 0, 0.9f, reference, false));
-    CHECK(effect_alpha_split_possible(opaque, 0, 1.f, reference, false));
-    CHECK(!effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, true));
-    CHECK(effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference, false));
+    CHECK(!effect_alpha_split_possible(depth, 0, 0.5f, reference));
+    CHECK(effect_alpha_split_possible(depth, 0, reference, reference));
+    CHECK(effect_alpha_split_possible(blend, reference, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(blend, 0.9f, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(opaque, 0, 0.9f, reference));
+    CHECK(effect_alpha_split_possible(opaque, 0, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(nonopaque, 1.f, 1.f, reference));
+    // The largest 8-bit alpha below full is not opaque.
+    CHECK(effect_alpha_split_possible(nonopaque, 254.f / 255.f, 1.f, reference));
+    CHECK(!effect_alpha_split_possible(opaque, 0, 254.f / 255.f, reference));
 }
 
 }  // namespace
@@ -118,6 +142,7 @@ int main() {
     test_glow_writes_depth_before_the_blended_passes();
     test_the_reference_is_the_moby_test();
     test_opaque_fragments_precede_blended_fragments();
+    test_depth_first_mobys_draw_once();
     test_effect_alpha_split_bounds();
 
     return openrac::test::result();

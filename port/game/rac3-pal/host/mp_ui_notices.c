@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include "mp/game_protos.h"
+#include "mp_bot.h"
 #include "mp_filters.h"
 #include "mp_front.h"
 #include "mp_log.h"
@@ -54,6 +55,7 @@ typedef struct notice {
     char text[512]; /* the notice, or a line under the game's text */
     int kind;       /* an operator's notice: NOTICE_* */
     char action[NOTICE_ACTION_KEY + 1]; /* its server key, sent on YES; "" none */
+    const char* start_error; /* English literal for the online menu, before disc encoding. */
 } notice;
 
 static notice g_notices[QUEUE_MAX];
@@ -100,7 +102,8 @@ static notice* queue_notice(int network, int game_text, const char* text) {
     notice* queued = &g_notices[at];
 
     memset(queued, 0, sizeof *queued);
-    queued->network = network;
+    /* A failed start belongs to the returning player, even if the server closes the link. */
+    queued->network = network && !(game_text && dme.start.explained);
     queued->game_text = game_text;
     snprintf(queued->text, sizeof queued->text, "%s", printable);
 
@@ -129,6 +132,18 @@ int rac3_mp_ui_message_waits(void) {
 void rac3_mp_ui_notice(const char* text) {
     mp_ui_sync();
     queue_notice(1, 0, openrac_say(text));
+}
+
+void rac3_mp_ui_start_failed(const char* text) {
+    mp_ui_sync();
+
+    /* Discard the screen stack under LOADING so the next menu opens at its online home. */
+    openrac_front_reset();
+
+    /* A server's own reason is already queued. Keep a local error across a lost login. */
+    if (text) {
+        queue_notice(0, 0, openrac_say(text))->start_error = text;
+    }
 }
 
 void rac3_mp_ui_server_notice(const char* text, int kind, const char* action) {
@@ -335,6 +350,12 @@ int mp_ui_room_notice(void) {
 }
 
 void mp_ui_show_notices(gaddr mgr) {
+    /* Nobody closes a bot's box, and an open one keeps it from saying that it is ready. */
+    if (mp_bot()) {
+        g_notice_count = 0;
+        return;
+    }
+
     /* A box runs the manager's update, and so comes here again, until it is closed. */
     if (g_in_room || rac3_front_busy()) {
         return;
@@ -384,10 +405,23 @@ void mp_ui_show_notices(gaddr mgr) {
         return;
     }
 
+    /* Give the online menu its first draw before handing it the error. A lost login uses
+     * the game's own box below. */
+    if (g_notices[0].start_error && !front && lobby.connected
+        && (srv.login == LOGIN_READY || mp_net_hub_logged_in())) {
+        return;
+    }
+
     /* It leaves the queue first, as its box comes here again. */
     const notice shown = g_notices[0];
 
     memmove(g_notices, g_notices + 1, sizeof g_notices[0] * (size_t)(--g_notice_count));
+
+    /* The game's ordinary message box would turn the error into an information notice. */
+    if (front && shown.start_error) {
+        rac3_front_start_error(shown.start_error);
+        return;
+    }
 
     if (mp_net_log()) {
         rac3_mp_log(

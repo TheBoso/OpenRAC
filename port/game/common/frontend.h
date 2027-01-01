@@ -19,11 +19,12 @@
 #include <source_location>
 #include <span>
 #include <string>
+#include <vector>
 
+#include "game/common/profile.h"
 #include "materials/catalog.h"
 #include "openrac/game_host.h"
 #include "openrac/openrac_mod.h"
-#include "polaris/assets/textures/interface_run.h"
 #include "polaris/core/frame/frame_record.h"
 #include "polaris/core/frame/ui_records.h"
 
@@ -49,6 +50,8 @@ class CameraWalls;
 }
 
 namespace openrac::frontend {
+
+class UiImageCache;
 
 // HDR output's state for the settings (docs/port/HDR.md): what the screen is sent, and what the
 // display said of HDR, in a line.
@@ -81,6 +84,19 @@ void world_under_menu();
 // for the renderer.
 void moby_colour(std::uint32_t object, unsigned colour, int level);
 
+// The game as its sounds are heard: the camera it holds now, and where it keeps them and their world.
+struct SoundView {
+    host::GameState state;         // The camera, and the rest of it.
+    host::SoundSlots slots;        // The sounds (sound_slots.h).
+    host::SoundWorldPlaces world;  // The world (sound_world.h).
+};
+
+// Reads it from the game's main memory `ram`; without a window there is none, and while the game
+// shows no world, only its camera.
+SoundView sound_view(std::span<const std::uint8_t> ram);
+// Returns whether two players share the screen.
+bool split_screen();
+
 // The game drew `count` mobys from `first` with the camera it holds now (the page menu's frame
 // objects, drawn with the menu's camera): they are drawn as that camera saw them.
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count);
@@ -95,9 +111,13 @@ std::uint32_t draw_buffer_block();
 // One-shot world explosion, captured on the game thread for enhanced water.
 void water_explosion(const float* position, float radius, float strength);
 
-// A world effect quad the game drew this frame (openrac_game_effect_quad): its image is read now
-// into the tick's capture.
-void effect_quad(std::span<const std::uint8_t> ram, const openrac_game_quad& quad);
+// Captures a world effect and its image. A nonempty weather span shares this draw's state
+// and supplies all corners during the call.
+void effect_quad(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_quad& quad,
+    std::span<const openrac_weather_flake> weather = {}
+);
 // A sky shell the game drew this frame, with its matrix (openrac_game_sky_shell).
 void sky_shell(int shell, const float* matrix);
 
@@ -130,6 +150,13 @@ bool mobys(std::span<const std::uint8_t> ram, gaddr list, int count);
 // Records a quad of the 2D layer from the game's data alone. False when the caller draws it the
 // game's way.
 bool ui_item(std::span<const std::uint8_t> ram, const openrac_game_ui_item& item);
+// Measures a font cell through the same image cache as ui_item (openrac_frame_glyph_ink).
+[[nodiscard]] bool glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+);
 // Records the older 2D record, drawn in the 2D state where it lands. False when the caller draws it
 // the game's way.
 bool ui_quad(const openrac_game_ui_rect& quad);
@@ -137,6 +164,8 @@ bool ui_quad(const openrac_game_ui_rect& quad);
 bool texture(std::span<const std::uint8_t> ram, const openrac_frame_texture_desc& texture);
 // openrac_frame_strip: false (nothing recorded) for a value out of range.
 bool strip(std::span<const std::uint8_t> ram, const openrac_frame_strip_desc& strip);
+// openrac_frame_strips_follow: the strips recorded next follow a free camera; null ends them.
+void strips_follow(const openrac_frame_follow_desc* follow);
 // Whether what is recorded is drawn natively (a window).
 bool drawing();
 // Records a flat rectangle (null `rect`: the whole target) in colour `rgba`, blended.
@@ -170,6 +199,7 @@ void picture_image(
 void picture_set(std::uint32_t id, const std::uint8_t* rgba, int width, int height);
 // Keeps the frame drawn so far as port picture `id`.
 void snapshot(std::uint32_t id);
+void previous(std::uint32_t id, std::uint32_t run);
 // Draws what follows into off-screen panel `id`, `width` by `height` of the game's 2D pixels, until
 // target_end.
 void target_begin(std::uint32_t id, int width, int height, std::uint32_t block);
@@ -178,7 +208,9 @@ void target_end();
 // Cuts what follows to `rect` (null: the whole target).
 void scissor(const float* rect);
 // Records a screen effect over the target as drawn so far, at this point of the frame.
-void screen_effect(const openrac_screen_effect& effect);
+void screen_effect(std::span<const std::uint8_t> ram, const openrac_screen_effect& effect);
+// Adds the glow of what the world drew with an alpha above 0x80, 0x80 = all of it.
+void world_glow(std::uint32_t strength);
 // Keeps the last frame drawn with its world, before its 2D, as port picture `id`.
 void snapshot_world(std::uint32_t id);
 // How the textures of the water surface's strips that follow move.
@@ -197,13 +229,11 @@ void view_camera(std::span<const std::uint8_t> ram);
 void view_layers(unsigned layers);
 // Closes the view view_begin opened.
 void view_end();
-// How a game image (openrac_game_ui_image) becomes a decoded image: set by the 2D layer's image
-// cache (frontend/ui_images); until it is, items with an image are not recorded (the caller draws
-// its way) and picture_image draws nothing.
-using ImageResolver = std::function<renderer::UiImage(
-    std::span<const std::uint8_t>, const openrac_game_ui_image&, renderer::interface_run::Category
-)>;
-// Sets the resolver that decodes game images; the 2D layer's image cache sets it.
+// While on, what is recorded is dropped (openrac_frame_mute).
+void mute(bool on);
+// Supplies the game thread's image cache for the current tick.
+using ImageResolver = std::function<UiImageCache&()>;
+// Sets the resolver when the window opens.
 void set_image_resolver(ImageResolver resolver);
 // The effect's image `image` in `ram` through the resolver set above (the same cache as the 2D
 // layer's): an empty UiImage before one is set or when the image cannot be read. Game thread only.
@@ -221,10 +251,17 @@ int hud_side();
 float picture_wider();
 
 // How many times the Field of View setting opened the last frame's gameplay camera, at least 1
-// (openrac_game_view_opened); set by the frame that applies it (frontend/scene_frame.cpp).
+// (openrac_game_view_opened): view_lens, held to at least 1.
 float view_opened();
-// Sets view_opened's value, held to at least 1; the frame that applies the Field of View calls it.
-void set_view_opened(float opened);
+// The last frame's gameplay camera's tangents over the game's own, below 1 for a narrower Field of
+// View (openrac_game_view_lens); set by the frame that applies it (frontend/scene_frame.cpp).
+float view_lens();
+// Sets view_lens's value; the frame that applies the Field of View calls it.
+void set_view_lens(float lens);
+
+// Whether a free camera draws the picture, with its eye and the way it looks as last drawn
+// (openrac_game_free_camera). False in a split screen's view.
+bool free_camera(std::span<float, 3> eye, std::span<float, 3> forward);
 
 // A sky sprite the game drew this frame (openrac_game_sky_sprite).
 void sky_sprite(const std::uint8_t* record, std::uint64_t tex0);
@@ -268,6 +305,10 @@ void savestate_restored(std::uint64_t tick);
 // guest memory (openrac_game_program_replaced), as savestate_restored does; `tick` is the tick now.
 void program_replaced(std::uint64_t tick);
 
+// Reads level `number`'s files on another thread for use_level to take when the level comes: the
+// flight between planets reads its destination's while it plays (frontend/world.cpp).
+void preload_level(int number);
+
 // Frames between the game's ticks: the window draws at the display's rate, the camera and mobys
 // moved from the last tick's to the latest's by when each frame is shown (OPENRAC_UNCAPPED or
 // OPENRAC_NO_BLEND: one frame a tick). set_tick: when the tick about to be drawn was due, and the
@@ -284,9 +325,15 @@ void set_tick(
     std::chrono::duration<double> late = std::chrono::duration<double>(0.0),
     std::chrono::duration<double> work = std::chrono::duration<double>(0.0)
 );
-// Returns whether frames are drawn between the ticks: not at the Original frame rate, at a rate as
-// fast as the game's tick (a 60 Hz display for a 60 Hz game), nor without a window.
+// Returns whether the window interpolates. At the Original frame rate it never does. At exactly the
+// tick rate, it only does while a picture lasts several ticks (PictureClock, SplitClock).
 bool interpolating();
+
+// Returns how long after a tick's end its picture is on the screen, about, for the sound to be in step with
+// it: with frames between ticks the world moves to it over the next tick, else it is drawn at once.
+std::chrono::nanoseconds show_delay();
+// The same for a frame that is being drawn now.
+std::chrono::nanoseconds picture_delay();
 
 // The game's text lookup, asked for an id of the port's own (the rows it adds to the game's
 // options, options_menu.h): the string in game memory, or 0.
@@ -318,8 +365,9 @@ void upload_image(
 );
 
 // The game reading a PSMCT32 rectangle of its draw buffer back (sceGsExecStoreImage): answered
-// with the last frame drawn, scaled to the chip's pixels. False if the rectangle is not in the
-// draw buffer (nothing written).
+// with the last frame drawn, scaled to the chip's pixels. A PSMZ32 rectangle, the depth, is answered
+// with how much of it shows the sky (polaris/features/effects/sky_reads.h). False if the rectangle
+// is not in the draw buffer (nothing written).
 bool store_image(
     std::uint32_t base,
     std::uint32_t width_units,
@@ -338,15 +386,13 @@ bool store_image(
 bool show_picture(const std::uint8_t* rgba, int width, int height, float black);
 
 // A play the launcher started opens with OpenRAC's logo on black, faded in and out (intro.h),
-// while the launcher hides behind the window. Any key, button, click or touch ends it early. Does
-// nothing for a run the launcher did not start. Pushes the quit again when the window was closed.
+// while the launcher minimises behind the window. Any key, button, click or touch ends it early.
+// Does nothing for a run the launcher did not start. Pushes the quit again when the window was closed.
 void play_intro();
 
-// A movie the game draws with its own list (openrac_game_play_movie_over) is playing: its ticks
-// start from a cleared frame and their 2D fills the movie's own box (frontend.cpp picture_box): the
-// movies are 16:9 pictures squeezed into the game's 4:3 frame, stretched back inside the picture the
-// player chose.
-void set_movie_playing(bool on);
+// A recorded movie starts each tick from a cleared frame. Its picture and 2D fill the same box
+// inside the player's picture. An anamorphic movie stretches back to 16:9 on a wide screen.
+void set_movie_playing(bool on, bool anamorphic = true);
 
 // Whether this tick wants the scene crop (openrac_game_scene_crop): the frame cuts the top and
 // bottom of the game's 4:3 view, where its letterbox bars would be, eased over
@@ -385,6 +431,8 @@ void set_local_players(int count);
 // What `port`'s player plays with now, numbered as openrac_game_player_input answers, and in
 // `name` their controller's name, empty for another input. 0 (nothing) while no window is open.
 int player_input(int port, std::string& name);
+// Whether a controller is `port`'s player's (openrac_game_controller). False while no window is open.
+bool has_controller(int port);
 
 // With the player's responsive_controls setting, reads the pads again before the game's next tick
 // runs (the end of program::end_game_tick, after its wait): the tick reads the sticks and buttons
@@ -468,8 +516,22 @@ void stop_step_glide();
 // A tick on which the game sent nothing to draw (program/vsync.cpp): the last tick drawn again
 // and the window's events read. False once the window was closed.
 bool keep_picture();
+// A tick on which the game drew no layer (program/undrawn_ticks.h): the window keeps what it shows,
+// and the tick is counted as a window frame. False once the run's frames are done.
+bool keep_undrawn();
 
-// The renderer can draw Enhanced graphics (Vulkan, an enhanced build). Classic needs nothing more.
+// A tick between two on which the game drew that is no frame of the run (program/undrawn_ticks.h):
+// a picture that lasts several ticks (GameProfile::pictures_may_last_ticks) goes on moving in it.
+void hold_picture();
+
+// The window draws the game's levels from their extracted files (GameProfile::has_levels). A game
+// that hands its world over finished has nothing for the draw distance, the far things' motion, the
+// anisotropic filter and the enhanced graphics to work on.
+bool draws_levels();
+// The window can tell when a cutscene plays (GameProfile::cutscene_mode), to frame it.
+bool knows_cutscenes();
+// The renderer can draw Enhanced graphics (Vulkan, an enhanced build) and the window draws the
+// game's levels. Classic needs nothing more.
 bool enhanced_graphics_available();
 // The current level's lighting is prepared (validated, uploaded probes): bounced light and the
 // presets and options that need it can be used.

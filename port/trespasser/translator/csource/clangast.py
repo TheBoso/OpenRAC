@@ -70,6 +70,10 @@ _TARGET_TYPES = {"__size_t": "unsigned int", "__ptrdiff_t": "int"}
 _CLANG_ALIASES = re.compile(r"\b(?:__size_t|__ptrdiff_t)\b")
 
 
+# Set for hostgen.json "vu0_state": "program" (hostgen.py): asm_strings reads continued macros.
+SHARED_VU0 = "-DOPENRAC_VU0_STATE_PROGRAM"
+
+
 def base_flags(includes: list[Path], defines: list[str]) -> list[str]:
     """The Clang flags that read the decompilation's C as the PS2 build does, with its includes and
     defines."""
@@ -110,7 +114,45 @@ def run(clang: str, path: Path, cwd: Path, flags: list[str], json_out: bool) -> 
     return subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, errors="replace", env=env)
 
 
-_DIAG = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>error|note): (?P<msg>.*)$", re.M)
+_DIAG = re.compile(r"^(?P<file>(?:[A-Za-z]:)?[^:\n]+):(?P<line>\d+):(?P<col>\d+): (?P<kind>error|note): (?P<msg>.*)$", re.M)
+
+
+def _move_arrays(lines: list[str], code_lines: set[int], at: int, tag: str, included: int) -> bool:
+    """Drops a temporary body when a later header supplies the record and moves its extern arrays with it."""
+    body = re.compile(rf"(?:struct|union) {tag} \{{ char openrac_incomplete_{tag}; \}}; ")
+    if not body.search(lines[at]):
+        return False
+    # Later includes can be interleaved with functions that already use the array. Clang's
+    # include stack gives the line that brought in the definition, even through another header.
+    last = max((n for n in code_lines if n <= included and re.match(r"\s*#\s*include\b", lines[n])), default=-1)
+    if last <= at:
+        return False
+    # Keep the next directive (and any continuation lines) at the start of its line.
+    after = last + 1
+    while after < len(lines) and (lines[after].lstrip().startswith("#") or lines[after - 1].endswith("\\")):
+        after += 1
+    # Clang points at the bracket. The declaration can start on another line, share a line
+    # with a typedef, or name several arrays. Only the extern declarations move.
+    before = body.sub("", "\n".join(lines[:last]))
+    names = [tag, *re.findall(rf"\btypedef\s+(?:struct|union)\s+{tag}\s+(\w+)\s*;", before)]
+    arrays = re.compile(rf"(?:^|(?<=;))[ \t]*extern\s+(?:const\s+)?(?:(?:struct|union)\s+)?"
+                        rf"(?:{'|'.join(names)})\s+(?:const\s+)?\w+\s*\[[^;{{}}#]*;", re.M)
+    moved = []
+
+    def take(m: re.Match) -> str:
+        if before.count("\n", 0, m.start()) not in code_lines:
+            return m[0]
+        moved.append(m[0].strip().replace("\n", " "))
+        return "\n" * m[0].count("\n")
+
+    before = arrays.sub(take, before)
+    if not moved:
+        return False
+    lines[:last] = before.split("\n")
+    if after == len(lines):
+        lines.append("")
+    lines[after] = " ".join([*moved, lines[after]])
+    return True
 
 
 def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[str]]:
@@ -144,7 +186,8 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
       openrac_hostgen_unset(): 0, or with hostgen.json "unpassed_registers" the
       caller's own arguments in those registers, as on the console (lower.py).
 
-    Both edits stay on their line, so line numbers do not move.
+    An array of an incomplete record gets a temporary body. If a later header defines
+    that record, the declaration moves below the includes. Line counts stay the same.
     """
     lines = text.split("\n")
     code_lines = _lines_outside_comments(text)
@@ -164,6 +207,8 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
         if note is not None and note["kind"] == "note":
             where.add(int(note["line"]) - 1)
     inserts: dict[int, list[str]] = {}
+    incomplete = set()
+    cast_lines: set[int] = set()
     for k, d in enumerate(diags):
         note = diags[k + 1] if k + 1 < len(diags) else None
         if (d["kind"] == "error" and d["msg"].startswith("conflicting asm label")
@@ -182,11 +227,30 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
                     lines[j] = re.sub(rf"\b{name}\b", alias, lines[j])
                 fixes.append(f"line {at + 1}: {name}, labelled {lm.group(2)} here and otherwise in a header, kept apart")
             continue
+        m = re.match(r"redefinition of '(\w+)'", d["msg"])
+        if (m and d["kind"] == "error" and note is not None and note["kind"] == "note"
+                and note["file"].replace("\\", "/").endswith(rel)):
+            at = int(note["line"]) - 1
+            stack = re.findall(r"^In file included from (.+):(\d+):$", stderr[:d.start()], re.M)
+            included = next((int(n) - 1 for path, n in reversed(stack) if path.replace("\\", "/").endswith(rel)),
+                            len(lines))
+            if _move_arrays(lines, code_lines, at, m.group(1), included):
+                fixes.append(f"line {at + 1}: an array of {m.group(1)} declared after the header that completes it")
+                continue
         if d["kind"] != "error" or not d["file"].replace("\\", "/").endswith(rel):
             continue
         msg = d["msg"]
         line = int(d["line"]) - 1
         col = int(d["col"]) - 1
+        m = re.match(r"unsupported inline asm: input with type '[^']*'(?: \(aka 'float'\))? matching output with type '[^']*'(?: \(aka '(\w+)'\))?", msg)
+        if m and "'float'" in msg:
+            # A float in the general register of an integer output (`"=r"(r) : "0"(x)`): its word.
+            tie = next((t for t in re.finditer(r'("\d+"\s*\()(\w+)\)', lines[line]) if t.start(1) <= col < t.end()), None)
+            if tie is not None:
+                kind = "openrac_ti" if m.group(1) == "__int128" else "int"
+                lines[line] = (lines[line][:tie.end(1)] + f"({kind})(*(int *)&({tie.group(2)})))" + lines[line][tie.end():])
+                fixes.append(f"line {line + 1}: the word of the float {tie.group(2)} in an integer register")
+                continue
         m = re.match(r"redeclaration of '(\w+)' with a different type", msg)
         # an extern of a variable: plain, of an anonymous struct ({...}), or with attributes
         if m and re.match(r"^\s*extern\b(?:[^;{}]|\{[^{}]*\})*;\s*$", lines[line]) \
@@ -337,19 +401,30 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
             if replaced:
                 fixes.append(f"line {line + 1}: inline assembly Clang cannot read, made a stub")
             continue
-        m = re.search(r"array has incomplete element type '[^']*'(?: \(aka '(?:struct|union) (\w+)'\))?", msg)
+        m = re.match(r"array has incomplete element type (?:'[^']*' \(aka )?'(?:const )?(struct|union) (\w+)'", msg)
         if m:
             # `typedef struct L05Glyph L05Glyph; extern L05Glyph D_L05_002A2DB0[];` (rac2-decomp's
             # L05_003008C0.c): GCC 2.95 took an array of a record it never completes, which the
             # unit only passes by address. Clang wants the record complete: it gets a body of its
             # own on that line. Nothing in the unit can index it or take its size, or GCC would
             # have refused too, so the body changes no code.
-            tag = m.group(1) or re.match(r"array has incomplete element type '(?:struct|union) (\w+)'", msg)
-            tag = tag if isinstance(tag, str) else (tag.group(1) if tag else None)
-            if tag and f"openrac_incomplete_{tag}" not in lines[line]:
-                kind = "union" if f"'union {tag}'" in msg else "struct"
-                lines[line] = f"{kind} {tag} {{ char openrac_incomplete_{tag}; }}; " + lines[line]
+            kind, tag = m.groups()
+            if tag not in incomplete and f"openrac_incomplete_{tag}" not in text:
+                incomplete.add(tag)
+                # Start before the whole declaration, even if this line ends one and begins another.
+                while line and lines[line - 1].strip() and not re.search(r"^\s*#|[;{}]\s*$|\*/\s*$", lines[line - 1]):
+                    line -= 1
+                inserts.setdefault(line, []).append(f"{kind} {tag} {{ char openrac_incomplete_{tag}; }};")
                 fixes.append(f"line {line + 1}: an array of {kind} {tag}, never completed, given a body")
+            continue
+        m = re.match(r"use of '(\w+)' with tag type that does not match previous declaration", msg)
+        if m and note is not None and note["kind"] == "note":
+            # GCC 2.95 went by the tag even when a cast used the other record kind.
+            found = re.match(rf"(struct|union)\s+{m.group(1)}\b", lines[line][col:])
+            if found:
+                kind = "union" if found.group(1) == "struct" else "struct"
+                lines[line] = lines[line][:col] + kind + lines[line][col + len(found.group(1)):]
+                fixes.append(f"line {line + 1}: {m.group(1)} read as the {kind} it is")
             continue
         m = re.match(r"too few arguments to function call, expected (\d+), have (\d+)", msg)
         if m:
@@ -361,9 +436,33 @@ def fix_from_diagnostics(text: str, stderr: str, rel: str) -> tuple[str, list[st
             if 0 <= col < len(src) and src[col] == ")":
                 lines[line] = src[:col] + pad + src[col:]
                 fixes.append(f"line {line + 1}: passed {want - have} missing argument(s) as unset")
+            continue
+        if msg.startswith("assignment to cast is illegal") and line not in cast_lines:
+            # One on a line at a time: the change moves the columns after it, and Clang is asked again.
+            written = _written_cast(lines[line], col)
+            if written:
+                lines[line] = written
+                cast_lines.add(line)
+                fixes.append(f"line {line + 1}: a cast that is written to, made a store of its type")
     for at, decls in inserts.items():
         lines[at] = " ".join(dict.fromkeys(decls)) + " " + lines[at]
     return "\n".join(lines), fixes
+
+
+def _written_cast(src: str, col: int) -> str | None:
+    """`(s8)moby->seq = x` as `(*(s8 *)&moby->seq) = x`: GCC 2.95 took a cast as the place a value is
+    written to (its cast-as-lvalue extension). For a cast that keeps the size, all the game's code has,
+    the two are the same store. None when the text at COL is not a cast of a variable or a member."""
+    m = re.compile(r"\(\s*((?:unsigned |signed )?\w+(?:\s*\*+)?)\s*\)\s*(?=[A-Za-z_])").match(src, col)
+    if m is None:
+        return None
+    end = re.compile(r"\w+").match(src, m.end()).end()
+    while member := re.compile(r"(?:\.|->)\w+").match(src, end) or (
+            (close := _bracketed(src, end)) and re.compile(r"\]").match(src, close)
+            if src[end:end + 1] == "[" else None):
+        end = member.end()
+    star = "*" if m.group(1).endswith("*") else " *"
+    return f"{src[:col]}(*({m.group(1)}{star})&{src[m.end():end]}){src[end:]}"
 
 
 def _drop_vu0_clobber(lines: list[str], line: int, col: int, reg: str) -> bool:
@@ -496,8 +595,26 @@ def drop_superseded_declarations(root: Path, rel: str, text: str, stderr: str) -
             continue
         with _header_lock(root):
             fix = _supersede(other, int(note["line"]) - 1, name, rel, defline)
-        if fix:
-            done.append(fix)
+            if fix:
+                done.append(fix)
+                done += _supersede_others(root, other, name, rel, defline)
+    return done
+
+
+def _supersede_others(root: Path, first: Path, name: str, rel: str, defline: str) -> list[str]:
+    """The same change to every other header that declares the function: a file that includes two of
+    them reads the same declaration twice (part_alloc, in structs/particle.h and game/particles.h)."""
+    declared = re.compile(rf"^(?:extern\s+)?[A-Za-z_][\w\s*]*\b{name}\s*\([^;{{]*\)\s*;\s*$")
+    done = []
+    for other in sorted((root / "include").rglob("*.h")):
+        if other.resolve() == first.resolve():
+            continue
+        text = other.read_text(encoding="utf-8", errors="surrogateescape")
+        if name not in text:
+            continue
+        for at, line in enumerate(text.split("\n")):
+            if declared.match(line) and (fix := _supersede(other, at, name, rel, defline)):
+                done.append(fix)
     return done
 
 
@@ -538,7 +655,9 @@ def _supersede(other: Path, at: int, name: str, rel: str, defline: str) -> str |
     # definition whose signature does not fit on its first line, or a static one, is dropped.
     sig = defline.split("{")[0].strip()
     whole = sig.endswith(")") and sig.count("(") == sig.count(")") and not sig.startswith("static")
-    lines[at] = f"{sig};" if whole else ""
+    # A struct first named in a parameter list is that list's own, another type than the unit's.
+    tags = "".join(f"{tag}; " for tag in dict.fromkeys(re.findall(r"\b(?:struct|union)\s+\w+", sig)))
+    lines[at] = f"{tags}{sig};" if whole else ""
     _write(other, "\n".join(lines))
     return (f"{other.name}:{at + 1}: declaration of {name} "
             + (f"replaced by {rel}'s definition" if whole else f"dropped, {rel} defines it differently"))
@@ -623,7 +742,50 @@ def _asm_constraints(raw: str, at: int) -> dict | None:
     return {"out": lists[0], "in": lists[1]}
 
 
-def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> None:
+def _macro_filled(raw: str, at: int, use: str, use_at: int) -> str | None:
+    """The asm statement at `at` in raw, inside a macro's definition, with the arguments of the macro's use at
+    `use_at` in `use` in the place of its parameters where they spell instructions: `"vaddx." axis " %0, %0, %1x"`,
+    `"$vf" #row "x"` (rac4-decomp's WRAP and vu0_quat_row_by). None: the use is not that macro's own (a macro
+    in a macro), or an argument that is wanted spells no text."""
+    joined = re.sub(r"\\(?=\r?\n)", " ", raw)
+    start = raw.rfind("#define", 0, at)
+    m = re.compile(r"#define\s+(\w+)\(([^)]*)\)").match(raw, start) if start >= 0 else None
+    if m is None or "\n" in re.sub(r"\\\r?\n", "", raw[start:at]):
+        return None
+    call = re.compile(rf"{m[1]}\s*\(").match(use, use_at)
+    if call is None:
+        return None
+    args, depth, part, k = [], 1, "", call.end()
+    while k < len(use) and depth:
+        s = re.compile(r'"(?:[^"\\]|\\.)*"').match(use, k)
+        if s is not None:
+            part, k = part + s[0], s.end()
+            continue
+        depth += {"(": 1, ")": -1}.get(use[k], 0)
+        if use[k] == "," and depth == 1:
+            args.append(part.strip())
+            part = ""
+        elif depth:
+            part += use[k]
+        k += 1
+    args.append(part.strip())
+    given = dict(zip((name.strip() for name in m[2].split(",")), args))
+    text = re.compile(r'(?P<head>\b(?:__asm__|__asm|asm)\b(?:\s*(?:__volatile__|volatile|goto))*\s*\()'
+                      r'(?P<words>(?:\s*"(?:[^"\\]|\\.)*"|\s*#\s*\w+|\s*[A-Za-z_]\w*)+)(?=\s*[:)])').match(joined, at)
+    if text is None:
+        return None
+    words = []
+    for w in re.findall(r'"(?:[^"\\]|\\.)*"|#\s*\w+|\w+', text["words"]):
+        if w[0] != '"':
+            arg = given.get(w.lstrip("# "))
+            if arg is None or not (w[0] == "#" or re.fullmatch(r'\s*"(?:[^"\\]|\\.)*"\s*', arg)):
+                return None
+            w = f'"{arg}"' if w[0] == "#" else arg
+        words.append(w)
+    return text["head"] + " ".join(words) + joined[text.end():]
+
+
+def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None, continued: bool = False) -> None:
     """Gives each asm statement of the unit its instructions ("asmString"), which Clang's JSON
     leaves out: lower.py tells an ordering barrier (sync) from code it cannot run (rac1-decomp's
     VU0 asm statements, FastVecCross's projection in src/game/drawquad.c), which would otherwise
@@ -631,8 +793,10 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
     that only hands a value to an output (kputchar's `__asm__("" : "=r"(p) : "0"(0x1000F180))` in
     src/core/00119D88.c, which hides the address from the optimizer). A statement spelled in a
     header or through a macro is read where it is spelled (the NTSC decomp's MOBY_CALL_UPDATE,
-    include/moby_update.h), given ROOT, the directory Clang ran in; one whose instructions are not
-    plain string literals (a macro's argument) keeps none, and lower.py reports it."""
+    include/moby_update.h), given ROOT, the directory Clang ran in, with the arguments of its use that spell
+    instructions (_macro_filled); one whose instructions are still not plain string literals keeps none, and
+    lower.py reports it. CONTINUED: a
+    macro's literals and operands also go on over its backslashed line ends (hostgen.json "vu0_state")."""
     files = {rel: text.encode("utf-8", errors="surrogateescape").decode("latin-1")}  # offsets count bytes
 
     def source(name: str) -> str | None:
@@ -645,6 +809,8 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
                 files[key] = None
         return files[key]
 
+    joined: dict[str, str] = {}
+
     def walk(node: dict):
         if node.get("kind") == "GCCAsmStmt" and "asmString" not in node and node.get("_file"):
             begin = (node.get("range") or {}).get("begin") or {}
@@ -653,7 +819,16 @@ def asm_strings(text: str, ast: dict, rel: str, root: Path | None = None) -> Non
             else:
                 name, at = node["_file"], begin.get("offset")
             raw = source(name) if at is not None and (root is not None or name.endswith(rel)) else None
+            if raw is not None and continued:
+                if name not in joined:  # spaces of the same length: offsets stay
+                    joined[name] = re.sub(r"\\(?=\r?\n)", " ", raw)
+                raw = joined[name]
             found = _asm_literal(raw, at) if raw is not None else None
+            if found is None and raw is not None and "spellingLoc" in begin and "expansionLoc" in begin:
+                use = source(node["_file"])
+                filled = _macro_filled(source(name), at, use, begin["expansionLoc"].get("offset", 0)) if use else None
+                if filled is not None and (found := _asm_literal(filled, 0)) is not None:
+                    raw, at = filled, 0
             if found is not None:
                 node["asmString"] = found
                 cons = _asm_constraints(raw, at)
@@ -712,14 +887,14 @@ def name_vla_lengths(text: str, ast: dict, rel: str) -> tuple[str, list[str]]:
     return raw.decode("utf-8", errors="surrogateescape"), done
 
 
-def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None) -> Unit | None:
+def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None, continued: bool = False) -> Unit | None:
     """The unit of a tree just read from JSON. None when its file was changed (a variable-length
-    array's length, name_vla_lengths, added to FIXES) and has to be read again."""
+    array's length, name_vla_lengths, added to FIXES) and has to be read again. CONTINUED: asm_strings."""
     path = root / rel
     fixes = [] if fixes is None else fixes
     annotate(ast)
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
-    asm_strings(text, ast, rel, root)
+    asm_strings(text, ast, rel, root, continued=continued)
     named, more = name_vla_lengths(text, ast, rel)
     if more:
         _write(path, named)
@@ -728,7 +903,7 @@ def finish(root: Path, rel: str, ast: dict, fixes: list[str] | None = None) -> U
     return Unit(path, ast, fixes)
 
 
-def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 12) -> tuple[Unit | None, str]:
+def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 24) -> tuple[Unit | None, str]:
     """The AST of root/rel. Returns (None, errors) if Clang still refuses it."""
     fixes: list[str] = []
     for _ in range(attempts):
@@ -736,7 +911,7 @@ def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int
         # nearly half of hostgen's Clang time.
         check = run(clang, Path(rel), root, flags, json_out=True)
         if check.returncode == 0:
-            unit = finish(root, rel, json.loads(check.stdout), fixes)
+            unit = finish(root, rel, json.loads(check.stdout), fixes, SHARED_VU0 in flags)
             if unit is None:
                 continue
             return unit, ""
@@ -745,7 +920,7 @@ def parse_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int
     return None, "too many rounds of fixes"
 
 
-def settle_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 12) -> list[str]:
+def settle_unit(clang: str, root: Path, rel: str, flags: list[str], attempts: int = 24) -> list[str]:
     """Corrects root/rel until Clang takes it, or no correction helps: the changes. No tree is made."""
     fixes: list[str] = []
     for _ in range(attempts):
@@ -821,12 +996,20 @@ def annotate(ast: dict) -> None:
         # inside larger types (a function's, a pointer's). They are the target's,
         # mipsel's: written as such, rather than leaking into the generated host C.
         typ = node.get("type", {})
-        if typ.get("qualType") in ("__size_t", "__ptrdiff_t") and "desugaredQualType" in typ:
+        if "desugaredQualType" in typ and (typ.get("qualType") in ("__size_t", "__ptrdiff_t")
+                                           or "typeof" in typ.get("qualType", "")):
             typ["qualType"] = typ["desugaredQualType"]
         for key in ("qualType", "desugaredQualType"):
             text = typ.get(key)
             if text and "__" in text:
                 typ[key] = _CLANG_ALIASES.sub(lambda m: _TARGET_TYPES[m.group(0)], text)
+        # A function declared by a typedef of its type (`UiObjectFlagCallback func_00508C90;`) has
+        # that name as its type, at its definition too: the type itself, as the readers expect it.
+        ref = node.get("referencedDecl") or {}
+        if "FunctionDecl" in (node.get("kind"), ref.get("kind")):
+            for t in (typ, ref.get("type") or {}):
+                if "desugaredQualType" in t and "(" not in t.get("qualType", "(") and "(" in t["desugaredQualType"]:
+                    t["qualType"] = t["desugaredQualType"]
         # Newer Clang puts ownership on the RecordType/EnumType itself instead
         # of an enclosing ElaboratedType. Keep the representation the readers
         # use for typedefs of anonymous records and enums.

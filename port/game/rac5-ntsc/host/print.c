@@ -2,9 +2,10 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Size Matters' printing (NTSC-U). newlib's sprintf and snprintf find their arguments at a fixed
- * distance from a local, where the console's compiler saves the argument registers; the port's compiler
- * has no such place, and a double travels in a register of another kind. The port formats them itself
- * (common/lib/guest_format.h). printf and the kernel's two prints go to the log. */
+ * distance from a local, where the console's compiler saves the argument registers; the port's
+ * compiler has no such place, and a double travels in a register of another kind. The port
+ * formats them itself (common/lib/guest_format.h). printf and the kernel's two prints go to the
+ * log. */
 #include <stdarg.h>
 #include <string.h>
 
@@ -23,8 +24,9 @@ int game_sprintf(gaddr buffer, gaddr format, ...) {
     return count;
 }
 
-/* snprintf (0x01EC7328): writes at most `size` bytes with the end. Returns the length of the text, or -1
- * when it did not fit, as retail does; a text of exactly `size` stays without its end there. */
+/* snprintf (0x01EC7328): writes at most `size` bytes with the end. Returns the length of the
+ * text, or -1 when it did not fit, as retail does; a text of exactly `size` stays without its
+ * end there. */
 int game_snprintf(gaddr buffer, unsigned int size, gaddr format, ...) {
     char text[1024];
     va_list args;

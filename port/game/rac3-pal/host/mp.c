@@ -118,6 +118,8 @@ void rac3_mp_run(void) {
     memset(G(MP_CORE_BEGIN), 0, MP_MEMORY_END - MP_CORE_BEGIN);
     rac3_textures_forget();
     openrac_game_program_replaced();
+    /* Read the lobby scenery and hash its textures while the multiplayer executable boots. */
+    openrac_game_preload_level(MP_MENUS_LEVEL);
     openrac_guest_unregister_all();
     openrac_game_kernel_reset();
     rac3_sound_reset();
@@ -174,6 +176,7 @@ unsigned int mp_func_00192F68(void) {
 
     /* func_00192F68 can also reload the same map or return to the menus.
      * Cover the blocking copy even if there was no new START transition. */
+    mp_pause_reset();
     mp_net_loading(1);
 
     rac3_program_set_range(MP_GP, MP_PROGRAMS_LOW, MP_PROGRAMS_HIGH);
@@ -384,7 +387,7 @@ int mp_func_00193D98(int handle) {
     return rac3_snd_stop_request(handle);
 }
 
-/* Forwards the mixer's block of effect settings to the boot program's replacement. */
+/* Forwards a ducker to the boot program's replacement. */
 int mp_func_00193BE8(int value, gaddr settings) {
     return func_0013BF68(value, settings);
 }
@@ -478,7 +481,16 @@ int mp_func_0013CA88(int port, int slot, int data) {
         mp_pause_pads();
     }
 
-    return rac3_mp_pad_read(port, slot, data);
+    const int bytes = rac3_mp_pad_read(port, slot, data);
+
+    /* The report follows the two header bytes written by rac3_mp_pad_read. */
+    if (bytes > 0) {
+        uint8_t* pad = G((gaddr)data);
+        /* Mode 0x41 is a digital pad, with no analog sticks (pad.c). */
+        mp_pause_report(port, pad + 2, pad[1] != 0x41);
+    }
+
+    return bytes;
 }
 
 /* Forwards scePadGetState to the executable's libpad. */

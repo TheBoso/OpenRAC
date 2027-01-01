@@ -246,6 +246,11 @@ bool MobyReader::choose_model(DrawnMoby& d) const {
     const auto& classes = g->render.level.moby_classes;
     auto cls = classes.find(d.replaced ? d.replacement->oclass : d.moby.model_class);
 
+    // A mission's own model of a class the level lacks: the level's (Deadlocked's missions).
+    if (cls == classes.end() && !d.replaced && d.moby.fallback_class >= 0) {
+        cls = classes.find(d.moby.fallback_class);
+    }
+
     // A model class the level lacks falls back to the moby's own class.
     if (cls == classes.end() && !d.moby.model_only) {
         cls = classes.find(d.moby.class_id);
@@ -727,9 +732,10 @@ void MobyReader::place_by_own_camera(DrawnMoby& d) const {
         }
 
         // A moby drawn with its own camera at full light is one of the 2D layer's.
-        if (address == d.moby.address && d.instance.moby_light[3] == 1.0f) {
+        if (address == d.moby.address && d.instance.moby_light[3] == 1.0f && !camera.model_window) {
             // One of the 2D layer's: in a picture wider than the game's it is cut at the game's
-            // picture's sides (mesh.vert), where those parked beside the screen stay unseen.
+            // picture's sides (mesh.vert), where those parked beside the screen stay unseen. A
+            // model with a window of its own (GameProfile::model_window) may stand beside it.
             d.instance.moby_light[3] = 2.0f;
         }
 

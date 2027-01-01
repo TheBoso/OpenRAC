@@ -55,6 +55,8 @@ DriverQuirks driver_quirks(const VkPhysicalDeviceProperties& device) {
     constexpr int kFirstSecondaryLrz = 650;
     const std::string_view name = device.deviceName;
     const int adreno = device.vendorID == kQualcomm ? adreno_model(name) : 0;
+    // Mesa's driver for the same GPUs, which has the vendor id too.
+    const bool turnip = name.starts_with("Turnip");
 
     return {
         .tile_based = chosen_or(
@@ -63,8 +65,15 @@ DriverQuirks driver_quirks(const VkPhysicalDeviceProperties& device) {
         ),
         .pass_tape = chosen_or(env::Var::PassTape, adreno > 0 && adreno < kFirstSecondaryLrz),
         .no_clip_distance = device.vendorID == kArm,
+        .no_material_pages =
+            device.vendorID == kQualcomm && !turnip && device.apiVersion < VK_API_VERSION_1_3,
         .copy_damages_aspect = name.starts_with("llvmpipe"),
     };
+}
+
+void add_driver_id_quirks(DriverQuirks& quirks, VkDriverId driver) {
+    // By the driver, not the vendor: Mesa's drivers run the same GPUs and are not known to.
+    quirks.no_pass_resolve = driver == VK_DRIVER_ID_AMD_PROPRIETARY;
 }
 
 }  // namespace openrac::vk

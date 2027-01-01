@@ -132,12 +132,15 @@ class NoCTables(TablesTest):
 
 
 class Settings(unittest.TestCase):
-    """Every setting of every game's hostgen.json is one that the translator reads: a misspelt one did nothing."""
+    """Every setting of every game's hostgen.json is one that the translator or the build reads: a misspelt one did
+    nothing."""
 
     def test_no_unknown_key(self):
         trespasser = next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")
         code = "\n".join(p.read_text(encoding="utf-8") for p in sorted((trespasser / "translator").rglob("*.py")))
         read = set(re.findall(r"""["'](\w+)["']""", code))
+        games = (trespasser.parent / "cmake/Games.cmake").read_text(encoding="utf-8")
+        read |= set(re.findall(r"""string\(JSON .* GET "\$\{json\}" (\w+)\)""", games))
         for path in sorted((trespasser.parent / "game").rglob("hostgen.json")):
             settings = json.loads(path.read_text(encoding="utf-8"))
             with self.subTest(path.parent.name):

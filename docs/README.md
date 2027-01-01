@@ -28,6 +28,7 @@ Where to find what. Start with the first table.
 | [port/KNOWN_ISSUES.md](port/KNOWN_ISSUES.md) | Bugs that are understood and guarded but not properly fixed yet |
 | [port/ANTIVIRUS.md](port/ANTIVIRUS.md) | What to do when an antivirus flags an OpenRAC file |
 | [port/SETTINGS.md](port/SETTINGS.md), [port/DEBUGGING.md](port/DEBUGGING.md) | The settings file and where it lives; options and variables for debugging |
+| [taunter/PROGRESS.md](taunter/PROGRESS.md) | Taunter, the rebuild of the audio: where it stands, its [gate](taunter/GATE.md) and its [sync values](taunter/SYNC.md) |
 | [port/RENDERER.md](port/RENDERER.md), [port/VU_PROGRAMS.md](port/VU_PROGRAMS.md) | How the game builds a frame; its vector unit programs |
 | [port/MODS.md](port/MODS.md), [port/ANDROID.md](port/ANDROID.md) | The mod SDK; the Android build |
 

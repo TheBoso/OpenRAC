@@ -373,6 +373,67 @@ static int players_of_group(int layout) {
     return layout >= LAYOUT_THREE_PLAYERS ? 3 : 2;
 }
 
+/* ---- The split screen's loop ---- */
+
+/* The EE's timer 1, from which the loop learns how long its picture has taken. */
+#define TIMER_1 0x10000800u
+/* How many ticks a camera's step stands for: 0 one, as in the whole screen's loop, and 1 two. */
+#define CAMERA_STEP RAC3_LADDR(39, 0x0024111Cu)
+
+/* Where the loop's pass is. */
+typedef enum {
+    LOOP_CONSOLE, /* The console's own pass, or nothing drawn yet. */
+    LOOP_DRAWN,   /* Two players' views are drawn: the first tick call comes next. */
+    LOOP_SHOWN,   /* It was left out and the picture shown: the second call runs the tick. */
+    LOOP_TICKED   /* The tick ran: the pass's second wait is left out. */
+} LoopStep;
+
+/* The pass of two players' loop. */
+static struct {
+    LoopStep step;
+    uint32_t timer; /* What timer 1 counted, kept from the loop's own checks. */
+} s_loop;
+
+/* Runs in place of each call of `tick`, the map's own tick of the split screen's loop.
+ *
+ * The console shows two players 30 pictures a second: a pass of the loop draws both views, runs a
+ * tick, waits for a vertical blank, runs a second tick, moves the cameras by both and waits again.
+ * Here a pass draws, waits, runs one tick and moves the cameras by it, as the whole screen's loop
+ * does: 60 pictures a second at the same speed, each of the players and the cameras of one tick.
+ * Timer 1 reads 0 in between, so that the first wait is never left out and no third tick runs to
+ * catch up. Three and four players keep the console's loop. */
+static void split_loop_tick(void (*tick)(void)) {
+    /* The first call after the views: the picture is shown before the game goes on. */
+    if (s_loop.step == LOOP_DRAWN) {
+        s_loop.step = LOOP_SHOWN;
+        s_loop.timer = GREF(uint32_t, TIMER_1);
+        GREF(uint32_t, TIMER_1) = 0;
+        return;
+    }
+
+    /* Not two players' views: the console's tick. */
+    if (s_loop.step != LOOP_SHOWN) {
+        tick();
+        return;
+    }
+
+    GREF(int32_t, L39(CAMERA_STEP)) = 0;
+    tick();
+    s_loop.step = LOOP_TICKED;
+    s_loop.timer += GREF(uint32_t, TIMER_1);
+    GREF(uint32_t, TIMER_1) = 0;
+}
+
+int rac3_split_wait_left_out(void) {
+    if (s_loop.step != LOOP_TICKED) {
+        return 0;
+    }
+
+    s_loop.step = LOOP_CONSOLE;
+    GREF(uint32_t, TIMER_1) = s_loop.timer;
+    return 1;
+}
+
 /* ---- Two players' views over the whole picture ---- */
 
 /* The game gave two players a view each of two thirds of the screen's width, one up and left, one
@@ -602,6 +663,10 @@ void rac3_split_part(Rac3SplitPart part) {
     openrac_ui_view(&view);
 }
 
+int rac3_split_view(void) {
+    return s_in_view;
+}
+
 int rac3_split_canvas(Rac3SplitCanvas* out) {
     if (s_split.player < 0) {
         return 0;
@@ -797,6 +862,7 @@ static void view_layout_after(int layout) {
         s_split.over = s_map_lists.in_views == 2;
         rac3_ui2d_split_frame(s_split.over);
         if (s_split.over) {
+            s_loop.step = LOOP_DRAWN;
             split_divider();
         }
 
@@ -804,10 +870,10 @@ static void view_layout_after(int layout) {
         return;
     }
     /* Each RenderView but the last sends its list, and the loop sends the last after the lines,
-     * with no vertical blank between them, then waits for one: the lists are one picture
-     * (openrac/picture.h). Measured on Bakisi Isles: a header list, player 0's view in the other
-     * buffer, then the header's buffer again with player 1's view, both HUDs, the black corners
-     * and the divider. */
+     * with no vertical blank between them. The first blank takes that picture (openrac/picture.h).
+     * The second precedes the next send. Measured on Bakisi Isles: a header list, player 0's
+     * view in the other buffer, then the header's buffer again with player 1's view, both HUDs,
+     * the black corners and the divider. */
     openrac_game_picture_spans_sends();
     rac3_ui2d_split_frame(0);
     rac3_map_views_begin(&s_map_lists, players_of_group(layout));
@@ -881,6 +947,7 @@ void rac3_local_players_say(void) {
  *   console's packet patching and lighting, left to the extracted level; each answers 0.
  * - sky, particles, quad: the sky shell, the particles and the world quad, drawn natively.
  * - layout: the view layout, wrapped for the split screen (above).
+ * - split_tick: a tick of the split screen's loop, one a picture for two players (above).
  * - coll: func_L39_00550D48 uses flags zero on both consoles. In map 40's
  *   0044D138 bit zero skips world collision. Keep those flags on remote shots too.
  * - rate: func_L39_005A12B8 can request 50 Hz while loading a map. Run that map's own
@@ -917,7 +984,8 @@ void rac3_local_players_say(void) {
     coll,                                                                                          \
     rate,                                                                                          \
     list_init,                                                                                     \
-    list_swap                                                                                      \
+    list_swap,                                                                                     \
+    split_tick                                                                                     \
 )                                                                                                  \
     void mp_func_L##m##_##vif0(unsigned int chain) {                                               \
         kick_vif0_chain(chain);                                                                    \
@@ -1014,6 +1082,10 @@ void rac3_local_players_say(void) {
         rac3_map_list_rebuilt(                                                                     \
             &s_map_lists, mp_func_L##m##_##list_swap##__game, L39(MAP_LIST_POINTER), 1             \
         );                                                                                         \
+    }                                                                                              \
+    void mp_func_L##m##_##split_tick##__game(void);                                                \
+    void mp_func_L##m##_##split_tick(void) {                                                       \
+        split_loop_tick(mp_func_L##m##_##split_tick##__game);                                      \
     }
 
 /* Each map's core load reports its classes' sizes once it has registered them, before it makes its

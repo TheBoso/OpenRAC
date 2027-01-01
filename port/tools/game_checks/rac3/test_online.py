@@ -4,9 +4,13 @@
 
     python3 -m unittest discover -s port/tools/game_checks/rac3 -p test_online.py
 """
+import argparse
+import io
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 import menus
 import online
@@ -25,6 +29,27 @@ class PressTest(unittest.TestCase):
 
 
 class MatchTest(unittest.TestCase):
+    def test_control_uses_pipes_and_keeps_the_game_log_separate(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            args = argparse.Namespace(out=root, window_size="320x180", aspect="16:9", ask_rules=True,
+                                      version="pal", exe=root / "game", data=root, shots=False,
+                                      frames=200, timeout=10, env=[])
+            process = Mock(stdin=io.BytesIO(), stdout=io.BytesIO())
+            process.wait.return_value = 0
+            drive = Mock()
+            with patch.object(online.subprocess, "Popen", return_value=process) as launch, patch("builtins.print"):
+                result = online.play("p00", "", args, 1, drive=drive)
+            command, streams = launch.call_args.args[0], launch.call_args.kwargs
+            self.assertIn("--control", command)
+            self.assertEqual(streams["env"]["OPENRAC_PRESS"], online.login("pal")[0])
+            self.assertEqual(streams["stdin"], subprocess.PIPE)
+            self.assertEqual(streams["stdout"], subprocess.PIPE)
+            self.assertEqual(Path(streams["stderr"].name), result["log"])
+            drive.assert_called_once_with(process, result["log"])
+            self.assertTrue(process.stdin.closed and process.stdout.closed)
+            self.assertEqual(result["code"], 0)
+
     def verdict(self, text: str) -> bool:
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp) / "run.log"

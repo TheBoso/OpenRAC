@@ -78,9 +78,10 @@ static vu0_v4 mix3(vu0_v4 a, vu0_v4 b, f32 rest, f32 t) {
     return a;
 }
 
-/* The sum of two weighted quaternions taken the shorter way round, at unit length. */
+/* The sum of two weighted quaternions taken the shorter way round, at unit length. VU0's sums
+ * multiply z and w by 1 first, which can lose their last bit. */
 static vu0_v4 nlerp(vu0_v4 a, vu0_v4 b) {
-    f32 dot = a.y * b.y + a.x * b.x + a.z * b.z + a.w * b.w;
+    f32 dot = a.y * b.y + a.x * b.x + 1.0f * (a.z * b.z) + 1.0f * (a.w * b.w);
     vu0_v4 s;
     Word d;
     f32 q;
@@ -96,7 +97,7 @@ static vu0_v4 nlerp(vu0_v4 a, vu0_v4 b) {
         s.z = a.z - b.z;
         s.w = a.w - b.w;
     }
-    q = 1.0f / sqrt_asm(s.x * s.x + s.y * s.y + s.z * s.z + s.w * s.w);
+    q = 1.0f / sqrt_asm(s.x * s.x + s.y * s.y + 1.0f * (s.z * s.z) + 1.0f * (s.w * s.w));
     return scaled(s, q);
 }
 
@@ -209,7 +210,7 @@ static void apply_joint(u32 node) {
 
         if (mode == 0) {
             f32 ww = b.w * a.w;
-            f32 dot = b.x * a.x + b.y * a.y + b.z * a.z;
+            f32 dot = b.x * a.x + b.y * a.y + 1.0f * (b.z * a.z);
 
             q.x = b.x * a.w + a.x * b.w + (a.y * b.z - b.y * a.z);
             q.y = b.y * a.w + a.y * b.w + (a.z * b.x - b.z * a.x);

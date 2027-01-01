@@ -6,10 +6,14 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <iterator>
+#include <numbers>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 #include "mpui/front/keys.h"
+#include "mpui/front/look.h"
 #include "mpui/front/text_edit.h"
 #include "mpui/front/words.h"
 
@@ -19,8 +23,9 @@ namespace {
 constexpr std::uint32_t kArrows = PRESS_UP | PRESS_DOWN | PRESS_LEFT | PRESS_RIGHT;
 // A finger that moved this far from where it went down is dragging, not tapping.
 constexpr float kDragUnits = 6.0f;
+// Ignore small movements around the resting point after a pad or key press, in picture units.
+constexpr float kMouseSlop = 2.0f;
 // The scroll bar's width, and the shortest thumb a finger can still take.
-constexpr float kScrollBar = 3.0f;
 constexpr float kShortestThumb = 16.0f;
 // Frames after which the state of a control that is gone is forgotten.
 constexpr std::uint64_t kForgetFrames = 1800;
@@ -50,6 +55,11 @@ float apart(float a0, float a1, float b0, float b1) {
     return std::max({0.0f, b0 - a1, a0 - b1});
 }
 
+// Whether two controls stand over each other, by more than their edges.
+bool same_column(const Area& a, const Area& b) {
+    return std::min(a.right(), b.right()) - std::max(a.x, b.x) > std::min(a.w, b.w) * 0.25f;
+}
+
 }  // namespace
 
 Id make_id(std::string_view name, std::uint64_t key) {
@@ -73,6 +83,14 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     m_painters.clear();
     m_painters.emplace_back(canvas);
     m_painter = &m_painters.back();
+
+    // Mouse and keyboard share a prompt device. Only actual typing hides clicked keys.
+    if (editing()
+        && (input.device == Device::TOUCH || !input.typed.empty() || input.edits || input.presses
+            || input.held)) {
+        m_edit.keys = input.device != Device::KEYBOARD;
+    }
+
     m_input = input;
     ++m_frame;
     m_time += input.seconds;
@@ -81,6 +99,23 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     m_order.clear();
     m_stack.clear();
     m_hints.clear();
+
+    // A pad or key press also cancels a click still waiting for release.
+    if (input.has_pointer && m_presses != 0) {
+        m_mouse_rest = input.pointer;
+        m_pressed = 0;
+    }
+
+    // Measure from the press so slow movement counts and jitter back and forth does not.
+    const bool moved = m_mouse_rest && input.pointer_moved
+                       && (std::abs(input.pointer.x - m_mouse_rest->x) > kMouseSlop
+                           || std::abs(input.pointer.y - m_mouse_rest->y) > kMouseSlop);
+
+    // A click or tap takes the selection even at the resting point.
+    if (input.pointer_pressed || input.touch || moved) {
+        m_mouse_rest.reset();
+    }
+
     m_hovered = find_hovered();
 
     if (input.pointer_pressed) {
@@ -93,7 +128,8 @@ void Ui::begin(Canvas& canvas, const Input& input) {
     }
 
     // The pointer takes the selection when it moves, never by lying still under a moving list.
-    const bool points = input.pointer_pressed || (input.pointer_moved && !input.pointer_down);
+    const bool points =
+        input.pointer_pressed || (input.pointer_moved && !input.pointer_down && !m_mouse_rest);
 
     if (points && m_hovered != 0) {
         LayerState& layer = m_layers[m_top];
@@ -125,6 +161,11 @@ Id Ui::find_hovered() {
 }
 
 void Ui::end() {
+    // A paste can contain recovery words. The editor has taken them for this frame.
+    if (!m_input.typed.empty()) {
+        wipe_text(m_input.typed);
+    }
+
     // A field that is gone is no longer being typed in. One just asked for is drawn a frame later.
     if (m_edit.id != 0 && m_edit.seen + 1 < m_frame) {
         stop_editing();
@@ -167,7 +208,8 @@ void Ui::begin_layer(std::string_view name, bool popup) {
         m_painter->fill(whole, theme::kScrim.faded(shown));
     }
 
-    m_painter->push(shown, 0.0f, (1.0f - shown) * (popup ? kPopupRise : kScreenSlide));
+    m_painter
+        ->push(shown, 0.0f, (1.0f - shown) * (popup ? kPopupRise : kScreenSlide * look().slide));
 }
 
 void Ui::end_layer() {
@@ -182,6 +224,11 @@ void Ui::end_layer() {
             return entry.id == id && entry.enabled;
         });
     };
+
+    // Tab leaves the editor before moving to the next enabled control in either direction.
+    if (m_reading && editing() && (m_presses & (PRESS_NEXT | PRESS_PREVIOUS)) != 0) {
+        stop_editing();
+    }
 
     if (m_reading && !editing()) {
         navigate(layer, m_presses);
@@ -259,6 +306,12 @@ Item Ui::item(Id id, const Area& area, bool enabled, bool bar) {
     return out;
 }
 
+void Ui::keep_reachable() {
+    if (!m_stack.empty() && !m_layers[m_stack.back()].entries.empty()) {
+        m_layers[m_stack.back()].entries.back().enabled = true;
+    }
+}
+
 void Ui::focus(Id id) {
     if (!m_stack.empty()) {
         m_layers[m_stack.back()].wanted = id;
@@ -304,7 +357,9 @@ const Ui::Entry* Ui::nearest(const LayerState& layer, const Area& from, std::uin
                                     : apart(from.y, from.bottom(), to.y, to.bottom());
         const float middles = upright ? std::abs(to.middle_x() - from.middle_x())
                                       : std::abs(to.middle_y() - from.middle_y());
-        const float score = gap + aside * 3.0f + (aside > 0.0f ? 40.0f : 0.0f) + middles * 0.05f;
+        const float leaving = upright && look().columns && !same_column(from, to) ? 1e6f : 0.0f;
+        const float score =
+            gap + aside * 3.0f + (aside > 0.0f ? 40.0f : 0.0f) + middles * 0.05f + leaving;
 
         if (score < best_score) {
             best_score = score;
@@ -355,12 +410,15 @@ void Ui::navigate(LayerState& layer, std::uint32_t press) {
         const bool down = (press & PRESS_DOWN) != 0;
 
         for (const Entry& entry : layer.entries) {
-            const bool same_column =
-                apart(from.area.x, from.area.right(), entry.area.x, entry.area.right()) <= 0.0f;
+            const bool below =
+                look().columns
+                    ? same_column(from.area, entry.area)
+                    : apart(from.area.x, from.area.right(), entry.area.x, entry.area.right())
+                          <= 0.0f;
             const bool further =
                 to == nullptr || (down ? entry.area.y < to->area.y : entry.area.y > to->area.y);
 
-            if (entry.enabled && same_column && further && entry.id != from.id) {
+            if (entry.enabled && below && further && entry.id != from.id) {
                 to = &entry;
             }
         }
@@ -397,10 +455,8 @@ void Ui::draw_bar(const Area& area, bool enabled) {
         glide(moves[2], area.w, seconds),
         glide(moves[3], area.h, seconds)
     };
-    // Flat gold, clear of the lines over and under the row, as the game's bar is.
     const float strength = (m_reading ? 1.0f : 0.5f) * (enabled ? 1.0f : 0.5f);
-    const float room = std::min(bar.h * 0.1f, 2.4f);
-    m_painter->fill({bar.x, bar.y + room, bar.w, bar.h - 2.3f * room}, theme::kBar.faded(strength));
+    look().mark(*m_painter, bar, strength);
 }
 
 float Ui::glide(Id id, float target, float seconds) {
@@ -434,9 +490,18 @@ std::uint32_t Ui::take_sounds() {
 // ---- Commands and options ----
 
 bool Ui::command(const Area& area, std::string_view label, bool enabled, Colour colour) {
-    const Item it = item(make_id(label), area, enabled);
+    return command(area, make_id(label), label, enabled, colour);
+}
+
+bool Ui::command(const Area& area, Id id, std::string_view label, bool enabled, Colour colour) {
+    const Item it = item(id, area, enabled);
+
     m_painter->text(
-        area.inset(theme::kPad, 0.0f), label, kHeadingStyle, text_colour(it, colour), Align::CENTRE
+        area.inset(theme::kPad + look().row_mark * 0.5f, 0.0f),
+        label,
+        kHeadingStyle,
+        text_colour(it, colour),
+        Align::CENTRE
     );
     m_painter->rule(area);
 
@@ -445,13 +510,23 @@ bool Ui::command(const Area& area, std::string_view label, bool enabled, Colour 
 
 bool Ui::action(const Area& area, std::string_view label, bool enabled, Colour colour) {
     const Item it = item(make_id(label), area, enabled);
-    m_painter->text(area.inset(theme::kPad, 0.0f), label, kHeadingStyle, text_colour(it, colour));
+    m_painter->text(
+        area.inset(theme::kPad + look().row_mark, 0.0f),
+        label,
+        kHeadingStyle,
+        text_colour(it, colour)
+    );
 
     return it.chosen;
 }
 
 bool Ui::button(const Area& area, std::string_view label, bool enabled) {
-    const Item it = item(make_id(label), area, enabled);
+    return button(area, make_id(label), label, enabled);
+}
+
+bool Ui::button(const Area& area, Id id, std::string_view label, bool enabled) {
+    const Item it = item(id, area, enabled);
+
     m_painter->text(
         area.inset(theme::kPad, 0.0f),
         label,
@@ -468,8 +543,10 @@ Area Ui::option_row(const Area& area, std::string_view label, const Item& it, fl
     std::string name(label);
 
     // The game puts a colon after the name of what is set.
-    if (!name.empty() && name.back() != ':') {
+    if (look().rules && !name.empty() && name.back() != ':') {
         name += ':';
+    } else if (!look().rules && name.ends_with(':')) {
+        name.pop_back();
     }
 
     const float room = line.w - theme::kPad;
@@ -483,23 +560,32 @@ Area Ui::option_row(const Area& area, std::string_view label, const Item& it, fl
 }
 
 int Ui::option(const Area& area, std::string_view label, std::string_view value, bool enabled) {
-    return option(item(make_id(label), area, enabled), area, label, value);
+    return option(
+        item(make_id(label), area, enabled), area.inset(look().row_mark, 0.0f), label, value
+    );
 }
 
 int Ui::option(const Item& it, const Area& area, std::string_view label, std::string_view value) {
     const bool enabled = it.enabled;
     const float wants = m_painter->width(value, kBodyStyle) + 1.0f;
-    Area line = option_row(area, label, it, wants + kStepArrows);
+    // A look without lines has none beside the values either, but for what a pointer presses.
+    const bool arrows = look().rules || m_input.has_pointer;
+    Area line = option_row(area, label, it, wants + (arrows ? kStepArrows : 0.0f));
     const Colour tone = text_colour(it, theme::kGold);
     int step = 0;
 
     // The arrows stand beside the value while the row is selected.
     if (it.focused && enabled) {
-        const Area right = line.cut_right(9.0f);
+        const float room = arrows ? 9.0f : 0.0f;
+        const Area right = line.cut_right(room);
         const float wide = std::min(wants, line.w - 11.0f);
-        const Area left{line.right() - wide - 11.0f, line.y, 9.0f, line.h};
-        m_painter->icon(Icon::LEFT, left, 8.0f, theme::kGold);
-        m_painter->icon(Icon::RIGHT, right, 8.0f, theme::kGold);
+        const Area left{line.right() - wide - 11.0f, line.y, room, line.h};
+
+        if (arrows) {
+            m_painter->icon(Icon::LEFT, left, 8.0f, theme::kGold);
+            m_painter->icon(Icon::RIGHT, right, 8.0f, theme::kGold);
+        }
+
         line.cut_left(line.w - wide);
         step = take(PRESS_LEFT) ? -1 : take(PRESS_RIGHT) ? 1 : 0;
 
@@ -522,7 +608,9 @@ int Ui::option(const Item& it, const Area& area, std::string_view label, std::st
 }
 
 bool Ui::toggle(const Area& area, std::string_view label, bool& on, bool enabled) {
-    return toggle(item(make_id(label), area, enabled), area, label, on);
+    return toggle(
+        item(make_id(label), area, enabled), area.inset(look().row_mark, 0.0f), label, on
+    );
 }
 
 bool Ui::toggle(const Item& it, const Area& area, std::string_view label, bool& on) {
@@ -537,7 +625,8 @@ bool Ui::toggle(const Item& it, const Area& area, std::string_view label, bool& 
     if (stepped) {
         sound(SOUND_MOVE);
     }
-    if (stepped || it.chosen) {
+    // A list keeps disabled rows selectable for their help.
+    if (stepped || (enabled && it.chosen)) {
         on = !on;
         return true;
     }
@@ -553,7 +642,14 @@ bool Ui::slider(
     std::string_view value,
     bool enabled
 ) {
-    return slider(item(make_id(label), area, enabled), area, label, share, step, value);
+    return slider(
+        item(make_id(label), area, enabled),
+        area.inset(look().row_mark, 0.0f),
+        label,
+        share,
+        step,
+        value
+    );
 }
 
 bool Ui::slider(
@@ -598,6 +694,8 @@ namespace {
 // Around a tab's name and between two tabs, in units.
 constexpr float kTabPad = 8.0f;
 constexpr float kTabGap = 4.0f;
+// The place of the arrow at either end of the tabs.
+constexpr float kTabArrow = 12.0f;
 // The least part of its width a tab keeps to stand beside the others.
 constexpr float kNarrowestTab = 0.8f;
 
@@ -628,6 +726,10 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
     const float cue = 13.0f;
     Area line = area;
     int next = current;
+    const auto clicked = [this](const Area& button) {
+        return m_reading && m_input.pointer_released && !m_dragged
+               && button.contains(m_input.pointer) && button.contains(m_pressed_at);
+    };
 
     // The shoulder buttons' prompts stand at both ends of the row of tabs.
     line.cut_left(prompt({line.x, line.middle_y() - cue * 0.5f}, cue, PRESS_L1) + 8.0f);
@@ -639,8 +741,26 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
         wants.push_back(m_painter->width(label, kHeadingStyle) + 2.0f * kTabPad + kTabGap);
     }
 
-    const float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
-    const auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
+    float room = line.w - prompt_width(cue, PRESS_R1) - 4.0f;
+    auto [first, last] = tabs_shown(wants, current, room / kNarrowestTab);
+    // An arrow at an end says that more tabs follow there.
+    const bool arrows = last - first < count;
+
+    if (arrows) {
+        room -= 2.0f * kTabArrow;
+        std::tie(first, last) = tabs_shown(wants, current, room / kNarrowestTab);
+        const Area before = line.cut_left(kTabArrow);
+
+        if (first > 0) {
+            m_painter->icon(Icon::LEFT, before, 16.0f, theme::kBright);
+
+            // A pointer must reach the hidden tabs without a shoulder button.
+            if (clicked(before)) {
+                next = first - 1;
+            }
+        }
+    }
+
     const float total = std::accumulate(wants.begin() + first, wants.begin() + last, 0.0f);
     const float share = std::min(room / total, 1.0f);
 
@@ -661,11 +781,24 @@ int Ui::tabs(const Area& area, std::span<const std::string_view> labels, int cur
             label,
             kHeadingStyle,
             mix(theme::kGold, theme::kBright, lit),
-            Align::CENTRE
+            Align::CapsCentre
         );
 
         if (over && m_input.pointer_released && !m_dragged && n != current) {
             next = n;
+        }
+    }
+
+    if (arrows) {
+        const Area after = line.cut_left(kTabArrow);
+
+        if (last < count) {
+            m_painter->icon(Icon::RIGHT, after, 16.0f, theme::kBright);
+
+            // Advance by the visible group.
+            if (clicked(after)) {
+                next = last;
+            }
         }
     }
 
@@ -726,11 +859,18 @@ void Ui::scroll(ListState& state, const Area& area, float pitch, float most) {
 void Ui::draw_scroll_bar(const ListState& state, const Area& area, float most) {
     const float thumb = std::max(area.h * area.h / (area.h + most), kShortestThumb);
     const float top = area.y + (area.h - thumb) * (state.scroll / most);
-    const float x = area.right() - kScrollBar;
+    const float x = area.right() - look().bar;
     const bool lit = state.grab >= 0.0f;
 
-    m_painter->fill({x, area.y, kScrollBar, area.h}, theme::kLine.faded(0.4f));
-    m_painter->fill({x, top, kScrollBar, thumb}, theme::kLineHot.faded(lit ? 1.0f : 0.75f));
+    if (look().scroll_bar != nullptr) {
+        look().scroll_bar(
+            *m_painter, {x, area.y, look().bar, area.h}, {x, top, look().bar, thumb}, lit
+        );
+        return;
+    }
+
+    m_painter->fill({x, area.y, look().bar, area.h}, theme::kLine.faded(0.4f));
+    m_painter->fill({x, top, look().bar, thumb}, theme::kLineHot.faded(lit ? 1.0f : 0.75f));
 }
 
 float Ui::settle_scroll(const ListState& state, Id id) {
@@ -799,8 +939,20 @@ void Ui::move_list(ListState& state, const ListSpec& spec, int page) {
     }
 }
 
+void Ui::scroll_still(ListState& state, const ListSpec& spec, float most) {
+    if (!m_reading || editing()
+        || m_layers[m_stack.back()].focus != make_id(spec.name, state.key)) {
+        return;
+    }
+    if (state.target < most && take(PRESS_DOWN)) {
+        state.target = std::min(state.target + spec.pitch, most);
+    } else if (state.target > 0.0f && take(PRESS_UP)) {
+        state.target = std::max(state.target - spec.pitch, 0.0f);
+    }
+}
+
 float Ui::bar_width(const Area& area, int count, float pitch) {
-    return static_cast<float>(count) * pitch > area.h + 0.5f ? kScrollBar + 5.0f : 0.0f;
+    return static_cast<float>(count) * pitch > area.h + 0.5f ? look().bar + 5.0f : 0.0f;
 }
 
 ListResult Ui::list(
@@ -849,11 +1001,23 @@ ListResult Ui::list(
     LayerState& layer = m_layers[m_stack.back()];
     const Id was = make_id(spec.name, state.has_key ? state.key : key_of(state.cursor));
     const bool had_focus = layer.focus == was;
+
+    if (spec.shown != state.shown) {
+        if (spec.shown >= 0 && spec.shown < spec.count && !had_focus) {
+            state.cursor = spec.shown;
+            state.has_key = false;
+        }
+
+        state.shown = spec.shown;
+    }
+
     const int cursor_before = state.cursor;
     const float most = std::max(0.0f, static_cast<float>(spec.count) * spec.pitch - area.h);
     const int page = std::max(1, static_cast<int>(area.h / spec.pitch) - 1);
 
-    if (state.has_key) {
+    if (state.has_key && spec.still) {
+        scroll_still(state, spec, most);
+    } else if (state.has_key) {
         move_list(state, spec, page);
     }
 
@@ -880,8 +1044,8 @@ ListResult Ui::list(
     scroll(state, area, spec.pitch, most);
     state.scroll = settle_scroll(state, id);
 
-    const bool has_bar = most > 0.0f;
-    const float beside = spec.steady ? kScrollBar + 5.0f : bar;
+    const bool has_bar = most > 0.01f;  // Past what the pitch lost in rounding.
+    const float beside = spec.steady ? look().bar + 5.0f : bar;
     const Area rows{area.x, area.y, area.w - beside, area.h};
     const int first = std::max(0, static_cast<int>(state.scroll / spec.pitch));
     const int past =
@@ -894,15 +1058,22 @@ ListResult Ui::list(
         };
         const Area seen = intersect(whole, rows);
         const Id row_id = make_id(spec.name, key_of(n));
-        ListRow each{n, whole, {}};
+        // What a row holds keeps clear of the marks of the selection.
+        ListRow each{n, whole.inset(look().row_mark, 0.0f), {}};
 
-        if (!spec.heading || !spec.heading(n)) {
+        if (spec.still) {
+            layer.entries.push_back({row_id, seen, true, id});
+            each.item.focused = layer.focus == row_id;
+        } else if (!spec.heading || !spec.heading(n)) {
             each.item = item(row_id, seen, true, false);
             layer.entries.back().list = id;
         }
 
         if (each.item.focused) {
-            draw_bar(whole, true);
+            if (!spec.still) {
+                draw_bar(whole, true);
+            }
+
             // The pointer or Tab may have brought the selection here.
             state.cursor = n;
             state.key = key_of(n);
@@ -941,7 +1112,7 @@ ListResult Ui::list(
 }
 
 float Ui::reading_width(float width) {
-    return width - kScrollBar - 9.0f;
+    return width - look().bar - 9.0f;
 }
 
 bool Ui::reading(
@@ -1027,14 +1198,16 @@ void Ui::list_select(std::string_view name, int index) {
 // ---- Text ----
 
 void Ui::edit(std::string_view name) {
-    m_edit = {};
+    stop_editing();
     m_edit.id = make_id(name);
-    m_edit.keys = m_input.device == Device::PLAYSTATION || m_input.device == Device::XBOX;
+    m_edit.keys = m_input.device != Device::KEYBOARD;
     m_edit.caret = m_edit.anchor = std::string::npos;
     m_edit.seen = m_frame;
 }
 
 void Ui::stop_editing() {
+    wipe_text(m_edit.shown);
+    wipe_text(m_edit.pending);
     m_edit = {};
 }
 
@@ -1066,8 +1239,14 @@ bool Ui::text_field(
 
     // Choosing the field starts typing, and so does typing while it is selected.
     if (it.chosen || (it.focused && !editing() && !m_input.typed.empty())) {
+        // Keep the caret when the player clicks into the selected field again.
         if (!was_editing) {
             edit(name);
+        }
+
+        // A mouse can use the game's keys without a physical keyboard.
+        if (it.chosen && m_input.pointer_released) {
+            m_edit.keys = true;
         }
     }
 
@@ -1158,7 +1337,7 @@ void Ui::draw_keys() {
     constexpr float kLine = 26.0f;
     Area box{
         whole.middle_x() - kPitch * 5.0f - 12.0f,
-        188.0f,
+        theme::kKeysTop,
         kPitch * 10.0f + 24.0f - kKeyGap,
         kPitch * 5.0f + 24.0f + kLine
     };
@@ -1197,12 +1376,8 @@ void Ui::draw_keys() {
             const char shown = letter && m_edit.capitals ? static_cast<char>(key - 'a' + 'A') : key;
             const Item it = item(make_id("key", static_cast<std::uint64_t>(line * 256 + key)), cap);
             m_painter->outline(cap, theme::kLine);
-            m_painter->text(
-                cap,
-                std::string_view(&shown, 1),
-                kBodyStyle,
-                text_colour(it, theme::kGold),
-                Align::CENTRE
+            m_painter->button_text(
+                cap, std::string_view(&shown, 1), kBodyStyle, text_colour(it, theme::kGold)
             );
 
             if (it.chosen) {
@@ -1225,7 +1400,7 @@ void Ui::draw_keys() {
             if (icon != Icon::NONE) {
                 m_painter->icon(icon, cap, 14.0f, tone);
             } else {
-                m_painter->text(cap, label, kSmallStyle, tone, Align::CENTRE);
+                m_painter->button_text(cap, label, kSmallStyle, tone);
             }
 
             return it.chosen;
@@ -1288,45 +1463,62 @@ void Ui::hints(std::vector<Hint> hints) {
 
 namespace {
 
-// What a press is called on a pad. The keyboard's names are in keys.h.
-struct PromptName {
-    std::uint32_t press;
-    const char* playstation;
-    const char* xbox;
+// The two pad labels for one command. A face button has both a symbol and an Xbox letter.
+struct PadButton {
+    std::uint32_t press;     // Command sent by the button.
+    std::string_view sony;   // PlayStation name for a button without a symbol.
+    std::string_view xbox;   // Xbox name, empty for an arrow.
+    Icon icon = Icon::NONE;  // PlayStation face symbol or shared arrow.
+    Colour shape{};          // Face symbol colour.
+    Colour letter{};         // Face letter colour.
 };
 
-constexpr PromptName kPromptNames[] = {
-    {PRESS_ACCEPT, "", "A"},
-    {PRESS_BACK, "", "Y"},
-    {PRESS_SQUARE, "", "X"},
-    {PRESS_CIRCLE, "", "B"},
-    {PRESS_L1, "L1", "LB"},
-    {PRESS_R1, "R1", "RB"},
-    {PRESS_L2, "L2", "LT"},
-    {PRESS_R2, "R2", "RT"},
-    {PRESS_START, "START", "MENU"},
-    {PRESS_SELECT, "SELECT", "VIEW"},
-    {PRESS_CHAT, "SELECT", "VIEW"},
-};
+// Returns the picture both the width and the draw use for this button.
+const PadButton& pad_button(std::uint32_t press) {
+    // The arrows use the same shape on both pads.
+    static constexpr PadButton kButtons[] = {
+        {PRESS_ACCEPT, "", "A", Icon::CROSS_BUTTON, {124, 178, 240}, {122, 206, 96}},
+        {PRESS_BACK, "", "Y", Icon::TRIANGLE_BUTTON, {72, 214, 172}, {246, 204, 72}},
+        {PRESS_SQUARE, "", "X", Icon::SQUARE_BUTTON, {232, 150, 212}, {104, 164, 246}},
+        {PRESS_CIRCLE, "", "B", Icon::CIRCLE_BUTTON, {246, 104, 116}, {240, 96, 84}},
+        {PRESS_LEFT, "", "", Icon::LEFT},
+        {PRESS_RIGHT, "", "", Icon::RIGHT},
+        {PRESS_UP, "", "", Icon::UP},
+        {PRESS_DOWN, "", "", Icon::DOWN},
+        {PRESS_L1, "L1", "LB"},
+        {PRESS_R1, "R1", "RB"},
+        {PRESS_L2, "L2", "LT"},
+        {PRESS_R2, "R2", "RT"},
+        {PRESS_START, "START", "MENU"},
+        {PRESS_SELECT, "SELECT", "VIEW"},
+        {PRESS_CHAT, "SELECT", "VIEW"},
+    };
+    static constexpr PadButton kUnknown{0, "?", "?"};
+    const auto found = std::ranges::find(kButtons, press, &PadButton::press);
 
-// Returns the name of `press` on `device`, or "" for one drawn as a shape.
+    // A command without a pad binding has no picture.
+    return found == std::end(kButtons) ? kUnknown : *found;
+}
+
+// Returns the name of a rectangular key or button in the player's language.
 std::string_view prompt_name(std::uint32_t press, Device device) {
+    // Keyboard names are translated, including the arrows.
     if (device == Device::KEYBOARD) {
         return say(key_name(press));
     }
 
-    for (const PromptName& name : kPromptNames) {
-        if (name.press == press) {
-            return device == Device::XBOX ? name.xbox : name.playstation;
-        }
-    }
+    const PadButton& button = pad_button(press);
 
-    return "?";
+    // Named pad buttons use the manufacturer's abbreviations.
+    return device == Device::XBOX ? button.xbox : button.sony;
 }
 
-// Returns whether `press` is one of the pad's four round buttons.
-bool is_round(std::uint32_t press) {
-    return (press & (PRESS_ACCEPT | PRESS_BACK | PRESS_SQUARE | PRESS_CIRCLE)) != 0;
+// Returns the plain style for key and shoulder labels, leaving room for the rim.
+TextStyle key_style(float height) {
+    // Share of the height inside the panel.
+    constexpr float kLabelHeight = 0.86f;
+
+    return {Font::PLAIN, height * kLabelHeight};
 }
 
 }  // namespace
@@ -1336,11 +1528,13 @@ float Ui::prompt_width(float height, std::uint32_t press) const {
     if (m_input.device == Device::TOUCH) {
         return 0.0f;
     }
-    if (m_input.device != Device::KEYBOARD && is_round(press)) {
+
+    // A pad's face and direction symbols take a square.
+    if (m_input.device != Device::KEYBOARD && pad_button(press).icon != Icon::NONE) {
         return height;
     }
 
-    const TextStyle style{Font::PLAIN, height * 0.86f};
+    const TextStyle style = key_style(height);
 
     return std::max(
         m_painter->width(prompt_name(press, m_input.device), style) + height * 0.6f, height
@@ -1350,6 +1544,7 @@ float Ui::prompt_width(float height, std::uint32_t press) const {
 float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
     const float wide = prompt_width(height, press);
 
+    // Touch commands need no button.
     if (wide <= 0.0f) {
         return 0.0f;
     }
@@ -1359,41 +1554,33 @@ float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
     constexpr Colour kRim{150, 140, 136, 0.8f};
     constexpr Colour kCap{58, 50, 50, 0.95f};
 
-    if (m_input.device != Device::KEYBOARD && is_round(press)) {
+    // Both pads use a disc for the four face buttons.
+    const PadButton& button = pad_button(press);
+    const bool symbol = m_input.device != Device::KEYBOARD && button.icon != Icon::NONE;
+
+    // Keyboard commands have rectangular keys even when bound to a face button.
+    if (symbol && !button.xbox.empty()) {
         const Point centre{area.middle_x(), area.middle_y()};
         const float radius = height * 0.5f;
+        // Both pads have the same rim thickness in picture units.
+        constexpr float kRimWidth = 0.9f;
+        const float inner = radius - std::min(kRimWidth, radius * 0.5f);
         m_painter->dot(centre, radius, kRim.faded(alpha));
-        m_painter->dot(centre, radius - 0.9f, kDisc.with_alpha(alpha));
+        m_painter->dot(centre, inner, kDisc.with_alpha(alpha));
 
-        struct Face {
-            std::uint32_t press;
-            Icon icon;
-            Colour shape;
-            Colour letter;
-        };
+        // The corners of a wide letter must fit inside the circle.
+        if (m_input.device == Device::XBOX) {
+            const float inset = radius - inner / std::numbers::sqrt2_v<float>;
 
-        constexpr Face kFaces[] = {
-            {PRESS_ACCEPT, Icon::CROSS_BUTTON, {124, 178, 240, 1.0f}, {122, 206, 96, 1.0f}},
-            {PRESS_BACK, Icon::TRIANGLE_BUTTON, {72, 214, 172, 1.0f}, {246, 204, 72, 1.0f}},
-            {PRESS_SQUARE, Icon::SQUARE_BUTTON, {232, 150, 212, 1.0f}, {104, 164, 246, 1.0f}},
-            {PRESS_CIRCLE, Icon::CIRCLE_BUTTON, {246, 104, 116, 1.0f}, {240, 96, 84, 1.0f}},
-        };
-
-        for (const Face& face : kFaces) {
-            if (face.press != press) {
-                continue;
-            }
-            if (m_input.device == Device::XBOX) {
-                m_painter->text(
-                    area,
-                    prompt_name(press, Device::XBOX),
-                    {Font::PLAIN, height * 0.95f},
-                    face.letter.faded(alpha),
-                    Align::CENTRE
-                );
-            } else {
-                m_painter->icon(face.icon, area, height * 0.78f, face.shape.faded(alpha));
-            }
+            m_painter->button_text(
+                area.inset(inset, inset),
+                button.xbox,
+                {Font::PLAIN, height * 0.95f},
+                button.letter.faded(alpha)
+            );
+        } else {
+            // The symbol has its own padding in the icon sheet.
+            m_painter->icon(button.icon, area, height * 0.78f, button.shape.faded(alpha));
         }
 
         return wide;
@@ -1401,15 +1588,75 @@ float Ui::prompt(Point at, float height, std::uint32_t press, float alpha) {
 
     m_painter
         ->panel(area, kCap.with_alpha(alpha * 0.95f), kRim.faded(alpha), CUT_ALL, height * 0.18f);
-    m_painter->text(
-        area,
-        prompt_name(press, m_input.device),
-        {Font::PLAIN, height * 0.86f},
-        theme::kBright.faded(alpha),
-        Align::CENTRE
-    );
+    const Colour ink = theme::kBright.faded(alpha);
+
+    // A keyboard names the arrow key in the player's language.
+    if (symbol) {
+        m_painter->icon(button.icon, area, height, ink);
+    } else {
+        // The panel's stroke straddles its outline.
+        constexpr float kInset = theme::kStroke * 0.5f;
+
+        m_painter->button_text(
+            area.inset(kInset, kInset), prompt_name(press, m_input.device), key_style(height), ink
+        );
+    }
 
     return wide;
+}
+
+void Ui::draw_foot(const Area& area) {
+    float button = 15.0f;
+    float before = 4.0f;    // Between a button and its label.
+    float between = 14.0f;  // Between two commands.
+    TextStyle style = kHeadingStyle;
+    float wants = 0.0f;
+    float fixed = 0.0f;
+    const auto measure = [&] {
+        wants = fixed = 0.0f;
+
+        for (const Hint& hint : m_hints) {
+            wants += m_painter->width(hint.label, style);
+            fixed += prompt_width(button, hint.press) + before + between;
+        }
+    };
+    measure();
+
+    // A crowded band keeps its words large and closes the gaps first.
+    if (fixed + wants * 0.8f > area.w) {
+        button = 13.0f;
+        before = 3.0f;
+        between = 7.0f;
+        measure();
+    }
+
+    // Where they have no room the labels give way, all alike: narrower first, then smaller.
+    const float share = std::clamp((area.w - fixed) / std::max(wants, 1.0f), 0.5f, 1.0f);
+    style.across = std::max(share, 0.8f);
+    style.size *= std::min(share / 0.8f, 1.0f);
+    Area line = area;
+
+    for (std::size_t n = m_hints.size(); n-- > 0;) {
+        const Hint& hint = m_hints[n];
+        const float cue = prompt_width(button, hint.press);
+        const float wide = m_painter->width(hint.label, style) + 1.0f;
+        const Area place = line.cut_right(cue + before + wide);
+        line.cut_right(between);
+        const float alpha = hint.enabled ? 1.0f : 0.45f;
+        const Area reach = place.inset(-between * 0.5f, 0.0f);
+        const bool over = hint.enabled && m_input.has_pointer && reach.contains(m_input.pointer);
+        Area words = place;
+        prompt({place.x, place.middle_y() - button * 0.5f}, button, hint.press, alpha);
+        words.cut_left(cue + before);
+        // Highlight the command under the pointer.
+        const Colour ink = over ? theme::kBright : theme::kGold;
+
+        m_painter->text(words, hint.label, style, ink.faded(alpha), Align::CapsLeft);
+
+        if (over && m_input.pointer_released && !m_dragged && reach.contains(m_pressed_at)) {
+            m_injected |= hint.press;
+        }
+    }
 }
 
 bool Ui::draw_hints(const Area& left, const Area& middle, const Area& right) {
@@ -1434,8 +1681,9 @@ bool Ui::draw_hints(const Area& left, const Area& middle, const Area& right) {
 
         prompt({line.x, line.middle_y() - kButton * 0.5f}, kButton, hint.press, alpha);
         line.cut_left(cue + gap);
-        m_painter
-            ->text(line, hint.label, style, (over ? theme::kBright : theme::kGold).faded(alpha));
+        // Highlight the command under the pointer.
+        const Colour ink = over ? theme::kBright : theme::kGold;
+        m_painter->text(line, hint.label, style, ink.faded(alpha), Align::CapsLeft);
 
         if (over && m_input.pointer_released && !m_dragged && area.contains(m_pressed_at)) {
             m_injected |= hint.press;

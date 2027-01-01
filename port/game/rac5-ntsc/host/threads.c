@@ -18,6 +18,8 @@
 #if defined(__APPLE__) && !defined(_XOPEN_SOURCE)
 #define _XOPEN_SOURCE 700
 #endif
+#include <fenv.h>
+#include <rac5_version.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,10 +32,12 @@
 #include <ucontext.h>
 #endif
 
+#include "coop.h"
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
+#include "state_sums.h"
 #include "threads.h"
 
 /* The threads at once, the main one included, and the semaphores. */
@@ -47,8 +51,6 @@
 #define GUEST_SLOT_BYTES 0x12000u
 /* The last words of a slot: a thread that ran past its stack has written over them. */
 #define GUEST_SLOT_MARK 0x5AC35AC3u
-/* One field of the 59.94 Hz picture, in microseconds. */
-#define FIELD_MICROSECONDS 16683u
 
 /* The states ReferThreadStatus gives (THS_...). */
 enum {
@@ -106,9 +108,12 @@ static int current;
 /* The last place in line given at the back, and at the front. */
 static uint64_t line_back = 1u << 30, line_front = 1u << 30;
 /* The clock, in microseconds, the next vertical blank on it, and the vertical blanks so far. */
-static uint64_t now, next_field = FIELD_MICROSECONDS, fields;
+static uint64_t now, next_field = RAC5_FIELD_MICROSECONDS, fields;
 /* What the last vertical blank returned: the field of the picture. */
 static int last_field;
+/* The console's floating point, which the program set for the game (openrac_ee_float_mode):
+ * results cut towards zero, no denormals. */
+static fenv_t console_floats;
 /* The game's start, which the main thread runs, and its result. */
 static int (*main_function)(void);
 static int main_result;
@@ -147,7 +152,9 @@ static void CALLBACK fiber_body(void* unused) {
 }
 
 static int make_stack(int id) {
-    threads[id].host_stack = CreateFiberEx(0, HOST_STACK_BYTES, 0, fiber_body, NULL);
+    /* Each fiber keeps its own floating point, whatever another one sets. */
+    threads[id].host_stack =
+        CreateFiberEx(0, HOST_STACK_BYTES, FIBER_FLAG_FLOAT_SWITCH, fiber_body, NULL);
     return threads[id].host_stack != NULL;
 }
 
@@ -304,10 +311,14 @@ static void idle(void) {
 
     /* The vertical blank: the port's frame ends, and the game's handlers run. */
     if (now >= next_field) {
-        next_field += FIELD_MICROSECONDS;
+        next_field += RAC5_FIELD_MICROSECONDS;
         fields++;
         openrac_guest_sp = GUEST_STACK_BOTTOM + (MAX_THREADS - 1) * GUEST_SLOT_BYTES;
-        last_field = openrac_game_vsync();
+        (void)openrac_game_vsync();
+        rac5_coop_blank();
+        /* The field by the game's own count of blanks: the window may have had more (coop.c). */
+        last_field = (int)(fields & 1);
+        rac5_state_sums(fields);
         openrac_game_run_vsync_handlers();
         openrac_game_tick_boundary();
 
@@ -328,6 +339,9 @@ static void end_thread(void);
 static void thread_body(void) {
     thread* t = &threads[current];
 
+    /* A new fiber on Windows begins with the host's way of rounding. */
+    fesetenv(&console_floats);
+
     /* The main thread runs the port's start of the game. */
     if (t->entry == 0) {
         main_result = main_function();
@@ -342,7 +356,191 @@ uint64_t rac5_threads_clock(void) {
     return now;
 }
 
+uint64_t rac5_threads_fields(void) {
+    return fields;
+}
+
+/* What rac5_threads_outside is to call. */
+static void (*outside)(void);
+
+void rac5_threads_outside(void (*work)(void)) {
+    outside = work;
+    threads[current].state = STATE_READY;
+    /* First in its line, as it was. Nobody else gets a place meanwhile, so the count stays: it is
+     * the same in another program that did not wait here. */
+    threads[current].order = line_front - 1;
+    leave();
+}
+
+/* What the game's next ticks depend on, without the host's stacks: a copy of it fits another
+ * program that stands at the same place. */
+static struct {
+    uint64_t clocks[5];
+    int numbers[1 + MAX_THREADS * 8 + MAX_SEMAS * 2];
+    uint64_t times[MAX_THREADS * 2];
+    uint32_t places[MAX_THREADS];
+} plain;
+
+/* The whole numbers of thread `t`, one after the other. */
+static void numbers_of(thread* t, int* out[8]) {
+    int* const all[8] =
+        {&t->state,
+         &t->waits,
+         &t->sema,
+         &t->answer,
+         &t->first_priority,
+         &t->priority,
+         &t->wakeups,
+         &t->leaves};
+
+    memcpy(out, all, sizeof all);
+}
+
+/* Goes through what `plain` holds: from the scheduler into it, or back. The thread that runs has no
+ * place in line and none on its stack: what stands there is left from its last wait, which was
+ * another one in a program that waited for the other player (rac5_threads_outside). */
+static void exchange(int back) {
+    uint64_t* const clocks[5] = {&now, &next_field, &fields, &line_back, &line_front};
+    int at = 0;
+
+#define EXCHANGE(here, there) (back ? (void)((here) = (there)) : (void)((there) = (here)))
+    /* The clock and the places in line. */
+    for (int i = 0; i < 5; i++) {
+        EXCHANGE(*clocks[i], plain.clocks[i]);
+    }
+
+    EXCHANGE(last_field, plain.numbers[at]);
+    at++;
+
+    /* Every thread, one that does not exist too. */
+    for (int id = 0; id < MAX_THREADS; id++) {
+        int* numbers[8];
+
+        numbers_of(&threads[id], numbers);
+
+        /* Its whole numbers. */
+        for (int i = 0; i < 8; i++, at++) {
+            EXCHANGE(*numbers[i], plain.numbers[at]);
+        }
+
+        EXCHANGE(threads[id].until, plain.times[id * 2]);
+
+        /* Both get theirs when it stops. */
+        if (id == current) {
+            plain.times[id * 2 + 1] = 0;
+            plain.places[id] = 0;
+        } else {
+            EXCHANGE(threads[id].order, plain.times[id * 2 + 1]);
+            EXCHANGE(threads[id].guest_sp, plain.places[id]);
+        }
+    }
+
+    /* Every semaphore. */
+    for (int i = 0; i < MAX_SEMAS; i++, at += 2) {
+        EXCHANGE(semas[i].used, plain.numbers[at]);
+        EXCHANGE(semas[i].count, plain.numbers[at + 1]);
+    }
+#undef EXCHANGE
+}
+
+void* rac5_threads_copy(uint32_t* size) {
+    exchange(0);
+    *size = sizeof plain;
+
+    return &plain;
+}
+
+int rac5_threads_take_copy(void) {
+    /* Where a thread waits is on the host's stack: another number of threads, or one that waits
+     * for something else, stands at another place. */
+    for (int id = 1; id < MAX_THREADS; id++) {
+        const int* theirs = &plain.numbers[1 + id * 8];
+
+        /* Another state, or another place on its stack. */
+        if (theirs[0] != threads[id].state || theirs[1] != threads[id].waits
+            || theirs[2] != threads[id].sema
+            || plain.places[id] != (id == current ? 0 : threads[id].guest_sp)) {
+            return 0;
+        }
+    }
+
+    exchange(1);
+
+    return 1;
+}
+
+uint32_t rac5_threads_sum(void) {
+    uint32_t sum = 2166136261u; /* FNV-1a's start */
+    const uint64_t clocks[] = {now, next_field, fields};
+
+    /* The clock's three numbers, in halves. */
+    for (size_t i = 0; i < sizeof clocks / sizeof clocks[0]; i++) {
+        sum = (sum ^ (uint32_t)clocks[i]) * 16777619u; /* its prime */
+        sum = (sum ^ (uint32_t)(clocks[i] >> 32)) * 16777619u;
+    }
+
+    /* What each thread does and waits for. */
+    for (int id = 1; id < MAX_THREADS; id++) {
+        const thread* t = &threads[id];
+        const int words[] = {t->state, t->waits, t->sema, t->priority, t->wakeups, (int)t->until};
+
+        /* Each number of it. */
+        for (size_t i = 0; i < sizeof words / sizeof words[0]; i++) {
+            sum = (sum ^ (uint32_t)words[i]) * 16777619u;
+        }
+    }
+
+    /* Every semaphore. */
+    for (int i = 0; i < MAX_SEMAS; i++) {
+        sum = (sum ^ (uint32_t)(semas[i].used * 0x10000 + semas[i].count)) * 16777619u;
+    }
+
+    return sum;
+}
+
+/* Does what a thread asked for (rac5_threads_outside), once. */
+static void work_outside(void) {
+    void (*const work)(void) = outside;
+
+    outside = NULL;
+    openrac_guest_sp = GUEST_STACK_BOTTOM + (MAX_THREADS - 1) * GUEST_SLOT_BYTES;
+    work();
+}
+
+/* Lets thread `id` run until it waits or ends. */
+static void run_thread(int id) {
+    thread* t = &threads[id];
+
+    /* Trace level 2: every change. */
+    if (trace() > 1) {
+        fprintf(stderr, "[threads] %llu us: thread %d runs\n", (unsigned long long)now, id);
+    }
+
+    t->state = STATE_RUN;
+    current = id;
+    openrac_guest_sp = t->guest_sp;
+    to_thread(id);
+    current = 0;
+
+    /* The slot's lowest word is the first that a stack too small would lose. */
+    if (id != 1 && GREF(uint32_t, guest_slot(id)) != GUEST_SLOT_MARK) {
+        openrac_game_crash("a thread of the game ran past its stack");
+    }
+
+    /* A thread that ended gives its host stack back; one that deleted itself is gone. */
+    if (t->state == STATE_DORMANT && id != 1) {
+        free_stack(id);
+        /* ExitDeleteThread. */
+        if (t->leaves) {
+            memset(t, 0, sizeof *t);
+        }
+    }
+}
+
 int rac5_threads_run(int (*start)(void)) {
+    /* The other player's program is met before the game's first step. */
+    rac5_coop_install();
+    fegetenv(&console_floats);
     main_function = start;
     threads[1].state = STATE_READY;
     threads[1].order = ++line_back;
@@ -360,7 +558,7 @@ int rac5_threads_run(int (*start)(void)) {
 
     /* The program may run on a plain thread. */
     if (kernel == NULL || kernel == (void*)0x1E00) {
-        kernel = ConvertThreadToFiber(NULL);
+        kernel = ConvertThreadToFiberEx(NULL, FIBER_FLAG_FLOAT_SWITCH);
     }
 #endif
 
@@ -368,37 +566,14 @@ int rac5_threads_run(int (*start)(void)) {
     while (threads[1].state != STATE_DORMANT) {
         const int id = next_thread();
 
-        /* Nothing to run: time goes on. */
-        if (id == 0) {
+        /* A thread wants something done between two of its steps: no time goes by. Nothing to
+         * run: time goes on. */
+        if (outside != NULL) {
+            work_outside();
+        } else if (id == 0) {
             idle();
-            continue;
-        }
-
-        thread* t = &threads[id];
-
-        /* Trace level 2: every change. */
-        if (trace() > 1) {
-            fprintf(stderr, "[threads] %llu us: thread %d runs\n", (unsigned long long)now, id);
-        }
-
-        t->state = STATE_RUN;
-        current = id;
-        openrac_guest_sp = t->guest_sp;
-        to_thread(id);
-        current = 0;
-
-        /* The slot's lowest word is the first that a stack too small would lose. */
-        if (id != 1 && GREF(uint32_t, guest_slot(id)) != GUEST_SLOT_MARK) {
-            openrac_game_crash("a thread of the game ran past its stack");
-        }
-
-        /* A thread that ended gives its host stack back; one that deleted itself is gone. */
-        if (t->state == STATE_DORMANT && id != 1) {
-            free_stack(id);
-            /* ExitDeleteThread. */
-            if (t->leaves) {
-                memset(t, 0, sizeof *t);
-            }
+        } else {
+            run_thread(id);
         }
     }
 

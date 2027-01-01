@@ -23,6 +23,7 @@
 #include "common/stats.h"
 #include "debug_overlay.h"
 #include "frontend.h"
+#include "game/common/fixes.h"
 #include "game/common/frontend/camera_latch.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/pacing.h"
@@ -44,15 +45,33 @@
 
 namespace openrac::frontend {
 
+bool SceneRenderState::draws_levels() const {
+    return profile != nullptr && profile->has_levels();
+}
+
 bool SceneRenderState::enhanced_graphics_available() const {
-    return renderer::enhanced_rendering_available();
+    return renderer::enhanced_rendering_available() && draws_levels();
 }
 
 bool SceneRenderState::bounced_light_available() const {
     return enhanced_graphics_available() && scene.probe_data_available();
 }
 
+bool hdr_frame() {
+    // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
+    return vk::hdr_frame() || env::flag(env::Var::HdrFrame);
+}
+
+int world_samples(int msaa) {
+    return std::clamp(msaa, 1, renderer::FrameBuffer::max_samples());
+}
+
 namespace {
+
+// Whether the level gets the looks made for baked light: colour correction and the lamps' glow.
+bool authored_look(const SceneRenderState& owner) {
+    return owner.bounced_light_available() || !owner.profile->keeps_unbaked_colours();
+}
 
 // Creates or resets temporal history for the submitted graphics settings.
 bool prepare_temporal(SceneFrame& frame) {
@@ -90,15 +109,6 @@ bool prepare_temporal(SceneFrame& frame) {
 
 // ---- Frame configuration ----
 
-// Whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that the
-// game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
-// 8-bit frame clamps it (vk::clamp_colour_writes), except solid surfaces lit past white
-// (mesh.frag); in SDR the frame is 8-bit, as always.
-bool hdr_frame() {
-    // OPENRAC_HDR_FRAME: also without an HDR screen, shown clamped, to compare with the 8-bit one.
-    return vk::hdr_frame() || env::flag(env::Var::HdrFrame);
-}
-
 // Clears a new `target` to opaque black and, for a half-float frame (`float_colour`), makes its
 // draws clamp their colour.
 void clear_new_target(renderer::FrameBuffer& target, bool float_colour) {
@@ -133,11 +143,8 @@ void resize_target(SceneFrame& frame) {
         return;
     }
 
-    // Depth that passes read needs one sample a pixel; otherwise the player's anti-aliasing, as far
-    // as the GPU allows.
-    const int samples =
-        sampleable_depth ? 1
-                         : std::clamp(frame.graphics.msaa, 1, renderer::FrameBuffer::max_samples());
+    // Depth that passes read needs one sample a pixel; otherwise the player's anti-aliasing.
+    const int samples = sampleable_depth ? 1 : world_samples(frame.graphics.msaa);
 
     // Stable settings reuse the existing attachments.
     if (target.width() == output.width && target.height() == output.height
@@ -299,8 +306,13 @@ void set_shadow_inputs(
     input.shadow_filter = graphics.shadow_filter;
     input.early_lighting_quality = graphics.early_lighting_quality;
     input.volumetric_quality = graphics.volumetric_quality;
-    input.sun_pixel_shadow = enhanced && graphics.enhanced_shadows
-                             && owner.scene.sun_shadow_enabled() && scene.has_camera
+
+    // Without them the game's own shadows are drawn, as in the standard picture.
+    const bool pixel_shadows =
+        enhanced && graphics.enhanced_shadows
+        && (owner.bounced_light_available() || !owner.profile->keeps_unbaked_shadows(scene.level));
+
+    input.sun_pixel_shadow = pixel_shadows && owner.scene.sun_shadow_enabled() && scene.has_camera
                              && openrac_game_has_level(scene.level);
     input.shadow_cascades = input.sun_pixel_shadow ? graphics.shadow_cascades(&owner.level)
                                                    : renderer::DirectionalShadowCascades{};
@@ -315,8 +327,7 @@ void set_shadow_inputs(
     const auto cloud_tick =
         scene.state.sky_tick ? std::uint64_t(*scene.state.sky_tick) : scene.frame;
     input.cloud_seconds = static_cast<double>(cloud_tick) / program::tick_rate();
-    input.hero_pixel_shadow = enhanced && graphics.enhanced_shadows
-                              && owner.scene.hero_shadow_enabled()
+    input.hero_pixel_shadow = pixel_shadows && owner.scene.hero_shadow_enabled()
                               && (input.space_shadows || scene.hero_airborne.has_value())
                               && scene.has_camera && openrac_game_has_level(scene.level);
     input.hero_airborne = scene.hero_airborne.value_or(false);
@@ -373,6 +384,8 @@ void set_lighting(SceneFrame& frame) {
         enhanced ? graphics.effects_detail : renderer::render_opt::EffectsDetail::High
     );
 
+    owner.scene.set_lamp_glow(authored_look(owner));
+
     // Material overrides follow enhanced graphics.
     if (auto* lighting = owner.scene.level_lighting()) {
         lighting->set_material_overrides(enhanced);
@@ -423,8 +436,12 @@ void set_buckets(SceneFrame& frame) {
     static const bool& opaque_effects_off = stats::probe(
         "OPENRAC_OPAQUE_EFFECTS_OFF", "Reference: draw opaque effects in their original passes"
     );
+    // rac3's online heroes blend whole, with depth: without the split a helmet's see-through visor,
+    // drawn with the helmet's texture before the face, hides the face behind it.
+    const bool splits_opaque = owner.game.starts_with("rac1-") || owner.game.starts_with("rac3-");
+
     frame.input.opaque_effects =
-        !opaque_effects_off && owner.game.starts_with("rac1-") && has_camera
+        !opaque_effects_off && splits_opaque && has_camera
         && (scene.draws & (1u << static_cast<unsigned>(renderer::Bucket::Ties))) != 0;
 
     // Native HUD remains available even when the game submits no world.
@@ -524,13 +541,13 @@ renderer::Camera game_camera(SceneFrame& frame, const host::GameState& state) {
         scene.prev_scene_crop + (scene.scene_crop - scene.prev_scene_crop) * frame.output.alpha;
     const float zoom = scene_crop_zoom(crop, picture_scale);
 
-    // A camera without a vertical tangent falls back to a 4:3 picture; 2000 is the far plane.
+    // A camera without a vertical tangent falls back to a 4:3 picture.
     camera.projection = renderer::perspective_reversed(
         2.0f * std::atan(state.tan_half_fov_y * zoom),
         (state.tan_half_fov_y > 0.0f ? state.tan_half_fov_x / state.tan_half_fov_y : 4.0f / 3.0f)
             / picture_scale,
         near_z,
-        2000.0f
+        state.far_plane()
     );
     camera.position = state.camera_position;
 
@@ -571,7 +588,7 @@ void open_lens(SceneFrame& frame, bool has_camera) {
     // The level's world under the pause menu keeps the lens it was paused with (keep_tick). A tick
     // that drew mobys alone (the pause menu's frame objects over its picture of the frame) is no
     // gameplay view: they are placed for the native lens.
-    float opened = 1.0f;
+    float lens = 1.0f;
     // A mod's scene may ask for a field of view of its own (openrac_api.camera_fov, vertical
     // degrees): drawn only, in place of the player's lens; the game's view tests open with it.
     const float mod_fov = mods::camera_fov();
@@ -586,7 +603,7 @@ void open_lens(SceneFrame& frame, bool has_camera) {
 
         input.camera.projection[0] *= scale;
         input.camera.projection[5] *= scale;
-        opened = std::max(1.0f, 1.0f / scale);
+        lens = 1.0f / scale;
     } else if (has_camera && scene.gameplay_camera && (scene.draws & kLevelLayers) != 0
                && !frame.output.camera_debug.settings.enabled
                && frame.graphics.gameplay_fov != settings::kDefaultGameplayFov) {
@@ -598,11 +615,12 @@ void open_lens(SceneFrame& frame, bool has_camera) {
 
         input.camera.projection[0] *= scale;
         input.camera.projection[5] *= scale;
-        opened = 1.0f / scale;
+        lens = 1.0f / scale;
     }
 
-    // The game's view tests of the next ticks open by as much (openrac_game_view_opened).
-    set_view_opened(opened);
+    // The game's view tests of the next ticks open by as much (openrac_game_view_opened), and what
+    // it lays over a point of the world follows (openrac_game_view_lens).
+    set_view_lens(lens);
 }
 
 // Updates the probe regions for the frame's camera, sets the level's shadows up once a background
@@ -749,6 +767,10 @@ renderer::RenderTarget world_target(const SceneFrame& frame, bool enhanced) {
     target.resolve_framebuffer = owner.frame.resolve_target();
     target.wide_2d = picture_scale < 1.0f && graphics.hud == settings::Hud::Edges;
 
+    // Only a game that lists the fix (differences.json) has its fills moved out.
+    static const int full_fades = fixes::find("fix_full_fades");
+    target.full_fills = fixes::on(full_fades);
+
     return target;
 }
 
@@ -772,7 +794,7 @@ ColourFinish colour_finish(const SceneFrame& frame, bool enhanced) {
         enhanced && scene.has_camera && !input.keep_colour && (scene.draws & 0x1Fu) != 0;
     const bool bloom_colour =
         enhanced_world_colour && graphics.bloom.enabled && graphics.bloom.strength > 0.0f;
-    const bool grade_colour = enhanced_world_colour && graphics.agx_preview;
+    const bool grade_colour = enhanced_world_colour && graphics.agx_preview && authored_look(owner);
     const bool finish_world_colour = bloom_colour || grade_colour;
 
     ColourFinish finish{finish_world_colour, {}};
@@ -1116,6 +1138,38 @@ void show_kept_picture(SceneFrame& frame) {
     owner.frame.samples_written();
 }
 
+// Returns the framebuffer to show for the finished frame, which the port's overlays then go over.
+// A multisampled frame is resolved into one of its own each time; one of a single sample is copied,
+// or what is drawn over it would stay under the later frames and ticks that keep the picture.
+unsigned shown_framebuffer(SceneFrame& frame) {
+    SceneRenderState& owner = frame.owner;
+    renderer::FrameBuffer& picture = owner.frame;
+    renderer::FrameBuffer& copy = owner.overlaid;
+
+    // The frame itself, when it is resolved apart or nothing goes over it.
+    if (picture.resolve_target() != 0 || !frame.output.drawn_over || picture.id() == 0) {
+        return picture.resolved();
+    }
+
+    // Size and colour format changes invalidate the copy's attachment.
+    if (copy.id() == 0 || copy.width() != picture.width() || copy.height() != picture.height()
+        || copy.float_colour() != picture.float_colour()) {
+        std::string error;
+
+        // A copy that cannot be made leaves the overlays on the frame itself.
+        if (!copy.create(
+                picture.width(), picture.height(), error, 1, false, picture.float_colour()
+            )) {
+            log::warn("picture under the port's overlays unavailable: {}", error);
+            return picture.resolved();
+        }
+    }
+
+    picture.blit_to(copy.id(), copy.width(), copy.height());
+
+    return copy.id();
+}
+
 // Waits for the GPU when the frame's cost is measured, lets the frame's samples go on Vulkan, and
 // publishes what the frame drew and its timings (`scene_done`, `recorded`: when each step ended).
 void finish_output(
@@ -1142,7 +1196,7 @@ void finish_output(
         owner.frame.samples_dropped();
     }
 
-    output.shown = owner.frame.resolved();
+    output.shown = shown_framebuffer(frame);
     output.camera = frame.input.camera;
     output.has_camera = frame.has_camera;
     output.world_under_menu = frame.scene.world_under_menu;

@@ -109,6 +109,7 @@ void OpenGlBackend::stop() {
     m_drawn_before.save();
     stats::set_gpu_hooks({});
     m_timer.release(m_gl);
+    m_counter.release(m_gl);
     m_gl.DeleteSamplers(static_cast<GLsizei>(m_samplers.size()), m_samplers.data());
     m_gl.DeleteVertexArrays(1, &m_empty);
     m_gl.DeleteVertexArrays(1, &m_own);

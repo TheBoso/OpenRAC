@@ -39,8 +39,12 @@ struct Shown {
 bool publish(std::uint32_t menu, Shown shown);
 // Whether a mod draws the rows of `menu` in this phase.
 bool taken(std::uint32_t menu);
-// What `menu` shows now, or null while it is not on the screen.
-const Shown* shown(std::uint32_t menu);
+// What `menu` shows now, or null while it is not on the screen. Null too for `reader`, the mod that
+// draws its rows, while they are lent (lend): OpenRAC draws them then.
+const Shown* shown(std::uint32_t menu, const openrac_mod* reader = nullptr);
+// Whether OpenRAC draws the pages' rows for now although a mod took them: the page of another mod
+// is open from that mod's list (openrac_api.ui_pause_item_open).
+void lend(bool on);
 
 // Mod `mod` draws the rows of `menus` from now on, in place of those it had. Returns OPENRAC_OK,
 // OPENRAC_E_TAKEN when another mod has one of them, or OPENRAC_E_UNKNOWN for another bit.

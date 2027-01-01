@@ -195,6 +195,8 @@ mod tests {
     }
 
     /// A launcher restarted into another version has the first one's paths behind its own.
+    // Not on Windows: a real folder's "C:" has the ':' that separates the list's paths.
+    #[cfg(unix)]
     #[test]
     fn another_appimages_paths_go_too() {
         let appdir = mount();

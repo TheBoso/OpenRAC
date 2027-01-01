@@ -7,7 +7,7 @@
 #
 #   .crow/scripts/ci.sh JOB [PART]
 #
-# JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART,
+# JOB is lint-repo, repo-tests, lint-launcher, launcher, pages, port-linux PART, decomp-check DECOMP,
 # enhanced, port-windows PART, sdk-check, sdk-build SYSTEM, sdk-release, macos-vulkan,
 # dev-release, dev-publish, stable-release, or scope (print what the run would check). A check first asks
 # tools/ci_scope.py whether the change needs it, and ends with "not needed" when it does not, so
@@ -127,8 +127,8 @@ PY
                 || { say "not needed: the change does not build $part on Windows"; exit 0; }
 import json, sys
 sys.path.insert(0, "tools")
-from ci_scope import WINDOWS_PARTS
-parts = json.loads(sys.argv[1]) if sys.argv[1] != "null" else list(WINDOWS_PARTS)
+from ci_scope import windows_parts
+parts = json.loads(sys.argv[1]) if sys.argv[1] != "null" else windows_parts(None)
 sys.exit(0 if sys.argv[2] in parts else 1)
 PY
             ;;
@@ -220,6 +220,11 @@ setup_mesa_cache() {
     echo "$cpu" > "$dir/cpu"
     remember MESA_SHADER_CACHE_DIR "$dir"
     remember MESA_SHADER_CACHE_MAX_SIZE 1G
+    # Without XDG_RUNTIME_DIR every Vulkan program makes /tmp/xdg-runtime-mesa-<uid> for itself, and
+    # of two that start together one fails to and crashes. The folder must be the user's alone.
+    mkdir -p "$out/xdg-runtime"
+    chmod 700 "$out/xdg-runtime"
+    remember XDG_RUNTIME_DIR "$out/xdg-runtime"
 }
 
 # The pinned dependency sources of preset $1's build folder from the agent's cache folder
@@ -273,8 +278,15 @@ job_lint_repo() {
     fi
 
     if [ "$event" = push ]; then
+        # Only the files the change touches: the whole tree takes over four minutes.
         say "C++ layout (report only)"
-        python3 tools/cpp_style.py --report-only
+        if [ -n "$base" ]; then
+            local touched
+            mapfile -d '' -t touched < <(git diff -z --name-only --diff-filter=d "$base" HEAD -- port sdk)
+            [ ${#touched[@]} -eq 0 ] || python3 tools/cpp_style.py --report-only "${touched[@]}"
+        else
+            python3 tools/cpp_style.py --report-only
+        fi
     fi
 
     say "Repeated code"
@@ -476,6 +488,14 @@ job_port_linux() {
     # shellcheck disable=SC2119 # without a disc: no extra CMake arguments
     port_linux_part
     save_dependency_sources
+}
+
+# Whether the port reads the decomp $part (rac4/decomp) with a change that is not in it yet. The decomp's
+# own CI runs this in a clone of OpenRAC: DECOMP_SOURCE is its checkout, DECOMP_BASE the commit before.
+job_decomp_check() {
+    [ -n "$part" ] || { echo "usage: DECOMP_SOURCE=DIR [DECOMP_BASE=REV] ci.sh decomp-check DECOMP" >&2; exit 2; }
+    python3 tools/decomp_check.py "$part" --source "${DECOMP_SOURCE:?the checkout of the decomp}" \
+        ${DECOMP_BASE:+--base "$DECOMP_BASE"}
 }
 
 # The port's part $part: "common" or one game program. Extra arguments go to CMake's configure.
@@ -851,7 +871,8 @@ fetch_signatures() {
     rm -rf "$dir" && mkdir -p "$dir"
     # The updater's file of each system, and the .sig it is checked with (the .deb and .dmg are
     # installed by hand and have none).
-    for pattern in '*setup.exe' '*.msi' '*.AppImage' '*.app.tar.gz' '*.apk' '*.deb' '*.dmg'; do
+    for pattern in '*setup.exe' '*.msi' '*_amd64.AppImage' '*_aarch64.AppImage' '*.app.tar.gz' '*.apk' \
+        '*_amd64.deb' '*_arm64.deb' '*.dmg'; do
         # An "if", not "[[ ]] &&": a loop whose last test failed fails, and pipefail stopped the job.
         have=
         while IFS= read -r f; do
@@ -884,7 +905,7 @@ manifest_version() {
 }
 
 # The systems every dev release has (dev-build-*.yaml); dev-publish wants all of them.
-dev_systems=android,linux,macos,windows
+dev_systems=android,linux,linux-arm64,macos,windows
 
 # Where the launcher's releases are (forge_release.py, updater_manifest.py).
 releases_url=https://git.openrac.dev/OpenRAC/OpenRAC/releases
@@ -961,7 +982,7 @@ stable_checks() {
     python3 tools/stable_release.py check "$STABLE_VERSION" "${skip[@]}"
 }
 
-# A stable release (stable-release.yaml): after the four stable builds (dev-build-* with
+# A stable release (stable-release.yaml): after the stable builds (dev-build-* with
 # STABLE_VERSION) filled the draft launcher-vX.Y.Z, its latest.json and notes, the tag on the dev
 # release's commit, the release published, then the channel launcher-stable names it and its old
 # versions go but the newest two. Nothing is committed and no version is bumped by hand.
@@ -1016,6 +1037,7 @@ case $job in
     pages) job_pages ;;
     port-linux) job_port_linux ;;
     enhanced) job_enhanced ;;
+    decomp-check) job_decomp_check ;;
     port-windows) job_port_windows ;;
     sdk-check) job_sdk_check ;;
     sdk-build) job_sdk_build ;;

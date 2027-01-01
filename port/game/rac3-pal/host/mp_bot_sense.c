@@ -15,8 +15,10 @@
 /* A hero's fields (seen in game code: hero_update_state and hero_shape_knockback_mp). */
 #define HERO_UID 0x0u
 #define HERO_POSITION 0xA0u
-#define HERO_ATTACKER 0x24CCu
 #define HERO_TEAM 0x2548u
+/* The vehicle or the manned turret a hero sits in, and that one's moby (seen in game code:
+ * vehicle_update_seats, vehicle_get_moby). */
+#define VEHICLE_MOBY 0x2D0u
 #define HERO_NET 0x2558u
 /* What a net player says of itself (mp_fairplay.c). */
 #define NET_DATA 0x4u
@@ -24,8 +26,6 @@
 
 /* A foe is looked at every fourth tick; the rays of a full room are spread over them. */
 #define LOOK_EVERY 4
-/* The farthest a foe is noticed (assumed). */
-#define SIGHT 110.0f
 /* A foe slower than this makes no noise, in units a tick. */
 #define NOISY 0.04f
 /* Being hit tells the side the shot came from, this much off for each unit of distance. */
@@ -59,6 +59,8 @@
 #define GATLING_CLASS 0x1AD6
 #define MOBY_VARIABLES 0x68u
 #define TURRET_DOWN 7
+/* gatling_turret_think destroys a base gun in state five. */
+#define GATLING_DOWN 5
 #define TURRET_HEALTH 0x30u
 #define TURRET_TEAM 0x22Cu
 #define GATLING_TEAM 0x27Cu
@@ -66,7 +68,9 @@
  * game code: node_turret_update). */
 #define NODE_TURRET_CLASS 0x1A63
 #define NODE_TURRET_ASLEEP 1
-/* Its reach, and the share of it that wakes it (seen in game code: node_turret_update). */
+/* Vehicle-only guns ignore players on foot. The shorter range is for keeping a target
+ * (seen in game code: node_turret_choose_target, node_turret_update). */
+#define NODE_TURRET_VEHICLES 0x230u
 #define NODE_TURRET_REACH 0x250u
 #define NODE_TURRET_SHARE 0.75f
 /* A Ranger that guards a node has its team in another place, and two states without a life (seen in
@@ -132,7 +136,8 @@ static void look_for(struct mind_foe* f, const float now[3]) {
     const float eyes[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_EYES};
     const float chest[3] = {now[0], now[1], now[2] + MIND_CHEST};
     const float away = mind_distance(mind.at, now);
-    const int seen = away < SIGHT && in_view(now) && mp_nav_clear(eyes, chest);
+    /* What the foe sits in is around it, and does not hide it. */
+    const int seen = away < MIND_SIGHT && in_view(now) && mp_nav_clear_past(eyes, chest, f->seat);
 
     /* The reaction time starts when the foe comes into view. */
     if (seen && !f->visible) {
@@ -153,6 +158,11 @@ static void feel(void) {
     const int32_t by = GREF(int32_t, mind.hero + HERO_ATTACKER);
 
     mind.hurt = mind.tick;
+
+    /* A gun at the entrance can hit after a player. Only the latest attacker takes priority. */
+    if (mind_raids_core()) {
+        mind.hurt_by = -1;
+    }
 
     /* The attacker is one of the others, if it is a player at all. */
     for (int i = 0; i < MIND_SLOTS; i++) {
@@ -196,8 +206,20 @@ static void notice(int slot) {
 
     mind_read_place(hero + HERO_POSITION, now);
     f->hero = hero;
+
+    const gaddr vehicle = GREF(gaddr, hero + HERO_VEHICLE);
+
+    f->seat = vehicle != 0 ? GREF(gaddr, vehicle + VEHICLE_MOBY) : 0;
     f->friend_of = mind.teams_play && GREF(int32_t, hero + HERO_TEAM) == mind.team;
-    f->alive = GREF(float, data + DATA_HEALTH) > 0.0f;
+    const int alive = GREF(float, data + DATA_HEALTH) > 0.0f;
+
+    /* Remember a teammate's last radar position before the respawn moves it. */
+    if (mind.mode == MODE_CTF && f->friend_of && f->alive && !alive) {
+        memcpy(mind.fallen[slot].place, trail_at(f, 1), sizeof mind.fallen[slot].place);
+        mind.fallen[slot].tick = mind.tick;
+    }
+
+    f->alive = alive;
     follow(f, now);
 
     /* The dead are no foes, and nobody remembers where they were. */
@@ -254,6 +276,13 @@ static float rank_of(int slot) {
     if (f->hero == 0 || f->friend_of || !f->alive || f->known == 0
         || mind.tick - f->known > (unsigned)mind.traits->memory) {
         return INFINITY;
+    }
+
+    /* A raider keeps the attacker in sight through the turn. The trigger still waits for
+     * the reaction in mind_fight. A new life in that slot has no claim on the shot. */
+    if (f->visible && slot == mind.hurt_by && f->here_since <= mind.hurt
+        && mind.tick - mind.hurt < (unsigned)mind.traits->memory && mind_raids_core()) {
+        return -INFINITY;
     }
 
     /* It takes a moment to notice what the eye sees. */
@@ -329,13 +358,26 @@ static void watch_shots(void) {
     }
 }
 
+/* Seen in game code: node_turret_update, gatling_turret_update. */
+int mind_turret_class(int kind) {
+    return kind == NODE_TURRET_CLASS || kind == 0x1BBD || kind == 0x16FE || kind == GATLING_CLASS
+           || kind == RANGER_CLASS;
+}
+
 int mind_turret_hostile(gaddr turret) {
     const int kind = GREF(uint16_t, turret + MOBY_CLASS),
               state = GREF(uint8_t, turret + MOBY_STATE);
+
+    /* The map is gone, or something else has its place. */
+    if (!mind_turret_class(kind)) {
+        return 0;
+    }
+
     const gaddr vars = GREF(gaddr, turret + MOBY_VARIABLES);
 
     /* This turret does not shoot. */
-    if (vars == 0 || state == TURRET_DOWN || state >= STATE_GONE) {
+    if (vars == 0 || state == (kind == GATLING_CLASS ? GATLING_DOWN : TURRET_DOWN)
+        || state >= STATE_GONE) {
         return 0;
     }
 
@@ -353,6 +395,13 @@ int mind_turret_hostile(gaddr turret) {
 
 int mind_turret_walks(gaddr turret) {
     return GREF(uint16_t, turret + MOBY_CLASS) == RANGER_CLASS;
+}
+
+int mind_turret_small(gaddr turret) {
+    const gaddr vars = GREF(gaddr, turret + MOBY_VARIABLES);
+
+    return vars && GREF(uint16_t, turret + MOBY_CLASS) == NODE_TURRET_CLASS
+           && !GREF(int32_t, vars + NODE_TURRET_VEHICLES);
 }
 
 float mind_turret_reach(gaddr turret) {
@@ -377,6 +426,7 @@ void mind_turret_place(gaddr turret, float out[3]) {
 static void watch_turrets(void) {
     /* From the gun, which is lower than the eyes: what hides the shot counts. */
     const float gun[3] = {mind.at[0], mind.at[1], mind.at[2] + MIND_CHEST};
+    const int raid = mind_raids_core();
     float least = TURRET_NEAR;
 
     mind.turret = 0;
@@ -389,12 +439,16 @@ static void watch_turrets(void) {
 
         const float away = mind_distance(mind.at, place);
 
+        /* On the way to the pad shoot an exposed gun before a passing Ranger. */
+        const int gun_first = raid && mind_turret_small(mind.turrets[i]);
+        const float rank = gun_first ? away - TURRET_NEAR : away;
+
         /* The ray, the dearest of the three, comes last. */
-        if (away < least && !mind_turret_sleeps(mind.turrets[i])
+        if (away < TURRET_NEAR && rank < least && !mind_turret_sleeps(mind.turrets[i])
             && mind_turret_hostile(mind.turrets[i])
             && (mind.turrets[i] != mind.turret_left || mind.tick > mind.turret_left_until)
-            && mp_nav_clear(gun, place)) {
-            least = away;
+            && mp_nav_clear_past(gun, place, gun_first ? mind.turrets[i] : 0)) {
+            least = rank;
             mind.turret = mind.turrets[i];
         }
     }
@@ -419,6 +473,9 @@ void mind_sense(void) {
     /* Turrets do not move, so they are looked at rarely. */
     if (mind.tick % TURRETS_EVERY == 0) {
         watch_turrets();
+    } else if (mind.turret && !mind_turret_hostile(mind.turret)) {
+        /* But one can fall, or leave with its map, in between. */
+        mind.turret = 0;
     }
 
     float least = INFINITY;
@@ -432,6 +489,16 @@ void mind_sense(void) {
         if (rank < least) {
             least = rank;
             best = i;
+        }
+    }
+
+    /* Give the exposed gun the shot unless the raider sees the player who just hit it. */
+    if (mind.turret && mind_raids_core() && mind_turret_small(mind.turret)) {
+        /* A gun can fold away between two looks. */
+        if (mind_turret_sleeps(mind.turret) || !mind_turret_hostile(mind.turret)) {
+            mind.turret = 0;
+        } else if (least != -INFINITY) {
+            best = -1;
         }
     }
 

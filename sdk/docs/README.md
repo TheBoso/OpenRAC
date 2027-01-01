@@ -39,8 +39,16 @@ Mods of textures, models and levels are made with the level editor instead
 13. [Menu options](menu-options.md): grey out an option of OpenRAC's menu, or make it usable again, by name (native mods, interface 1.37).
 14. [Mods that work together](mods-together.md): see which other mods are loaded, and offer or use a mod's services (interface 1.42).
 15. [Ratchet & Clank weapons, item ids and ammo panels](rac1-weapons.md): item id reservation, native ammo panel offsets, and native-backed custom weapons (native mods, interface 1.33, experimental).
-16. [Menu rows](menu-rows.md): read the rows OpenRAC draws in the game's menus, and draw them your way (native mods, interface 1.43).
+16. [Menu rows](menu-rows.md): read the rows OpenRAC draws in the game's menus, and draw them your way; show the pause menu's list of mods on your own page (native mods, interface 1.43).
 17. [Effects](effects.md): overlay blends, camera shake and particles (native mods, interface 1.33, experimental).
+
+## Modding standards
+
+Agreements between mods, so that they fit together. None is required: a mod that does not follow them
+works as before.
+
+- [Icon glyphs](icon-glyphs.md): one place and one format for pictures of items, so that a weapon wheel or
+  a HUD can show the weapons other mods add.
 
 ## Reference
 

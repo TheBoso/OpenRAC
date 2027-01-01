@@ -14,7 +14,9 @@ port/build/release/openrac-shader-compiler --output port/build/release/generated
 ```
 
 Outputs are `shader_package_data.cpp` (built into `libopenrac-shaders`), `shaders.bin`, `shaders.json`
-(variant names, keys and sizes), and `shader-compiler.log`. Each stage and the
+(variant names, keys and sizes), `programs.tsv` (each program's identity in the pipeline manifest, its
+recipe, its device, whether it reads the material pages, and its modes; the
+[pipeline seed](../pipeline_seed/README.md) is matched with it), and `shader-compiler.log`. Each stage and the
 reflection of a program is one Zstandard block, so different stage pairings share identical blocks.
 All blocks use one 1 MiB dictionary made from the package's own shaders, which halves its size.
 Lookup reads and decompresses only the requested program. Artifacts and compilation

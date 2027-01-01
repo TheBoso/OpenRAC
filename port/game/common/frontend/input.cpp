@@ -55,6 +55,13 @@ bool g_mouse_with_gamepad = true;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
+// True while the player is on the keyboard and mouse. False while the online room's match takes none:
+// then the labels and the cursor are the gamepad's.
+bool on_keyboard_mouse() {
+    return g->input.active_device() == platform::ActiveDevice::KeyboardMouse
+           && openrac_game_takes(OPENRAC_INPUT_KEYS) != 0;
+}
+
 // Tells the button labels which device to show: the keys or a pad, and the make of the first
 // controller connected. `keyboard_mouse` is true while the player is on the keyboard and mouse.
 void publish_button_device(bool keyboard_mouse) {
@@ -202,8 +209,7 @@ void point_at_picture(KeyboardMouseView& view, SDL_Window* w) {
     view.pointer_y = (py - static_cast<float>(box.y)) / static_cast<float>(box.height);
     // The menus follow the cursor only while the player is on the keyboard and mouse: a mouse left
     // over the window does not move them under a gamepad.
-    view.pointer_inside = g->input.active_device() == platform::ActiveDevice::KeyboardMouse
-                          && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
+    view.pointer_inside = on_keyboard_mouse() && SDL_GetMouseFocus() == w && view.pointer_x >= 0.0f
                           && view.pointer_x <= 1.0f && view.pointer_y >= 0.0f
                           && view.pointer_y <= 1.0f;
 }
@@ -436,6 +442,14 @@ void draw_touch_pad(int window_width, int window_height) {
     }
 }
 
+void refuse_devices() {
+    g->input.set_keyboard_refused(openrac_game_takes(OPENRAC_INPUT_KEYS) == 0);
+    // The drawer's layout editor still shows every control.
+    g->input.touch_pad().set_options_only(
+        openrac_game_takes(OPENRAC_INPUT_TOUCH) == 0 && !debug_overlay::touch_editing()
+    );
+}
+
 void set_prompt_device(int device) {
     g_prompt_device = device;
 }
@@ -486,7 +500,7 @@ void apply_mouse_capture() {
 
     SDL_Window* w = g->window->sdl();
     const bool focused = (SDL_GetWindowFlags(w) & SDL_WINDOW_INPUT_FOCUS) != 0;
-    const bool keyboard_mouse = g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
+    const bool keyboard_mouse = on_keyboard_mouse();
 
     publish_button_device(keyboard_mouse);
     // On a gamepad too, where a mouse is connected; never on a phone or tablet, whose touch screen
@@ -494,7 +508,8 @@ void apply_mouse_capture() {
 #if defined(SDL_PLATFORM_ANDROID) || defined(SDL_PLATFORM_IOS)
     const bool mouse_beside_pad = false;
 #else
-    const bool mouse_beside_pad = g_mouse_with_gamepad && SDL_HasMouse();
+    const bool mouse_beside_pad =
+        g_mouse_with_gamepad && SDL_HasMouse() && openrac_game_takes(OPENRAC_INPUT_KEYS) != 0;
 #endif
     const bool capture =
         focused && !debug_menu::is_open()
@@ -530,7 +545,7 @@ void apply_mouse_capture() {
 }
 
 bool keyboard_mouse_in_use() {
-    return g && g->input.active_device() == platform::ActiveDevice::KeyboardMouse;
+    return g && on_keyboard_mouse();
 }
 
 bool typing() {
@@ -560,12 +575,16 @@ KeyboardMouseView keyboard_mouse() {
             || debug_overlay::takes_input()
     };
 
-    // The keyboard is player 2's (players.h): the port's own keyboard table presses its pad, and
-    // a mod on pad 0 reads nothing held.
-    if (g->input.keyboard_player() == 1) {
+    const bool refused = openrac_game_takes(OPENRAC_INPUT_KEYS) == 0;
+
+    // The keyboard is another player's (players.h): the port's own keyboard table presses its pad, and
+    // a mod on pad 0 reads nothing held. Nor does it in a match that takes no keyboard and mouse.
+    if (g->input.keyboard_player() > 0 || refused) {
         static platform::KeyboardMouse none;
 
         none.tick = g->input.keyboard_mouse().tick;
+        // The controller's gyro still aims in such a match, and needs the window in front.
+        none.focused = refused && g->input.keyboard_mouse().focused;
         view.state = &none;
         return view;
     }
@@ -614,6 +633,9 @@ void open_controls(const std::filesystem::path& dir, const std::string& game) {
         }
     }
 
+    // Before the store gives the players' choices.
+    g->input.set_ports(g->render.profile != nullptr ? g->render.profile->pad_ports() : 2);
+
     // Called by the store on the game's thread, when a controls file is read or changed.
     const auto apply = [](const controls::Store::PlayerBindings& bindings,
                           const platform::Players& players) {
@@ -659,7 +681,7 @@ void menus_after_mods(int port, std::uint16_t& buttons) {
     if (port == 0) {
         mod_menu::filter_pad(buttons);  // a mod's menu page has the pad while it is open
         mod_ui::filter_pad(buttons);    // and a mod's page of the game's widgets while shown
-        debug_menu::filter_pad(buttons, openrac_game_loaded_overlay());
+        debug_menu::filter_pad(buttons, openrac_game_loaded_level());
     }
 }
 
@@ -711,6 +733,39 @@ void set_local_players(int count) {
     }
 }
 
+namespace {
+
+// The script of `port`'s pad: OPENRAC_PRESS for the first, OPENRAC_PRESS2 to 4 for the others.
+const std::optional<std::string>& press_of(int port) {
+    static const std::array<std::optional<std::string>, platform::kPadPorts> scripts{
+        env_string(env::Var::Press),
+        env_string(env::Var::Press2),
+        env_string(env::Var::Press3),
+        env_string(env::Var::Press4),
+    };
+    static const std::optional<std::string> none;
+
+    // A port the input does not have has no script.
+    return port >= 0 && port < platform::kPadPorts ? scripts[static_cast<std::size_t>(port)] : none;
+}
+
+// Whether the player plays a level now: mode 0 in every game, menus, vendors and scenes have others.
+// A level without a mode word counts as play.
+bool in_play() {
+    const int level = openrac_game_loaded_level();
+
+    // The title and a front end that is a level of its own are menus.
+    if (!openrac_game_has_level(level) || g->render.profile->level_is_menus(level)) {
+        return false;
+    }
+
+    std::uint32_t mode = 0;
+
+    return openrac_game_mode == nullptr || openrac_game_mode(&mode) == 0 || mode == 0;
+}
+
+}  // namespace
+
 int player_input(int port, std::string& name) {
     name.clear();
 
@@ -727,13 +782,18 @@ int player_input(int port, std::string& name) {
         name = pad->name;
     }
 
-    // A scripted second player (OPENRAC_PRESS2) counts as one with a controller.
-    if (port == 1 && input == platform::PlayerInput::None && env_string(env::Var::Press2)) {
+    // A scripted player (OPENRAC_PRESS2 to 4) counts as one with a controller.
+    if (port > 0 && input == platform::PlayerInput::None && press_of(port)) {
         return static_cast<int>(platform::PlayerInput::Controller);
     }
 
     // PlayerInput is numbered as the contract is.
     return static_cast<int>(input);
+}
+
+bool has_controller(int port) {
+    // With no window open no controller is read.
+    return g && g->input.controller(port) != nullptr;
 }
 
 void set_typing(bool on) {
@@ -762,17 +822,32 @@ void drop_mod_motors(const void* owner) {
     }
 }
 
+void choose_stick_dead_zones() {
+    // Out of play the game reads the sticks as the console's: its menus step on any axis past the
+    // dead zone, so a push up made to keep its lean would step sideways too.
+    if (!in_play()) {
+        g->input.set_stick_dead_zones({});
+        return;
+    }
+
+    const auto [inner, span] = g->render.profile->stick_dead_zone();
+    const auto [camera_inner, camera_span] = g->render.profile->camera_stick_dead_zone();
+
+    g->input.set_stick_dead_zones({{inner, span}, {camera_inner, camera_span}});
+}
+
 void refresh_pads() {
     // Only with "responsive controls" on: the pads are read again right before the tick.
     if (g && g->window && settings::get().responsive_controls) {
+        choose_stick_dead_zones();
         g->input.refresh_pads();
         input_latency::sampled(g->input.pad(0).buttons);  // [debug tools] OPENRAC_INPUT_LATENCY
     }
 }
 
 bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
-    // No window, or a port the input does not have.
-    if (!g || port < 0 || port >= platform::kPadPorts) {
+    // No window, or a port the game does not have.
+    if (!g || port < 0 || port >= g->input.ports()) {
         return false;
     }
 
@@ -798,19 +873,18 @@ bool pad(int port, std::uint16_t* buttons, std::uint8_t analog[4]) {
         latch_scripted_stick(analog[0]);
     }
 
-    // OPENRAC_PRESS2: port 1's buttons and sticks by script (a second local player), in the form of
-    // OPENRAC_PRESS.
-    static const std::optional<std::string> press2 = env_string(env::Var::Press2);
-
-    // The second player's pad, when OPENRAC_PRESS2 is set.
-    if (port == 1 && press2) {
-        press_script(*press2, buttons, analog);
+    // OPENRAC_PRESS2 to 4: the other ports' buttons and sticks by script (the other local players), in
+    // the form of OPENRAC_PRESS.
+    if (const std::optional<std::string>& other = press_of(port); port > 0 && other) {
+        press_script(*other, buttons, analog);
     }
 
-    // The scripts and the control protocol drive the first player's pad.
+    // The recordings drive the first player's pad, the control protocol everybody's.
     if (port == 0) {
         scripted_pad(*buttons, analog);           // [debug tools] OPENRAC_RECORD, _REPLAY and _WALK
         program::control::pad(*buttons, analog);  // --control's step and wait
+    } else {
+        program::control::other_pad(port, *buttons, analog);  // a step's "others"
     }
 
     // The camera speed is the first player's.

@@ -6,6 +6,9 @@
 # (pixi.toml, at pixi.lock's versions), Visual Studio's compiler and the Windows SDK from
 # Microsoft when missing (README.md, Windows). Steps run in Git for Windows' bash. Crow runs no
 # cache steps in a VM, so the compiler cache comes from a ccache server (CCACHE_REMOTE).
+#
+# A dev release's games come from windows-games.yaml (GAMES_FROM_JOB, dev-build.sh), as do those of a
+# run by hand that names both in ONLY. Else this job builds them itself.
 labels:
   platform: windows/amd64
   backend: hyperv
@@ -16,6 +19,10 @@ when:
   # A dev release (.crow/dev-release.yaml): signed and uploaded, for dev-publish.
   - event: push
     branch: release/dev
+
+depends_on:
+  - name: windows-games
+    optional: true
 
 variables:
   STABLE_VERSION:
@@ -46,7 +53,7 @@ steps:
   - name: game
     image: bash
     when:
-      - evaluate: '(STABLE_VERSION ?? "") == ""'
+      - evaluate: '(STABLE_VERSION ?? "") == "" && CI_COMMIT_BRANCH != "release/dev" && !("windows-games" in split(ONLY ?? "", ","))'
     environment:
       CCACHE_REMOTE_STORAGE: "${CCACHE_REMOTE}"
     commands: &game
@@ -54,6 +61,16 @@ steps:
       - bash .crow/scripts/dev-build.sh version windows
       - bash .crow/scripts/dev-build.sh sources windows
       - bash .crow/scripts/dev-build.sh game windows
+
+  - name: game-from-job
+    image: bash
+    when:
+      - evaluate: '(STABLE_VERSION ?? "") == "" && (CI_COMMIT_BRANCH == "release/dev" || "windows-games" in split(ONLY ?? "", ","))'
+    environment:
+      GAMES_FROM_JOB: 'true'
+      FORGEJO_REPO_TOKEN:
+        from_secret: forgejo_repo_token
+    commands: *game
 
   # A stable release reads the dev release's tag and its games
   # (dev-build.sh, stable_source and stable_games).

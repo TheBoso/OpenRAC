@@ -3,8 +3,10 @@
 //
 // The launcher play's logo intro (game/common/intro.h): its fade over time, the logo over black,
 // and the repository's own logo drawn.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <string>
@@ -73,12 +75,59 @@ void test_edges() {
     CHECK(blank[0] == 0 && blank[3] == 255);
 }
 
+// Checks that the bar is under the logo of `drawn`, as wide as it, and gold up to its share.
+void test_bar(const std::vector<std::uint8_t>& drawn) {
+    std::vector<std::uint8_t> half = drawn;
+    std::vector<std::uint8_t> none = drawn;
+    const int logo = static_cast<int>(static_cast<float>(kWidth) * kLogoShare);
+    int gold = 0;
+    int changed = 0;
+
+    draw_bar(half, 0.9f);
+    // The later share takes the earlier one's place.
+    draw_bar(half, 0.5f);
+    draw_bar(none, 0.0f);
+
+    // Each pixel of the lower half of the picture, which has the bar.
+    for (std::size_t at = half.size() / 2; at < half.size(); at += 4) {
+        // The logo has gold of its own.
+        gold += half[at] == 0xE8 && drawn[at] == 0 ? 1 : 0;
+        changed += none[at] != drawn[at] ? 1 : 0;
+    }
+
+    // Eight rows high, but for the round ends.
+    CHECK(gold > logo * 4 - 60 && gold <= logo * 4);
+    CHECK(changed > logo * 8 - 60 && changed <= logo * 8);
+
+    int first = kHeight;
+    int last = 0;
+
+    // Each row with something on it.
+    for (int y = 0; y < kHeight; ++y) {
+        const auto row = none.begin() + static_cast<std::ptrdiff_t>(y) * kWidth * 4;
+
+        // The logo's or the bar's.
+        if (std::any_of(row, row + kWidth * 4, [](int c) { return c > 24 && c < 255; })) {
+            first = std::min(first, y);
+            last = y;
+        }
+    }
+
+    // The logo and the bar are at the centre together.
+    CHECK(std::abs((first + last + 1) - kHeight) <= 2);
+
+    std::vector<std::uint8_t> small(16);
+
+    draw_bar(small, 1.0f);
+    CHECK(small == std::vector<std::uint8_t>(16));
+}
+
 // Checks that the repository's logo draws: black corners, and the logo's light at the centre row.
 void test_logo() {
     std::ifstream file(INTRO_LOGO, std::ios::binary);
     std::string svg((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
     std::string why;
-    const std::vector<std::uint8_t> drawn = picture(svg, why);
+    const std::vector<std::uint8_t> drawn = picture(svg, false, why);
 
     CHECK(why.empty());
     CHECK(drawn.size() == static_cast<std::size_t>(kWidth) * kHeight * 4);
@@ -98,7 +147,8 @@ void test_logo() {
     }
 
     CHECK(lit > kWidth / 20);
-    CHECK(picture("not a picture", why).empty());
+    test_bar(picture(svg, true, why));
+    CHECK(picture("not a picture", false, why).empty());
     CHECK(!why.empty());
 }
 

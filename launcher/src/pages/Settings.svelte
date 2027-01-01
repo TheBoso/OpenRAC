@@ -7,12 +7,12 @@
   // the first-run screen: one question (the games folder), and what was found by itself, folded.
   import AddToSteam from "$components/AddToSteam.svelte";
   import ControlsBlock from "$components/ControlsBlock.svelte";
+  import DiscordPrivacy from "$components/DiscordPrivacy.svelte";
   import Icon from "$components/Icon.svelte";
   import KeyboardMousePage from "$components/KeyboardMousePage.svelte";
   import Logo from "$components/Logo.svelte";
   import MultiplayerServer from "$components/MultiplayerServer.svelte";
   import PathField from "$components/PathField.svelte";
-  import PlayerProfile from "$components/PlayerProfile.svelte";
   import {
     api,
     type Check,
@@ -32,7 +32,7 @@
   import { SETTINGS_TEXT } from "$lib/modsText";
   import { tabIn } from "$lib/motion";
   import { nameProblem } from "$lib/multiplayerName";
-  import { serverProblem } from "$lib/multiplayerServer";
+  import { isOfficial, serverProblem } from "$lib/multiplayerServer";
   import { applyPalette, PALETTES } from "$lib/palettes";
   import { tablist } from "$lib/tabs";
   import { applyAccent } from "$lib/themes";
@@ -234,8 +234,8 @@
   );
   /** Anything typed that cannot be saved yet. */
   const formError = $derived(nameError ?? serverError);
-  /** The Multiplayer name shows only while a mod that uses it (the multiplayer mod) is on in one
-   *  of the games; hidden, it keeps its value. */
+  /** The Multiplayer name and server show only while a mod that uses them (the multiplayer mod) is
+   *  on in one of the games; hidden, they keep their values. */
   let nameUsed = $state(false);
   $effect(() => {
     const games = [
@@ -585,6 +585,9 @@
                     bind:checked={draft.discordRpc}
                   />
                 </label>
+                {#if onDesktop && draft.discordRpc}
+                  <DiscordPrivacy />
+                {/if}
               {/if}
               <!-- The name online mods show the other players; the game gets it as OPENRAC_PLAYER_NAME. -->
               {#if nameUsed}
@@ -608,9 +611,9 @@
                   />
                 </div>
               {/if}
-              <!-- Where every game's online play goes; the game gets it as OPENRAC_SERVER. -->
-              {#if !isIos}
-                <PlayerProfile />
+              <!-- Where the mod's play goes; the game gets it as OPENRAC_SERVER. Another server than the
+                   official one always shows, so that the player can go back. -->
+              {#if !isIos && (nameUsed || !isOfficial(draft.multiplayerServerHost, draft.multiplayerServerPort))}
                 <MultiplayerServer
                   bind:host={draft.multiplayerServerHost}
                   bind:port={draft.multiplayerServerPort}
@@ -798,7 +801,7 @@
                   <span class="text">
                     <strong>Safe rendering</strong>
                     <small>
-                      For a launcher that crashes or stays blank. The launcher restarts.
+                      For a launcher that crashes, flickers or stays blank. It restarts.
                     </small>
                   </span>
                   <input

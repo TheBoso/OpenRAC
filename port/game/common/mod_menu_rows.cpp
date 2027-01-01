@@ -36,6 +36,8 @@ struct Menu {
 
 // Both menus. The game's thread only.
 std::array<Menu, 2> g_menu_rows{{{OPENRAC_MENU_PAGES}, {OPENRAC_MENU_SAVE_MARKS}}};
+// OpenRAC draws the pages' rows for now (lend). The game's thread only.
+bool g_lent = false;
 // The game's 4:3 picture's part of the shown one across: 1 on a 4:3 picture. The game's thread only.
 float g_across = 1.0f;
 
@@ -43,13 +45,18 @@ float g_across = 1.0f;
 
 // The menu of bit `menu`, or null for no single menu's.
 Menu* find(std::uint32_t menu) {
-    // Pointers, not the array's iterators: those are a class in Windows' library.
-    Menu* const end = g_menu_rows.data() + g_menu_rows.size();
-    Menu* const it = std::find_if(g_menu_rows.data(), end, [&](const Menu& m) {
-        return m.bit == menu;
-    });
+    for (Menu& m : g_menu_rows) {
+        if (m.bit == menu) {
+            return &m;
+        }
+    }
 
-    return it != end ? it : nullptr;
+    return nullptr;
+}
+
+// Whether `m`'s rows are lent to OpenRAC now.
+bool lent(const Menu& m) {
+    return g_lent && m.bit == OPENRAC_MENU_PAGES;
 }
 
 }  // namespace
@@ -72,7 +79,7 @@ bool taken(std::uint32_t menu) {
     const Menu* const m = find(menu);
 
     // Most of the time no mod draws it.
-    if (m == nullptr || m->owner == nullptr) {
+    if (m == nullptr || m->owner == nullptr || lent(*m)) {
         return false;
     }
 
@@ -86,10 +93,20 @@ bool taken(std::uint32_t menu) {
     );
 }
 
-const Shown* shown(std::uint32_t menu) {
+const Shown* shown(std::uint32_t menu, const openrac_mod* reader) {
     const Menu* const m = find(menu);
 
-    return m != nullptr && m->ticks_left > 0 ? &m->shown : nullptr;
+    // Off the screen, or OpenRAC draws in place of the mod asking.
+    if (m == nullptr || m->ticks_left <= 0
+        || (reader != nullptr && m->owner == reader && lent(*m))) {
+        return nullptr;
+    }
+
+    return &m->shown;
+}
+
+void lend(bool on) {
+    g_lent = on;
 }
 
 int take(const openrac_mod* mod, std::uint32_t menus) {
@@ -157,6 +174,7 @@ void reset() {
     }
 
     g_across = 1.0f;
+    g_lent = false;
 }
 
 }  // namespace openrac::mods::menu_rows

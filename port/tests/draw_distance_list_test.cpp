@@ -27,11 +27,59 @@ void games_lists_read() {
     CHECK(rac2.has(2198));  // an Electrolyzer board's controller
     CHECK(rac2.has(3927));  // Grelbin's Arctic Leviathan
     CHECK(rac2.has(4304));  // Grelbin's Y.E.T.I.
+    CHECK(rac2.has(2409));  // one of Barlow's turning platforms
+    CHECK(rac2.has(3208));  // the mountain rock behind Aranos' ship
+
+    // Their hub is a part of the tower.
+    CHECK(!rac2.has(2408));
+
+    const DrawDistanceList rac2_waiting{openrac::host::kRac2DrawDistanceWaiting};
+
+    CHECK(rac2_waiting.errors().empty());
+    CHECK(rac2_waiting.has(2502));  // Tabora's Spitting Dune Crawler
+    CHECK(rac2_waiting.has(4095));  // its Mutant Sandfly
+    CHECK(rac2_waiting.has(4098));  // its Desert Dune Monster
+
+    // Once awake they are drawn far, so they are not in the other list.
+    CHECK(!rac2.has(2502));
 
     const DrawDistanceList rac2_ties{openrac::host::kRac2DrawDistanceTies};
 
     CHECK(rac2_ties.errors().empty());
     CHECK(rac2_ties.has(2924));  // the arenas' trap bases
+}
+
+// Deadlocked's places read with no errors: Dreadzone Station's store is one, its floor is not, and a
+// level's places are no other's.
+void places_read() {
+    const openrac::host::DrawDistancePlaces rac4{openrac::host::kRac4DrawDistancePlaces};
+
+    CHECK(rac4.errors().empty());
+    CHECK(rac4.size() > 50);
+    CHECK(rac4.has(1, {500.0f, 600.0f, 512.0f}));
+    CHECK(!rac4.has(1, {500.0f, 600.0f, 400.0f}));
+    CHECK(!rac4.has(3, {500.0f, 600.0f, 512.0f}));
+
+    // Going Commando's: Siberius's truck hatches along their loop over the valley, not the ones in it.
+    const openrac::host::DrawDistancePlaces rac2{openrac::host::kRac2DrawDistancePlaces};
+
+    CHECK(rac2.errors().empty());
+    CHECK(rac2.has(7, {130.0f, 630.0f, 458.0f}));
+    CHECK(rac2.has(7, {471.0f, 797.0f, 459.0f}));
+    CHECK(!rac2.has(7, {525.0f, 329.0f, 216.0f}));
+    CHECK(!rac2.has(8, {130.0f, 630.0f, 458.0f}));
+
+    // The parked ship of a level with no landing spot, not one on its spot (Oozla's).
+    CHECK(rac2.has(0, {20.0f, 20.0f, 20.0f}));
+    CHECK(rac2.has(30, {20.0f, 20.0f, 20.0f}));
+    CHECK(!rac2.has(0, {237.0f, 176.0f, 45.0f}));
+    CHECK(!rac2.has(1, {278.0f, 411.4f, 115.3f}));
+
+    const openrac::host::DrawDistancePlaces bad{
+        "1\t0 0 0\t1 1\t3\nx\t0 0 0\t1 1 1\t3\n2\t0 0 0\t9 9 9\t3\n"
+    };
+
+    CHECK(bad.size() == 1 && bad.errors().size() == 2);
 }
 
 // Only the well-formed rows give classes, sorted and once each, and the others count as errors.
@@ -89,6 +137,7 @@ void test_an_empty_list_is_empty() {
 }  // namespace
 
 int main() {
+    places_read();
     games_lists_read();
     rows_that_do_not_fit_are_named();
     test_errors_name_the_line_and_the_reason();

@@ -30,9 +30,28 @@ void draw_player(Front& front, const ListRow& row, const openrac_front_person& p
     const Icon mark = person_mark(person, colour);
     front.paint().icon(mark, line.cut_left(16.0f), 13.0f, colour);
     line.cut_left(4.0f);
-    draw_card_icons(front, line.cut_right(36.0f), person, row.item.focused);
-    line.cut_right(4.0f);
-    draw_name(front, line, person, name_colour(person.flags, row.item.focused));
+
+    // Leave the whole line to the name when there is no device card.
+    if (person.platform != OPENRAC_FRONT_NO_CARD) {
+        draw_card_icons(front, line.cut_right(36.0f), person, row.item.focused);
+        line.cut_right(4.0f);
+    }
+
+    const Colour ink = name_colour(person.flags, row.item.focused);
+    const Fit fit = front.paint().fit(person.name, kBodyText, line.w);
+
+    // Keep the tag beside a name that fits in the usual type.
+    if (front.paint().width(person.name, kBodyText) * fit.across * fit.size <= line.w + 0.5f) {
+        draw_name(front, line, person, ink);
+        return;
+    }
+
+    // A scrollbar leaves less room. Let a selected name travel to its end.
+    if (row.item.focused) {
+        draw_sliding(front, line, person.name, kSmallText, ink);
+    } else {
+        front.paint().text(line, person.name, kSmallText, ink);
+    }
 }
 
 }  // namespace
@@ -49,7 +68,10 @@ void draw_lobby(Front& front, Area body) {
 
     if (front.wide()) {
         const Area rows = draw_heading(
-            ui, draw_box(ui, body.cut_left(150.0f)), say("ROOMS"), count_text(state.room_count)
+            ui,
+            draw_box(ui, body.cut_left(look().row_mark > 0.0f ? 196.0f : 150.0f)),
+            say("ROOMS"),
+            count_text(state.room_count)
         );
         body.cut_left(theme::kGap);
         ListSpec spec;
@@ -82,7 +104,9 @@ void draw_lobby(Front& front, Area body) {
 
     // ---- The players ----
 
-    const Area side = body.cut_right(front.wide() ? 180.0f : 170.0f);
+    // Even at 4:3 the default guest name needs the full column next to two devices.
+    const Area side = body.cut_right(180.0f);
+
     body.cut_right(theme::kGap);
     const Area people =
         draw_heading(ui, draw_box(ui, side), say("PLAYERS"), count_text(state.people_count));
@@ -123,7 +147,7 @@ void draw_lobby(Front& front, Area body) {
         head.cut_right(theme::kPad);
         ui.prompt({hold.x, hold.middle_y() - 7.5f}, 15.0f, PRESS_L2);
         hold.cut_left(cue + 6.0f);
-        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold);
+        paint.text(hold, label, kHeadingText, on ? theme::kFriend : theme::kGold, Align::CapsLeft);
     }
 
     // At 4:3 the room's name steps through the rooms, by the shoulder buttons or its arrows.

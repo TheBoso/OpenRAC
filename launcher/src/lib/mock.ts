@@ -41,6 +41,7 @@ import type { Platform } from "./generated/Platform";
 import type { PluginInstalled } from "./generated/PluginInstalled";
 import type { PluginStatus } from "./generated/PluginStatus";
 import type { PluginView } from "./generated/PluginView";
+import type { ProfileVisibility } from "./generated/ProfileVisibility";
 import type { Progress } from "./generated/Progress";
 import type { Rac2ExtraFields } from "./generated/Rac2ExtraFields";
 import type { Rac2ExtraView } from "./generated/Rac2ExtraView";
@@ -51,6 +52,7 @@ import type { Rac2WriteResult } from "./generated/Rac2WriteResult";
 import type { Rac3SaveFields } from "./generated/Rac3SaveFields";
 import type { Rac3SaveView } from "./generated/Rac3SaveView";
 import type { Rac3WriteResult } from "./generated/Rac3WriteResult";
+import type { Rac4SaveFields } from "./generated/Rac4SaveFields";
 import type { RemoteInstalled } from "./generated/RemoteInstalled";
 import type { RemotePreview } from "./generated/RemotePreview";
 import type { ReportEntry } from "./generated/ReportEntry";
@@ -85,7 +87,7 @@ import {
   mockControlsSet,
   mockControlsView,
 } from "./mockControls";
-import { mockEnhanced } from "./mockEnhanced";
+import { mockEnhanced, mockEnhancedNotReady } from "./mockEnhanced";
 import { mockFilePlaces, mockResetShortcuts, mockSetShortcut, mockShortcuts } from "./mockFiles";
 import {
   mockApply,
@@ -97,8 +99,9 @@ import {
   mockResolve,
   mockUpdates,
 } from "./mockIndex";
-import { mockPlayerAccount, type MockPlayerRequest, mockPlayerSocial } from "./mockPlayer";
 import { mockRac2Extra, mockWriteRac2Extra } from "./mockRac2Extra";
+import { mockSaveRac4, mockUndoRac4, mockWriteRac4 } from "./mockSaveRac4";
+import { deadlockedSaves } from "./saves";
 import type { UpdateInfo, UpdateProgressCallback } from "./updates";
 
 // ---- the files, as the Rust side parses them --------------------------------------
@@ -132,6 +135,8 @@ interface RawVersion {
   setup?: string;
   build?: { host?: string; readme?: string };
   source?: { name: string; repo: string; license?: string; commit?: string; date?: string };
+  unready?: string;
+  ship?: string[];
 }
 
 interface RawGame {
@@ -140,6 +145,10 @@ interface RawGame {
   year?: number;
   short?: string;
   titles?: Record<string, string>;
+  /** Why its port is not offered yet (core/src/catalog.rs, unready); a version may say it alone. */
+  unready?: string;
+  /** There to be found (core/src/catalog.rs, locked). */
+  locked?: boolean;
   versions: Record<string, RawVersion>;
 }
 
@@ -209,6 +218,39 @@ const actions = actionsFile as {
   repository: RawAction[];
   versions: Record<string, RawAction[] | undefined>;
 };
+
+/** The port's steps, which a game that is not ready has none of (core/src/actions.rs, PORT_STEPS). */
+const PORT_STEPS = new Set([
+  "disc-files",
+  "port-build",
+  "port-rebuild",
+  "port-part",
+  "probe-bake",
+  "interface-export",
+  "interface-run",
+  "play-edited",
+]);
+
+/** A version's steps without its port's, its Play planned (core/src/actions.rs, hold_back). */
+function holdBack(list: RawAction[], why: string): RawAction[] {
+  return list
+    .filter((a) => !PORT_STEPS.has(a.id))
+    .map((a) =>
+      a.kind === "play" ? { ...a, state: "planned", todo: why, warning: undefined } : a,
+    );
+}
+
+// As the core does when it reads the file.
+for (const { id, unready: whole, versions } of Object.values(manifests)) {
+  for (const [version, { unready: own }] of Object.entries(versions)) {
+    const unready = whole ?? own;
+    const key = `${id}/${version}`;
+    const list = actions.versions[key];
+
+    if (!unready || !list) continue;
+    actions.versions[key] = holdBack(list, unready);
+  }
+}
 
 /** OpenRAC Editor in the preview: downloaded unless ?noeditor (core/src/editor_install.rs). */
 let editorChosen = false;
@@ -297,6 +339,7 @@ const summary = summaryFile as RawSummary;
 
 // ---- made-up state -------------------------------------------------------------------
 
+// ?oldfolder: an older OpenRAC folder is chosen, which holds games back that the launcher can play.
 const previewParams = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
 const platform: Platform = onAndroid
   ? "android"
@@ -401,7 +444,10 @@ let config: Config = {
     ? "/home/you/Games/PS2"
     : null,
   lastVersion: null,
-  discordRpc: false,
+  discordRpc: previewParams.has("discord"),
+  // ?onlineintro: a new installation, which is asked about showing the player online.
+  onlineAsked: !previewParams.has("onlineintro"),
+  appearOnline: false,
   checkUpdates: true,
   // ?modupdates: the mods are looked at when the launcher starts, and the lock-strafe has an update.
   // Off otherwise, so its prompt does not cover every page of the preview.
@@ -446,6 +492,12 @@ let config: Config = {
   trustedAuthors: [],
   modsIntroSeen: typeof location === "undefined" || !location.search.includes("modsintro"),
   checkedOnly: false,
+  // ?unlocked: the games there to be found are found (unlock.ts).
+  gamesUnlocked: new URLSearchParams(typeof location === "undefined" ? "" : location.search).has(
+    "unlocked",
+  )
+    ? ["rac5"]
+    : [],
 };
 
 /** A used slot as an exported file names it (Export and Import saves). */
@@ -470,6 +522,16 @@ function mockTransferSlot(
 }
 
 const query = new URLSearchParams(typeof location === "undefined" ? "" : location.search);
+
+/** ?discord=invisible turns sharing on with a profile hidden from friends. */
+let visibility = (query.get("discord") ?? "guest") as ProfileVisibility;
+const visibilityListeners = new Set<(value: ProfileVisibility) => void>();
+
+export function mockVisibilityListen(handler: (value: ProfileVisibility) => void) {
+  visibilityListeners.add(handler);
+
+  return () => visibilityListeners.delete(handler);
+}
 
 /** The preview's logs and crash reports: ?crash makes Play stop with a crash; ?nologs shows none. */
 const now = Math.floor(Date.now() / 1000);
@@ -542,18 +604,6 @@ const installs: Record<string, BuildInfo | undefined> = fresh
         files: 3,
         image: "Ratchet & Clank.iso",
       },
-      // ?account= (mockPlayer.ts): Up Your Arsenal too, whose Play online starts the sign-in.
-      ...(query.has("account")
-        ? {
-            rac3: {
-              serial: "SCES_524.56",
-              version: "rac3/pal",
-              elfSha1: "0b1a4e8e7b3f4b8d0c4c6f9f1d2f3a4b5c6d7e8f",
-              files: 3,
-              image: "Ratchet & Clank 3.iso",
-            },
-          }
-        : {}),
     };
 
 /** ?built (and ?crash): the game is built and its levels are ready, so Play is the main button. */
@@ -827,6 +877,7 @@ function view(action: RawAction, st: VersionStatus | null, version?: string): Ac
     missingArtifact: state !== "planned" && artifactMissing,
     developer: action.developer ?? false,
     warning: action.warning ?? null,
+    oldFolder: action.id === "play" && state === "planned" && previewParams.has("oldfolder"),
   };
 }
 
@@ -860,6 +911,10 @@ function library(): Library {
       const versions: VersionView[] = Object.entries(g.versions).map(([name, v]) => {
         const key = `${g.id}/${name}`;
         const st = status(key, v);
+        // core/src/catalog.rs, locked.
+        const locked =
+          !!g.locked && !!v.ship?.includes(platform) && !config.gamesUnlocked.includes(g.id);
+        const steps = versionActions(key);
 
         return {
           key,
@@ -905,11 +960,12 @@ function library(): Library {
             : null,
           progress: progress(key),
           status: st,
-          actions: versionActions(key)
+          actions: (locked ? holdBack(steps, "The PC port is not ready yet.") : steps)
             .filter(shown)
             .map((a) => view(a, st, key)),
           portOutdated: false,
           portCleanReason: null,
+          locked,
         };
       });
 
@@ -949,8 +1005,12 @@ function mockEditorInstall(): EditorInstall {
 type Listener = (event: JobEvent) => void;
 const listeners = new Set<Listener>();
 let nextJob = 0;
-let gameRunning =
-  typeof location !== "undefined" && new URLSearchParams(location.search).has("playing");
+/** `?playing`: rac1/pal runs beside the launcher; `?playing=rac2-ntsc` another, `=unknown` one
+ *  whose name was lost. */
+const playing = query.get("playing");
+let gameRunning = playing !== null;
+const runningLibrary =
+  playing === "unknown" ? null : `openrac-${playing === "" ? "rac1-pal" : playing}`;
 const timers = new Map<number, ReturnType<typeof setInterval>>();
 
 export function mockListen(handler: Listener): () => void {
@@ -3939,6 +3999,18 @@ export async function mockCall(
       return delay(null);
     case "set_discord_status":
       return delay(null);
+    case "profile_visibility":
+      return delay(visibility);
+    case "appear_online":
+      await delay(null);
+
+      if (visibility !== "invisible" || query.has("refuse"))
+        throw new Error("Could not appear online. Try again.");
+      visibility = "visible";
+
+      for (const tell of visibilityListeners) tell(visibility);
+
+      return null;
     case "overrides_list":
       return delay<PackView[]>([...mockPacks]);
 
@@ -4193,6 +4265,7 @@ export async function mockCall(
     case "enhanced_set_enabled":
     case "enhanced_set_setting":
     case "enhanced_delete_bakes": {
+      if (args.game === "rac3") return delay(mockEnhancedNotReady);
       if (args.game !== "rac1") return delay(null);
 
       if (command === "enhanced_delete_bakes") {
@@ -4298,10 +4371,6 @@ export async function mockCall(
         throw new Error(`no answer from ${String(args.host)}:${String(args.port)}`);
 
       return null;
-    case "player_social":
-      return delay(mockPlayerSocial(args.request as MockPlayerRequest));
-    case "player_account":
-      return delay(mockPlayerAccount(args.request as MockPlayerRequest));
     case "player_keyboard":
       // The browser's own keyboard types: the launcher's is for a controller.
       return delay(true);
@@ -4540,18 +4609,27 @@ export async function mockCall(
     case "inspect_saves": {
       const serial = typeof args.serial === "string" ? args.serial : "SCES_509.16";
 
+      const rac4 = deadlockedSaves(serial);
+      const pal = serial === "SCES_532.85";
+      const folder = rac4
+        ? pal
+          ? "BESCES-53285RATCHET"
+          : "BASCUS-97465RATCHET"
+        : "BESCES-50916RATCHET";
+      const size = rac4 ? (pal ? 49092 : 49080) : 59912;
+
       return delay({
         serial,
         memcardDir: `/home/you/.local/share/openrac/memcard/${serial}`,
         exists: true,
-        gameFolderName: "BESCES-50916RATCHET",
-        title: "Ratchet & Clank",
+        gameFolderName: folder,
+        title: rac4 ? (pal ? "Ratchet: Gladiator" : "Ratchet: Deadlocked") : "Ratchet & Clank",
         coopSaves: [
           {
             slotIndex: 0,
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET-coop/save0.bin`,
-            bolts: 4200,
-            planetName: "Novalis",
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}-coop/save0.bin`,
+            bolts: rac4 ? mockSaveRac4(serial, 0, true).fields.bolts : 4200,
+            planetName: rac4 ? "DreadZone Station" : "Novalis",
             timestamp: "2026-10-30 21:14:02",
             host: "Kero",
           },
@@ -4560,14 +4638,14 @@ export async function mockCall(
           {
             slotIndex: 0,
             filename: "save0.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save0.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save0.bin`,
+            size,
             exists: true,
             isEmpty: false,
             editable: true,
-            bolts: 1250,
-            planetId: 0,
-            planetName: "Veldin",
+            bolts: rac4 ? mockSaveRac4(serial, 0, false).fields.bolts : 1250,
+            planetId: rac4 ? 1 : 0,
+            planetName: rac4 ? "DreadZone Station" : "Veldin",
             timestamp: "2026-10-09 17:01:21",
             modifiedMillis: Date.now() - 3600000,
             // Played with mods: the mark beside the save (port/game/common/lib/mc.c).
@@ -4579,14 +4657,14 @@ export async function mockCall(
           {
             slotIndex: 1,
             filename: "save1.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save1.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save1.bin`,
+            size,
             exists: true,
             isEmpty: false,
             editable: true,
-            bolts: 4890,
-            planetId: 3,
-            planetName: "Kerwan",
+            bolts: rac4 ? mockSaveRac4(serial, 1, false).fields.bolts : 4890,
+            planetId: rac4 ? 2 : 3,
+            planetName: rac4 ? "Catacrom Four" : "Kerwan",
             timestamp: "2026-10-09 17:21:44",
             modifiedMillis: Date.now() - 1800000,
             mods: null,
@@ -4594,8 +4672,8 @@ export async function mockCall(
           {
             slotIndex: 2,
             filename: "save2.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save2.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save2.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4608,8 +4686,8 @@ export async function mockCall(
           {
             slotIndex: 3,
             filename: "save3.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save3.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save3.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4622,8 +4700,8 @@ export async function mockCall(
           {
             slotIndex: 4,
             filename: "save4.bin",
-            path: `/home/you/.local/share/openrac/memcard/${serial}/BESCES-50916RATCHET/save4.bin`,
-            size: 59912,
+            path: `/home/you/.local/share/openrac/memcard/${serial}/${folder}/save4.bin`,
+            size,
             exists: true,
             isEmpty: true,
             editable: false,
@@ -4633,7 +4711,7 @@ export async function mockCall(
             timestamp: null,
             modifiedMillis: null,
           },
-        ],
+        ].slice(0, rac4 ? 4 : 5),
         backups: [
           {
             name: ".backup_1791560000_checkpoint",
@@ -4889,6 +4967,18 @@ export async function mockCall(
           Number(args.slot ?? 0),
         ),
       );
+    case "read_save_rac4":
+    case "write_save_rac4":
+    case "undo_save_rac4": {
+      const view = mockSaveRac4(String(args.serial), Number(args.slot), Boolean(args.party));
+
+      if (command === "read_save_rac4") return delay(view);
+      if (command === "write_save_rac4")
+        return delay(mockWriteRac4(view, args.fields as Rac4SaveFields));
+      mockUndoRac4(view);
+
+      return delay(null);
+    }
     case "read_save_rac3":
       return delay<Rac3SaveView>(mockSaveRac3(String(args.serial), Number(args.slot ?? 0)));
     case "write_save_rac3": {
@@ -5015,7 +5105,7 @@ export async function mockCall(
       return delay(null);
     // `?playing` in the preview: the Android game runs beside the launcher.
     case "game_status":
-      return delay({ running: gameRunning, library: gameRunning ? "openrac-rac1-pal" : null });
+      return delay({ running: gameRunning, library: gameRunning ? runningLibrary : null });
     case "game_window":
       if (args.stop) gameRunning = false;
 
@@ -5131,12 +5221,16 @@ const MOCK_COMMITS = [
 const MOCK_PACKAGE = 260_634_195;
 
 /** The preview's install: a download of a few seconds, then installing; ?updatefail stops
- *  it part way, as a lost connection would. Nothing restarts in a browser. */
+ *  it part way, as a lost connection would, and ?updateslow makes it a slow one.
+ *  Nothing restarts in a browser. */
 export async function mockInstall(onProgress?: UpdateProgressCallback): Promise<void> {
   const total = MOCK_PACKAGE;
 
-  for (let done = 0; done <= total; done += total / 20) {
-    await new Promise((r) => setTimeout(r, 120));
+  // Android tells how far it is four times a second: at first in small steps on a slow download.
+  const slow = (done: number) => query.has("updateslow") && done < total * 0.05;
+
+  for (let done = 0; done <= total; done += total / (slow(done) ? 250 : 20)) {
+    await new Promise((r) => setTimeout(r, slow(done) ? 250 : 120));
     if (query.has("updatefail") && done > total * 0.4)
       throw new Error("the download stopped: the connection was lost");
     onProgress?.({

@@ -66,6 +66,30 @@ const char* text_of(const char* key) {
     return bar != nullptr ? bar + 1 : key;
 }
 
+// Looks up a text in the same language used to format its values.
+const char* translate(const char* english, int language) {
+    const Words* const found = find(english);
+
+    // A name or a server's own text has no translation.
+    if (found == nullptr) {
+        return english;
+    }
+
+    // Other console languages use the English column.
+    switch (language) {
+        case kFrench:
+            return found->french;
+        case kSpanish:
+            return found->spanish;
+        case kGerman:
+            return found->german;
+        case kItalian:
+            return found->italian;
+        default:
+            return text_of(found->english);
+    }
+}
+
 // Writes text to a field of the caller's, cut between whole characters where the field ends.
 class Field {
 public:
@@ -106,10 +130,13 @@ private:
     bool m_full = false;
 };
 
-// Writes `text` to `out` with each "{n}" replaced by `values[n]`. One past the last value stays.
-void fill(Field out, std::string_view text, const char* const* values, std::size_t count) {
+// Writes the translation of `key` with each "{n}" replaced by `values[n]`. Missing values stay.
+void fill(Field out, const char* key, const char* const* values, std::size_t count, int language) {
+    const std::string_view text = translate(key, language);
+    const bool english = language < kFrench || language > kItalian;
     std::size_t start = 0;
 
+    // A mark needs a digit and both braces.
     for (std::size_t at = 0; at + 2 < text.size(); ++at) {
         const bool mark =
             text[at] == '{' && text[at + 2] == '}' && text[at + 1] >= '0' && text[at + 1] <= '9';
@@ -117,10 +144,20 @@ void fill(Field out, std::string_view text, const char* const* values, std::size
 
         // The text so far, then the value; the search goes on past the closing brace.
         if (value < count) {
+            const std::string_view word = values[value];
+
             out.add(text.substr(start, at - start));
-            out.add(values[value]);
+            out.add(word);
             start = at + 3;
-            at += 2;
+
+            // An English possessive after a final s takes only the apostrophe.
+            if (english && (word.ends_with('s') || word.ends_with('S'))
+                && text.substr(start).starts_with("'s")) {
+                out.add("'");
+                start += 2;
+            }
+
+            at = start - 1;
         }
     }
 
@@ -145,40 +182,25 @@ void openrac_say_in(int language) {
     openrac::mpui::g_language.store(language, std::memory_order_relaxed);
 }
 
+int openrac_said_in(void) {
+    return openrac::mpui::g_language.load(std::memory_order_relaxed);
+}
+
 const char* openrac_say(const char* english) {
-    using namespace openrac::mpui;
-    const Words* const found = find(english);
-
-    if (found == nullptr) {
-        return english;
-    }
-
-    const Words& row = *found;
-
-    switch (g_language.load(std::memory_order_relaxed)) {
-        case kFrench:
-            return row.french;
-        case kSpanish:
-            return row.spanish;
-        case kGerman:
-            return row.german;
-        case kItalian:
-            return row.italian;
-        default:
-            return text_of(row.english);
-    }
+    return openrac::mpui::translate(english, openrac_said_in());
 }
 
 void openrac_say_with(char* out, size_t size, const char* english, const char* const* values) {
     using namespace openrac::mpui;
-    fill({out, size}, openrac_say(english), values, count_values(values));
+    fill({out, size}, english, values, count_values(values), openrac_said_in());
 }
 
 void openrac_say_count(
     char* out, size_t size, int count, const char* one, const char* many, const char* const* values
 ) {
     using namespace openrac::mpui;
-    const bool french = g_language.load(std::memory_order_relaxed) == kFrench;
+    const int language = openrac_said_in();
+    const bool french = language == kFrench;
     const bool single = count == 1 || (french && count == 0);
     std::array<char, 16> number{};
 
@@ -191,7 +213,7 @@ void openrac_say_count(
         std::copy_n(values, more, all.begin() + 1);
     }
 
-    fill({out, size}, openrac_say(single ? one : many), all.data(), more + 1);
+    fill({out, size}, single ? one : many, all.data(), more + 1, language);
 }
 
 void openrac_to_capitals(char* text) {

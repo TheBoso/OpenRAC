@@ -53,6 +53,12 @@ class BuildAndroidTests(unittest.TestCase):
                 for target in ("openrac-enhanced-baker",):
                     self.assertEqual(target in command, enabled)
 
+    def test_only_an_official_build_is_marked(self):
+        for official, expected in ((False, "OFF"), (True, "ON")):
+            with self.subTest(official=official), mock.patch.object(build_android.proc, "run") as run:
+                build_android.build_port(["rac2-ntsc"], self.dir, self.dir, baker=False, official=official)
+                self.assertIn(f"-DOPENRAC_OFFICIAL_BUILD={expected}", run.call_args_list[0].args[0])
+
     def test_a_game_is_built_without_its_disc(self):
         with mock.patch.object(build_android.proc, "run") as run:
             build_android.build_port(["rac2-ntsc"], self.dir, self.dir, baker=False)

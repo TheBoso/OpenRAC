@@ -974,6 +974,33 @@ void test_unreachable_view_effect_is_not_scheduled() {
     CHECK(!recording.commands[2].view_effect_prepared);
 }
 
+// Weather always belongs to the isolated world, including a split view with earlier native 2D.
+void test_view_atmosphere() {
+    FrameRecorder recorder;
+    ScreenEffect air;
+
+    air.kind = ScreenEffectKind::Atmosphere;
+    air.atmosphere = std::make_shared<Atmosphere>();
+    air.depth = 0xFFFF;
+    CHECK(air.reads_depth());
+    recorder.view_begin(0, {0, 0, 256, 416});
+    recorder.push(op(FrameOp::World, 1));
+    recorder.push(op(FrameOp::Fill));
+    recorder.push_screen_effect(air);
+    recorder.view_end();
+    recorder.view_begin(1, {256, 0, 512, 416});
+    recorder.push_screen_effect(air);  // A layout only, no world submitted.
+    recorder.view_end();
+    FrameRecording recording = recorder.open();
+
+    CHECK(recording.resolve_views(submitted_commands(recording, {})));
+    CHECK(recording.validate_view_effect_context({true, true}));
+    CHECK(recording.commands[3].view_effect_prepared);
+    CHECK(recording.commands[6].view_effect_prepared);
+    CHECK((recording.views[0].screen_effects == std::vector<std::uint32_t>{0}));
+    CHECK(recording.views[1].screen_effects.empty());
+}
+
 // Each terminal post pass belongs to one view, while a later unscoped effect remains global.
 void test_view_effect_submission_owns_payloads() {
     FrameRecorder recorder;
@@ -1006,6 +1033,27 @@ void test_view_effect_submission_owns_payloads() {
     CHECK(recording.screen_effects[0] == glow);
     CHECK(recording.resolve_views(submitted));  // Resolving a copied tick twice is idempotent.
     CHECK(recording.views[0].screen_effects.size() == 1);
+}
+
+// The world's glow is the open view's own, else the frame's, and starts at none in each recording.
+void test_world_glow_belongs_to_its_view() {
+    FrameRecorder recorder;
+
+    recorder.set_world_glow(0x80);
+    recorder.view_begin(0, {0, 0, 512, 224});
+    recorder.push(op(FrameOp::World, 1));
+    recorder.set_world_glow(0xBE);
+    recorder.view_begin(1, {0, 224, 512, 448});
+    recorder.push(op(FrameOp::World, 1));
+    recorder.view_end();
+    FrameRecording recording = recorder.open();
+
+    CHECK(recording.resolve_views(submitted_commands(recording, {})));
+    CHECK(recording.world_glow == 0x80);
+    CHECK(recording.views[0].world_glow == 0xBE);
+    CHECK(recording.views[1].world_glow == 0);
+    recording.clear();
+    CHECK(recording.world_glow == 0);
 }
 
 // Explicit panel effects keep their recorded target rather than being routed to the player's world.
@@ -1150,6 +1198,124 @@ void test_early_capture_preserves_recorder_boundaries() {
     CHECK(recorder.capture_revision() != owned_revision);
 }
 
+// Keeps the latest strip in draw order and leaves no payload when an old recording is retired.
+void test_legacy_strip_rollover() {
+    FrameRecorder recorder;
+
+    // One more than the history depth reuses the first recording's storage.
+    for (std::size_t n = 0; n <= FrameRecorder::kKept; ++n) {
+        FrameRecording& open = recorder.open();
+
+        CHECK(open.empty() && open.serial == 0 && open.world_glow == 0);
+        CHECK(open.strip_vertices.empty() && open.strips.empty() && open.view_error.empty());
+        const float start = static_cast<float>(n);
+
+        // The triangle's two ends distinguish each recording and its draw order.
+        open.strip_vertices.resize(3);
+        open.strip_vertices.front().x = start;
+        open.strip_vertices.back().x = start + 1;
+        open.strips.emplace_back().count = 3;
+        open.view_error = "invalid view";
+        recorder.set_world_glow(1);
+        recorder.push(op(FrameOp::Strip));
+        recorder.close();
+        const FrameRecording* latest = recorder.latest();
+
+        // The next open recording cannot clear the vertices still in use.
+        CHECK(latest && latest->serial == n + 1 && latest->strips.size() == 1);
+        CHECK(
+            latest && latest->strip_vertices.size() == 3
+            && latest->strip_vertices.front().x == start
+            && latest->strip_vertices.back().x == start + 1
+        );
+    }
+
+    CHECK(recorder.open().strip_vertices.empty() && recorder.open().view_error.empty());
+}
+
+// Checks that retiring a legacy recording preserves the other lists and reuses empty storage.
+void test_retired_strip_storage() {
+    FrameRecorder recorder;
+    constexpr std::uint32_t kTriangle = 3;
+
+    // Fill every history slot and retire the first one.
+    for (std::uint32_t n = 0; n <= FrameRecorder::kKept; ++n) {
+        FrameRecording& next = recorder.open();
+
+        CHECK(next.commands.empty());
+        CHECK(next.strip_vertices.empty());
+        CHECK(next.strip_previous.empty());
+        CHECK(next.strips.empty());
+        CHECK(next.serial == 0);
+        next.strip_vertices.resize(kTriangle);
+        next.strip_vertices.front().rgba = n;
+        next.strip_previous.resize(kTriangle);
+        next.strips.emplace_back().count = kTriangle;
+        recorder.set_anchor(n + 1);
+        recorder.push(op(FrameOp::Strip));
+        recorder.close();
+    }
+
+    CHECK(recorder.open().strip_vertices.empty());
+    CHECK(recorder.open().strip_vertices.capacity() >= kTriangle);
+
+    // Reuse the retired space before looking up an older, still drawable list.
+    recorder.open().strip_vertices.resize(kTriangle);
+    // Anchor two belongs to the oldest surviving list.
+    const std::uint32_t second[] = {2};
+    const FrameRecording* kept = recorder.match(second);
+
+    CHECK(kept && kept->strip_vertices.size() == kTriangle && kept->strip_vertices[0].rgba == 1);
+}
+
+// Checks that world geometry is kept only by the decoder while command indices stay intact.
+void test_world_strips_in_display_copy() {
+    FrameRecording source;
+
+    source.commands = {op(FrameOp::World), op(FrameOp::Strip), op(FrameOp::Fill)};
+    // One triangle takes three vertices.
+    source.strips.emplace_back().count = 3;
+    source.strip_vertices.resize(source.strips.front().count);
+    source.strip_previous.resize(source.strip_vertices.size());
+    source.picture_slides.emplace_back();
+    source.views.emplace_back();
+    source.world_glow = 1;
+    source.water_motions.emplace_back();
+    source.images.emplace_back();
+    source.screen_effects.emplace_back();
+    const FrameRecording copy = source.for_display();
+
+    CHECK(copy.commands == source.commands);
+    CHECK(copy.views == source.views);
+    CHECK(copy.world_glow == source.world_glow);
+    CHECK(copy.water_motions == source.water_motions);
+    CHECK(copy.images.size() == source.images.size());
+    CHECK(copy.screen_effects == source.screen_effects);
+    CHECK(copy.strips.empty() && copy.strip_vertices.empty());
+    CHECK(copy.strip_previous.empty() && copy.picture_slides.empty());
+    CHECK(source.strip_vertices.size() == source.strips.front().count);
+}
+
+// Checks that a screen strip after a world strip still reads its original vertex range.
+void test_screen_strip_in_display_copy() {
+    FrameRecording source;
+    constexpr std::uint32_t kTriangle = 3;
+
+    source.commands = {op(FrameOp::Strip), op(FrameOp::ScreenStrip, 1)};
+    source.strips.emplace_back().count = kTriangle;
+    source.strips.emplace_back().count = kTriangle;
+    source.strips.back().first = kTriangle;
+    source.strip_vertices.resize(kTriangle + kTriangle);
+    source.strip_vertices[kTriangle].x = 1.0f;
+    const FrameRecording copy = source.for_display();
+
+    source.clear();
+    // Both strips keep their original indices.
+    CHECK(copy.strips.size() == 2 && copy.strips.back().first == kTriangle);
+    CHECK(copy.strip_vertices.size() == kTriangle + kTriangle);
+    CHECK(copy.strip_vertices.size() > kTriangle && copy.strip_vertices[kTriangle].x == 1.0f);
+}
+
 }  // namespace
 
 int main() {
@@ -1185,11 +1351,17 @@ int main() {
     test_world_owner_does_not_depend_on_begin_reachability();
     test_unreachable_view_effect_is_not_scheduled();
     test_view_effect_submission_owns_payloads();
+    test_world_glow_belongs_to_its_view();
+    test_view_atmosphere();
     test_view_panel_effect_keeps_its_target_scope();
     test_view_effect_rejects_orphans_and_interleaved_drawing();
     test_view_effect_rollover_preserves_owner();
     test_view_effect_context_contract();
     test_early_capture_preserves_recorder_boundaries();
+    test_legacy_strip_rollover();
+    test_retired_strip_storage();
+    test_world_strips_in_display_copy();
+    test_screen_strip_in_display_copy();
 
     return openrac::test::result();
 }

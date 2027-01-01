@@ -5,10 +5,11 @@
 // the talk beside the players; a 4:3 one shows its last line and opens the rest over the screen.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 
-#include "mpui/front/common.h"
+#include "mpui/front/screens/parts.h"
 
 namespace openrac::mpui::front {
 namespace {
@@ -79,44 +80,16 @@ void draw_game(Front& front, Area area) {
         minutes_text(match.minutes) + (match.rules[0] != 0 ? ", " : "") + match.rules;
     paint.wrapped(box, rules, kSmallText, theme::kMuted, 15.0f);
 
-    // The host starts; everyone else says they are ready.
-    const bool ready = has(state.me, OPENRAC_FRONT_READY);
+    // Local play invites nobody. Online the player has the profile they logged in with.
+    constexpr std::array kLocal{
+        RoomCommand::GO, RoomCommand::SKIN, RoomCommand::PROFILE, RoomCommand::LEAVE
+    };
+    constexpr std::array kOnline{
+        RoomCommand::GO, RoomCommand::INVITE, RoomCommand::SKIN, RoomCommand::LEAVE
+    };
 
-    if (match.host != 0) {
-        ui.focus_first(make_id(say("START GAME")));
-
-        if (ui.command(commands.row(), say("START GAME"), match.can_start != 0)) {
-            front.send(OPENRAC_FRONT_DO_START);
-        }
-    } else {
-        const char* label = say(ready ? "NOT READY" : "READY");
-
-        ui.focus_first(make_id(label));
-
-        if (ui.command(
-                commands.row(), label, match.can_ready != 0, ready ? theme::kGold : theme::kFriend
-            )) {
-            front.send(OPENRAC_FRONT_DO_READY);
-        }
-    }
-
-    if (state.local == 0 && ui.command(commands.row(), say("INVITE PLAYER"), state.social != 0)) {
-        front.show(Popup::INVITE);
-    }
-
-    if (ui.command(commands.row(), say("TEAM AND SKIN"))) {
-        front.memory().person_seat = 0;
-        front.show(Popup::PICKER);
-    }
-
-    // Online the player has the profile they logged in with.
-    if (state.local != 0 && ui.command(commands.row(), say("PROFILE"), state.profile_count > 0)) {
-        front.memory().person_seat = 0;
-        front.show(Popup::PROFILE);
-    }
-
-    if (ui.command(commands.row(), say("LEAVE GAME"))) {
-        front.back();
+    for (const RoomCommand command : state.local != 0 ? kLocal : kOnline) {
+        draw_room_command(front, command, commands.row());
     }
 }
 
@@ -158,7 +131,9 @@ void draw_seat(
 
     const Area team = line.cut_right(columns.team);
 
-    draw_team(front, {team.middle_x(), team.middle_y()}, person->team, 10.0f);
+    if (front.state().match.team_play != 0) {
+        draw_team(front, {team.middle_x(), team.middle_y()}, person->team, 10.0f);
+    }
 
     if (columns.ping > 0.0f) {
         front.ui().ping(line.cut_right(columns.ping), person->ping);
@@ -221,7 +196,7 @@ void draw_local_footer(Front& front, Area line) {
         );
     }
 
-    front.paint().text(line, text, kSmallText, theme::kMuted);
+    front.paint().text(line, text, kSmallText, theme::kMuted, Align::CapsLeft);
 }
 
 // The line under the table: how many are ready, or the seconds until the start.
@@ -234,16 +209,14 @@ void draw_footer(Front& front, Area line) {
     if (match.countdown >= 0) {
         const float pulse =
             0.7f + 0.3f * static_cast<float>(std::cos(std::fmod(ui.time(), 1.0) * 6.2832));
-        const std::string text = match.countdown > 0
-                                     ? say("STARTS IN {0}", std::to_string(match.countdown))
-                                     : std::string(say("STARTING"));
+        const std::string text = countdown_text(match);
         paint.fill(line, theme::kBar.faded(0.4f * pulse));
         paint.text(line, text, kHeadingText, theme::kBright, Align::CENTRE);
         return;
     }
 
-    const std::string ready = say("READY {0}", of_text(match.ready, match.players));
-    const bool all = match.players > 0 && match.ready >= match.players;
+    const std::string ready = ready_text(match);
+    const bool all = everyone_ready(match);
 
     line.cut_left(
         paint.text(line.inset(3.0f, 0.0f), ready, kHeadingText, all ? theme::kFriend : theme::kGold)
@@ -261,7 +234,8 @@ void draw_footer(Front& front, Area line) {
             line.cut_right(wide + 3.0f),
             say("CHAT"),
             kHeadingText,
-            open.focused ? theme::kBright : theme::kGold
+            open.focused ? theme::kBright : theme::kGold,
+            Align::CapsLeft
         );
         const float cue = ui.prompt_width(14.0f, PRESS_CHAT);
         const Area place = line.cut_right(cue + 5.0f);
@@ -287,20 +261,194 @@ void draw_footer(Front& front, Area line) {
         return;
     }
 
-    if (!map_wait.empty()) {
-        paint.text(line.inset(3.0f, 0.0f), map_wait, kSmallText, theme::kWarning, Align::RIGHT);
-        return;
-    }
-
-    // What the room waits for.
-    const char* wait = match.players < 2 ? say("Waiting for players")
-                       : !all            ? say("Waiting for everyone to be ready")
-                       : match.host != 0 ? say("Everyone is ready")
-                                         : say("Waiting for the host to start");
-    paint.text(line.inset(3.0f, 0.0f), wait, kSmallText, theme::kMuted, Align::RIGHT);
+    bool map = false;
+    const std::string wait = room_wait_text(match, map);
+    paint.text(
+        line.inset(3.0f, 0.0f),
+        wait,
+        kSmallText,
+        map ? theme::kWarning : theme::kMuted,
+        Align::RIGHT
+    );
 }
 
 }  // namespace
+
+void draw_room_command(Front& front, RoomCommand command, const Area& row) {
+    const openrac_front_state& state = front.state();
+    const openrac_front_match& match = state.match;
+    Ui& ui = front.ui();
+
+    switch (command) {
+        case RoomCommand::GO: {
+            const bool ready = has(state.me, OPENRAC_FRONT_READY);
+            const char* label = match.host != 0 ? say("START GAME")
+                                : ready         ? say("NOT READY")
+                                                : say("READY");
+            ui.focus_first(make_id(label));
+
+            if (match.host != 0) {
+                if (ui.command(row, label, match.can_start != 0)) {
+                    front.send(OPENRAC_FRONT_DO_START);
+                }
+            } else if (ui.command(
+                           row, label, match.can_ready != 0, ready ? theme::kGold : theme::kFriend
+                       )) {
+                front.send(OPENRAC_FRONT_DO_READY);
+            }
+            break;
+        }
+        case RoomCommand::INVITE: {
+            // Guests have no friends list to invite from.
+            const bool social = state.social != 0;
+            const char* label = social ? say("INVITE PLAYER") : say("SIGN IN TO INVITE");
+
+            // A guest can read the hint but cannot open the list.
+            if (ui.command(row, label, social)) {
+                front.show(Popup::INVITE);
+            }
+
+            break;
+        }
+        case RoomCommand::SKIN:
+            if (ui.command(row, match.team_play != 0 ? say("TEAM AND SKIN") : say("SKIN"))) {
+                front.memory().person_seat = 0;
+                front.show(Popup::PICKER);
+            }
+            break;
+        case RoomCommand::PROFILE:
+            if (ui.command(row, say("PROFILE"), state.profile_count > 0)) {
+                front.memory().person_seat = 0;
+                front.show(Popup::PROFILE);
+            }
+            break;
+        case RoomCommand::LEAVE:
+            if (ui.command(row, say("LEAVE GAME"))) {
+                front.back();
+            }
+            break;
+    }
+}
+
+// Opens the card, picker or invitation for a seat in this room.
+void choose_seat(Front& front, int index) {
+    const openrac_front_state& state = front.state();
+
+    if (index >= state.people_count) {
+        // An open seat and the Invite button both need the launcher's friends list.
+        if (state.local == 0 && state.social != 0) {
+            front.show(Popup::INVITE);
+        } else {
+            front.ui().sound(SOUND_DENIED);
+        }
+    } else if (has(state.people[index], OPENRAC_FRONT_SELF)) {
+        front.memory().person_seat = has(state.people[index], OPENRAC_FRONT_SECOND_SEAT) ? 1 : 0;
+        front.show(Popup::PICKER);
+    } else {
+        front.show_person(state.people[index]);
+    }
+}
+
+std::string countdown_text(const openrac_front_match& match) {
+    return match.countdown < 0   ? std::string()
+           : match.countdown > 0 ? say("STARTS IN {0}", std::to_string(match.countdown))
+                                 : std::string(say("STARTING"));
+}
+
+std::string ready_text(const openrac_front_match& match) {
+    return say("READY {0}", of_text(match.ready, match.players));
+}
+
+bool everyone_ready(const openrac_front_match& match) {
+    return match.players > 0 && match.ready >= match.players;
+}
+
+std::string room_wait_text(const openrac_front_match& match, bool& map) {
+    std::string wait = map_wait_text(match);
+    map = !wait.empty();
+
+    // The map must be available even when the host plays alone.
+    if (map) {
+        return wait;
+    }
+
+    // A joining guest can hold up START before the next row appears.
+    if (match.players == 1 && match.host != 0 && match.can_start != 0) {
+        return say("You may start alone");
+    }
+
+    // Wait for the missing player even if every visible row is ready.
+    if (match.players <= 1 || (match.host != 0 && match.can_start == 0 && everyone_ready(match))) {
+        return say("Waiting for players");
+    }
+
+    // Each guest has a READY button until the countdown starts.
+    if (!everyone_ready(match)) {
+        return say("Waiting for everyone to be ready");
+    }
+
+    // Only the host can start the countdown.
+    return match.host != 0 ? say("Everyone is ready") : say("Waiting for the host to start");
+}
+
+void take_room_presses(Front& front, const openrac_front_person* selected, bool chat_here) {
+    const openrac_front_state& state = front.state();
+    const openrac_front_match& match = state.match;
+    Ui& ui = front.ui();
+
+    // Nobody is there to talk to or to wait for in local play.
+    if (state.local != 0) {
+        if (ui.take(PRESS_START)) {
+            ui.sound(SOUND_SELECT);
+            front.send(OPENRAC_FRONT_DO_START);
+        }
+
+        ui.hints(
+            {{PRESS_ACCEPT, say(selected != nullptr ? "EDIT" : "SELECT")},
+             {PRESS_BACK, say("LEAVE")}}
+        );
+        return;
+    }
+
+    const bool ready = has(state.me, OPENRAC_FRONT_READY);
+
+    if (ui.take(PRESS_CIRCLE) && match.can_ready != 0) {
+        ui.sound(SOUND_SELECT);
+        front.send(OPENRAC_FRONT_DO_READY);
+    }
+
+    if (ui.take(PRESS_START) && match.host != 0) {
+        ui.sound(match.can_start != 0 ? SOUND_SELECT : SOUND_DENIED);
+
+        if (match.can_start != 0) {
+            front.send(OPENRAC_FRONT_DO_START);
+        }
+    }
+
+    if (ui.take(PRESS_CHAT)) {
+        if (chat_here) {
+            ui.focus(make_id("room entry"));
+            ui.edit("room entry");
+        } else {
+            show_chat(front);
+        }
+    }
+
+    const char* choose = selected == nullptr                  ? say("SELECT")
+                         : has(*selected, OPENRAC_FRONT_SELF) ? say("EDIT")
+                                                              : say("OPEN CARD");
+    // At 4:3 the longer words do not fit beside QUICK CHAT.
+    const char* unready = front.wide() ? "NOT READY" : "UNREADY";
+
+    ui.hints(
+        {{PRESS_ACCEPT, choose},
+         {PRESS_CIRCLE,
+          say(ready && match.can_ready != 0 ? unready : "READY"),
+          match.can_ready != 0},
+         {PRESS_R1, say(front.wide() ? "QUICK CHAT" : "CHAT")},
+         {PRESS_BACK, say("LEAVE")}}
+    );
+}
 
 void draw_staging(Front& front, Area body) {
     const openrac_front_state& state = front.state();
@@ -366,7 +514,7 @@ void draw_staging(Front& front, Area body) {
     );
     paint.text(
         head.cut_right(columns.team).inset(3.0f, 0.0f),
-        say("TEAM"),
+        match.team_play != 0 ? say("TEAM") : "",
         kColumn,
         theme::kGold,
         Align::CENTRE
@@ -378,8 +526,17 @@ void draw_staging(Front& front, Area body) {
     ListSpec spec;
 
     spec.name = "seats";
-    spec.count = std::max(state.people_count, std::clamp(match.most, 1, 10));
-    spec.pitch = std::min(theme::kRow, rows.h / 8.0f);
+    // Ten slots at least, and one more to invite somebody into while there is room.
+    spec.count =
+        std::max(std::min(state.people_count + 1, match.most), std::clamp(match.most, 1, 10));
+    spec.count = std::max(spec.count, state.people_count);
+    // A crowd stands closer, but a finger still needs its row.
+    const float least = ui.touch() ? 25.0f : 20.0f;
+    spec.pitch = std::clamp(
+        rows.h / static_cast<float>(spec.count),
+        least,
+        std::max(least, std::min(theme::kRow, rows.h / 8.0f))
+    );
     spec.key = [&state](int n) {
         return n < state.people_count ? state.people[n].key
                                       : 0xF000u + static_cast<std::uint64_t>(n);
@@ -394,76 +551,10 @@ void draw_staging(Front& front, Area body) {
                                                : nullptr;
 
     if (result.chosen >= 0) {
-        if (result.chosen >= state.people_count) {
-            if (talks) {
-                front.show(Popup::INVITE);
-            } else {
-                ui.sound(SOUND_DENIED);
-            }
-        } else if (has(state.people[result.chosen], OPENRAC_FRONT_SELF)) {
-            front.memory().person_seat =
-                has(state.people[result.chosen], OPENRAC_FRONT_SECOND_SEAT) ? 1 : 0;
-            front.show(Popup::PICKER);
-        } else {
-            front.show_person(state.people[result.chosen]);
-        }
+        choose_seat(front, result.chosen);
     }
 
-    // ---- The room's commands ----
-
-    if (!talks) {
-        if (ui.take(PRESS_START)) {
-            ui.sound(SOUND_SELECT);
-            front.send(OPENRAC_FRONT_DO_START);
-        }
-
-        ui.hints(
-            {{PRESS_ACCEPT, say(selected != nullptr ? "EDIT" : "SELECT")},
-             {PRESS_BACK, say("LEAVE")}}
-        );
-        return;
-    }
-
-    const bool ready = has(state.me, OPENRAC_FRONT_READY);
-
-    if (ui.take(PRESS_CIRCLE) && match.can_ready != 0) {
-        ui.sound(SOUND_SELECT);
-        front.send(OPENRAC_FRONT_DO_READY);
-    }
-
-    if (ui.take(PRESS_START) && match.host != 0) {
-        ui.sound(match.can_start != 0 ? SOUND_SELECT : SOUND_DENIED);
-
-        if (match.can_start != 0) {
-            front.send(OPENRAC_FRONT_DO_START);
-        }
-    }
-
-    if (ui.take(PRESS_SQUARE)) {
-        front.show(Popup::QUICK);
-    }
-
-    if (ui.take(PRESS_CHAT)) {
-        if (wide) {
-            ui.focus(make_id("room entry"));
-            ui.edit("room entry");
-        } else {
-            show_chat(front);
-        }
-    }
-
-    const char* choose = selected == nullptr                  ? say("SELECT")
-                         : has(*selected, OPENRAC_FRONT_SELF) ? say("EDIT")
-                                                              : say("OPEN CARD");
-    // At 4:3 the longer words do not fit beside QUICK CHAT.
-    const char* unready = wide ? "NOT READY" : "UNREADY";
-
-    ui.hints(
-        {{PRESS_ACCEPT, choose},
-         {PRESS_CIRCLE, say(ready ? unready : "READY"), match.can_ready != 0},
-         {PRESS_SQUARE, say("QUICK CHAT")},
-         {PRESS_BACK, say("LEAVE")}}
-    );
+    take_room_presses(front, selected, wide);
 }
 
 namespace {
@@ -490,7 +581,9 @@ void draw_picker_popup(Front& front) {
     Ui& ui = front.ui();
     Painter& paint = front.paint();
     const bool teams = state.match.team_play != 0 && state.match.teams > 1;
-    Area area = begin_popup(front, "picker", 400.0f, teams ? 306.0f : 270.0f, say("TEAM AND SKIN"));
+    const float high = !teams ? 270.0f : state.match.teams > 8 ? 336.0f : 306.0f;
+    Area area =
+        begin_popup(front, "picker", 400.0f, high, teams ? say("TEAM AND SKIN") : say("SKIN"));
 
     // The own row of this seat says what is worn now.
     const openrac_front_person* own = own_seat(state, seat);
@@ -500,7 +593,7 @@ void draw_picker_popup(Front& front) {
     // The teams stand side by side, each with its mark, at most four in a row.
     if (teams) {
         constexpr int kAcross = 4;
-        const int count = std::min(state.match.teams, 8);
+        const int count = std::min(state.match.teams, OPENRAC_FRONT_TEAMS);
         const float wide = area.w / static_cast<float>(std::min(count, kAcross));
         Area strip;
 
@@ -531,7 +624,7 @@ void draw_picker_popup(Front& front) {
 
             words.cut_left(15.0f);
             paint.text(
-                words.cut_right(12.0f),
+                words.cut_right(look().text_size > 1.0f ? 20.0f : 12.0f),
                 std::to_string(count_on),
                 kSmallText,
                 theme::kMuted,

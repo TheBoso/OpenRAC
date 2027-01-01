@@ -9,15 +9,20 @@
 // The other expected values come from the made-up fonts each test builds and the key names.
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <set>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "game/common/glyph_ink.h"
 #include "game/common/key_labels.h"
 #include "game/common/key_prompts.h"
 #include "key_prompts_fonts.h"
@@ -43,6 +48,52 @@ void check_or_stop(bool ok, const char* file, int line, const char* text) {
 namespace kp = openrac::key_prompts;
 
 namespace {
+
+// Measures a padded glyph inside a larger page and ignores the neighbouring cell.
+void test_glyph_ink() {
+    // Eight rows of eight RGBA texels, with one solid stroke inside the cell.
+    constexpr int kWidth = 8;
+    constexpr std::size_t kChannels = 4;
+    constexpr int kOpaque = 0x80;
+    std::array<std::uint8_t, kChannels * kWidth * kWidth> page{};
+    const float cell[] = {1, 2, 7, 8};
+    float ink[4];
+
+    openrac::glyphs::PageInk blank;
+    openrac::glyphs::PageInk loaded;
+
+    page[kChannels - 1] = kOpaque;
+    CHECK(!blank.find(page, kWidth, kOpaque, cell, ink));
+
+    // The stroke spans columns 2..4 and rows 4..5, inclusive.
+    for (std::size_t y = 4; y <= 5; ++y) {
+        // Only the alpha channel contributes.
+        for (std::size_t x = 2; x <= 4; ++x) {
+            const std::size_t end = (y * kWidth + x + 1) * kChannels;
+
+            page[end - 1] = kOpaque;
+        }
+    }
+
+    // Reuse the scratch bytes for a second page. The first page keeps its cached blank.
+    CHECK(!blank.find(page, kWidth, kOpaque, cell, ink));
+    CHECK(loaded.find(page, kWidth, kOpaque, cell, ink));
+    CHECK(ink[0] == 1 && ink[1] == 2 && ink[2] == 4 && ink[3] == 4);
+
+    // A missing last byte leaves the cell's final row incomplete.
+    const auto partial = std::span(page).first(page.size() - 1);
+
+    CHECK(!loaded.find(partial, kWidth, kOpaque, cell, ink));
+    // A partial first column cannot identify a whole glyph.
+    const float clipped[] = {1.5f, 2, 7, 8};
+
+    CHECK(!loaded.find(page, kWidth, kOpaque, clipped, ink));
+
+    // Overwrite the scratch bytes again to detect a second scan of the loaded cell.
+    page.fill(0);
+    CHECK(loaded.find(page, kWidth, kOpaque, cell, ink));
+    CHECK(ink[0] == 1 && ink[1] == 2 && ink[2] == 4 && ink[3] == 4);
+}
 
 // A made-up game memory: its size, the word that holds the font bank's address, the font table and
 // the bank itself.
@@ -1658,6 +1709,7 @@ void test_glyph_font_is_pinned() {
 }  // namespace
 
 int main() {
+    test_glyph_ink();
     labels();
     test_layout_signs_and_mixed_movement_keys();
     find();

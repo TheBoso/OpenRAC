@@ -28,11 +28,30 @@ inline double limit(double requested_hz, bool follow_display, bool vsync, double
 }
 
 // Returns whether frames between ticks are worth drawing at `rate_hz` (limit's result, 0 for no
-// limit) for a game ticking `tick_hz`. Within 1 % of the tick rate (a 59.94 Hz display for a
-// 60 Hz game) they are not: there are no more frames than ticks, only the game shown half a tick
+// limit) for a game ticking `tick_hz`. Within 1 % of the tick rate (a 60 Hz display for a
+// 59.94 Hz game) they are not: there are no more frames than ticks, only the game shown half a tick
 // late. One frame a tick is drawn then, as at the Original frame rate.
 inline bool frames_between_ticks(double rate_hz, double tick_hz) {
     return rate_hz <= 0.0 || tick_hz <= 0.0 || std::abs(rate_hz / tick_hz - 1.0) > 0.01;
+}
+
+// The swap interval wanted from the pacing state and the player's vsync setting: -1 adaptive,
+// 0 immediate, 1 vsync, 2 mailbox. `vsync`: 0 off, 1 on, 2 adaptive. With one frame a tick
+// (`!interpolating`), vsync on or adaptive asks for mailbox so frames do not tear without holding
+// up the game tick; development switches (`one_frame_a_tick`) and vsync off stay immediate.
+inline int swap_interval(bool one_frame_a_tick, bool interpolating, int vsync) {
+    // Development switches and vsync off never wait and may tear.
+    if (one_frame_a_tick || vsync == 0) {
+        return 0;
+    }
+
+    // One frame a tick with vsync on or adaptive: tear-free without holding up the tick.
+    if (!interpolating) {
+        return 2;
+    }
+
+    // Adaptive shows a late frame at once; otherwise each swap waits for a refresh.
+    return vsync == 2 ? -1 : 1;
 }
 
 // Returns when the next frame is due, one `step` after the last deadline.
@@ -46,8 +65,11 @@ inline std::chrono::steady_clock::time_point next_due(
     std::chrono::steady_clock::duration step
 ) {
     // The first frame, or one more than two steps late, restarts the schedule from this frame's
-    // start instead of rushing frames to catch up.
+    // start instead of rushing frames to catch up. So does one more than a step early: a menu's
+    // ticks are all drawn, due or not, and under a cap below the tick rate each would push the
+    // schedule further ahead, holding play's frames back for as long as the menu was open.
     return previous.time_since_epoch().count() == 0 || finished > previous + 2 * step
+                   || started + step < previous
                ? started + step
                : previous + step;
 }

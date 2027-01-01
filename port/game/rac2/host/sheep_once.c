@@ -6,7 +6,7 @@
  * sheep_spawn_from_object (func_L00_00403730) and its dark twin (func_L00_00408800) make the sheep,
  * then look at the target's link (its private value 0, byte 0xE): 1, a fighter its owner takes back,
  * becomes 2 and the owner puts it back to sleep on its next update; any other value deletes the
- * target (moby_mark_spawned). The gun picks its target from a list made earlier in the frame
+ * target (DeleteMoby). The gun picks its target from a list made earlier in the frame
  * (L11_003D90C0-g8.c skips only deleted mobys), so a Joba arena security robot that went back to
  * sleep this frame, health 0 and link still 2, is picked and turned at once: the second turn deletes
  * it. With the 16 gone, an Impossible Challenge round that wants one never ends. The PS2 game does

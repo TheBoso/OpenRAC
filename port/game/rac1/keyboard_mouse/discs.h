@@ -43,6 +43,10 @@ struct KbmDisc {
      * (update_menu_entry_actions). */
     const char* grid_update;
     const char* list_update;
+    /* The update of a choice list (update_menu_choice_list): rows of a label and a value, the
+     * selected one at +0x38. The Camera page's, and the pause Video page's and the mods' pause
+     * pages', which are copies of it. */
+    const char* choice_update;
     /* The executable's, through relocate_data: an item grid icon's width and height (two floats, in
      * the units of the frame the grid is laid out in; draw_menu_item_grid). */
     uint32_t grid_icon_size;
@@ -68,6 +72,10 @@ struct KbmDisc {
 #define OPENRAC_KBM_LIST_ITEMS 0x34u
 #define OPENRAC_KBM_LIST_SELECTED 0x40u
 #define OPENRAC_KBM_LIST_ITEM_SIZE 12u
+/* A choice list (MenuChoiceListData, games/rac1 pause.c): its rows at +0x34, 0x18 bytes each (a
+ * label, the value's address, its value names), ended by a row with no label; the selected row. */
+#define OPENRAC_KBM_CHOICE_ITEM_SIZE 0x18u
+#define OPENRAC_KBM_CHOICE_SELECTED 0x38u
 /* The links the d-pad moves the focus along (games/rac1 pause.c, MenuItemGridData and
  * MenuTextListData): an item grid's up, down, left and right; a text list's up and down. 0 for
  * none. */
@@ -156,6 +164,7 @@ static const KbmDisc k_kbm_discs[] = {
      "func_L00_002E9DC8",
      "func_0021C840",
      "func_0021BB90",
+     "func_002222F8",
      0x00160390u,
      0x0015F560u,
      0x0018D540u,
@@ -177,6 +186,7 @@ static const KbmDisc k_kbm_discs[] = {
      "FUN_L00_002e8918",
      "FUN_0021b858",
      "FUN_0021abf8",
+     "FUN_002212b8",
      0x00160290u,
      0x0015F460u,
      0x0018D440u,
@@ -202,6 +212,7 @@ static const KbmDisc k_kbm_discs[] = {
      "func_L00_002E82C0",
      "func_0021B350",
      "func_0021A6F0",
+     "func_00220DB8",
      0x00160250u,
      0x0015F460u,
      0x0018D3C0u,
@@ -223,10 +234,107 @@ static const KbmDisc k_kbm_discs[] = {
      "func_L00_002EA988",
      "func_0021D6A0",
      "func_0021CA48",
+     "func_002230E8",
      0x00160390u,
      0x0015F560u,
      0x0018D540u,
      0x001CABC0u,
      0x0019FFF0u},
+};
+/* clang-format on */
+
+/* The other menu widgets of Ratchet & Clank the mouse tells apart: a widget's update (+0), or for
+ * some its draw (+4). */
+enum KbmMenuFunction {
+    OPENRAC_KBM_FN_SOUND,
+    OPENRAC_KBM_FN_OPTIONS,
+    OPENRAC_KBM_FN_ICONS,
+    OPENRAC_KBM_FN_TEXT_DRAW,
+    OPENRAC_KBM_FN_SAVE,
+    OPENRAC_KBM_FN_LOAD,
+    OPENRAC_KBM_FN_SAVE2,
+    OPENRAC_KBM_FN_RING,
+    OPENRAC_KBM_FN_MISSIONS,
+    OPENRAC_KBM_FN_EPILOGUE,
+    OPENRAC_KBM_FN_SKETCHBOOK,
+    OPENRAC_KBM_FN_PLANET_HINTS,
+    OPENRAC_KBM_FN_QUIT,
+    OPENRAC_KBM_FN_PROMPT,
+    OPENRAC_KBM_FN_COUNT
+};
+
+#define OPENRAC_KBM_WIDGET_DRAW 4u
+
+struct KbmMenuFunctions {
+    const char* version;
+    const char* names[OPENRAC_KBM_FN_COUNT];
+};
+
+/* clang-format off */
+static const KbmMenuFunctions k_kbm_menu_functions[] = {
+    {"pal", {
+        "func_0021DB30", /* sound_options_menu */
+        "func_00221E60", /* update_menu_option_list */
+        "func_0021AD68", /* update_menu_icon_list */
+        "func_0021E4B0", /* draw_menu_text_list */
+        "func_00224040", /* saving_data_menu */
+        "func_002243E8", /* loading_data_menu */
+        "func_00224728", /* saving_data_menu2 */
+        "func_0021D7A0", /* update_menu_item_slots */
+        "func_0021D4C0", /* update_menu_mission_list */
+        "func_00222E98", /* update_menu_cycle_selection */
+        "func_00222DB0", /* handle_cyclic_menu_selection_input */
+        "func_002229B0", /* handle_menu_action_buttons */
+        "func_0021F898", /* draw_quit_game_menu */
+        "func_00222B98", /* draw_prompt_box */
+    }},
+    {"ntsc", {
+        "FUN_0021cb30", /* sound_options_menu */
+        "FUN_00220e28", /* update_menu_option_list */
+        "FUN_00219e10", /* update_menu_icon_list */
+        "FUN_0021d4a8", /* draw_menu_text_list */
+        "FUN_00222f88", /* saving_data_menu */
+        "FUN_002232d8", /* loading_data_menu */
+        "FUN_002235b8", /* saving_data_menu2 */
+        "FUN_0021c7a0", /* update_menu_item_slots */
+        "FUN_0021c4c0", /* update_menu_mission_list */
+        "FUN_00221e50", /* update_menu_cycle_selection */
+        "FUN_00221d68", /* handle_cyclic_menu_selection_input */
+        "FUN_00221968", /* handle_menu_action_buttons */
+        "FUN_0021e890", /* draw_quit_game_menu */
+        "FUN_00221b50", /* draw_prompt_box */
+    }},
+    {"pal1", {
+        "func_0021C628", /* sound_options_menu */
+        "func_00220928", /* update_menu_option_list */
+        "func_00219908", /* update_menu_icon_list */
+        "func_0021CFA0", /* draw_menu_text_list */
+        "func_00222A88", /* saving_data_menu */
+        "func_00222DD8", /* loading_data_menu */
+        "func_002230B8", /* saving_data_menu2 */
+        "func_0021C298", /* update_menu_item_slots */
+        "func_0021BFB8", /* update_menu_mission_list */
+        "func_00221950", /* update_menu_cycle_selection */
+        "func_00221868", /* handle_cyclic_menu_selection_input */
+        "func_00221468", /* handle_menu_action_buttons */
+        "func_0021E388", /* draw_quit_game_menu */
+        "func_00221650", /* draw_prompt_box */
+    }},
+    {"jp", {
+        "func_0021E990", /* sound_options_menu */
+        "func_00222C50", /* update_menu_option_list */
+        "func_0021BC50", /* update_menu_icon_list */
+        "func_0021F310", /* draw_menu_text_list */
+        "func_00224DD0", /* saving_data_menu */
+        "func_00225178", /* loading_data_menu */
+        "func_002254B8", /* saving_data_menu2 */
+        "func_0021E600", /* update_menu_item_slots */
+        "func_0021E320", /* update_menu_mission_list */
+        "func_00223C88", /* update_menu_cycle_selection */
+        "func_00223BA0", /* handle_cyclic_menu_selection_input */
+        "func_002237A0", /* handle_menu_action_buttons */
+        "func_002206B0", /* draw_quit_game_menu */
+        "func_00223988", /* draw_prompt_box */
+    }},
 };
 /* clang-format on */

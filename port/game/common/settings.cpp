@@ -113,7 +113,7 @@ constexpr PresetValues kPresets[] = {
      renderer::TemporalQuality::Balanced,
      renderer::ShadowQuality::Medium,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::Medium,
@@ -126,7 +126,7 @@ constexpr PresetValues kPresets[] = {
      renderer::TemporalQuality::Quality,
      renderer::ShadowQuality::High,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::VeryHigh,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::High,
@@ -137,17 +137,18 @@ constexpr PresetValues kPresets[] = {
      true},
 };
 
-// Returns whether `settings` has the preset's options other than the render scale and detail.
-bool matches_preset_quality(const Settings& settings, const PresetValues& values) {
-    return settings.temporal_quality == values.temporal && settings.shadow_quality == values.shadows
+// Options shared by current and legacy presets. Cinematic used Medium AO before Very High.
+bool matches_preset_options(const Settings& settings, const PresetValues& values) {
+    return settings.render_scale == values.render_scale && settings.effects_detail == values.detail
+           && settings.early_lighting_quality == renderer::EarlyLightingQuality::Normal
+           && settings.temporal_quality == values.temporal
+           && settings.shadow_quality == values.shadows
            && settings.shadow_filter == values.shadow_filter
-           && settings.gtao_settings.quality == values.occlusion
            && settings.motion_blur == values.motion_blur
            && settings.texture_filter == values.textures
            && settings.bounced_light == values.bounced_light
            && settings.agx_preview == values.colour_correction
-           && settings.gtao == values.ambient_occlusion && settings.modern_water == values.water
-           && settings.reflection_probes == values.reflections;
+           && settings.gtao == values.ambient_occlusion && settings.modern_water == values.water;
 }
 
 // The options of the presets a file from before effects_detail could hold (Low, Medium and High,
@@ -173,14 +174,14 @@ constexpr OlderPreset kOlderPresets[] = {
     {renderer::TemporalQuality::Balanced,
      renderer::ShadowQuality::Medium,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::Medium},
     {renderer::TemporalQuality::Quality,
      renderer::ShadowQuality::High,
      renderer::ShadowFilter::Soft,
-     renderer::GtaoQuality::Performance,
+     renderer::GtaoQuality::Medium,
      true,
      renderer::TextureFilter::EdgeAware,
      renderer::render_opt::EffectsDetail::High},
@@ -208,7 +209,7 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
     temporal_quality = values.temporal;
     shadow_quality = values.shadows;
     shadow_filter = values.shadow_filter;
-    gtao_settings.quality = values.occlusion;
+    gtao_settings.apply_quality(values.occlusion);
     motion_blur = values.motion_blur;
     texture_filter = values.textures;
     effects_detail = values.detail;
@@ -226,8 +227,7 @@ void Settings::apply_enhanced_preset(EnhancedPreset preset) {
 }
 
 EnhancedPreset Settings::enhanced_preset() const {
-    // Every preset sets early lighting to Normal, so any other quality is a mix of the player's.
-    if (early_lighting_quality != renderer::EarlyLightingQuality::Normal) {
+    if (gtao_settings.radius != renderer::GtaoSettings{}.radius) {
         return EnhancedPreset::Custom;
     }
 
@@ -239,8 +239,8 @@ EnhancedPreset Settings::enhanced_preset() const {
         const bool distance_matches =
             n != static_cast<int>(EnhancedPreset::Classic) || original_draw_distance();
 
-        if (render_scale == values.render_scale && effects_detail == values.detail
-            && distance_matches && matches_preset_quality(*this, values)) {
+        if (distance_matches && reflection_probes == values.reflections
+            && gtao_settings.quality == values.occlusion && matches_preset_options(*this, values)) {
             return static_cast<EnhancedPreset>(n);
         }
     }
@@ -377,6 +377,7 @@ namespace {
 
 // The settings in use (get()). Not guarded: the sound's thread reads only the atomics below.
 Settings g_settings;
+CameraLimits g_camera_limits;
 std::atomic<float> g_gain{1.0f};  // g_settings.volume, read by the sound's thread
 std::atomic<bool> g_muted{false};
 std::atomic<bool> g_quiet{false};  // set_quiet: photo mode's ticks
@@ -544,7 +545,6 @@ constexpr const char* kDisplayMode[] = {"windowed", "borderless"};
 constexpr const char* kAspect[] = {"4:3", "16:10", "16:9", "21:9", "32:9", "window", "custom"};
 constexpr const char* kHud[] = {"centre", "edges"};
 constexpr const char* kPictureBars[] = {"black", "blurred"};
-constexpr const char* kGtaoQuality[] = {"low", "performance", "quality"};
 constexpr const char* kBlurQuality[] = {"performance", "quality"};
 constexpr const char* kTextureFilter[] = {"normal", "edge-aware"};
 constexpr const char* kEffectsDetail[] = {"low", "medium", "high"};
@@ -835,6 +835,63 @@ float gain_now() {
     return g_muted || g_quiet ? 0.0f : static_cast<float>(g_settings.volume) / 100.0f;
 }
 
+// The volumes under the one of everything: each one's key in the file, and its place in Settings.
+struct KindVolume {
+    std::string_view key;     // Its key.
+    int Settings::* percent;  // Its value.
+};
+
+constexpr std::array<KindVolume, 6> kKindVolumes{{
+    {"volume_effects", &Settings::volume_effects},
+    {"volume_music", &Settings::volume_music},
+    {"volume_speech", &Settings::volume_speech},
+    {"volume_movies", &Settings::volume_movies},
+    {"volume_menu", &Settings::volume_menu},
+    {"volume_chat", &Settings::volume_chat},
+}};
+
+// Returns the volume of `s` that `key` names, or null for another key.
+int* volume_of(std::string_view key, Settings& s) {
+    const auto found = std::ranges::find(kKindVolumes, key, &KindVolume::key);
+
+    return found != kKindVolumes.end() ? &(s.*found->percent) : nullptr;
+}
+
+// The file's words for AudioOutput, in its order.
+constexpr std::array<std::string_view, static_cast<std::size_t>(AudioOutput::Count)> kAudioOutputs{
+    "stereo", "headphones", "surround51", "surround71"
+};
+
+// Reads a device's delay, "MS NAME", into `s`. Returns false for anything else.
+bool parse_audio_delay(std::string_view value, Settings& s) {
+    const std::size_t space = value.find(' ');
+    int ms = 0;
+
+    // No name, or no number.
+    if (space == std::string_view::npos || space + 1 == value.size()
+        || !parse_int(std::string(value.substr(0, space)), 0, kMostAudioDelay, ms)) {
+        return false;
+    }
+
+    s.audio_delays[std::string(value.substr(space + 1))] = ms;
+
+    return true;
+}
+
+// Reads the names of effects into `s`. Returns false for what cannot be names; one there is not is kept, since another
+// version of the port may know it.
+bool parse_sound_effects(std::string_view value, Settings& s) {
+    constexpr std::string_view kLetters = "abcdefghijklmnopqrstuvwxyz_, ";
+
+    if (value.find_first_not_of(kLetters) != std::string_view::npos) {
+        return false;
+    }
+
+    s.sound_effects = value;
+
+    return true;
+}
+
 // What load() saw of the keys an older file lacks or has, for the steps after the last line.
 struct FileKeys {
     // A file from before `vsync` was a key of its own: a frame waited for the display only at the
@@ -900,10 +957,12 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
     } else if (key == "picture_bars") {
         known = parse(value, kPictureBars, s.picture_bars);
     } else if (key == "gameplay_fov") {
-        known = parse_int(value, kMinGameplayFov, kMaxGameplayFov, s.gameplay_fov);
+        known = parse_int(value, kMinGameplayFov, g_camera_limits.widest_fov, s.gameplay_fov);
         // Snap preferences saved before the slider used five-point steps.
         s.gameplay_fov =
             (s.gameplay_fov + kGameplayFovStep / 2) / kGameplayFovStep * kGameplayFovStep;
+    } else if (key == "camera_distance") {
+        known = parse_int(value, kMinCameraDistance, kMaxCameraDistance, s.camera_distance);
     } else if (key == "render_scale") {
         known = parse_int(value, 25, 400, s.render_scale);
     } else if (key == "msaa") {
@@ -988,11 +1047,14 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
     } else if (key == "gtao") {
         known = parse_bool(value, s.gtao);
     } else if (key == "gtao_quality") {
-        known = parse(value, kGtaoQuality, s.gtao_settings.quality);
-    } else if (key == "gtao_slices") {
-        known = parse_int(value, 1, 12, s.gtao_settings.slices);
-    } else if (key == "gtao_steps") {
-        known = parse_int(value, 4, 24, s.gtao_settings.steps);
+        // Older files called the two middle levels Performance and Quality.
+        if (value == "performance") {
+            s.gtao_settings.quality = renderer::GtaoQuality::Medium;
+        } else if (value == "quality") {
+            s.gtao_settings.quality = renderer::GtaoQuality::High;
+        } else {
+            known = parse(value, renderer::kGtaoQualityKeys, s.gtao_settings.quality);
+        }
     } else if (key == "gtao_half_resolution") {
         known = parse_bool(value, s.gtao_settings.half_resolution);
     } else if (key == "gtao_hi_z") {
@@ -1165,6 +1227,28 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         seen.old_strafe = true;
     } else if (key == "volume") {
         known = parse_int(value, 0, 100, s.volume);
+    } else if (int* const kind = volume_of(key, s); kind != nullptr) {
+        known = parse_int(value, 0, 100, *kind);
+    } else if (key == "sound_filter") {
+        known = value == "clean" || value == "original";
+
+        // A word other than the two keeps the default.
+        if (known) {
+            s.original_sound_filter = value == "original";
+        }
+    } else if (key == "audio_output") {
+        const auto found = std::ranges::find(kAudioOutputs, value);
+
+        known = found != kAudioOutputs.end();
+
+        // A word that is none of them keeps the default.
+        if (known) {
+            s.audio_output = static_cast<AudioOutput>(found - kAudioOutputs.begin());
+        }
+    } else if (key == "sound_effects") {
+        known = parse_sound_effects(value, s);
+    } else if (key == "audio_delay") {
+        known = parse_audio_delay(value, s);
     } else if (key == "touch_scale") {
         known = parse_within(value, kTouchScales, s.touch_scale);
     } else if (key == "touch_camera") {
@@ -1173,6 +1257,8 @@ bool read_key(const std::string& key, const std::string& value, Settings& s, Fil
         known = parse_int(value, 0, 1, s.touch_style);
     } else if (key == "touch_layout") {
         s.touch_layout = value;  // TouchPad::set_layout leaves out what it does not know
+    } else if (key == "match_server") {
+        s.match_server = value;  // the page takes only an address (match_room_page.h)
     } else if (key == "verbose_log") {
         known = parse_bool(value, s.verbose_log);
     } else if (key.starts_with(kBindPrefix)) {
@@ -1233,10 +1319,12 @@ void settle_older_file(Settings& s, const FileKeys& seen, const std::filesystem:
         }
     }
 
-    // A file from before reflection_probes keeps Cinematic as Cinematic; the rest draw without.
+    // Infer reflections from the old Cinematic options, keeping the player's saved radius.
     if (!seen.has_reflection_probes) {
-        s.reflection_probes = true;
-        s.reflection_probes = s.enhanced_preset() == EnhancedPreset::Cinematic;
+        const auto& cinematic = kPresets[static_cast<int>(EnhancedPreset::Cinematic)];
+        s.reflection_probes = matches_preset_options(s, cinematic)
+                              && (s.gtao_settings.quality == cinematic.occlusion
+                                  || s.gtao_settings.quality == renderer::GtaoQuality::Medium);
     }
 
     // An older file waited for the display only at the display frame rate.
@@ -1289,6 +1377,14 @@ int model_number(std::string_view renderer, std::string_view family) {
 }
 
 }  // namespace
+
+const CameraLimits& camera_limits() {
+    return g_camera_limits;
+}
+
+void set_camera_limits(const CameraLimits& limits) {
+    g_camera_limits = limits;
+}
 
 Settings& get() {
     return g_settings;
@@ -1399,6 +1495,8 @@ void load(const std::filesystem::path& file) {
         }
     }
 
+    // Sampling sliders are temporary debug controls. Only the quality survives a restart.
+    s.gtao_settings.reset_sampling();
     settle_older_file(s, seen, file);
 
     g_gain = gain_now();
@@ -1493,6 +1591,7 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
         << "hud_place = " << kHud[static_cast<int>(s.hud)] << "\n"
         << "picture_bars = " << kPictureBars[static_cast<int>(s.picture_bars)] << "\n"
         << "gameplay_fov = " << s.gameplay_fov << "\n"
+        << "camera_distance = " << s.camera_distance << "\n"
         << "render_scale = " << s.render_scale << "\n"
         << "msaa = " << s.msaa << "\n"
         << "enhanced_rendering = " << (s.enhanced_rendering ? 1 : 0) << "\n"
@@ -1531,12 +1630,13 @@ void write_picture_lighting(std::ostream& out, const Settings& s) {
 // write_picture.
 void write_picture_effects(std::ostream& out, const Settings& s) {
     out << "gtao = " << (s.gtao ? 1 : 0) << "\n"
-        << "gtao_quality = " << kGtaoQuality[static_cast<int>(s.gtao_settings.quality)] << "\n"
-        << "gtao_slices = " << s.gtao_settings.slices << "\n"
-        << "gtao_steps = " << s.gtao_settings.steps << "\n"
+        << "gtao_quality = "
+        << renderer::kGtaoQualityKeys[static_cast<int>(s.gtao_settings.quality)] << "\n"
         << "gtao_half_resolution = " << (s.gtao_settings.half_resolution ? 1 : 0) << "\n"
-        << "gtao_hi_z = " << (s.gtao_settings.hi_z ? 1 : 0) << "\n"
-        << "gtao_radius = " << s.gtao_settings.radius << "\n"
+        << "gtao_hi_z = " << (s.gtao_settings.hi_z ? 1 : 0)
+        << "\n"
+        // Keep the preset radius exact even when the game rounds towards zero.
+        << "gtao_radius = " << std::format("{}", s.gtao_settings.radius) << "\n"
         << "gtao_strength = " << s.gtao_settings.strength << "\n"
         << "texture_filter = " << kTextureFilter[static_cast<int>(s.texture_filter)] << "\n"
         << "effects_detail = " << kEffectsDetail[static_cast<int>(s.effects_detail)] << "\n"
@@ -1672,6 +1772,37 @@ void write_kept_lines(std::ostream& out, const Settings& s) {
     // A pad the player never moved has no layout to write.
     if (!s.touch_layout.empty()) {
         out << "touch_layout = " << s.touch_layout << "\n";
+    }
+
+    // The sound's are written only when the player changed them.
+    for (const KindVolume& kind : kKindVolumes) {
+        if (s.*kind.percent != 100) {
+            out << kind.key << " = " << s.*kind.percent << "\n";
+        }
+    }
+
+    if (s.original_sound_filter) {
+        out << "sound_filter = original\n";
+    }
+
+    if (s.audio_output != AudioOutput::Stereo) {
+        out << "audio_output = " << kAudioOutputs[static_cast<std::size_t>(s.audio_output)] << "\n";
+    }
+
+    if (s.sound_effects) {
+        out << "sound_effects = " << *s.sound_effects << "\n";
+    }
+
+    // One line a device that has one.
+    for (const auto& [device, ms] : s.audio_delays) {
+        if (ms != 0) {
+            out << "audio_delay = " << ms << " " << device << "\n";
+        }
+    }
+
+    // Only a server of the player's own: the default may change with the program.
+    if (!s.match_server.empty()) {
+        out << "match_server = " << s.match_server << "\n";
     }
 
     // The detailed log is written only when on, so a file keeps it off by default.

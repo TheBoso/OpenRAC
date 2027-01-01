@@ -201,16 +201,16 @@ void func_L01_0044AF78(u8 *owner, void *direction, f32 *position, f32 radius, f3
         *(vu0_q *)&vector = *(vu0_q *)position;
         vector.w = 2.0f;
         if (func_0038DC20(&vector, 10.0f) != -1) {
-            BlastCameraShake *camera = &D_L01_001E2A40;
+            struct CameraTransform *camera = &D_L01_001E2A40;
             if (distance < 20.0f) {
                 camera->shake = 0.4f - distance * 0.0175f;
             } else {
                 camera->shake = 0.050000012f;
             }
             {
-                BlastCameraShake *state = &D_L01_001E2A40;
+                struct CameraTransform *state = &D_L01_001E2A40;
                 state->timer = 25;
-                state->phase = 0;
+                state->timer_2C = 0;
             }
         }
         }
@@ -232,12 +232,12 @@ void func_L01_0044AF78(u8 *owner, void *direction, f32 *position, f32 radius, f3
         vector.w = blast;
         if (func_0038DC20(&vector, 100.0f) != -1) {
             if (blast > 0.0f) {
-                SmallBlastLight *effect = &D_L01_002E9C40;
+                BlastPiecesSpawnSmallBlastLight *effect = &D_L01_002E9C40;
                 effect->g = blast;
                 effect->b = blast;
                 effect->r = blast;
             } else {
-                SmallBlastLight *effect = &D_L01_002E9C40;
+                BlastPiecesSpawnSmallBlastLight *effect = &D_L01_002E9C40;
                 effect->g = 15.0f;
                 effect->b = 15.0f;
                 effect->r = 15.0f;

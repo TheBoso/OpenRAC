@@ -49,9 +49,11 @@ constexpr Release kNtsc2{
     0x00152C18,  // versionmap: between
     0x00152C30,  // versionmap: between
     {0x001B213Cu, 0x001B2020u, 0x001B2134u, 0x001B2018u},  // the release's build, versionmap: exact
-    {0x00216200u, 0x002125D0u, 0x001B1518u},  // the release's build
+    {0x00216200u, 0x002125D0u, 0x001B1518u},  // the release's build, versionmap: exact
     0x001B1B10u,  // the release's build
     0x00189E20u,  // versionmap: exact
+    {0x001A9014u, 0x001A901Cu},  // the release's names, both battles
+    {0x001B1914u, 0x001B1918u},  // the release's MobyProc
 };
 
 }  // namespace

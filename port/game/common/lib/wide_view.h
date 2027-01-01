@@ -26,6 +26,13 @@ static inline float wide_sphere_wider(
     return wider > 1.0f ? wider : 0.0f;
 }
 
+/*
+ * How many times more a draw callback list's view opens for a camera that turns: its tests use one
+ * tick's camera, and the window shows the list with the camera of another moment, up to a tick away.
+ * At the side of a 16:9 picture (40 degrees out) this is 11 degrees, more than the pad turns a tick.
+ */
+#define WIDE_TURN 1.5f
+
 /* The clip constants' horizontal tangent `tan_x` opened by `wider`, and its secant. */
 static inline void wide_clip(float tan_x, float wider, float* tan_out, float* sec_out) {
     *tan_out = tan_x * wider;

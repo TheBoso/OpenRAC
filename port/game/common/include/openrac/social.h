@@ -6,6 +6,7 @@
 #ifndef OPENRAC_SOCIAL_H
 #define OPENRAC_SOCIAL_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -86,6 +87,22 @@ typedef struct {
     openrac_social_voice voices[64];
 } openrac_social_profile;
 
+/* A launcher queue for passive reads and notifications. Games without a pump use direct calls. */
+typedef int (*openrac_social_post)(void (*)(void*), void (*)(void*), const void*, size_t);
+
+/* Uses the game's launcher queue until logout. A refresh or an edit then reports submission. */
+void openrac_social_background(openrac_social_post post);
+
+/* What queued edits came to since the last question. */
+enum openrac_social_outcome {
+    OPENRAC_SOCIAL_NONE,    /* Nothing finished. */
+    OPENRAC_SOCIAL_TAKEN,   /* Confirmed, and the snapshot shows it. */
+    OPENRAC_SOCIAL_REFUSED, /* At least one was refused or got no answer. */
+};
+
+/* Returns the outcome once. Always NONE for edits made without the queue. */
+enum openrac_social_outcome openrac_social_take_outcome(void);
+
 /* Copy the launcher's latest snapshot. No hub connection is needed. */
 int openrac_social_refresh(void);
 /* Read the last complete snapshot, or NULL before the first successful refresh. */
@@ -108,6 +125,8 @@ int openrac_social_set_voice(const char* key, int volume, int muted);
 int openrac_social_invisible(int enabled);
 /* Publish a clan message against the displayed message revision, or clear it with empty text. */
 int openrac_social_clan_message(const char* text, uint32_t message_id);
+/* The longest text of an activity. */
+#define OPENRAC_FRIEND_STATUS 40
 /* Supply current activity for the next visible poll. A hidden card uses -1 for both enums. */
 int openrac_social_activity(
     const char* text, const char* server, int joinable, int platform, int input, const char* label

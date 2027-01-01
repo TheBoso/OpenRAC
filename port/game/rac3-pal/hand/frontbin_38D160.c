@@ -22,7 +22,8 @@ f32 func_0038D160(f32 x, f32 y) {
     u32 swapped = *(u32 *)&diff >> 31;
     f32 t;
     f32 sum;
-    f32 t2, t3, t4, t8, t5, t7;
+    f32 t2, t3, t4, t8, t5;
+    f32 w, w2, w4, t7;
     f32 p0, p1, p2, p3, q0, q1, q2, q3;
     f32 acc;
     f32 angle;
@@ -47,13 +48,17 @@ f32 func_0038D160(f32 x, f32 y) {
     t4 = t2 * t2;
     t8 = t4 * t4;
     t5 = (0.0f + t) * t4;
-    t7 = (1.0f * t) * t4;
-    t7 = t7 * t2;
+    /* The fourth lane starts from 1 * t, which is not always t, and has its own powers. */
+    w = 1.0f * t;
+    w2 = w * w;
+    w4 = w2 * w2;
+    t7 = w * w4;
+    t7 = t7 * w2;
 
     p0 = t * t8;
     p1 = t3 * t8;
     p2 = t5 * t8;
-    p3 = t7 * t8;
+    p3 = t7 * (w4 * w4);
     q0 = t * low[0];
     q1 = t3 * low[1];
     q2 = t5 * low[2];

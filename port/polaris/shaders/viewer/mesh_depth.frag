@@ -13,6 +13,8 @@ uniform int cutout;
 uniform int glow_pass;
 uniform int effect_pass;
 uniform int opacity_split;
+// moby_passes.h's kOpaqueAlpha, as in mesh.frag.
+const float kOpaqueAlpha = 0.998;
 #endif
 #ifdef OPENRAC_DEPTH_NORMALS
 in vec3 v_surface_normal;
@@ -30,7 +32,7 @@ void main() {
     }
     if (opacity_split > 0 || cutout != 0) {
         float alpha = texture(tex_T0, v_uv).a * v_alpha * material_colour.a;
-        if (alpha < (opacity_split > 0 ? 1.0 : 0.99)) {
+        if (alpha < (opacity_split > 0 ? kOpaqueAlpha : 0.99)) {
             discard;
         }
     }

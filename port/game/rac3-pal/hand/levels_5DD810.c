@@ -6,6 +6,15 @@
  * The 60 of `/ 60.0f` is the 60 Hz one (tables/pal60.tsv; the disc has 50). */
 #include "common.h"
 
+/* The map reads the signed word at 0x2D0 in MpVehicles as a moby pointer. */
+typedef struct {
+    /* 0x000 */ u8 pad[0x2D0];
+    /* 0x2D0 */ struct Moby *moby;
+    /* 0x2D4 */ u8 pad2D4[4];
+    /* 0x2D8 */ struct MpHero *driver;
+    /* 0x2DC */ struct MpHero *gunner;
+} MapVehicle_005DD810;
+
 extern u8 D_L39_004997E0[];
 extern s32 D_L39_002438D8[];
 extern u8 D_L39_002438E8[];
@@ -14,7 +23,7 @@ extern s32 D_L39_0024112C;
 extern u8 D_L39_0024C3F8[8];
 extern u32 D_L39_0024C420[2];
 extern u32 D_L39_0024C430[2];
-extern MpMapGuiManager D_L39_0024CD50;
+extern CardScreenRecheckGuiManager D_L39_0024CD50;
 extern s32 *D_L39_00241120;
 extern u8 D_L39_0049A000[];
 extern u8 D_L39_0049A008[];
@@ -24,14 +33,14 @@ extern u8 D_L39_00499FF8[];
 extern u8 D_L39_002B58B0[];
 extern u8 D_L39_002438F8[];
 extern u8 *D_L39_0024BF5C;
-extern MpMapHero *D_L39_0024CE20[];
+extern struct MpHero *D_L39_0024CE20[];
 
-extern void func_L39_005DD3C0(u8 *);
+extern void func_L39_005DD3C0(struct MpMapRatchet *);
 extern s32 func_L01_00517688(void);
 extern void func_L39_005DBF90(s32);
 extern s32 func_L01_0047C368(s32);
 extern s32 func_L39_00610490(void *);
-extern MpMapHero *func_L39_0061BF38(s32);
+extern struct MpHero *func_L39_0061BF38(s32);
 extern f32 func_L39_005DD370(void *);
 extern s32 func_L39_005DC4C0(s32, s32 *, s32 *);
 extern s32 func_0038CAD0(void *);
@@ -49,17 +58,17 @@ extern s32 func_00381FF0(s32);
 extern f64 func_001321C8(f32);
 extern s32 func_00120048(u8 *, u8 *, ...);
 extern s32 func_L39_005DC508(void *, s32, s32);
-extern MpMapHero *func_L39_00666F88(s32);
+extern struct MpVehicles *func_L39_00666F88(s32);
 extern s32 func_L01_004D5DE8(void);
 extern s32 func_L06_004F7AC8(s32);
 
 void func_L39_005DD810(void) {
     s32 i;
-    MpMapHero *g;
-    MpMapHero *g2;
-    MpMapHero *e;
-    MpMapHero *e2;
-    MpMapHero *nv;
+    struct MpHero *g;
+    struct MpHero *g2;
+    struct MpHero *e;
+    struct MpHero *e2;
+    MapVehicle_005DD810 *nv;
     s32 id;
     s32 k;
     s32 c;
@@ -82,21 +91,21 @@ void func_L39_005DD810(void) {
         return;
     }
     g = func_L39_0061BF38(i);
-    if (*(long *)&g->f2558->fC60 == -1) {
-        g->f2558->fC60 = ((s32 (*)(u8 *))func_L39_005DD258)((u8 *)g);
+    if (*(long *)&((MpMapSelection *)g->net_data)->unk_C60 == -1) {
+        ((MpMapSelection *)g->net_data)->unk_C60 = ((s32 (*)(u8 *))func_L39_005DD258)((u8 *)g);
     }
     if (D_L39_0024C3F8[i] != 0) {
         func_0038CAD0(&D_L39_0024C400[i]);
         if (D_L39_0024C400[i] == 0) {
-            func_L39_005DD3C0((u8 *)g);
+            func_L39_005DD3C0((struct MpMapRatchet *)g);
         }
-        if ((Dec_005DD810(&g->b19E4) ^ 0x90) == 0) {
+        if ((Dec_005DD810(&g->state) ^ 0x90) == 0) {
             func_L01_00516AA0(0x50023, 1, 1);
-            if (Dec16_005DD810(&g->b31C) <= 0) {
+            if (Dec16_005DD810(g->unk_31C) <= 0) {
                 func_L01_00516FD8(0x50023, func_00381FF0(0x12A5));
                 Size_005DD810(0x50023);
             } else {
-                s16 y = Dec16_005DD810(&g->b31C);
+                s16 y = Dec16_005DD810(g->unk_31C);
                 u8 *buf = D_L39_002B58B0 + (i << 6);
                 f64 v = func_001321C8((f32)y / 60.0f);
                 func_00120048(buf, D_L39_002438F8, v, func_00381FF0(0x12BD));
@@ -109,7 +118,7 @@ void func_L39_005DD810(void) {
         {
         MpMapGuiElement *o = Find_005DD810(0x50007);
         if (o != 0) {
-            u32 b = o->f3B;
+            u32 b = o->unk_3B;
             if (b == 0) {
                 D_L39_0024C420[i] = 7;
             } else if (b >= 0x80) {
@@ -120,14 +129,14 @@ void func_L39_005DD810(void) {
                                            (D_L39_0049A008[1] << 8) | D_L39_0049A008[0]);
         }
         }
-        idx = g->f2558->fC64;
+        idx = ((MpMapSelection *)g->net_data)->unk_C64;
         if (idx != -1) {
-            func_L01_004512E8(D_L39_0024BF5C + (D_L39_00352940.f20C->f60[idx] << 8), (s32 *)&v10, (s32 *)&v14);
+            func_L01_004512E8((struct Moby *)(D_L39_0024BF5C + (D_L39_00352940.tbl->unk_60[idx] << 8)), (s32 *)&v10, (s32 *)&v14);
             Mark_005DD810(0x50007, v10, v14);
         } else {
-            c = g->f2558->fC60;
+            c = ((MpMapSelection *)g->net_data)->unk_C60;
             if (c != -1) {
-                func_L01_004512E8(D_L39_0024BF5C + (D_L39_00352940.f20C->f40[c] << 8), (s32 *)&v18, (s32 *)&v1C);
+                func_L01_004512E8((struct Moby *)(D_L39_0024BF5C + (D_L39_00352940.tbl->unk_40[c] << 8)), (s32 *)&v18, (s32 *)&v1C);
                 Mark_005DD810(0x50007, v18, v1C);
             }
         }
@@ -138,7 +147,7 @@ void func_L39_005DD810(void) {
     {
     MpMapGuiElement *o = Find_005DD810(0x50008);
     if (o != 0) {
-        u32 b = o->f3B;
+        u32 b = o->unk_3B;
         if (b == 0) {
             D_L39_0024C430[i] = 7;
         } else if (b >= 0x80) {
@@ -153,7 +162,7 @@ void func_L39_005DD810(void) {
         s32 j = id - 0x5000B;
         u32 col;
 
-        if (func_L39_005DC4C0(D_L39_00352940.f20C->f60[j], (s32 *)&v20, (s32 *)&v24)) {
+        if (func_L39_005DC4C0(D_L39_00352940.tbl->unk_60[j], (s32 *)&v20, (s32 *)&v24)) {
             col = 0x60000000 | (D_L39_0049A000[2] << 16) | (D_L39_0049A000[1] << 8) | D_L39_0049A000[0];
             if (func_L06_004F7AC8(j)) {
                 if (D_L39_0024112C & 0x10) {
@@ -161,9 +170,9 @@ void func_L39_005DD810(void) {
                 } else {
                     col = 0x60000000 | (D_L39_00499FF8[2] << 16) | (D_L39_00499FF8[1] << 8) | D_L39_00499FF8[0];
                 }
-            } else if (D_L39_00352940.f20C->fA8[j] == 0) {
+            } else if (D_L39_00352940.tbl->unk_A8[j] == 0) {
                 col = 0x60000000 | (D_L39_00499FF0[2] << 16) | (D_L39_00499FF0[1] << 8) | D_L39_00499FF0[0];
-            } else if (D_L39_00352940.f20C->fA8[j] == 1) {
+            } else if (D_L39_00352940.tbl->unk_A8[j] == 1) {
                 col = 0x60000000 | (D_L39_00499FF8[2] << 16) | (D_L39_00499FF8[1] << 8) | D_L39_00499FF8[0];
             }
             func_L01_00516470(id, v20, v24);
@@ -175,41 +184,41 @@ void func_L39_005DD810(void) {
         }
     }
     g2 = func_L39_0061BF38(i);
-    if (g2->f2528 == 0) {
-        func_L01_004512E8(g2->f2524, (s32 *)&v28, (s32 *)&v2C);
+    if (g2->vehicle == 0) {
+        func_L01_004512E8(g2->body_moby, (s32 *)&v28, (s32 *)&v2C);
     } else {
-        func_L01_004512E8((u8 *)g2->f2528->f2D0, (s32 *)&v28, (s32 *)&v2C);
+        func_L01_004512E8(((MapVehicle_005DD810 *)g2->vehicle)->moby, (s32 *)&v28, (s32 *)&v2C);
     }
     func_L01_00516470(0x50008, v28 + 0.0035f, v2C + 0.002f);
     func_L01_00516AA0(0x50008, 1, 1);
     func_L01_00517538(0x50008, 0.05f, 0.062000003f);
-    fp = g2->f2548;
+    fp = g2->team;
     for (id = 0x50013; id <= 0x5001A; id++) {
         s32 j = id - 0x50013;
         s32 t = 0;
         u32 col;
 
         e = D_L39_0024CE20[j];
-        if (e != 0 && e->f2528 == 0) {
-            t = func_L39_005DC508((u8 *)e + 0xA0, e->f2548, fp);
-            if (D_L39_0024CE20[j]->f2548 != g2->f2548) {
-                if (Dec_005DD810(&D_L39_0024CE20[j]->b19E6) == 3) {
+        if (e != 0 && e->vehicle == 0) {
+            t = func_L39_005DC508((u8 *)e + 0xA0, e->team, fp);
+            if (D_L39_0024CE20[j]->team != g2->team) {
+                if (Dec_005DD810(D_L39_0024CE20[j]->state_type) == 3) {
                     t = 0;
                 }
             }
             if (t != 0) {
                 u32 alpha = 0x70000000;
-                if (D_L39_0024CE20[j]->f2548 == 0) {
+                if (D_L39_0024CE20[j]->team == 0) {
                     col = (D_L39_00499FF0[2] << 16) | (alpha | (D_L39_00499FF0[1] << 8)) | D_L39_00499FF0[0];
                 } else {
                     u8 g = D_L39_00499FF8[1]; u8 b = D_L39_00499FF8[2]; col = (b << 16) | (alpha | (g << 8)) | D_L39_00499FF8[0];
                 }
-                func_L01_004512E8(D_L39_0024CE20[j]->f2524, (s32 *)&v30, (s32 *)&v34);
+                func_L01_004512E8(D_L39_0024CE20[j]->body_moby, (s32 *)&v30, (s32 *)&v34);
                 func_L01_00516470(id, v30, v34);
                 func_L01_00517538(id, 0.035f, 0.0434f);
                 func_L01_005170B8(id, col);
-                f = func_L39_005DD370(D_L39_0024CE20[j]->f2524);
-                if ((Dec_005DD810(&D_L39_0024CE20[j]->b19E6) ^ 0x14) == 0) {
+                f = func_L39_005DD370(D_L39_0024CE20[j]->body_moby);
+                if ((Dec_005DD810(D_L39_0024CE20[j]->state_type) ^ 0x14) == 0) {
                     func_L01_00517190(id, 0xED3B);
                     func_L01_005168F0(id, 0.0f);
                 } else {
@@ -226,18 +235,18 @@ void func_L39_005DD810(void) {
         u32 col;
 
         if (j < func_L01_004D5DE8()) {
-            e = func_L39_00666F88(j);
-            nv = e;
-            if (nv != 0 && nv->f2D0->fBC != 8 && nv->f2D0->fBC != 7) {
+            struct MpVehicles *vehicle = func_L39_00666F88(j);
+            nv = (MapVehicle_005DD810 *)vehicle;
+            if (nv != 0 && nv->moby->class_byte != 8 && nv->moby->class_byte != 7) {
                 k = -1;
-                e2 = nv->f2D8;
+                e2 = nv->driver;
                 if (e2 == 0) {
-                    e2 = nv->f2DC;
+                    e2 = nv->gunner;
                 }
                 if (e2 != 0) {
-                    k = e2->f2548;
+                    k = e2->team;
                 }
-                t = func_L39_005DC508((u8 *)nv->f2D0 + 0x10, k, fp);
+                t = func_L39_005DC508((u8 *)nv->moby + 0x10, k, fp);
                 if (t != 0) {
                     col = 0x70000000 | (D_L39_0049A000[2] << 16) | (D_L39_0049A000[1] << 8) | D_L39_0049A000[0];
                     if (k == 0) {
@@ -245,13 +254,13 @@ void func_L39_005DD810(void) {
                     } else if (k == 1) {
                         col = 0x70000000 | (D_L39_00499FF8[2] << 16) | (D_L39_00499FF8[1] << 8) | D_L39_00499FF8[0];
                     }
-                    func_L01_004512E8((u8 *)nv->f2D0, (s32 *)&v38, (s32 *)&v3C);
+                    func_L01_004512E8(nv->moby, (s32 *)&v38, (s32 *)&v3C);
                     func_L01_00516470(id, v38, v3C);
                     func_L01_00517538(id, 0.05f, 0.062000003f);
                     func_L01_005170B8(id, col);
-                    f = func_L39_005DD370(nv->f2D0);
+                    f = func_L39_005DD370(nv->moby);
                     func_L01_005168F0(id, f);
-                    switch (nv->f2D0->fAA) {
+                    switch (nv->moby->oclass) {
                     case 0x107C:
                         func_L01_00517190(id, 0xED36);
                         break;

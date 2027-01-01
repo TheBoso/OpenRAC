@@ -105,6 +105,10 @@ def blocks(source: Path, folders: list[str], overrides: dict[str, str] | None = 
         if path.relative_to(source).as_posix() in skip:
             continue
         text = path.read_text(encoding="utf-8", errors="surrogateescape")
+        # The unprepared front end also names calls and data only Japan and Korea have. Neither
+        # PAL nor NTSC-U defines a VERSION_ macro, so those names have no pair in their code.
+        if "VERSION_" in text:
+            text = prepare.for_its_version(text, set())
         file = path.relative_to(source).as_posix()
         for m in re.finditer(r"/\* localdecomp:start (func_(?:L\d\d_)?[0-9A-F]{8}) \*/\n(.*?)/\* localdecomp:end \1 \*/",
                              text, re.S):
@@ -785,7 +789,10 @@ def write_table(args: argparse.Namespace) -> int:
     files += sorted((game.parent / str(cfg.get("game", "")) / "host").glob("*.[ch]"))
     files += sorted((game / cfg.get("host_dir", "host")).glob("*.[ch]"))
     files = [p for p in files if p.is_file()]
-    port = port_types(game, cfg, files, shared, renamed)
+    # "c_signatures": the prototypes of functions that have C now, which hostgen takes no "signatures" for.
+    asm = cfg.get("asm", {})
+    typed = {**cfg, "asm": {**asm, "signatures": {**asm.get("signatures", {}), **asm.get("c_signatures", {})}}}
+    port = port_types(game, typed, files, shared, renamed)
     left_out |= copies_only(row[0] for row in tables.read_tsv(files[0]) if len(row) > 3 and row[3] == "host") if files else set()
     left_out |= copies_only(cfg.get("from_assembly", [])) | set(port if not args.prep else ())
     gps = {row[1]: int(row[2], 16) for row in tables.read_tsv(args.source / "config/gp.tsv")

@@ -146,6 +146,7 @@ void FrameBuffer::release() {
     m_depth.release();
     m_multisample.release();
     m_samples = 1;
+    m_float = false;
     m_compute_writes = false;
     m_samples_let_go = false;
     m_width = 0;

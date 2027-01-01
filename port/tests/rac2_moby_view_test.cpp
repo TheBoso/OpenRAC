@@ -146,6 +146,39 @@ void test_nanotech_keeps_its_position_without_a_mesh() {
     }
 }
 
+// Captures the axes a Thruster-Pack flame's draw gave it, though its scale is 0.
+void test_flame_keeps_its_axes_without_a_mesh() {
+    std::vector<std::uint8_t> ram(0x200);
+    constexpr std::uint32_t kMoby = 0x100;
+    constexpr std::uint16_t kFlameClass = 167;
+
+    std::memcpy(ram.data() + kMoby + 0xAA, &kFlameClass, sizeof(kFlameClass));
+    put_float(ram, kMoby + 0x10, 10.0f);
+    put_float(ram, kMoby + 0x14, 20.0f);
+    put_float(ram, kMoby + 0x18, 30.0f);
+
+    // Before its first draw only the position is known; after it, the axes too.
+    for (const bool drawn : {false, true}) {
+        if (drawn) {
+            put_float(ram, kMoby + 0xC4, 1.0f);
+            put_float(ram, kMoby + 0xD0, -1.0f);
+            put_float(ram, kMoby + 0xE8, 1.0f);
+        }
+
+        const renderer::Mat4 placed =
+            drawn ? renderer::Mat4{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1}
+                  : renderer::translation({10, 20, 30});
+
+        // All releases share the flame's layout.
+        for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
+            const auto anchor = host::game_profile(game).read_moby(ram, kMoby);
+
+            CHECK(anchor.has_value());
+            CHECK(anchor && anchor->model_only && anchor->matrix == placed);
+        }
+    }
+}
+
 // Names a moby by its spawn id at +0xB2 (OpenRAC Editor's skins.json), 0xFFFF none.
 void test_moby_spawn_id() {
     std::array<std::uint8_t, 0x100> moby{};
@@ -194,6 +227,30 @@ void test_nanotech_sparks_name_their_position_anchor() {
     std::memcpy(record.data() + 0x24, &owner, sizeof(owner));
     CHECK(profile.particle_attachment(record) == 0);
     CHECK(profile.particle_attachment({}) == 0);
+}
+
+// A particle put at its owner every tick (type 74: a hoverbike's flames) names it at +0x2C.
+void test_flames_name_their_position_anchor() {
+    std::array<std::uint8_t, 0x40> record{};
+    std::uint32_t owner = 0x100;
+
+    record[0] = 74;
+    std::memcpy(record.data() + 0x2C, &owner, sizeof(owner));
+
+    // The particle update's layout is shared by all three releases.
+    for (const std::string_view game : {"rac2-ntsc", "rac2-ntsc2", "rac2-pal"}) {
+        CHECK(host::game_profile(game).particle_attachment(record) == owner);
+    }
+
+    // An owner outside game memory, or another type, gives no anchor.
+    const host::GameProfile& profile = host::game_profile("rac2-ntsc");
+
+    record[0] = 73;
+    CHECK(profile.particle_attachment(record) == 0);
+    record[0] = 74;
+    owner = 0xFFFFFFFFu;
+    std::memcpy(record.data() + 0x2C, &owner, sizeof(owner));
+    CHECK(profile.particle_attachment(record) == 0);
 }
 
 // The vendor's moby record the bangle tests use: the ammo preview's class at +0xAA, scaled by 1.
@@ -421,14 +478,29 @@ void test_space_shadow_parts_belong_to_their_controller() {
     CHECK(profile.space_shadow_parts(ram, state)[0] == 0);
 }
 
+// Checks each disc's table of sounds: 52 slots at its own address.
+void test_sound_slots() {
+    for (const auto& [game, address] :
+         {std::pair{"rac2-ntsc", 0x001886D0u},
+          std::pair{"rac2-ntsc2", 0x001886D0u},
+          std::pair{"rac2-pal", 0x00188750u}}) {
+        const host::SoundSlots slots = host::game_profile(game).sound_slots(1);
+
+        CHECK(slots.address == address && slots.count == 52 && slots.stride == 0x70);
+    }
+}
+
 }  // namespace
 
 // Runs the tests in order.
 int main() {
+    test_sound_slots();
     test_wrench_takes_its_loaded_form();
     test_nanotech_keeps_its_position_without_a_mesh();
+    test_flame_keeps_its_axes_without_a_mesh();
     test_extra_moby_keeps_its_bangles();
     test_nanotech_sparks_name_their_position_anchor();
+    test_flames_name_their_position_anchor();
     reads_each_programs_view();
     culls_past_the_distance_and_the_cap();
     test_view_context_is_read_within_its_ranges();

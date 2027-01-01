@@ -15,6 +15,7 @@
 #include <string.h>
 
 #include "exec.h"
+#include "mp_bot_link.h"
 #include "mp_front.h"
 #include "mp_log.h"
 #include "mp_menus.h"
@@ -34,6 +35,8 @@
 #define GIVE_UP_MS 90000
 /* A bot whose room is gone waits this long for the lobby's own way out. */
 #define ROOM_GONE_MS 2000
+/* A refused bot waits this long, so that its player's game reads why before it ends. */
+#define REFUSED_MS 1000
 /* The time between two requests to a room or a server. */
 #define ASK_EVERY_MS 1500
 
@@ -52,6 +55,7 @@ static struct {
     int64_t since;    /* When it was last in a room, or began. */
     int been_in;      /* It has been in the room. */
     int64_t asked_ms; /* The last request. */
+    int64_t refused_ms; /* When the server refused this machine another connection. */
     unsigned reads;   /* The pad's reads in the menus. */
 } bot;
 
@@ -101,14 +105,33 @@ static void leave(const char* why) {
     _Exit(0);
 }
 
+void mp_bot_refused(void) {
+    /* The menus can try the login again before the end. */
+    if (bot.refused_ms == 0) {
+        bot.refused_ms = mp_net_host_ms();
+        mp_bot_link_refuse();
+    }
+}
+
 /* Ends the bot when it is in no room and has no way into one. */
 static void watch_room(void) {
     const int64_t now = mp_net_host_ms();
 
+    /* The host balances its own copies by pipe identity before the first movement packet. */
     if (room.in) {
+        /* The pipe delivers a complete message once. */
+        if (!bot.been_in) {
+            mp_bot_link_join();
+        }
+
         bot.been_in = 1;
         bot.since = now;
         return;
+    }
+
+    /* Another try gets the same answer while the other bots play. */
+    if (bot.refused_ms != 0 && now - bot.refused_ms > REFUSED_MS) {
+        leave("the server takes no more connections from this address");
     }
 
     if (bot.since == 0) {
@@ -151,13 +174,51 @@ static int play_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
 
     if (program >= FIRST_MAP && program <= LAST_MAP) {
         mp_bot_play(program, buttons, analog);
-    } else if (!rac3_front_shown() && !profiles_open() && bot.reads++ % PRESS_EVERY < PRESS_HELD) {
-        /* Every page up to the online menu goes on with Cross, and the list of profiles by itself
-         * (mp_standins.c). */
-        *buttons = (uint16_t)~PAD_CROSS;
+    } else {
+        mp_bot_rest();
+
+        /* Cross advances to the online menu. The profile list moves by itself (mp_standins.c). */
+        if (!rac3_front_shown() && !profiles_open() && bot.reads++ % PRESS_EVERY < PRESS_HELD) {
+            *buttons = (uint16_t)~PAD_CROSS;
+        }
     }
 
     return 1;
+}
+
+/* Plays only the host's match. Menus, login and the room still belong to the host. */
+static int host_pad(int port, uint16_t* buttons, uint8_t analog[4]) {
+    const int program = openrac_game_loaded_overlay();
+
+    /* Never press through a menu or take a split-screen pad. */
+    if (port != 0 || program < FIRST_MAP || program > LAST_MAP) {
+        return 0;
+    }
+
+    *buttons = UINT16_MAX;
+    memset(analog, STICK_REST, 4);
+    mp_bot_play(program, buttons, analog);
+
+    return 1;
+}
+
+int mp_bot_driving(void) {
+    return mp_bot() || openrac_game_driven_pad == host_pad;
+}
+
+void mp_bot_drive_host(int enabled, enum mp_bot_skill skill) {
+    const int program = openrac_game_loaded_overlay();
+
+    /* START and the results are still interactive. */
+    if (enabled && program >= FIRST_MAP && program <= LAST_MAP) {
+        bot.skill = skill;
+        bot.number = MP_BOTS_MOST;
+        openrac_game_driven_pad = host_pad;
+    } else if (openrac_game_driven_pad == host_pad) {
+        /* Leave the copy's own pad alone. */
+        openrac_game_driven_pad = NULL;
+        mp_bot_rest();
+    }
 }
 
 void mp_bot_install(void) {

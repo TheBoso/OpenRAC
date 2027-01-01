@@ -10,16 +10,16 @@ extern void func_003C4450(void *, void *, void *, f32);
 extern void func_0038D270(void *, void *, void *);
 
 /* A point between two corners. The console hands on copies of them. */
-static __inline__ void Between_00388638(V_00388638 *to, V_00388638 *corners, f32 t) {
-    V_00388638 a = corners[0];
-    V_00388638 b = corners[1];
+static __inline__ void Between_00388638(vu0_v4 *to, vu0_v4 *corners, f32 t) {
+    vu0_v4 a = corners[0];
+    vu0_v4 b = corners[1];
 
     func_003C4450(to, &a, &b, t);
 }
 
-void func_00388638(GlintDisplay *o, V_00388638 *v, long tex) {
+void func_00388638(GlintDisplay *o, vu0_v4 *v, long tex) {
     GlintPacket s;
-    V_00388638 a, b, n, d;
+    vu0_v4 a, b, n, d;
     f32 sc, dot;
 
     if (func_0038CEB0(&o->glint_delay) == 0) {

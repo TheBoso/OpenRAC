@@ -81,12 +81,40 @@ int mp_social_rows(social_row* rows, const char* action) {
     return count;
 }
 
+/* A Medius list or clan membership request. No menu memory crosses the pipe. */
+typedef struct {
+    unsigned generation;                 /* Only this login may receive the reply. */
+    lobby_reply format;                  /* The game's response layout. */
+    uint8_t message[sizeof lobby.login]; /* Medius MessageID. */
+    char command[48];                    /* A command and at most one account number. */
+    social_row rows[32];                 /* A full retail list. */
+    int count;                           /* Negative for a launcher failure. */
+    char clan[432];                      /* The clanInfo reply used below. */
+} SocialRead;
+
+/* Reads the player's lists on the pipe worker. */
+static void read_social(void* record) {
+    SocialRead* request = record;
+
+    /* Clan membership has one record with a different layout. */
+    if (!strcmp(request->command, "clanInfo")) {
+        request->count =
+            openrac_player_social(request->command, request->clan, sizeof request->clan);
+        return;
+    }
+
+    request->count = mp_social_rows(request->rows, request->command);
+}
+
 /* func_L39_006CD808, 006D5DF8 and 006D0990 swap lists only at EndOfList.
  * func_L39_00696010 reads the invitation name eight bytes later than a member's. */
-static void list(const lobby_reply* r, const uint8_t* req, const char* action) {
-    social_row rows[32];
+static void publish_list(const SocialRead* request) {
+    const lobby_reply* r = &request->format;
+    const uint8_t* req = request->message;
+    const social_row* rows = request->rows;
+    const int count = request->count;
     uint8_t reply[LOBBY_REPLY_MAX];
-    const int count = mp_social_rows(rows, action);
+
     if (count <= 0 || lobby_queued + count >= LOBBY_QUEUE) {
         if (mp_net_log() && count != 0) {
             rac3_mp_log("[info] rac3: social drop request=%02x queued=%d\n", r->type, lobby_queued);
@@ -140,6 +168,48 @@ static int clan_info(uint8_t* reply, const char* data, int type) {
         put_text(reply + offset + 4, leader, 32);
     }
     return 1;
+}
+
+/* Only the game thread interprets a clan's owner and pushes replies. */
+static void social_ready(void* record) {
+    const SocialRead* request = record;
+    const lobby_reply* r = &request->format;
+    const int type = r->cls << 8 | r->type;
+
+    /* A logout retires every outstanding MessageID. */
+    if (stats.generation != request->generation) {
+        return;
+    }
+
+    /* Only the player's own clan is a single record. */
+    if (type != LOBBY_MY_CLAN_REQUEST) {
+        publish_list(request);
+        return;
+    }
+
+    uint8_t reply[LOBBY_REPLY_MAX];
+
+    mp_net_lobby_start(reply, r, request->message, M_SUCCESS);
+
+    /* A player without a clan gets the disc's empty answer. */
+    if (request->count != 1 || !clan_info(reply, request->clan, type)) {
+        put32(reply + M_STATUS, M_NO_RESULT);
+    }
+
+    mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
+}
+
+/* Queue a copied command even when its account number was formatted on the stack. */
+static void list(const lobby_reply* r, const uint8_t* req, const char* action) {
+    SocialRead request = {.generation = stats.generation, .format = *r, .count = -1};
+
+    memcpy(request.message, req, sizeof request.message);
+    snprintf(request.command, sizeof request.command, "%s", action);
+
+    /* A full queue must still terminate the game's list. */
+    if (!openrac_player_post(read_social, social_ready, &request, sizeof request)) {
+        social_ready(&request);
+    }
 }
 
 /* func_L39_00692918, 00692C38 and 00692F20 immediately dereference
@@ -361,7 +431,8 @@ int mp_social_request(const lobby_reply* r, const uint8_t* req, size_t size) {
                 ok = id > 0 && openrac_player_social(command, answer, sizeof answer);
             } else {
                 match_count = 0;
-                ok = openrac_player_social("clanInfo", answer, sizeof answer);
+                list(r, req, "clanInfo");
+                return 1;
             }
             if (!ok || !clan_info(reply, answer, type)) {
                 put32(reply + M_STATUS, M_NO_RESULT);

@@ -5,7 +5,7 @@
  * discdiff.py's test of the rooms past 8 players (hostgen.json's "asm" "wide"): the disc's
  * instructions run with the edits the table of sites gives them, by address, against the C with the
  * edits hostgen gives that. Both call the port's own functions (host/mp_wide.c), each side from the same
- * state, with rooms of 8 to 16 players.
+ * state, with rooms of 8 to 24 players.
  *
  * discdiff_case.inc has the sites in the function (EDITS) and where the tables they name are
  * (TABLES). discdiff.cpp includes this file in its anonymous namespace.
@@ -30,7 +30,7 @@ extern uint8_t __start_wide_data[], __stop_wide_data[], __start_wide_bss[], __st
 constexpr uint32_t kWide = 0x01900000u, kWideEnd = 0x01E80000u;  // the port's tables
 constexpr uint32_t kSettings = 0x01E80000u;  // the settings' slots past the game's
 constexpr uint32_t kSettingsBytes = 0x1000u;
-constexpr int kRoom = 16;  // the most players a room has
+constexpr int kRoom = 24;  // the most players a room has
 
 uint32_t wide_next = kWide;
 
@@ -159,7 +159,9 @@ struct Edits {
         uint8_t* const own = openrac_guest_base;
         openrac_guest_base = memory.ram(0);
         const auto v = static_cast<uint32_t>(f());
+
         openrac_guest_base = own;
+
         return v;
     }
 
@@ -195,6 +197,7 @@ struct Edits {
         }
 
         const ps2::Ee::Reg before = ee.gpr[rs];
+
         moved[i] += from != to;
         set(rs, to - static_cast<uint32_t>(low));
 
@@ -207,11 +210,13 @@ struct Edits {
     void before(size_t i) {
         const Edit& e = EDITS[i];
         uint32_t op;
+
         memcpy(&op, memory.ram(e.at), 4);
         const int32_t low = static_cast<int16_t>(op & 0xFFFF);
         const unsigned rs = (op >> 21) & 31, rt = (op >> 16) & 31, rd = (op >> 11) & 31;
         const unsigned code = op >> 26, a = static_cast<unsigned>(e.a);
         const uint32_t next = ee.next_pc;
+
         const auto map = [this, i, a] {
             change(i, a, port([&] { return rac3_mp_wide_address(word(a), EDITS[i].table); }));
         };
@@ -305,6 +310,7 @@ struct Edits {
         for (size_t i = 0; i < EDITS.size(); ++i) {
             if (moved[i] == 0) {
                 char one[80];
+
                 snprintf(
                     one,
                     sizeof one,
@@ -333,6 +339,7 @@ extern "C" {
 /** What host/mp_wide.c asks of the port. */
 uint32_t openrac_guest_static(uint32_t size) {
     const uint32_t at = wide_next;
+
     wide_next = (at + size + 15) & ~15u;
 
     if (wide_next > kWideEnd) {

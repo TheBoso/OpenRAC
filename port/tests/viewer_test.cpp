@@ -9,11 +9,13 @@
 //   viewer_test DIR    writes the level into DIR (replacing it)
 
 #include <algorithm>
+#include <cfenv>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <stb_image_write.h>
 #include <string>
@@ -95,6 +97,14 @@ void test_pvs_lookup() {
     CHECK(follow.follow({NAN, 0, 0}) == b);
     CHECK(follow.follow({0, 0, 0}) == a);
 
+    // Outside the grid the game's own mask is taken. On an edited level nothing hides anything.
+    follow.game = b;
+    CHECK(follow.follow({400, 0, 0}) == b);
+    follow.edited = true;
+    CHECK(follow.follow({400, 0, 0}) == scene::Pvs::all_visible());
+    CHECK(follow.follow({0, 0, 0}) == scene::Pvs::all_visible());
+    CHECK(follow.select({0, 0, 0}) == scene::Pvs::all_visible());
+
     // A grid too short for its header or its first mask shows everything.
     for (const unsigned size : {0u, 7u, 31u, 33u}) {
         auto broken = pvs;
@@ -130,6 +140,22 @@ void test_pvs_loader(const fs::path& dir) {
     metadata("pal");
     CHECK(scene::load_level(dir, loaded, error));
     CHECK(loaded.pvs.grid == pvs.grid);
+    CHECK(!loaded.pvs.edited);
+
+    // Edited placements of any kind: the disc's visibility no longer fits, nor does the game's mask.
+    const fs::path mods = dir.parent_path() / (dir.filename().string() + "_pvs_mods") / "level_03";
+
+    fs::remove_all(mods.parent_path());
+    fs::create_directories(mods);
+
+    for (const char* family : {"ties", "shrubs", "mobys"}) {
+        std::ofstream(mods / "placements.json") << "{\"" << family << "\":[]}";
+        CHECK(scene::load_level(dir, loaded, error, {.edited = mods / "placements.json"}));
+        loaded.pvs.game = pvs.select({0, 0, 0});
+        CHECK(loaded.pvs.follow({0, 0, 0}) == scene::Pvs::all_visible());
+    }
+
+    fs::remove_all(mods.parent_path());
     fs::remove(dir / "pvs.json");
     fs::remove(dir / "pvs.bin");
 }
@@ -316,6 +342,62 @@ void test_draw_distances(const fs::path& dir) {
     check_shrub_distances(dir, manifest);
 }
 
+// Checks that an edited list knows which of its ties the game holds: the disc's own by their class
+// and place, whatever their number, and none for one added or moved.
+void test_edited_ties(const fs::path& dir) {
+    const fs::path level = dir / "edited-ties";
+
+    const auto tie = [](int index, int height) {
+        return std::format(
+            R"({{"index": {}, "class": 5, "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,{},1]}})",
+            index,
+            height
+        );
+    };
+
+    write_level(level);
+    write_text(
+        level / "placements.json",
+        std::format(
+            R"({{"format": 4, "ties": [{}, {}, {}], "shrubs": [], "mobys": []}})",
+            tie(0, 1),
+            tie(1, 2),
+            tie(2, 3)
+        )
+    );
+    scene::LevelData own;
+    std::string error;
+
+    CHECK(scene::load_level(level, own, error));
+    CHECK(own.edited[0].records.empty());
+    CHECK(own.tie_classes == std::vector<int>({5, 5, 5}));
+
+    // The disc's first is gone, its second was moved, and two were added, one where the third is.
+    const fs::path edits = level / "edits.json";
+
+    write_text(
+        edits,
+        std::format(
+            R"({{"format": 4, "ties": [{}, {}, {}, {}]}})",
+            tie(0, 9),
+            tie(1, 3),
+            tie(2, 3),
+            tie(3, 7)
+        )
+    );
+    scene::LevelLoadOptions options;
+
+    options.edited = edits;
+    scene::LevelData edited;
+
+    CHECK(scene::load_level(level, edited, error, options));
+    CHECK(edited.instances[static_cast<std::size_t>(scene::Layer::Ties)].size() == 4);
+    CHECK(edited.edited[0].game_count == 3);
+    CHECK(edited.edited[0].records == std::vector<int>({-1, 2, -1, -1}));
+    CHECK(edited.tie_classes == std::vector<int>({5, 5, 5}));
+    CHECK(edited.edited[1].records.empty());
+}
+
 // Checks that the JSON reader reads numbers, strings, booleans and null, and refuses broken text.
 void test_json_reader() {
     using json::Value;
@@ -362,6 +444,15 @@ void check_ooze_emission(const fs::path& ooze_dir, scene::LevelData& ooze, std::
         })");
     CHECK(scene::load_level(ooze_dir, ooze, error));
     CHECK(ooze.materials[0].emission_contrast == 1.5f);
+    write_text(ooze_dir / "probe-emission.json", R"({
+          "textures/terrain_0012.png":{"runtime_intensity":0.49}
+        })");
+    // The numbers are the baker's also on a game's thread, which rounds toward zero.
+    CHECK(std::fesetround(FE_TOWARDZERO) == 0);
+    CHECK(scene::load_level(ooze_dir, ooze, error));
+    CHECK(std::fegetround() == FE_TOWARDZERO);
+    CHECK(std::fesetround(FE_TONEAREST) == 0);
+    CHECK(ooze.materials[0].emission[0] == .49f);
 
     // A contrast out of range or of the wrong type is refused.
     for (const char* value : {"0", "4.1", "\"bad\"", "true"}) {
@@ -1611,6 +1702,7 @@ void test_overrides(const fs::path& dir) {
 
     CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
+    CHECK(!level.pvs.edited);  // other looks, but everything stands where the disc has it
     CHECK(level.overridden_images == 1);
     CHECK(level.missing_images == 0);
     CHECK(level.images.size() == 2);
@@ -1817,6 +1909,7 @@ void test_denser_terrain(const fs::path& dir) {
     std::string error;
     CHECK(scene::load_level(dir, level, error, {.edited = mods / "placements.json"}));
     CHECK(level.overridden_models == 1);
+    CHECK(level.pvs.edited);
     CHECK(level.overridden_images == 0);  // the texture is the level's
     CHECK(level.missing_images == 0);
     const auto& terrain = level.instances[static_cast<std::size_t>(scene::Layer::Terrain)];
@@ -1949,6 +2042,13 @@ void test_moby_lod_holds_between_ticks() {
         scene.choose_moby_lods(live, captured, level, {0.0f, 0.0f, 0.0f}, 1.0f);
         CHECK(live[0].model == kLow);
     }
+
+    // At full detail the high mesh stays at any distance.
+    std::vector<scene::Instance> live{tick};
+
+    scene.set_full_detail(true);
+    scene.choose_moby_lods(live, captured, level, {0.0f, 0.0f, 0.0f}, 1.0f);
+    CHECK(live[0].model == kHigh);
 }
 
 }  // namespace
@@ -1986,6 +2086,7 @@ int main(int argc, char** argv) {
     test_translucent_texels(dir);
     test_pvs_loader(dir);
     test_draw_distances(dir);
+    test_edited_ties(dir);
 
     // A frame drawn on a broken level says nothing; the failures above are the result.
     if (openrac::test::failures() != 0) {

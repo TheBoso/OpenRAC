@@ -33,6 +33,7 @@
 #include "common/precise_wait.h"
 #include "common/stats.h"
 #include "polaris/backends/vulkan/draw/gpu_backend.h"
+#include "polaris/backends/vulkan/presentation/present_mode.h"
 #include "polaris/backends/vulkan/vk_internal.h"
 #include "polaris/core/gpu_draw.h"
 
@@ -873,12 +874,21 @@ int set_swap_interval(int interval) {
 
     g->shows_at_once = mode == VK_PRESENT_MODE_IMMEDIATE_KHR;
 
-    // Adaptive sync reads as -1, a refresh per frame as 1, anything else (no wait) as 0.
+    // Map the surface's mode back to the pure interval code (-1 adaptive, 0 none, 1 vsync, 2 mailbox).
+    ChosenPresentMode chosen = ChosenPresentMode::Immediate;
+
+    // Identify the chosen mode for reported_swap_interval.
     if (mode == VK_PRESENT_MODE_FIFO_RELAXED_KHR) {
-        return -1;
+        chosen = ChosenPresentMode::FifoRelaxed;
+    } else if (mode == VK_PRESENT_MODE_FIFO_KHR) {
+        chosen = ChosenPresentMode::Fifo;
+    } else if (mode == VK_PRESENT_MODE_MAILBOX_KHR) {
+        chosen = ChosenPresentMode::Mailbox;
+    } else if (mode == VK_PRESENT_MODE_FIFO_LATEST_READY_KHR) {
+        chosen = ChosenPresentMode::FifoLatestReady;
     }
 
-    return mode == VK_PRESENT_MODE_FIFO_KHR ? 1 : 0;
+    return reported_swap_interval(interval, chosen);
 }
 
 bool swap_shows_at_once() {

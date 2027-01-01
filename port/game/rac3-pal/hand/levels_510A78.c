@@ -18,7 +18,7 @@ s32 func_L39_00510A78(S_00510A78_Obj *writer, s32 tag, S_00510A78_Ent *item) {
     if (i < res.n) {
         buf[0] = tag;
         buf[1] = 0x80;
-        return ((s32 (*)(void *, s8 *, s32))writer->unk1C->vt->fn0)(writer->unk1C, buf, 2);
+        return ((s32 (*)(void *, s8 *, s32))writer->unk_1C->vt->fn0)(writer->unk_1C, buf, 2);
     } else {
         return ((s32 (*)(void *, s32, s32, void *, s32))func_L39_0050CC90)(writer, tag, 0, D_L39_0046F408, 0);
     }

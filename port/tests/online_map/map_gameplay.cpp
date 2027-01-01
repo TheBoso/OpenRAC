@@ -6,6 +6,7 @@
 #include "assets/online_map/map_gameplay.h"
 
 #include <array>
+#include <cmath>
 
 #include "tests/check.h"
 #include "tests/online_map/map_bytes.h"
@@ -256,6 +257,141 @@ void changes_areas() {
     CHECK(!apply_gameplay(map, base).has_value());
 }
 
+// The types on the other map: one whose settings name a box, one whose settings name an object, and
+// one whose settings name nothing.
+constexpr u16 kJumpPad = 4292;
+constexpr u16 kTied = 600;
+constexpr u16 kPlain = 700;
+
+// Returns another map's file: object 1 is a jump pad beside box 2, object 2 is tied to object 3,
+// which is plain.
+std::vector<u8> other_file() {
+    std::vector<u8> out = base_file();
+
+    const auto put = [&out](std::size_t at, auto value) {
+        std::memcpy(out.data() + at, &value, sizeof value);
+    };
+    const std::size_t objects = start(out, kObjects) + kTableHead;
+    const std::size_t box = start(out, kBoxes) + kTableHead + 2 * 0x80;
+
+    put(objects + kObjectBytes + kClass, s32{kJumpPad});
+    put(objects + 2 * kObjectBytes + kClass, s32{kTied});
+    put(objects + 3 * kObjectBytes + kClass, s32{kPlain});
+    put(objects + kObjectBytes + kPlace, std::array<f32, 3>{10.0f, 0.0f, 0.0f});
+    put(start(out, kBlockData) + kSetupBytes, s32{2});
+    put(box, std::array<f32, 3>{2.0f, 0.0f, 0.0f});
+    put(box + 0x10, std::array<f32, 3>{0.0f, 4.0f, 0.0f});
+    put(box + 0x20, std::array<f32, 3>{0.0f, 0.0f, 1.0f});
+    put(box + 0x30, std::array<f32, 3>{13.0f, 0.0f, 1.0f});
+
+    return out;
+}
+
+// Returns a map that borrows a jump pad at `x`, turned a quarter.
+MapFile map_of_a_jump_pad(f32 x) {
+    constexpr f32 kQuarter = 1.5707964f;
+
+    MapFile map;
+    BorrowedObject pad;
+
+    pad.values.place = {x, 5.0f, 0.0f};
+    pad.values.turn = {0.0f, 0.0f, kQuarter};
+    map.borrowed = Borrowed{{{44, kJumpPad}}, {pad}};
+
+    return map;
+}
+
+// Whether `a` and `b` are the same but for the rounding of a turn.
+bool near(f32 a, f32 b) {
+    return std::abs(a - b) < 1.0e-5f;
+}
+
+// An object of another map comes with its settings, and the box they name comes beside it.
+void borrows_objects() {
+    const openrac::Result<Donor> pad = read_donor(other_file(), kJumpPad);
+
+    CHECK(pad.has_value());
+
+    // The checks below read them.
+    if (!pad.has_value()) {
+        std::fprintf(stderr, "%s\n", pad.error().message.c_str());
+        return;
+    }
+
+    CHECK(pad->settings.size() == kCrateBytes && pad->areas.size() == 1);
+
+    const openrac::Result<std::vector<u8>> made =
+        apply_gameplay(map_of_a_jump_pad(50.0f), base_file(), {&*pad, 1});
+
+    CHECK(made.has_value());
+
+    if (!made.has_value()) {
+        std::fprintf(stderr, "%s\n", made.error().message.c_str());
+        return;
+    }
+
+    CHECK(ByteView(*made).read<s32>(start(*made, kObjects), "test") == 6);
+    CHECK(of_object<s32>(*made, 5, kClass) == kJumpPad && of_object<s32>(*made, 5, kGroup) == -1);
+    CHECK(of_object<f32>(*made, 5, kPlace) == 50.0f && of_object<s32>(*made, 5, kSpawnId) == 5);
+
+    // Its own block names the new box, the tenth. The box stood 3 along and 1 above the pad.
+    const auto block = static_cast<std::size_t>(of_object<s32>(*made, 5, kBlock));
+    const s32 place = ByteView(*made).read<s32>(start(*made, kBlocks) + block * 8, "test");
+    const std::size_t box = start(*made, kBoxes) + kTableHead + 9 * 0x80;
+
+    CHECK(
+        ByteView(*made)
+            .read<s32>(start(*made, kBlockData) + static_cast<std::size_t>(place), "test")
+        == 9
+    );
+    CHECK(ByteView(*made).read<s32>(start(*made, kBoxes), "test") == 10);
+    CHECK(near(ByteView(*made).read<f32>(box + 0x30, "test"), 50.0f));
+    CHECK(near(ByteView(*made).read<f32>(box + 0x34, "test"), 8.0f));
+    CHECK(near(ByteView(*made).read<f32>(box + 0x38, "test"), 1.0f));
+    CHECK(near(ByteView(*made).read<f32>(box + 0x04, "test"), 2.0f));
+
+    // The map's own objects stay as they are.
+    CHECK(named_by(*made, 2) == 3 && of_object<s32>(*made, 4, kClass) == kCrate);
+}
+
+// What cannot be borrowed is refused.
+void refuses_borrowed_objects() {
+    // Its settings name another object of its map, and no such type.
+    CHECK(!read_donor(other_file(), kTied).has_value());
+    CHECK(!read_donor(other_file(), 701).has_value());
+
+    const openrac::Result<Donor> plain = read_donor(other_file(), kPlain);
+
+    CHECK(plain.has_value() && plain->areas.empty());
+
+    // A map whose types were not read, and a light the base map does not have.
+    MapFile map = map_of_a_jump_pad(1.0f);
+
+    CHECK(!apply_gameplay(map, base_file()).has_value());
+    map.borrowed->objects[0].values.light = 63;
+    CHECK(!apply_gameplay(map, base_file(), {&*plain, 1}).has_value());
+}
+
+// Another map's file with a wrong word in it is refused, not followed.
+void survives_a_wrong_donor() {
+    const std::vector<u8> good = other_file();
+    const MapFile map = map_of_a_jump_pad(1.0f);
+
+    for (std::size_t at = 0; at + sizeof(s32) <= good.size(); at += sizeof(s32)) {
+        for (const s32 value : {s32{-1}, s32{0x7FFF'FFFF}, s32{0x0001'0000}}) {
+            std::vector<u8> bad = good;
+
+            std::memcpy(bad.data() + at, &value, sizeof value);
+            const openrac::Result<Donor> donor = read_donor(bad, kJumpPad);
+
+            CHECK(
+                !donor.has_value() || !apply_gameplay(map, base_file(), {&*donor, 1}).has_value()
+                || donor->record.size() == kObjectBytes
+            );
+        }
+    }
+}
+
 // A base file with a wrong word in it is refused, not followed.
 void survives_a_wrong_base() {
     MapFile map = map_of_objects();
@@ -282,6 +418,9 @@ int main() {
     changes_objects();
     refuses_objects();
     changes_areas();
+    borrows_objects();
+    refuses_borrowed_objects();
+    survives_a_wrong_donor();
     survives_a_wrong_base();
 
     return openrac::test::result();

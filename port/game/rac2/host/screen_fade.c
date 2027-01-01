@@ -19,12 +19,12 @@
  * What RenderFrame's tail proves of the blend: after the frame's last DoGifPaging, with the layer
  * flag 0x40, it writes ALPHA (VU1_addGSregister(0x42, 0x8000000044): A = Cs, B = Cd, C = As,
  * D = Cd, source over) and then, in this order, the clear colour (when the level has one), the
- * black fade g_screen_fade * 128 and the white flash g_screen_flash_alpha * 128, each through
+ * black fade g_black_fade * 128 and the white flash g_white_fade * 128, each through
  * gfx_set_clear_color_packet. Here the game's own C runs, and when the list ends in exactly
  * { ALPHA = 0x44 register packet, RGBAQ register packet, the DMA call } with the ALPHA packet at
  * the end of that last DoGifPaging, a whole-picture source-over fill in the colour is recorded.
  *
- * The second proved shape is local to the call: gfx_write_clear_color_packets (func_0027B7E0)
+ * The second proved shape is local to the call: ResetGsRegisters (func_0027B7E0)
  * right before the RGBAQ write, its list { call of g_gfx_clear_color_packet, call of
  * g_gs_draw_env_regs, register 0x3D } read back from the list and the two packets' own words
  * (ALPHA_1 = 0x44 source over, FBMSK 0, ZBUF 24-bit written; the same bytes on NTSC-U v1.00, v2.00
@@ -36,9 +36,9 @@
  *
  * gfx_queue_first_strip_packet (func_002852D8) and gfx_queue_second_strip_packet (func_00285338)
  * copy the large buffer to the small one the display reads. The window shows the picture it drew and
- * keeps neither buffer: only what they set is taken.
+ * keeps neither buffer: only what they set is taken. One exhibit reads the shown one (last_frame.c).
  *
- * gfx_append_draw_list_buffer_tag (func_00284F40) clears the draw buffer to the background colour: it
+ * clear_large_picture (func_00284F40) clears the draw buffer to the background colour: it
  * is recorded as a clear of the whole target.
  *
  * OPENRAC_UI_LOG logs each distinct fade once.
@@ -51,6 +51,7 @@
 #include "../../common/lib/ui_quad.h"
 #include "../../common/lib/ui_state.h"
 #include "game_protos.h"
+#include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/host_env.h"
@@ -83,6 +84,7 @@ void func_0027C660__game(void);
 void func_0027C660(void) {
     func_0027C660__game();
     s_paged_end = GREF(gaddr, RAC2_LIST_CURSOR);
+    rac2_last_frame_drawn();
 }
 
 /* The A+D register write the game's VU1_addGSregister appended at `at`: its value and register, or
@@ -101,7 +103,7 @@ static int register_packet(gaddr at, uint64_t* value, uint32_t* reg) {
     return 1;
 }
 
-/* The state the game's clear packets leave. gfx_write_clear_color_packets (func_0027B7E0) appends
+/* The state the game's clear packets leave. ResetGsRegisters (func_0027B7E0) appends
  * { a call of g_gfx_clear_color_packet (19 quadwords: ALPHA_1 and ALPHA_2 = 0x8000000044, TEST,
  * ...), a call of g_gs_draw_env_regs (FRAME, ZBUF, XYOFFSET, SCISSOR as the frame's) and the
  * register write 0x3D } and nothing else; a tint whose RGBAQ write follows at once draws with
@@ -350,7 +352,7 @@ void func_00285338__game(void);
 OPENRAC_SETTINGS_ROUTINE(RAC2_LIST_CURSOR, func_002852D8, func_002852D8__game, (void), ())
 OPENRAC_SETTINGS_ROUTINE(RAC2_LIST_CURSOR, func_00285338, func_00285338__game, (void), ())
 
-/* gfx_append_draw_list_buffer_tag: the call of the clear packet, or with `alternate` of its copy. */
+/* clear_large_picture: the call of the clear packet, or with `alternate` of its copy. */
 void func_00284F40__game(int alternate);
 
 void func_00284F40(int alternate) {

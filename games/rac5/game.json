@@ -3,20 +3,25 @@
   "title": "Ratchet & Clank: Size Matters",
   "short": "SM",
   "year": 2008,
+  "locked": true,
   "decomp": {
     "dir": "games/rac5/decomp",
     "name": "rac5-sm-decomp",
     "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "5f304a81f3fe108ce0bed214e8caecb3146d0150",
-    "date": "2026-12-24",
-    "imported": "2026-12-25"
+    "commit": "444509eab6b50e547d14b2a8b22a6abfd7955e4d",
+    "date": "2026-12-27",
+    "imported": "2026-12-27"
   },
   "versions": {
     "ntsc": {
       "dir": "games/rac5/decomp",
       "region": "NTSC-U (North America)",
+      "ship": [
+        "windows",
+        "linux"
+      ],
       "serial": "SCUS_976.15",
       "bytematch": "OpenRAC/rac5-sm-decomp",
       "disc": {
@@ -46,9 +51,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "5f304a81f3fe108ce0bed214e8caecb3146d0150",
-        "date": "2026-12-24",
-        "imported": "2026-12-25"
+        "commit": "444509eab6b50e547d14b2a8b22a6abfd7955e4d",
+        "date": "2026-12-27",
+        "imported": "2026-12-27"
       },
       "build": {
         "host": "Python 3.12 for the checks, on any system; the GNU EE compiler and your own SN Systems assembler and linker for the gates",
@@ -58,7 +63,12 @@
     "pal": {
       "dir": "games/rac5/decomp",
       "region": "PAL (Europe)",
+      "ship": [
+        "windows",
+        "linux"
+      ],
       "serial": "SCES_550.19",
+      "bytematch": "OpenRAC/rac5-sm-decomp",
       "disc": {
         "file": "SCES_550.19.iso",
         "version": "1.00",
@@ -75,7 +85,7 @@
         "sha1": "8c4b1833334f7b307e2d9fed51cc63a6d7190b77",
         "sha256": "2b33e2d66e144ceb63fd8348ba85f560abace4449c3109ee54719c9e3e462c1f"
       },
-      "target": "The European release's boot executable SCES_550.19 and its frontend and 20 level modules (SNR2 .REL), tracked against the NTSC-U build by the decomp's tools/version_check.py; there is no PAL build or match count yet.",
+      "target": "The European release's boot executable SCES_550.19 and its frontend and 20 level modules (SNR2 .REL), built from the same tree as NTSC-U with src/pal/ where the release's code differs: all their code has a source, and the decomp's gates rebuild the 22 programs byte for byte.",
       "inputs": [
         {
           "from": "disc",
@@ -89,9 +99,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac5-sm-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "5f304a81f3fe108ce0bed214e8caecb3146d0150",
-        "date": "2026-12-24",
-        "imported": "2026-12-25"
+        "commit": "444509eab6b50e547d14b2a8b22a6abfd7955e4d",
+        "date": "2026-12-27",
+        "imported": "2026-12-27"
       },
       "build": {
         "host": "Python 3.12 for the checks, on any system; the GNU EE compiler and your own SN Systems assembler and linker for the gates",

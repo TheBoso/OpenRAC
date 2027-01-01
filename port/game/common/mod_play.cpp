@@ -367,6 +367,9 @@ int (*g_sound_load)(const std::filesystem::path&) = nullptr;
 std::uint32_t (*g_sound_play)(int, float, float, bool) = nullptr;
 int (*g_sound_set)(std::uint32_t, float, float) = nullptr;
 void (*g_sound_stop)(std::uint32_t) = nullptr;
+std::uint32_t (*g_sound_play_at)(int, const openrac_sound_place&, float, float, bool) = nullptr;
+int (*g_sound_move)(std::uint32_t, const float*) = nullptr;
+int (*g_sound_effect)(std::uint32_t, int, float) = nullptr;
 void (*g_joint_offsets)(std::uint32_t, const openrac_joint_offset*, int) = nullptr;
 
 std::vector<JointSet> g_joint_sets;
@@ -708,6 +711,9 @@ void fill_motion_api(openrac_api& api, const Host& host) {
     g_sound_play = host.sound_play;
     g_sound_set = host.sound_set;
     g_sound_stop = host.sound_stop;
+    g_sound_play_at = host.sound_play_at;
+    g_sound_move = host.sound_move;
+    g_sound_effect = host.sound_effect;
     g_joint_offsets = host.joint_offsets;
     g_music_gain = host.music_gain;
     g_joint_frame = host.joint_frame;

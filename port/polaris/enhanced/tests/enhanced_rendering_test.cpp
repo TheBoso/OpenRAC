@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <string_view>
 #include <vector>
 
@@ -291,6 +292,26 @@ int main(int argc, char** argv) {
             unbaked.load(level);
             CHECK(!unbaked.has_data() && !unbaked.active());
             lighting::set_probe_root({});
+        }
+        {
+            // Going Commando's level 26 leaves its bake unread; any other level reads this bad one.
+            const auto root = std::filesystem::temp_directory_path() / "openrac-bad-probes";
+
+            std::filesystem::create_directories(root / "level_26");
+            std::ofstream(root / "level_26" / "sparse.orpg") << "not a bake";
+            lighting::set_probe_root(root);
+            auto jamming_array = level;
+            jamming_array.dir = "level_26";
+            jamming_array.level = 26;
+            jamming_array.game = "rac2";
+            lighting::ProbeLighting original;
+            original.load(jamming_array);
+            CHECK(!original.has_data() && original.load_error().empty());
+            jamming_array.game = "rac1";
+            original.load(jamming_array);
+            CHECK(!original.has_data() && !original.load_error().empty());
+            lighting::set_probe_root({});
+            std::filesystem::remove_all(root);
         }
         // Shadows need no probes (Classic): they can be switched on, and off again here.
         CHECK(scene.enable_sun_shadow(true, error));

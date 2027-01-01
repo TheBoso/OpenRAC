@@ -31,14 +31,17 @@ GAMES = Path(__file__).resolve().parents[2] / "games"
 HEAD = "# The game's links, read from the disc. Written by port/trespasser/translate.py links; do not edit.\n"
 
 
-def file_of(config: Path) -> Path | None:
-    """The facts file of the program whose hostgen.json is CONFIG (port/game/<version>/...), or None
-    when its links are not known: then each call is found by the older rules (rac4)."""
+def folder_of(config: Path) -> Path | None:
+    """Where the tables are that the proofs keep of the program whose hostgen.json is CONFIG (port/game/<version>/...)."""
     folders = config.resolve().parent.parts
-    if "game" not in folders:
-        return None
-    path = GAMES.joinpath(*folders[len(folders) - folders[::-1].index("game"):], "links.tsv")
-    return path if path.is_file() else None
+    return GAMES.joinpath(*folders[len(folders) - folders[::-1].index("game"):]) if "game" in folders else None
+
+
+def file_of(config: Path) -> Path | None:
+    """The facts file of the program whose hostgen.json is CONFIG, or None when its links are not known: then each
+    call is found by the older rules (rac4)."""
+    folder = folder_of(config)
+    return folder / "links.tsv" if folder is not None and (folder / "links.tsv").is_file() else None
 
 
 def _place(place: Place) -> str:

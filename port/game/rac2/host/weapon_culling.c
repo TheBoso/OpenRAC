@@ -67,7 +67,7 @@
  * be thrown on; one marked and killed there was paid for and thrown on later, and one killed before
  * its start-up had its death path set again by it, left alive under its hidden body with only its
  * claws (class 2722) drawn. Yeedil's scene before the last boss had a live enemy whose pvars word (+0x68) held a
- * float (179.7, 0x4333AC8F); moby_get_private_value_0 (func_002AB1F0) read it as a pointer.
+ * float (179.7, 0x4333AC8F); moby_get_target_info (func_002AB1F0) read it as a pointer.
  *
  * OPENRAC_PICK_TRACE=1 logs each widened pick that took an enemy not drawn; OPENRAC_PICK_TRACE=31,45
  * also widens those items' picks, as if a mod had asked (docs/port/DEBUGGING.md).
@@ -335,7 +335,7 @@ static gaddr target_record(gaddr m) {
 
 /* The point a line of sight to the moby `m` aims at: its position raised by its target height (its
  * target record's +0x10, as SelectBestTargetInCone raises it). 0 when it is no live target. The
- * record is its pvars' first word (moby_get_private_value_0, func_002AB1F0, with +0x34's 0x20), read
+ * record is its pvars' first word (moby_get_target_info, func_002AB1F0, with +0x34's 0x20), read
  * only from pvars in RAM, or a copy's own (target_record), and taken only when it is a record of
  * that memory itself (moby_checks.h). */
 static int aim_point(gaddr m, float to[3]) {

@@ -22,6 +22,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
@@ -98,6 +99,9 @@ void test_the_values_are_read_once_at_the_first_read() {
     put_variable("OPENRAC_PCSX2_TEXTURE_PACK", pack.c_str());
 #endif
     put_variable("OPENRAC_DUMP_TEXTURES", nullptr);
+    // For test_another_games_variable_is_ignored: one game's variable set, another's set to nothing.
+    put_variable("OPENRAC_CAMERA", "1,2,3,1,0,0");
+    put_variable("OPENRAC_COLL_TRACE", "");
     CHECK(env::flag(Var::Strict));
     CHECK(env::integer(Var::DumpTexture, -1) == 0x1A);
     CHECK(env::number(Var::ScriptBudgetMs, kNumberFallback) == 2.5);
@@ -337,6 +341,9 @@ void test_the_table_is_in_order_and_complete() {
 
     CHECK(place == static_cast<std::size_t>(Var::Write) + 1);
 
+    // The launcher supplies the fallback name for the disc's online record.
+    CHECK(env::find("OPENRAC_PLAYER_NAME").has_value());
+
     // find takes the whole name, exactly.
     CHECK(!env::find("OPENRAC_NOT_A_VARIABLE").has_value());
     CHECK(!env::find("TRACE_CD").has_value());
@@ -429,6 +436,105 @@ void test_debugging_md_documents_the_table() {
     CHECK(unknown.empty());
 }
 
+// Tests that a variable is ignored only when it is set and other games alone read it.
+void test_another_games_variable_is_ignored() {
+    const env::Variable& camera = env::variable(Var::Camera);
+
+    CHECK(env::read_by(camera, "rac1"));
+    CHECK(!env::read_by(camera, "rac2"));
+    // Names are compared whole.
+    CHECK(!env::read_by(camera, "rac"));
+    CHECK(!env::read_by(camera, "rac10"));
+
+    const env::Variable& play_trace = env::variable(Var::PlayTrace);
+
+    CHECK(!env::read_by(play_trace, "rac1"));
+    CHECK(env::read_by(play_trace, "rac2"));
+    CHECK(env::read_by(play_trace, "rac3"));
+
+    // The shared code's variables are every game's.
+    CHECK(env::read_by(env::variable(Var::Teleport), "rac2"));
+
+    // main set the camera, and the collision trace to the empty string, before the first read.
+    CHECK(env::ignored_by("rac1").empty());
+    CHECK(env::ignored_by("rac2") == std::vector<Var>{Var::Camera});
+}
+
+// Returns the short names of the games whose code under port/game names the variable `name`, and
+// "common" for the shared code there. A folder is a game's or a version's ("rac2", "rac2-pal").
+std::set<std::string> games_naming(
+    const std::vector<std::pair<std::string, std::string>>& sources, std::string_view name
+) {
+    const std::string quoted = '"' + std::string(name) + '"';
+    std::set<std::string> games;
+
+    // Each file that names the variable adds its game.
+    for (const auto& [game, text] : sources) {
+        // The C names a variable by its string.
+        if (text.find(quoted) != std::string::npos) {
+            games.insert(game);
+        }
+    }
+
+    return games;
+}
+
+// Tests that the games a row names are the ones whose code reads the variable, so that a port of
+// another game that starts to read it is not told that it does nothing.
+void test_the_games_of_a_row_are_its_readers() {
+    const std::filesystem::path root =
+        std::filesystem::path(__FILE__).parent_path().parent_path() / "game";
+    std::vector<std::pair<std::string, std::string>> sources;
+
+    // Every C and C++ file of the games, with the game its first folder names.
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(root)) {
+        const std::string kind = entry.path().extension().string();
+
+        // Tables, pages and pictures read no variable.
+        if (kind != ".c" && kind != ".cpp" && kind != ".h") {
+            continue;
+        }
+
+        const std::string folder = entry.path().lexically_relative(root).begin()->string();
+        std::ifstream file(entry.path(), std::ios::binary);
+
+        sources.emplace_back(
+            folder.substr(0, folder.find('-')),
+            std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>())
+        );
+    }
+
+    CHECK(!sources.empty());
+
+    // Each row that names games names all of them, and no other.
+    for (const env::Variable& row : env::all()) {
+        // The shared code's variables are not checked.
+        if (row.games.empty()) {
+            continue;
+        }
+
+        std::string readers;
+
+        // The set is in order, as the rows write the names.
+        for (const std::string& game : games_naming(sources, row.name)) {
+            readers += (readers.empty() ? "" : " ") + game;
+        }
+
+        // The failure names the row to change.
+        if (readers != row.games) {
+            std::fprintf(
+                stderr,
+                "env: %s is read by \"%s\", its row in env.cpp says \"%s\"\n",
+                std::string(row.name).c_str(),
+                readers.c_str(),
+                std::string(row.games).c_str()
+            );
+        }
+
+        CHECK(readers == row.games);
+    }
+}
+
 // Runs the tests in the order they are written; false when one threw.
 bool run_tests() {
     // A test that throws is reported as a failure, not let out of main.
@@ -449,6 +555,8 @@ bool run_tests() {
         test_render_worker_is_on_unless_disabled();
         test_the_table_is_in_order_and_complete();
         test_debugging_md_documents_the_table();
+        test_another_games_variable_is_ignored();
+        test_the_games_of_a_row_are_its_readers();
         return true;
     } catch (const std::exception& failure) {
         std::fprintf(stderr, "env: %s\n", failure.what());

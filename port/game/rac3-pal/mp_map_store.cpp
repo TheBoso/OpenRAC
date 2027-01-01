@@ -36,6 +36,7 @@
 #include "common/staged_file.h"
 #include "game/common/program/options.h"
 #include "game/common/program/program.h"
+#include "game/rac3-pal/mp_map_borrowed.h"
 #include "openrac/game_host.h"
 #include "openrac/transport.h"
 
@@ -267,6 +268,9 @@ public:
     // Returns the checked map. Only after the state says it is ready.
     [[nodiscard]] const online_map::MapFile& map() const { return *m_map; }
 
+    // Returns what the map borrows from the disc's other maps. Only after the state says it is ready.
+    [[nodiscard]] const BorrowedData& borrowed() const { return m_borrowed; }
+
     // Returns the folder with the map's level folder in it, empty when it has none. Only after the
     // state says it is ready.
     [[nodiscard]] const fs::path& scene() const { return m_scene; }
@@ -359,7 +363,26 @@ private:
 
         m_map = std::move(*map);
 
-        return !m_stop && build_scene();
+        return !m_stop && read_borrowed_data() && !m_stop && build_scene();
+    }
+
+    // Reads what the map borrows from the player's disc. Returns false when it does not fit there.
+    bool read_borrowed_data() {
+        // Most maps borrow nothing.
+        if (!m_map->borrowed.has_value()) {
+            return true;
+        }
+
+        Result<BorrowedData> read = read_borrowed(*m_map->borrowed, m_base);
+
+        if (!read.has_value()) {
+            log::warn("rac3: custom map refused: {}", read.error().message);
+            return false;
+        }
+
+        m_borrowed = std::move(*read);
+
+        return true;
     }
 
     // Writes the map's level folder. Returns false when the ground does not fit the player's disc.
@@ -609,6 +632,7 @@ private:
     std::atomic<bool> m_stop = false;          // The owner wants no more of it.
     std::atomic<bool> m_ended = false;         // The thread is through.
     std::optional<online_map::MapFile> m_map;  // Written before m_state says it is ready.
+    BorrowedData m_borrowed;                   // As m_map.
     fs::path m_scene;                          // As m_map.
     JoiningThread m_thread;                    // Last, so it ends before what it uses goes.
 };
@@ -713,8 +737,9 @@ void change_gameplay(uint8_t* file, std::size_t size, std::size_t room) {
         return;
     }
 
-    const Result<std::vector<u8>> made =
-        online_map::apply_gameplay(all.wanted->map(), assets::ByteView(file, size));
+    const Result<std::vector<u8>> made = online_map::apply_gameplay(
+        all.wanted->map(), assets::ByteView(file, size), all.wanted->borrowed().donors
+    );
 
     // Every player's game refuses it alike: the match goes on with the disc's objects.
     if (!made.has_value() || made->size() > room) {
@@ -866,6 +891,27 @@ size_t rac3_map_store_ground(
     return c_boundary::call("custom maps", std::size_t{0}, [&] {
         return rac3::make_ground({header, openrac::assets::ByteView(level, size)}, {ground, room});
     });
+}
+
+int rac3_map_store_class(int n, rac3_map_class* out) {
+    const rac3::Store& all = rac3::store();
+
+    // The disc's own map.
+    if (!all.on) {
+        return 0;
+    }
+
+    const std::vector<rac3::BorrowedClass>& classes = all.wanted->borrowed().classes;
+
+    if (n < 0 || static_cast<std::size_t>(n) >= classes.size()) {
+        return 0;
+    }
+
+    const rac3::BorrowedClass& one = classes[static_cast<std::size_t>(n)];
+
+    *out = {one.id, one.map, one.data.data(), one.data.size()};
+
+    return 1;
 }
 
 int rac3_map_store_proof(uint8_t proof[RAC3_MAP_PROOF]) {

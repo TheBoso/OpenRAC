@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import pickle
 import re
 import struct
 import subprocess
@@ -29,6 +28,7 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from translator.catalogue.program import Program
 from translator.checks.abicheck import read_tables
 from translator.disc.retail import Retail
 from translator.links import addresses, extract, facts
@@ -128,21 +128,15 @@ def ask(questions_bytes: bytes, count: int, work: Path) -> tuple[int, ...]:
     return struct.unpack(f"<{count}I", (work / "answers").read_bytes())
 
 
-def _gp(game: Path) -> int:
-    return int(json.loads(game.read_text(encoding="utf-8"))["asm"]["gp"], 0)
-
-
-def _links(game: Path, program, image: Path) -> tuple[Retail, LinkMap]:
-    asm = json.loads(game.read_text(encoding="utf-8"))["asm"]
-    asm["retail"] = {**asm.get("retail", {}), "image": str(image.resolve())}
+def _links(program: Program, asm: dict) -> tuple[Retail, LinkMap]:
     return asmc.retail_source(asm, program, Path()), extract.link_map(program, asm, Path())
 
 
-def compare(game: Path, generated: Path, program, image: Path) -> Result:
+def compare(game: Path, generated: Path, program: Program, asm: dict) -> Result:
     """Every address of the generated C, in every copy of its function."""
-    disc, links = _links(game, program, image)
+    disc, links = _links(program, asm)
     asked, not_formed = questions(generated, links, programs.loaded_elsewhere(game))
-    data, order = questions_file(generated, programs.setup(game, disc, links.low, _gp(game)), disc, asked)
+    data, order = questions_file(generated, programs.setup(game, disc, links.low, int(asm["gp"], 0)), disc, asked)
     with tempfile.TemporaryDirectory() as work:
         answers = ask(data, len(order), Path(work))
     out = Result(len(order), not_formed)
@@ -153,9 +147,9 @@ def compare(game: Path, generated: Path, program, image: Path) -> Result:
     return out
 
 
-def named(game: Path, generated: Path, program, image: Path, rows: list[list[str]]) -> addresses.Rows:
+def named(generated: Path, program: Program, asm: dict, rows: list[list[str]]) -> addresses.Rows:
     """The rows of --is: what each copy of the function forms where its first copy forms DISC."""
-    links = _links(game, program, image)[1]
+    links = _links(program, asm)[1]
     at, _ = read_tables(generated / "functions.c")
     bodies = {name: body for (_, name), body in read_bodies(generated).items()}
     out: addresses.Rows = {}
@@ -185,13 +179,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("generated", type=Path, help="the translation")
     args = parser.parse_args(argv)
 
-    program = pickle.loads(args.program.read_bytes())["program"]
-    path = facts.file_of(args.game).with_name("addresses.tsv")
+    program, asm = programs.read(args.game, args.program, args.image)
+    path = facts.folder_of(args.game) / "addresses.tsv"
     if args.named:
-        rows = named(args.game, args.generated, program, args.image, args.named)
+        rows = named(args.generated, program, asm, args.named)
         addresses.write(path, {**addresses.read(path), **rows})
         return 0
-    result = compare(args.game, args.generated, program, args.image)
+    result = compare(args.game, args.generated, program, asm)
     for (name, a), rows in sorted(result.wrong.items(), key=lambda row: (row[0][0], row[0][1].address)):
         place, answer, truth = rows[0]
         print(f"{name}\t{a.form}\t{a.home}:{a.address:08X}\t{len(rows)} copies, in {place[0]}:{place[1]:08X} "

@@ -88,6 +88,21 @@ UNSUPPORTED = {
 }
 # bltzal and bgezal (and their likely forms): a call when the 64-bit register's sign says so; $ra
 # is written either way (hand-written code calls its helpers so: bgezal $t0, ...).
+# The argument registers as bits, the integer ones and past them the float ones (_live_arguments).
+_ARG_BIT = {r: 1 << k for k, r in enumerate(ARG_REGS)}
+_FARG_BIT = {r: 1 << (len(ARG_REGS) + k) for k, r in enumerate(FARG_REGS)}
+
+
+def arg_bits(general, floats) -> int:
+    """The argument registers among the registers GENERAL and FLOATS, as bits."""
+    bits = 0
+    for r in general:
+        bits |= _ARG_BIT.get(r, 0)
+    for r in floats:
+        bits |= _FARG_BIT.get(r, 0)
+    return bits
+
+
 COP0_BRANCHES = {"bc0f", "bc0t", "bc0fl", "bc0tl"}
 
 
@@ -270,6 +285,7 @@ class Translator:
         # place -> (the signatures of its callees, _live_arguments's answer). None: worked out anew.
         self._flows: dict | None = None
         self._lives: dict | None = None
+        self._slots: tuple | None = None
 
     # ---- What to translate ----
 
@@ -538,10 +554,12 @@ class Translator:
     def at(self, addr: int) -> asm.Insn | None:
         """The instruction at addr in the function's program, decoded, or None."""
         key = (self.home, addr & 0xFFFFFFFF)
-        if key not in self._decoded:
+        try:  # nearly always there: asked for tens of millions of times
+            return self._decoded[key]
+        except KeyError:
             lb = self.index.code.get(key)
-            self._decoded[key] = None if lb is None else asm.decode(lb[0].word, lb[0].addr, lb[0].reloc)
-        return self._decoded[key]
+            ins = self._decoded[key] = None if lb is None else asm.decode(lb[0].word, lb[0].addr, lb[0].reloc)
+            return ins
 
     def text_at(self, addr: int) -> str:
         lb = self.index.code.get((self.home, addr))
@@ -1055,8 +1073,8 @@ class Translator:
             if save.rt not in ARG_REGS:
                 return False
             loads = ("lw", "ld", "lq", "lwc1")
-        if any(load.op in loads and load.rs == 29 and load.imm == save.imm
-               for load in map(self.at, self.reach)):
+        loaded, taken, moved = self._frame_slots()
+        if any((op, save.imm) in loaded for op in loads):
             return True
         # The slot's address taken (`addiu rX, $sp, k` with the slot in the 16 bytes from k): the
         # argument is read through it, as libgcc's dp-bit routines hand their doubles, saved to the
@@ -1064,12 +1082,26 @@ class Translator:
         # or `or rX, $sp, $zero`) takes the address of the slots at 0 so: Up Your Arsenal's profile
         # editor (level 39's 0x006B7DB0) saves its event, $a1, at 0($sp) and hands its handler
         # $sp as the event's address, and the hero's rotate (0x006331D0) its three angles so.
-        return any(i is not None and (
-                   (i.op in ("addiu", "daddiu") and i.rs == 29 and i.rt != 29
-                    and i.imm <= save.imm < i.imm + 16)
-                   or (i.op in ("addu", "daddu", "or") and {i.rs, i.rt} == {29, 0}
-                       and i.rd not in (0, 29) and 0 <= save.imm < 16))
-                   for i in map(self.at, self.reach))
+        return any(k <= save.imm < k + 16 for k in taken) or moved and 0 <= save.imm < 16
+
+    def _frame_slots(self) -> tuple[set, set, bool]:
+        """What _reloaded_argument asks of the function's code, read once for all its saves: the loads from
+        the frame (operation, offset), the offsets whose address it takes, and whether it moves $sp to
+        another register."""
+        if self._slots is None or self._slots[0] is not self.reach or self._slots[1] != len(self.reach):
+            loaded, taken, moved = set(), set(), False
+            for i in map(self.at, self.reach):
+                if i is None:
+                    continue
+                if i.rs == 29 and i.op in ("lw", "ld", "lq", "lwc1"):
+                    loaded.add((i.op, i.imm))
+                elif i.op in ("addiu", "daddiu"):
+                    if i.rs == 29 and i.rt != 29:
+                        taken.add(i.imm)
+                elif i.op in ("addu", "daddu", "or") and {i.rs, i.rt} == {29, 0} and i.rd not in (0, 29):
+                    moved = True
+            self._slots = self.reach, len(self.reach), (loaded, taken, moved)
+        return self._slots[2]
 
     def _entry_reads(self, frame_saves: bool = False):
         """The argument registers read before they are written, along the code from the entry up
@@ -1723,19 +1755,18 @@ class Translator:
             if sigs == tuple(funcs[c].sig if c in funcs else None for c in syms):
                 self.callees_of.setdefault(self.f.symbol, set()).update(callees)
                 return answer
-        args_g, args_f = set(ARG_REGS), set(FARG_REGS)
-        caller_saved_g = set(range(1, 16)) | {24, 25}
-        caller_saved_f = set(range(0, 20))
-        nodes: dict = {}   # node -> (reads_g, reads_f, writes_g, writes_f, successors)
+        every = arg_bits(ARG_REGS, FARG_REGS)  # a call ends them all
+        nodes: dict = {}   # node -> (reads, what its writes leave, successors), registers as arg_bits
         callees: set = set()  # what its calls reach, for params_from_code's later passes (callees_of)
         called: list = []     # the callee of each call, whose signature the answer depends on
 
         def effect(a: int):
             ins = self.at(a)
-            rg, wg, rf, wf = rw(ins)
-            if ins.op in ("sw", "sd", "sq", "swc1") and ins.rs == 29 and not self._reloaded_argument(ins):
-                rg, rf = rg - {ins.rt}, rf - {ins.ft}
-            return set(rg), set(rf), set(wg), set(wf)
+            reads, keeps = arg_flow(ins)
+            if (reads and ins.op in ("sw", "sd", "sq", "swc1") and ins.rs == 29
+                    and reads & (own := arg_bits((ins.rt,), (ins.ft,))) and not self._reloaded_argument(ins)):
+                reads &= ~own
+            return reads, keeps
 
         def call_node(a: int, target: int | None, then: list):
             rg: set = set()
@@ -1758,19 +1789,19 @@ class Translator:
                         ni += 1
             elif target is None and self.at(a).op == "jalr":
                 rg = self._pointer_call_arguments(a)
-            nodes[("call", a)] = (rg, rf, caller_saved_g, caller_saved_f, then)
+            nodes[("call", a)] = (arg_bits(rg, rf), ~every, then)
             return ("call", a)
 
         for a in self.reach:
             if a in self.delay_only:
                 continue
             ins = self.at(a)
-            r_g, r_f, w_g, w_f = effect(a)
+            reads, keeps = effect(a)
             if not is_control(ins):
-                nodes[a] = (r_g, r_f, w_g, w_f, [] if self._ends(ins) else [a + 4])
+                nodes[a] = (reads, keeps, [] if self._ends(ins) else [a + 4])
                 continue
             d = a + 4
-            d_g, d_f, dw_g, dw_f = effect(d)
+            d_reads, d_keeps = effect(d)
             op = ins.op
             after: list = []
             skip: list = []   # a likely branch not taken skips its delay slot
@@ -1796,8 +1827,8 @@ class Translator:
                     after, skip = [ins.target], [a + 8]
                 else:
                     after = [ins.target] if uncond else [ins.target, a + 8]
-            nodes[("delay", a)] = (d_g, d_f, dw_g, dw_f, after)
-            nodes[a] = (r_g, r_f, w_g, w_f, [("delay", a)] + skip)
+            nodes[("delay", a)] = (d_reads, d_keeps, after)
+            nodes[a] = (reads, keeps, [("delay", a)] + skip)
         # Backward liveness on the argument registers alone, by a worklist from each node's
         # predecessors.
         preds: dict = {n: [] for n in nodes}
@@ -1805,20 +1836,17 @@ class Translator:
             for s2 in succ:
                 if s2 in preds:
                     preds[s2].append(n)
-        live: dict = {n: (frozenset(), frozenset()) for n in nodes}
+        live: dict = dict.fromkeys(nodes, 0)
         todo = list(nodes)
         queued = set(todo)
         while todo:
             n = todo.pop()
             queued.discard(n)
-            r_g, r_f, w_g, w_f, succ = nodes[n]
-            out_g: set = set()
-            out_f: set = set()
+            reads, keeps, succ = nodes[n]
+            out = 0
             for s2 in succ:
-                if s2 in live:
-                    out_g |= live[s2][0]
-                    out_f |= live[s2][1]
-            new = (frozenset((r_g | (out_g - w_g)) & args_g), frozenset((r_f | (out_f - w_f)) & args_f))
+                out |= live.get(s2, 0)
+            new = reads | (out & keeps)
             if new != live[n]:
                 live[n] = new
                 for q in preds[n]:
@@ -1826,9 +1854,9 @@ class Translator:
                         queued.add(q)
                         todo.append(q)
         self.callees_of.setdefault(self.f.symbol, set()).update(callees)
-        in_g, in_f = live.get(self.entry_addr, (set(), set()))
-        ints = max([k + 1 for k, r in enumerate(ARG_REGS) if r in in_g & args_g], default=0)
-        floats = max([k + 1 for k, r in enumerate(FARG_REGS) if r in in_f & args_f], default=0)
+        entry = live.get(self.entry_addr, 0)
+        ints = (entry & ((1 << len(ARG_REGS)) - 1)).bit_length()
+        floats = (entry >> len(ARG_REGS)).bit_length()
         if lives is not None:
             syms = tuple(dict.fromkeys(called))
             funcs = self.program.functions
@@ -1844,6 +1872,15 @@ class Translator:
         frontbin's func_003910C0 (func_L01_00412C08, the help frames) reads a ninth from 0x60($sp)
         under a 0x60-byte frame; translated with eight, its C callers' ninth never reached it
         (#719). Only loads count, within sixteen doublewords of the frame (Veldin's func_L01_004DD130 reads eleven)."""
+        key = (self.home, self.entry_addr, "stack")  # (of the code alone: kept as what it reads is)
+        if self._lives is None:
+            return self._read_stack_arguments()
+        if key not in self._lives:
+            self._lives[key] = self._read_stack_arguments()
+        return self._lives[key]
+
+    def _read_stack_arguments(self) -> int:
+        """_stack_arguments, from the code."""
         frame = None
         for a in range(self.entry_addr, self.entry_addr + 32, 4):
             ins = self.at(a)
@@ -2286,8 +2323,10 @@ class Translator:
             if ins.rd == 0:
                 return []
             r, h = self.R(ins.rt), self.H(ins.rt)
-            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({r} >> 32);",
-                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({h} >> 32);"]
+            # ($zero is written `0`, an int: shifted by 32 it is undefined, and Clang left the whole vector unset.)
+            upper = lambda x: "0" if x == "0" else f"{x} >> 32"  # noqa: E731
+            return [f"{vf(ins.rd, 0)} = openrac_ee_f({r});", f"{vf(ins.rd, 1)} = openrac_ee_f({upper(r)});",
+                    f"{vf(ins.rd, 2)} = openrac_ee_f({h});", f"{vf(ins.rd, 3)} = openrac_ee_f({upper(h)});"]
         if op == "cfc2":
             n = ins.rd
             if n < 16:
@@ -2341,6 +2380,15 @@ class Translator:
             if op.endswith("i"):
                 lines += step("+")
             return lines
+        if op in ("vrinit", "vrxor"):
+            # R holds 23 bits as a float from 1 to 2.
+            old = f"openrac_ee_bits({V}r) ^ " if op == "vrxor" else ""
+            return [f"{V}r = openrac_ee_f((({old}openrac_ee_bits({vf(fs, ins.bc & 3)})) & 0x7FFFFFu) | 0x3F800000u);"]
+        if op in ("vrnext", "vrget"):
+            # vrnext shifts them left by one, bit 4 xor bit 22 coming in; the fields named take R.
+            step = [f"{{ const openrac_u32 w_ = openrac_ee_bits({V}r); {V}r = openrac_ee_f((((w_ << 1) | "
+                    "((w_ >> 4 ^ w_ >> 22) & 1u)) & 0x7FFFFFu) | 0x3F800000u); }"] if op == "vrnext" else []
+            return step + ([f"{vf(ft, c)} = {V}r;" for c in comps] if ft != 0 else [])
         if op == "vclipw":
             return [f"openrac_vu0_clip({V[:-2]}, {vf(fs, 0)}, {vf(fs, 1)}, {vf(fs, 2)}, {vf(ft, 3)});"]
 
@@ -2549,6 +2597,20 @@ def rw(i: asm.Insn) -> tuple[frozenset, frozenset, frozenset, frozenset]:
     hit = _RW.get(key)
     if hit is None:
         hit = _RW[key] = tuple(frozenset(s) for s in _rw(i))
+    return hit
+
+
+_ARG_FLOW: dict = {}
+
+
+def arg_flow(i: asm.Insn) -> tuple[int, int]:
+    """The argument registers an instruction reads, as arg_bits, and the mask of those it does not
+    write. Kept for each form, as rw's answers are."""
+    key = (i.op, i.rs, i.rt, i.rd, i.fs, i.ft, i.fd)
+    hit = _ARG_FLOW.get(key)
+    if hit is None:
+        g_r, g_w, f_r, f_w = rw(i)
+        hit = _ARG_FLOW[key] = (arg_bits(g_r, f_r), ~arg_bits(g_w, f_w))
     return hit
 
 

@@ -136,7 +136,9 @@ Sky stars use the same program and packet ([SHRUB_SKY.md](../formats/SHRUB_SKY.m
 
 - Most types' meaning; which spawners other levels call; the ribbon normal's
   sign.
-- RAC2–RAC4: not measured.
+- RAC2's `PartProc` (v2.00 0x2BA340) sorts the same way, and RenderFrame sends the same TEST_1 before
+  it. The port draws both for RAC2 (`GameProfile::particles_write_depth`), not yet for RAC1.
+- RAC3 and RAC4: not measured.
 
 Sources: ReRAC (https://github.com/re-rac/rerac, ISC, Copyright (c) 2026
 ReRAC contributors), `docs/plan/particles.md` sections 1–10 and "Update types";

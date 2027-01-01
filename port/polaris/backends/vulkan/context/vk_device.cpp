@@ -499,6 +499,8 @@ void ask_core_features(DeviceAsk& ask) {
     features.multiViewport = g->features.multiViewport;
     // The performance capture counts each timed pass's fragments (Frame::fragments).
     features.pipelineStatisticsQuery = g->features.pipelineStatisticsQuery;
+    // Counted draws tell how many samples passed, not only whether any did (gpu::SampleCount).
+    features.occlusionQueryPrecise = g->features.occlusionQueryPrecise;
     features.textureCompressionBC = g->features.textureCompressionBC;
     features.textureCompressionASTC_LDR = g->features.textureCompressionASTC_LDR;
 #if OPENRAC_ENHANCED_RENDERING
@@ -1025,7 +1027,9 @@ bool make_device(std::string& error) {
     ask_core_features(ask);
     query_versioned_features(ask);
     g->material_texture_capacity = material_texture_capacity();
-    g->bindless_supported = g->bindless_supported && g->material_texture_capacity >= 16;
+    g->bindless_supported =
+        g->bindless_supported && g->material_texture_capacity >= 16 && !g->quirks.no_material_pages;
+    log::info("vulkan: material pages: {}", yes_no(g->bindless_supported));
     ask_versioned_features(ask);
 
     // Only a device that shows a window needs a swapchain.
@@ -1122,6 +1126,8 @@ void describe_device() {
     }
 
     vkGetPhysicalDeviceProperties2(g->physical, &p2);
+    g->molten_vk = driver.driverID == VK_DRIVER_ID_MOLTENVK;
+    add_driver_id_quirks(g->quirks, driver.driverID);
     g->driver_version =
         driver.driverInfo[0] != '\0'
             ? std::format(
@@ -1256,6 +1262,7 @@ void release_frames() {
         vkDestroyCommandPool(g->device, f.pool, nullptr);
         vkDestroyQueryPool(g->device, f.timestamps, nullptr);
         vkDestroyQueryPool(g->device, f.fragments, nullptr);
+        vkDestroyQueryPool(g->device, f.sample_counts, nullptr);
         vkDestroyFence(g->device, f.fence, nullptr);
         vkDestroySemaphore(g->device, f.acquired, nullptr);
     }

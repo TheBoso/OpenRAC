@@ -18,8 +18,12 @@
 #include "debug/menu_ui.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
+#include "game/common/sound_host.h"
 #include "openrac/social.h"
+#include "program/sound_places.h"
 #include "settings.h"
+#include "taunter/api/effects.h"
+#include "taunter/api/engine.h"
 #include "voice/session.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -135,13 +139,6 @@ void disconnect(int logout) {
     }
 }
 
-// Whether the talk controls are the game's: its window has the keyboard. A scripted run
-// (OPENRAC_KEYS) drives a window that may never get the focus (a hidden test client), so its
-// keys count as the focused window's.
-bool focused() {
-    return SDL_GetKeyboardFocus() != nullptr || !s.script.empty() || !s.script_file.empty();
-}
-
 // City voice is push to talk, regardless of the match setting.
 bool push_only() {
     return (!openrac_online.match && !openrac_online.staging) || option("game_voice_push");
@@ -160,7 +157,7 @@ bool may_press() {
            && push_only() && !server_muted() && !option("game_voice_mute") && !s.menu_open
            && !s.photo.on
            && (!chat_captures(0) || (openrac_online.hud.views == 2 && !chat_captures(1)))
-           && focused();
+           && has_keyboard();
 }
 
 void snapshot(voice::Scene& scene) {
@@ -170,8 +167,13 @@ void snapshot(voice::Scene& scene) {
     scene.listener.spatial =
         view.spatial && !s.menu_open && !s.paused && option("game_voice_3d", 1);
     scene.listener.mono = option("game_voice_mono") != 0;
+    scene.listener.radio = view.team_places && !s.menu_open && !s.paused
+                           && option("game_voice_3d", 1)
+                           && (sound_engine().effects_need() & taunter::kNeedsTeam) != 0;
     std::ranges::copy(view.eye, scene.listener.eye.begin());
     std::ranges::copy(view.left, scene.listener.left.begin());
+    std::ranges::copy(view.front, scene.listener.front.begin());
+    std::ranges::copy(view.up, scene.listener.up.begin());
     scene.gain = static_cast<float>(option("game_voice_volume", 80, 100)) / 100;
     std::size_t count = 0;
     for (int i = 0; i < openrac_online.count; ++i) {
@@ -215,8 +217,13 @@ void snapshot(voice::Scene& scene) {
             const auto& seat = openrac_online.seats[slot];
             if (seat.session == member.session && !seat.local) {
                 source.slot = slot;
-                source.located = view.spatial && view.heroes[slot].valid;
+                source.located = (view.spatial || scene.listener.radio) && view.heroes[slot].valid;
                 std::ranges::copy(view.heroes[slot].position, source.position.begin());
+                source.walls = source.located ? program::voice_walls(
+                                                    static_cast<std::uint32_t>(slot),
+                                                    view.heroes[slot].position
+                                                )
+                                              : 0.0f;
                 break;
             }
         }
@@ -268,6 +275,7 @@ void tick(int logging) {
         p.testing = false;
     }
     config.test = p.testing;
+    config.engine = sound_engine().chat();
     const auto& keys = p.controls;
     config.held =
         keys.finger || keys.pad || keys.key != SDL_SCANCODE_UNKNOWN || openrac_online.voice.push;
@@ -451,14 +459,16 @@ void install_voice() {
     openrac_online.state_receive = [](std::uint8_t* body, std::size_t capacity, unsigned* dropped) {
         return panel().link.receive_state({body, capacity}, *dropped);
     };
+    openrac_online.input_send = [](const std::uint8_t* body, std::size_t size) -> int {
+        return panel().link.send_input({body, size});
+    };
+    openrac_online.input_receive = [](std::uint8_t* body, std::size_t capacity) {
+        return panel().link.receive_input({body, capacity});
+    };
 }
 
 void close_voice() {
     disconnect(1);
-}
-
-void mix_voice(std::span<float> output, float gain) {
-    panel().link.mix(output, gain);
 }
 
 bool voice_event(const SDL_Event& event, bool talk_button) {

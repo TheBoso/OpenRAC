@@ -471,6 +471,42 @@ std::unique_ptr<tvg::SwCanvas> canvas_for(Rgba8Image& image) {
     return canvas;
 }
 
+// ThorVG may infer a 1x1 canvas even for an empty document. A texture needs
+// dimensions on the root itself, not on a child or inside an attribute value.
+bool svg_has_size(std::string_view text) {
+    constexpr std::string_view space = " \t\r\n";
+    const auto root = text.find("<svg");
+    if (root == text.npos) {
+        return false;
+    }
+    bool width = false;
+    bool height = false;
+    auto at = text.find_first_not_of(space, root + 4);
+    while (at != text.npos && text[at] != '>' && text[at] != '/') {
+        const auto end = text.find_first_of("= \t\r\n>/", at);
+        const auto name = text.substr(at, end - at);
+        const auto equal = text.find_first_not_of(space, end);
+        if (equal == text.npos || text[equal] != '=') {
+            return false;
+        }
+        const auto quote = text.find_first_not_of(space, equal + 1);
+        if (quote == text.npos || (text[quote] != '"' && text[quote] != '\'')) {
+            return false;
+        }
+        const auto close = text.find(text[quote], quote + 1);
+        if (close == text.npos) {
+            return false;
+        }
+        width |= name == "width";
+        height |= name == "height";
+        if (name == "viewBox" || (width && height)) {
+            return true;
+        }
+        at = text.find_first_not_of(space, close + 1);
+    }
+    return false;
+}
+
 // The SVG `text` put on `canvas`, stretched to `width` x `height`; false, with `why`, when it
 // cannot be.
 bool add_svg(tvg::SwCanvas& canvas, std::string& text, std::array<int, 2> size, std::string& why) {
@@ -488,8 +524,9 @@ bool add_svg(tvg::SwCanvas& canvas, std::string& text, std::array<int, 2> size, 
     float svg_h = 0.0f;
 
     // SVG text that does not load or has no positive size is refused.
-    if (picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
-            != tvg::Result::Success
+    if (!svg_has_size(text)
+        || picture->load(text.data(), static_cast<std::uint32_t>(text.size()), "svg", "", true)
+               != tvg::Result::Success
         || picture->size(&svg_w, &svg_h) != tvg::Result::Success || !(svg_w > 0.0f)
         || !(svg_h > 0.0f)) {
         why = "it is not an SVG with a size (width and height, or a viewBox)";

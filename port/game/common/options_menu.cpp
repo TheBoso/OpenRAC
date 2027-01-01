@@ -7,6 +7,7 @@
 #include "options_menu.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -19,6 +20,7 @@
 #include "common/log.h"
 #include "debug_overlay.h"
 #include "menu_catalog.h"
+#include "menu_mouse_rows.h"
 #include "mod_menu_rows.h"
 #include "mod_ui.h"
 #include "mods.h"
@@ -78,6 +80,13 @@ constexpr Words kWords[] = {
       "Grafica migliorata"}},
     {{"Fill screen", "Plein écran", "Bildschirm füllen", "Llenar pantalla", "Riempi schermo"}},
     {{"HUD", "Interface", "HUD", "HUD", "HUD"}},
+    {{"Split screen",
+      "Écran partagé",
+      "Geteilter Bildschirm",
+      "Pantalla dividida",
+      "Schermo diviso"}},
+    {{"Side by side", "Côte à côte", "Nebeneinander", "En paralelo", "Affiancato"}},
+    {{"Top and bottom", "L'un sur l'autre", "Übereinander", "Una sobre otra", "Sovrapposto"}},
     {{"Render scale",
       "Échelle de rendu",
       "Renderskalierung",
@@ -177,13 +186,21 @@ constexpr Words kNotConnected = {
 // NOLINTBEGIN(bugprone-casting-through-void, cppcoreguidelines-pro-type-cstyle-cast): GREF and G, guest.h's C macros, cast through void*
 
 // The game's language as an index into Words (its word: 0 or 1 English, 2 French, 3 German,
-// 4 Spanish, 5 Italian); English for a game without one.
+// 4 Spanish, 5 Italian), or the console's for a game that keeps no such word (Deadlocked's is a
+// byte, which its options follow: openrac_game_language, 3 Spanish and 4 German).
 int language() {
     const openrac_front_end* fe = openrac_game_front_end;
 
-    // A game with no front end, or one that names no language word, is shown in English.
-    if (fe == nullptr || fe->language == 0) {
+    // A game with no front end is shown in English.
+    if (fe == nullptr) {
         return 0;
+    }
+
+    if (fe->language == 0) {
+        static constexpr std::array<int, 6> kColumns = {0, 0, 1, 3, 2, 4};
+        const int console = openrac_game_language;
+
+        return console >= 0 && console < 6 ? kColumns[static_cast<std::size_t>(console)] : 0;
     }
 
     // The game's word counts from 2 for French; Words counts from 1.
@@ -838,8 +855,17 @@ bool update(const openrac_front_end& fe) {
     // Fewer rows than before (a row that does nothing now is left out): the window back in them.
     g_native.top = std::max(0, std::min(g_native.top, page_rows() - kShown));
 
-    // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShown - 1 && g_native.top + kShown < page_rows()) {
+    // The window follows the cursor: a row short of each end while there are more that way. A row
+    // the mouse selected stays selected, an end row too.
+    menu_mouse_rows::state.lists[1] = g_native.rows != 0 ? fe.video_list : 0;
+
+    if (menu_mouse_rows::state.keeps(
+            fe.video_list,
+            cursor,
+            GREF(std::uint32_t, fe.pad + 0x1C4) | GREF(std::uint32_t, fe.pad + 0x1B4)
+        )) {
+        // The mouse's row.
+    } else if (cursor == kShown - 1 && g_native.top + kShown < page_rows()) {
         ++g_native.top;
         --cursor;
     } else if (cursor == 0 && g_native.top > 0) {
@@ -1400,8 +1426,15 @@ bool update(gaddr page_menu, gaddr pad) {
     // Fewer rows than before: the window back in them.
     g_made.top = std::max(0, std::min(g_made.top, page_rows() - kShownHere));
 
-    // The window follows the cursor: a row short of each end while there are more that way.
-    if (cursor == kShownHere - 1 && g_made.top + kShownHere < page_rows()) {
+    // The window follows the cursor: a row short of each end while there are more that way. A row
+    // the mouse selected stays selected, an end row too.
+    menu_mouse_rows::state.lists[0] = g_made.list;
+
+    if (menu_mouse_rows::state.keeps(
+            g_made.list, cursor, GREF(std::uint32_t, pad + 0x1C4) | GREF(std::uint32_t, pad + 0x1B4)
+        )) {
+        // The mouse's row.
+    } else if (cursor == kShownHere - 1 && g_made.top + kShownHere < page_rows()) {
         ++g_made.top;
         --cursor;
     } else if (cursor == 0 && g_made.top > 0) {
@@ -1458,6 +1491,7 @@ void savestate_restored() {
     page::g_pause_texts = 0;
     page::g_pause_rows_text = 0;
     pause_page::g_made = {};
+    menu_mouse_rows::state = {};
 }
 
 const char* label(int row) {

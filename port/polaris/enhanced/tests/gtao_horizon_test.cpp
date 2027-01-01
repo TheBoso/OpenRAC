@@ -259,16 +259,19 @@ void main() {
         CHECK(
             variants[v].build_compute(
                 names[v],
-                v == 4 ? expanded(renderer::shaders::gtao_evaluate_comp) : compute_source(v),
+                v == 4
+                    ? renderer::shader_constants(
+                          expanded(renderer::shaders::gtao_evaluate_comp), {{"refinement_steps", 7}}
+                      )
+                    : compute_source(v),
                 error
             )
         );
     }
 
-    auto performance_source = expanded(renderer::shaders::gtao_evaluate_comp);
-
-    performance_source
-        .insert(performance_source.find('\n') + 1, "#define GTAO_REFINEMENT_STEPS 3\n");
+    auto performance_source = renderer::shader_constants(
+        expanded(renderer::shaders::gtao_evaluate_comp), {{"refinement_steps", 3}}
+    );
     auto reference_source = compute_source(2);
     auto refinement_loop = reference_source.find("refine < 7");
 

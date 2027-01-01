@@ -5,8 +5,70 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace openrac::voice {
+
+namespace {
+
+// Where a team mate begins to come over the radio, and from where on he does alone, in the game's units. START
+// VALUES.
+constexpr float kNear = 20.0f;
+constexpr float kFar = 40.0f;
+
+// Returns the length of `distance` along the camera's row `row`, or nothing when that is none. A row is about one
+// unit long.
+std::optional<float> along(const Vector& distance, const Vector& row) {
+    float sum = 0.0f;
+    float square = 0.0f;
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        sum += distance[i] * row[i];
+        square += row[i] * row[i];
+    }
+
+    // The same limits as in Spatial::render.
+    if (!(square > 0.8f && square < 1.2f)) {
+        return std::nullopt;
+    }
+
+    return sum / std::sqrt(square);
+}
+
+}  // namespace
+
+taunter::SoundSpot place_of(const Listener& listener, const Source& source) {
+    Vector distance{};
+    float squared = 0.0f;
+
+    for (std::size_t i = 0; i < 3; ++i) {
+        distance[i] = source.position[i] - listener.eye[i];
+        squared += distance[i] * distance[i];
+    }
+
+    const std::optional<float> left = along(distance, listener.left);
+
+    if (!(listener.spatial || listener.radio) || !source.located || !left
+        || !(squared > 0.0001f && squared < 1.0e10f)) {
+        return {.radio = listener.radio ? 1.0f : 0.0f};
+    }
+
+    const std::optional<float> up = along(distance, listener.up);
+    const std::optional<float> front = along(distance, listener.front);
+    // Without those rows it is somewhere in front, as far as it is.
+    const float rest = std::sqrt(std::max(0.0f, squared - *left * *left));
+    const bool known = up.has_value() && front.has_value();
+
+    return {
+        .placed = true,
+        .centred = listener.mono,
+        .direction = {-*left, known ? *up : 0.0f, known ? *front : rest},
+        .walls = source.walls,
+        .radio = listener.radio
+                     ? std::clamp((std::sqrt(squared) - kNear) / (kFar - kNear), 0.0f, 1.0f)
+                     : 0.0f,
+    };
+}
 
 Spatial::Spatial() {
     const auto listener = ma_spatializer_listener_config_init(2);

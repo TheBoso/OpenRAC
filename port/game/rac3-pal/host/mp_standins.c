@@ -9,10 +9,14 @@
  * Each function is named by its address in the game (mp_func_<address>, the decomp's func_<address>),
  * and the rows of mp/libraries.tsv that name this file say how the generated code calls it. */
 
+#include "../../common/lib/mp_text.h"
 #include "mp_net_internal.h"
-#include "mp_text.h"
+#include "mp_way_in.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
+#ifdef OPENRAC_PROFILE_CHECK
+#include "openrac/mp_front.h"
+#endif
 
 /* ---- The NETWORK STARTUP page (level 39's 0x0067D758) ---- */
 
@@ -33,6 +37,13 @@
 #define NETCNF_LIST_STATE 4     /* the configurations' list */
 #define NETCNF_MESSAGE_STATE 11 /* a message, left with Cross or Triangle */
 #define NETCNF_MESSAGE_SIZE 0xC0u
+
+#ifdef OPENRAC_PROFILE_CHECK
+/* A disc that returns to ONLINE PLAY can ask for the network a second time. */
+int rac3_walk_network(void) {
+    return openrac_front_walk_returning() && GREF(int32_t, NETCNF_STATE) == NETCNF_LIST_STATE;
+}
+#endif
 
 /* The combination list: its slots' count (+0), then four slots of 0xC8 bytes from +0x30, the
  * page's rows 1 to 4 (ezNetCnfGetCombination, 0x00137008, is list + 0x30 + 0xC8 (n - 1) for n up
@@ -553,54 +564,6 @@ int mp_func_L39_0067CEA0(void) {
     return (int)(mp_func_0012DCB0() / 0x24000ull);
 }
 
-/* OPENRAC_RAC3_PROFILE=NAME[:PASSWORD]: an online profile in the first slot of the profile table
- * (0x001FC6B0, eight records of 0x1F0 bytes: +0x1D the account name, +0x3D the password, +0x50
- * bit 0 the password kept, +0xEC in use) when the memory card has none, as the PROFILES screen
- * after DNAS lists them; for scripted runs, whose card is empty and whose profile editor needs the
- * on-screen keyboard. */
-static void net_profile_from_env(void) {
-    const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");
-    const gaddr table = NET_PROFILES;
-
-    /* The signed player can use PROFILES on an empty card without filling in a password. */
-    if (env == NULL || *env == 0) {
-        if (!openrac_env_string("OPENRAC_SIGNER")) {
-            return;
-        }
-        env = "Player";
-    }
-
-    /* A card with any profile in use keeps its profiles. */
-    for (int i = 0; i < 8; i++) {
-        /* Byte +0xEC of each record is its in use flag. */
-        if (GREF(uint8_t, table + 0x1F0u * (gaddr)i + 0xECu) != 0) {
-            return;
-        }
-    }
-
-    char name[0x20], password[0x13] = "openrac";
-    snprintf(name, sizeof name, "%s", env);
-    char* colon = strchr(name, ':');
-
-    /* NAME:PASSWORD gives the password after the colon; a bare NAME keeps the default one. */
-    if (colon != NULL) {
-        *colon = 0;
-        snprintf(password, sizeof password, "%s", colon + 1);
-    }
-    /* The reset this follows cleared the record and gave it the game's defaults. */
-    put_text((uint8_t*)G(table + 0x1D), name, 0x20);
-    put_text((uint8_t*)G(table + 0x3D), password, 0x13);
-    GREF(uint8_t, table + 0x50) = 1;
-    GREF(uint8_t, table + 0xEC) = 1;
-    static int told;
-
-    /* The profile is logged once, though the reset runs every frame. */
-    if (!told) {
-        told = 1;
-        rac3_mp_log("[info] rac3: online: local profile %s\n", name);
-    }
-}
-
 /* The DNAS screen's update (level 39's 0x0067ABC8). In its state 10 it waits for the resolver
  * thread it started to write the server's address; the port runs that thread only when the game
  * blocks, which this screen never does, so the addresses are written before it looks.
@@ -628,7 +591,7 @@ int mp_func_0018E628(gaddr a0, gaddr a1) {
 
 /* The online profiles' reset to defaults (0x00195010), which the PROFILES screen runs every frame
  * while the memory card holds no multiplayer save: each record's camera made the port's new
- * profile's (host/mp_fixes.c), then OPENRAC_RAC3_PROFILE's profile.
+ * profile's (host/mp_fixes.c), then the one profile everybody has (mp_way_in.c).
  *
  * Replaces the game's func_00195010 (rac3-decomp, src/mp_core/mp/system.c). */
 void mp_func_00195010(void) {
@@ -639,30 +602,21 @@ void mp_func_00195010(void) {
         rac3_mp_profile_camera_defaults(NET_PROFILES + 0x1F0u * i);
     }
 
-    net_profile_from_env();
+    rac3_way_in_make_record();
 }
 
 /* The PROFILES screen's update (level 39's 0x0068C0E0, event 5 back, 6 LOGIN, 7 select; its
- * substate 3 is the list). A scripted run's card holds no multiplayer save, and the screen then
- * takes no SELECT or LOGIN, so with OPENRAC_RAC3_PROFILE the list logs in on its own, once.
+ * substate 3 is the list). Online the front end covers it and mp_way_in.c chooses the event.
  *
  * Replaces the game's func_L39_0068C0E0 (rac3-decomp, src/levels/39_multiplayer_menu/ui/mp_profiles_screen_step.c). */
 int mp_func_L39_0068C0E0(gaddr screen, int event) {
-    static int done, shown;
-    const char* env = openrac_env_string("OPENRAC_RAC3_PROFILE");
+    const int chosen = rac3_way_in_event(screen, event);
+    const int used = mp_func_L39_0068C0E0__game(screen, chosen);
 
-    /* The list's first frames check the memory card (and leave the list when it changed), so
-     * LOGIN waits until it has been shown for two seconds. */
-    shown = GREF(int32_t, PROFILES_SUBSTATE) == 3 ? shown + 1 : 0;
+    rac3_way_in_updated(used);
 
-    /* A scripted run presses LOGIN once, after the list has been shown long enough to be stable. */
-    if (!done && env != NULL && *env != 0 && event == 0 && shown > 100) {
-        done = 1;
-        event = 6;
-        rac3_mp_log("[info] rac3: online: LOGIN as OPENRAC_RAC3_PROFILE's profile\n");
-    }
-
-    return mp_func_L39_0068C0E0__game(screen, event);
+    /* The default handler would apply the player's original event to the hidden list. */
+    return used || rac3_way_in_covers();
 }
 
 /* The lobby's pump (0x00195410): every wait loop of the lobby screens calls it for a frame. Its hook

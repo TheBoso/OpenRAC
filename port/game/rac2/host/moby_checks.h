@@ -67,7 +67,7 @@ static inline gaddr rac2_moby_pvars(gaddr m, int port) {
 #define RAC2_MOBY_TARGET_RECORD func_002AB1F0
 #endif
 
-/* A moby's target record (moby_get_private_value_0, func_002AB1F0: its pvars' first word, with
+/* A moby's target record (moby_get_target_info, func_002AB1F0: its pvars' first word, with
  * +0x34's 0x20), read only from pvars in RAM and taken only when it is a record of RAM itself (its
  * health at +0, its target height at +0x10); else 0. */
 static inline gaddr rac2_target_record(gaddr m) {

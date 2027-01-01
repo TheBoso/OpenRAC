@@ -13,8 +13,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -30,6 +32,9 @@ struct GlyphEntry {
     std::uint32_t w0 = 0;
     std::uint32_t w4 = 0;
 
+    // Compares both words when the game reloads only the glyph table.
+    bool operator==(const GlyphEntry&) const = default;
+
     // The font page it is drawn from.
     [[nodiscard]] int page() const { return static_cast<int>(w0 & 0xFu); }
 
@@ -43,7 +48,7 @@ struct GlyphEntry {
         };
     }
 
-    // How far down it is drawn, in texels.
+    // Returns the signed offset in quarter pixels (seen in game code: font_draw_string).
     [[nodiscard]] int down() const {
         return static_cast<int>(static_cast<std::int8_t>((w4 >> 9) & 0xFFu));
     }
@@ -52,6 +57,9 @@ struct GlyphEntry {
 // The bits of a glyph's words that say where it is drawn from: its page and u, and its v.
 inline constexpr std::uint32_t kPlaceBits0 = 0x01FF000Fu;
 inline constexpr std::uint32_t kPlaceBits4 = 0x000001FFu;
+// The signed vertical bearing follows the nine bits of v (seen in game code: font_draw_string).
+inline constexpr std::uint32_t kDownBits = 0x0001FE00u;
+inline constexpr int kQuarters = 4;
 
 // The glyph of each icon cell (key_prompts.h Cell), as the game's texts use them: Cross 0x10,
 // Circle 0x11, Triangle 0x12, Square 0x13, L1 0x14, R1 0x15, L2 0x16, R2 0x17, the left stick
@@ -69,6 +77,9 @@ struct Font {
     std::uint32_t header = 0;
     std::uint32_t glyphs = 0;
     int count = 0;
+
+    // A new glyph table can reuse a font header.
+    bool operator==(const Font&) const = default;
 };
 
 // A font page: its image (index, texels, size, bits a texel) and its palette.
@@ -90,9 +101,17 @@ inline bool read_font(const openrac::Memory& m, std::uint32_t table, int i, Font
     out.header = m.read<std::uint32_t>(table + at);
     out.glyphs = m.read<std::uint32_t>(table + 8u + at);
 
+    // Allow for all sixteen image offsets that page_of can read from 0xD0.
+    constexpr std::uint32_t kHeaderBytes = 0xD0u + 16u * 4u;
+
     // A font not loaded yet has no header or table.
-    if (out.header < 0x1000u || out.header >= kFontRam || out.glyphs < 0x1000u
+    if (out.header < 0x1000u || out.header > kFontRam - kHeaderBytes || out.glyphs < 0x1000u
         || out.glyphs >= kFontRam) {
+        return false;
+    }
+
+    // Retry while the palette or image count is missing, even at the same address.
+    if (!m.read<std::uint8_t>(out.header) || !m.read<std::uint8_t>(out.header + 1u)) {
         return false;
     }
 
@@ -305,13 +324,16 @@ inline bool letters_of(const openrac::Memory& m, const Font& f, kp::SheetLetters
 
         page = e.page();
         out.cells[g] = e.rect();
-        out.down[g] = e.down();
+        // The key painter places the letter on a whole texel row.
+        out.down[g] = static_cast<int>(std::round(static_cast<float>(e.down()) / kQuarters));
     }
 
     FontPage p;
 
-    // The page must be there, of 4 bits a texel.
-    if (!page_of(m, f, page, p) || p.bits != 4) {
+    // A four-bit page takes two texels a byte and sixteen RGBA palette entries.
+    if (!page_of(m, f, page, p) || p.bits != 4
+        || static_cast<std::uint32_t>((p.width * p.height + 1) / 2) > kFontRam - p.texels
+        || 16u * 4u > kFontRam - p.palette) {
         return false;
     }
 
@@ -333,15 +355,6 @@ public:
             return !l.empty();
         });
 
-        // The game changed a painted image since: its glyphs go back to their places.
-        if (m_painted && hash(m) != m_hash) {
-            put_places(m);
-            m_kept.clear();
-            m_painted = false;
-            m_tried = {};
-            kp::drop_pages();
-        }
-
         // Back on the gamepad: the game's icons go back.
         if (!want) {
             restore(m);
@@ -353,26 +366,25 @@ public:
 
         // Fonts not loaded yet are no try: the keys are painted once they are there.
         if (!read_font(m, table, 0, fonts[0]) || !read_font(m, table, 1, fonts[1])) {
+            restore(m);
+            m_tried = {};
             return;
         }
 
-        const std::array<std::uint32_t, 2> headers = {fonts[0].header, fonts[1].header};
-
-        // Nothing changed since the last paint, or the last try that failed.
-        if (labels == (m_painted ? m_labels : m_tried) && headers == m_headers) {
+        // A reloaded page or table can change a bearing without changing the bindings.
+        if (labels == m_tried && fonts == m_fonts && unchanged(m)) {
             return;
         }
 
         restore(m);
         m_tried = labels;
-        m_headers = headers;
+        m_fonts = fonts;
         paint(m, fonts, labels);
     }
 
     // Forgets what it painted (the fonts are gone): nothing is put back.
     void forget() {
         m_kept.clear();
-        m_painted = false;
         m_tried = {};
     }
 
@@ -381,13 +393,19 @@ private:
     struct KeptImage {
         std::uint32_t texels = 0;
         std::vector<std::uint8_t> bytes;
+        std::vector<std::uint8_t> painted{};  // The same rows after painting.
+
+        // Checks the rows in place without hashing every byte on every tick.
+        [[nodiscard]] bool unchanged(const openrac::Memory& m) const {
+            return std::memcmp(m.base() + texels, painted.data(), painted.size()) == 0;
+        }
     };
 
     // A painted font: its images' kept bytes, and its icons' glyphs as the game had them and as
     // painted.
     struct Kept {
         std::vector<KeptImage> images;
-        std::uint32_t glyphs = 0;
+        GlyphEntry capital;  // The bearing and cell used for vertical alignment.
         std::array<GlyphEntry, kp::kCells> icons{};
         std::array<GlyphEntry, kp::kCells> painted{};
     };
@@ -398,6 +416,9 @@ private:
     ) {
         std::vector<kp::SheetFont> sheets(2);
         std::array<int, 2> key_pages{};
+        std::array<kp::SheetLetters, 2> letters;
+        std::array<std::optional<int>, 2> centres;
+        const kp::SheetLetters* source = nullptr;
 
         // Both fonts must be laid out as the game's.
         for (std::size_t i = 0; i < fonts.size(); ++i) {
@@ -405,33 +426,47 @@ private:
             if (!sheet_of(m, fonts[i], sheets[i], key_pages[i])) {
                 return;
             }
+
+            // The pixel letters stand in when neither page is available.
+            if (!letters_of(m, fonts[i], letters[i])) {
+                continue;
+            }
+
+            // Prefer the second, narrower font for the key labels.
+            source = &letters[i];
+
+            // Keep the full quarter-pixel bearing for the print that surrounds the key.
+            if (const auto middle = kp::sheet_cap_middle(*source)) {
+                centres[i] = glyph_of(m, fonts[i], 'H').down()
+                             + static_cast<int>(std::round(*middle * kQuarters));
+            }
         }
 
         keep(m, fonts, sheets);
-        kp::SheetLetters letters;
-        // The narrower font's letters fit the keys (the second font's), else the first's.
-        const bool have = letters_of(m, fonts[1], letters) || letters_of(m, fonts[0], letters);
         std::vector<kp::Placement> placed;
 
         // A font with no room for its keys keeps the game's icons.
-        if (!kp::paint_sheets(sheets, have ? &letters : nullptr, labels, placed)) {
+        if (!kp::paint_sheets(sheets, source, labels, placed)) {
             m_kept.clear();
             return;
         }
 
-        point_glyphs(m, fonts, key_pages, placed);
+        point_glyphs(m, fonts, key_pages, placed, centres);
 
         // The icons as they are now: only these are put back.
         for (std::size_t i = 0; i < fonts.size(); ++i) {
+            // Save only the painted rows, never bytes the game uses after them.
+            for (KeptImage& image : m_kept[i].images) {
+                const auto* start = m.base() + image.texels;
+
+                image.painted.assign(start, start + image.bytes.size());
+            }
+
             // Each icon's glyph.
             for (std::size_t c = 0; c < kIconGlyphs.size(); ++c) {
                 m_kept[i].painted[c] = glyph_of(m, fonts[i], kIconGlyphs[c]);
             }
         }
-
-        m_painted = true;
-        m_labels = labels;
-        m_hash = hash(m);
     }
 
     // Keeps each font's images and its icons' glyphs, to put back later.
@@ -454,7 +489,7 @@ private:
             const kp::SheetFont& s = sheets[i];
 
             k.images.push_back(keep_image(s.texels, s.rows * s.width / 2));
-            k.glyphs = fonts[i].glyphs;
+            k.capital = glyph_of(m, fonts[i], 'H');
 
             // The other image, once, from the first icon in it.
             for (const kp::OtherCell& o : s.other) {
@@ -472,105 +507,123 @@ private:
         }
     }
 
-    // Points each moved key's glyph at its new cell, drawn from L1's page.
+    // Points moved keys at L1's page and aligns every painted key with its font's capitals.
     static void point_glyphs(
         const openrac::Memory& m,
         const std::array<Font, 2>& fonts,
         const std::array<int, 2>& key_pages,
-        const std::vector<kp::Placement>& placed
+        const std::vector<kp::Placement>& placed,
+        const std::array<std::optional<int>, 2>& centres
     ) {
-        // Each font's moved keys.
+        // A font may have its own baseline.
         for (std::size_t i = 0; i < fonts.size(); ++i) {
-            // Each icon that moved.
+            // Only a painted icon has a placement.
             for (std::size_t c = 0; c < kIconGlyphs.size(); ++c) {
                 const kp::Placed& p = placed[i][c];
 
-                // A key over the game's own cell keeps its glyph.
-                if (!p.moved) {
+                // Unbound buttons keep their original bearing and cell.
+                if (p.at.h == 0) {
                     continue;
                 }
 
+                // Two words per glyph (seen in game code: font_draw_string).
                 const std::uint32_t at = fonts[i].glyphs + kIconGlyphs[c] * 8u;
                 const GlyphEntry e = glyph_of(m, fonts[i], kIconGlyphs[c]);
+                std::uint32_t shape = e.w4;
 
-                m.write<std::uint32_t>(
-                    at,
-                    (e.w0 & ~kPlaceBits0) | static_cast<std::uint32_t>(key_pages[i])
-                        | (static_cast<std::uint32_t>(p.at.x) << 16)
-                );
-                m.write<std::uint32_t>(
-                    at + 4u, (e.w4 & ~kPlaceBits4) | static_cast<std::uint32_t>(p.at.y)
-                );
+                // Only keys placed in free space change their page or coordinates.
+                if (p.moved) {
+                    m.write<std::uint32_t>(
+                        at,
+                        (e.w0 & ~kPlaceBits0) | static_cast<std::uint32_t>(key_pages[i])
+                            | (static_cast<std::uint32_t>(p.at.x) << 16)
+                    );
+                    shape = (shape & ~kPlaceBits4) | static_cast<std::uint32_t>(p.at.y);
+                }
+
+                // The bearing is signed and occupies eight bits after the cell's v coordinate.
+                if (centres[i]) {
+                    const int down = *centres[i] - e.rect().h * kQuarters / 2;
+
+                    const std::uint8_t bits =
+                        static_cast<std::uint8_t>(std::clamp(down, -128, 127));
+                    shape = (shape & ~kDownBits) | (static_cast<std::uint32_t>(bits) << 9);
+                }
+
+                m.write<std::uint32_t>(at + 4u, shape);
             }
         }
     }
 
-    // Puts each kept icon's glyph back where the game had it. A glyph that is not as painted is the
-    // game's own again, or its table is gone and the memory another's: it stays as it is.
-    void put_places(const openrac::Memory& m) const {
-        // Each kept font's icons.
-        for (const Kept& k : m_kept) {
-            // Each icon's place.
-            for (std::size_t c = 0; c < kIconGlyphs.size(); ++c) {
-                const std::uint32_t at = k.glyphs + kIconGlyphs[c] * 8u;
+    // Checks the pages and glyphs independently, including a table reloaded at its old address.
+    [[nodiscard]] bool unchanged(const openrac::Memory& m) const {
+        // A failed paint keeps no images and needs no further work until the fonts change.
+        for (std::size_t i = 0; i < m_kept.size(); ++i) {
+            const Kept& kept = m_kept[i];
 
-                // Only the words this wrote.
-                if (m.read<std::uint32_t>(at) == k.painted[c].w0
-                    && m.read<std::uint32_t>(at + 4u) == k.painted[c].w4) {
-                    m.write<std::uint32_t>(at, k.icons[c].w0);
-                    m.write<std::uint32_t>(at + 4u, k.icons[c].w4);
+            // The capital sets the vertical position of every printed key.
+            if (glyph_of(m, m_fonts[i], 'H') != kept.capital) {
+                return false;
+            }
+
+            // The game can replace the words pointing at the painted keys.
+            for (std::size_t c = 0; c < kIconGlyphs.size(); ++c) {
+                // A new cell needs a fresh placement.
+                if (glyph_of(m, m_fonts[i], kIconGlyphs[c]) != kept.painted[c]) {
+                    return false;
+                }
+            }
+
+            // The two fonts can reload separately.
+            for (const KeptImage& image : kept.images) {
+                // A rewritten image needs fresh ink measurements.
+                if (!image.unchanged(m)) {
+                    return false;
                 }
             }
         }
+
+        return true;
     }
 
-    // Puts the game's images and glyphs back, when painted.
+    // Restores only images and glyphs that still match the paint, leaving reloaded data alone.
     void restore(const openrac::Memory& m) {
         // Nothing painted: nothing to put back.
-        if (!m_painted) {
+        if (m_kept.empty()) {
             return;
         }
 
-        // Each kept font.
-        for (const Kept& k : m_kept) {
-            // Its images go back.
-            for (const KeptImage& image : k.images) {
-                std::memcpy(m.base() + image.texels, image.bytes.data(), image.bytes.size());
+        // Each font can have a new page or a new table.
+        for (std::size_t i = 0; i < m_kept.size(); ++i) {
+            const Kept& kept = m_kept[i];
+
+            // Check before restoring so a reloaded page survives a switch to the pad.
+            for (const KeptImage& image : kept.images) {
+                // The game may already be using these addresses for something else.
+                if (image.unchanged(m)) {
+                    std::memcpy(m.base() + image.texels, image.bytes.data(), image.bytes.size());
+                }
             }
-        }
 
-        put_places(m);
-        m_kept.clear();
-        m_painted = false;
-        kp::drop_pages();
-    }
+            // A glyph that changed belongs to the game again.
+            for (std::size_t c = 0; c < kIconGlyphs.size(); ++c) {
+                // Only restore the two words this wrote.
+                if (glyph_of(m, m_fonts[i], kIconGlyphs[c]) == kept.painted[c]) {
+                    const std::uint32_t at = m_fonts[i].glyphs + kIconGlyphs[c] * 8u;
 
-    // FNV-1a of the kept images as they are now.
-    [[nodiscard]] std::uint64_t hash(const openrac::Memory& m) const {
-        std::uint64_t h = 0xCBF29CE484222325ull;
-
-        // Every kept font.
-        for (const Kept& k : m_kept) {
-            // Every image's bytes.
-            for (const KeptImage& image : k.images) {
-                const std::uint8_t* at = m.base() + image.texels;
-
-                // Each byte goes into the hash.
-                for (std::size_t i = 0; i < image.bytes.size(); ++i) {
-                    h = (h ^ at[i]) * 0x100000001B3ull;
+                    m.write<std::uint32_t>(at, kept.icons[c].w0);
+                    m.write<std::uint32_t>(at + 4u, kept.icons[c].w4);
                 }
             }
         }
 
-        return h;
+        m_kept.clear();
+        kp::drop_pages();
     }
 
-    std::vector<Kept> m_kept;                  // the painted fonts' game texels and glyphs
-    bool m_painted = false;                    // true while the fonts show keys
-    kp::Labels m_labels{};                     // the labels painted
-    kp::Labels m_tried{};                      // the labels last tried, painted or not
-    std::array<std::uint32_t, 2> m_headers{};  // the fonts last tried, by their headers
-    std::uint64_t m_hash = 0;                  // the painted images' hash right after painting
+    std::vector<Kept> m_kept;       // Original and painted rows for each loaded font.
+    kp::Labels m_tried{};           // The labels last tried, painted or not.
+    std::array<Font, 2> m_fonts{};  // The fonts those labels were tried on.
 };
 
 }  // namespace kbm3

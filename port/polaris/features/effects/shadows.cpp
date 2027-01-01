@@ -186,6 +186,7 @@ void ShadowRenderer::render(const FrameInput& input, RenderState& state) {
             .count = static_cast<unsigned>(vertices.size()),
             .depth = gpu::Compare::GreaterEqual,
             .stencil = gpu::Stencil::CountVolumes,
+            .may_wait = true,
             .scissor = area,
         },
         // One triangle over the target darkens what the volumes hold, once.
@@ -194,6 +195,7 @@ void ShadowRenderer::render(const FrameInput& input, RenderState& state) {
             .constants = gpu::constants_of(shade),
             .blend = gpu::kOver,
             .stencil = gpu::Stencil::WhereCounted,
+            .may_wait = true,
             .scissor = area,
         },
     };

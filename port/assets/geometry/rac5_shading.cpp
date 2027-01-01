@@ -35,11 +35,38 @@ Vector4 transform(const Matrix& matrix, const Vector4& v) {
     return out;
 }
 
-// The first three rows and columns of `matrix` times `v`: a direction.
-Vector3 rotate(const Matrix& matrix, const Vector3& v) {
-    const Vector4 out = transform(matrix, {v[0], v[1], v[2], 0.0f});
+// The first three columns of `matrix` times `v`: a direction. The fourth number has no meaning; with
+// it the processor works on whole columns.
+Vector4 rotate(const Matrix& matrix, const Vector3& v) {
+    Vector4 out{};
 
-    return {out[0], out[1], out[2]};
+    for (std::size_t c = 0; c < 4; c++) {
+        out[c] = matrix[0][c] * v[0] + matrix[1][c] * v[1] + matrix[2][c] * v[2];
+    }
+
+    return out;
+}
+
+Vector3 three(const Vector4& v) {
+    return {v[0], v[1], v[2]};
+}
+
+// The three lights of a state, by columns of four as the processor likes them.
+struct Lights {
+    // The x of each direction, the y of each, the z of each.
+    std::array<Vector4, 3> directions{};
+    std::array<Vector4, 3> colours{};
+};
+
+Lights lights_of(const MeshState& state) {
+    Lights out;
+
+    for (std::size_t n = 0; n < 3; n++) {
+        std::ranges::copy(state.light_directions[n], out.directions[n].begin());
+        std::ranges::copy(state.light_colours[n], out.colours[n].begin());
+    }
+
+    return out;
 }
 
 // The position and the normal of a skinned vertex, in the space of the mesh.
@@ -48,28 +75,32 @@ struct Posed {
     Vector3 normal{};
 };
 
-// Puts a skinned vertex where its bones are. The normal follows one bone.
-Posed pose(const MeshState& state, const MeshVertex& vertex) {
+// Puts a vertex of a mesh of `kind` where its bones are, if it has any. The normal follows one bone.
+Posed pose(MeshKind kind, const MeshState& state, const MeshVertex& vertex) {
+    if (kind != MeshKind::Skinned) {
+        return {vertex.position, vertex.normal};
+    }
+
     const BoneState& own = state.bones[vertex.bone];
     const Vector4 at{vertex.position[0], vertex.position[1], vertex.position[2], 1.0f};
+    Vector4 position{};
     Posed out;
 
     // One bone: its matrix alone.
     if (!state.several_bones) {
-        const Vector4 moved = transform(own.matrix, at);
-        out.position = {moved[0], moved[1], moved[2]};
+        position = transform(own.matrix, at);
     }
 
     // Several: each bone's place by its share.
     for (std::size_t n = 0; state.several_bones && n < kMeshBones; n++) {
         const Vector4 moved = transform(state.bones[n].matrix, at);
 
-        // The three axes.
-        for (std::size_t c = 0; c < 3; c++) {
-            out.position[c] += moved[c] * vertex.weights[n];
+        for (std::size_t c = 0; c < 4; c++) {
+            position[c] += moved[c] * vertex.weights[n];
         }
     }
 
+    out.position = three(position);
     Vector3 normal = vertex.normal;
 
     // The bone's own scale leaves the normal.
@@ -77,33 +108,39 @@ Posed pose(const MeshState& state, const MeshVertex& vertex) {
         normal[c] *= own.inverse_scale[c];
     }
 
-    out.normal = rotate(own.matrix, normal);
+    out.normal = three(rotate(own.matrix, normal));
 
     return out;
 }
 
 // The light on a normal, in the world: three directions and the ambient colour, times the tint.
-Vector4 light(const MeshState& state, const Vector3& normal, bool tinted) {
-    const Vector3 in_world = rotate(state.world, normal);
-    Vector4 out = state.ambient;
+Vector4 light(const MeshState& state, const Lights& lights, const Vector3& normal, bool tinted) {
+    const Vector4 in_world = rotate(state.world, normal);
+    // How far the normal is turned to each light.
+    Vector4 facing{};
 
-    // Each light by how far the normal is turned to it.
-    for (std::size_t n = 0; n < 3; n++) {
-        f32 facing = 0.0f;
-
-        // The directions are stored by axis.
-        for (std::size_t c = 0; c < 3; c++) {
-            facing += state.light_directions[c][n] * in_world[c] * state.normal_scale;
-        }
-
-        // A light behind adds nothing.
-        facing = std::max(facing, 0.0f);
-
-        // The colour, without its alpha.
-        for (std::size_t c = 0; c < 3; c++) {
-            out[c] += state.light_colours[n][c] * facing;
+    // The directions are stored by axis.
+    for (std::size_t c = 0; c < 3; c++) {
+        for (std::size_t n = 0; n < 4; n++) {
+            facing[n] += lights.directions[c][n] * in_world[c] * state.normal_scale;
         }
     }
+
+    // A light behind adds nothing.
+    for (f32& part : facing) {
+        part = std::max(part, 0.0f);
+    }
+
+    Vector4 out = state.ambient;
+
+    for (std::size_t n = 0; n < 3; n++) {
+        for (std::size_t c = 0; c < 4; c++) {
+            out[c] += lights.colours[n][c] * facing[n];
+        }
+    }
+
+    // The lights have no alpha.
+    out[3] = state.ambient[3];
 
     // Shrubs have neither tint nor added colour.
     if (!tinted) {
@@ -174,26 +211,97 @@ Vector4 projected_colour(MeshKind kind, const MeshState& state, const MeshVertex
 
     // Ties: only what faces up.
     if (kind == MeshKind::Tie) {
-        const Vector3 in_world = rotate(state.world, vertex.normal);
+        const Vector4 in_world = rotate(state.world, vertex.normal);
+
         out[3] *= std::max(in_world[1] * state.normal_scale, 0.0f);
     }
 
     return out;
 }
 
-}  // namespace
-
-ShadedVertex shade_mesh_vertex(MeshKind kind, const MeshState& state, const MeshVertex& vertex) {
-    Vector3 position = vertex.position;
-    Vector3 normal = vertex.normal;
-
-    // A skinned vertex goes where its bones are first.
-    if (kind == MeshKind::Skinned) {
-        const Posed posed = pose(state, vertex);
-        position = posed.position;
-        normal = posed.normal;
+// The colour of a vertex in the light, its normal where its bones turned it.
+Vector4 lit_colour(
+    MeshKind kind,
+    const MeshState& state,
+    const Lights& lights,
+    const Vector3& normal,
+    const MeshVertex& vertex
+) {
+    // Static meshes have their light in their colours.
+    if (kind == MeshKind::Static) {
+        return static_colour(state, vertex);
     }
 
+    Vector4 out = light(state, lights, normal, kind != MeshKind::Shrub);
+
+    // The limit is not for the alpha.
+    for (std::size_t c = 0; c < 3; c++) {
+        out[c] = std::min(out[c], kind == MeshKind::Shrub ? kStaticLimit : kLitLimit);
+    }
+
+    // A tie's vertices have a colour of their own as well.
+    for (std::size_t c = 0; kind == MeshKind::Tie && c < 4; c++) {
+        out[c] *= vertex.colour[c];
+    }
+
+    return out;
+}
+
+// Where `vertex` is on the texture.
+std::array<f32, 2> place_on_texture(const MeshState& state, const MeshVertex& vertex) {
+    std::array<f32, 2> out{};
+
+    for (std::size_t c = 0; c < 2; c++) {
+        out[c] = vertex.uv[c] * state.uv_scale[c] + state.uv_offset[c];
+    }
+
+    return out;
+}
+
+// light_mesh_vertices for one kind, which the compiler then knows in every step.
+template <MeshKind Kind>
+void light_vertices(
+    const MeshState& state, std::span<const MeshVertex> vertices, std::vector<LitVertex>& lit
+) {
+    const Lights lights = lights_of(state);
+
+    for (std::size_t n = 0; n < vertices.size(); n++) {
+        const MeshVertex& vertex = vertices[n];
+        const Posed posed = pose(Kind, state, vertex);
+        const Vector3& at = posed.position;
+
+        lit[n].position = three(transform(state.world, {at[0], at[1], at[2], 1.0f}));
+        lit[n].uv = place_on_texture(state, vertex);
+        lit[n].colour = lit_colour(Kind, state, lights, posed.normal, vertex);
+    }
+}
+
+}  // namespace
+
+void light_mesh_vertices(
+    MeshKind kind,
+    const MeshState& state,
+    std::span<const MeshVertex> vertices,
+    std::vector<LitVertex>& lit
+) {
+    lit.resize(vertices.size());
+
+    switch (kind) {
+        case MeshKind::Static:
+            return light_vertices<MeshKind::Static>(state, vertices, lit);
+        case MeshKind::Skinned:
+            return light_vertices<MeshKind::Skinned>(state, vertices, lit);
+        case MeshKind::Shrub:
+            return light_vertices<MeshKind::Shrub>(state, vertices, lit);
+        case MeshKind::Tie:
+            return light_vertices<MeshKind::Tie>(state, vertices, lit);
+    }
+}
+
+ShadedVertex shade_mesh_vertex(MeshKind kind, const MeshState& state, const MeshVertex& vertex) {
+    // A skinned vertex goes where its bones are first.
+    const Posed posed = pose(kind, state, vertex);
+    const Vector3& position = posed.position;
     ShadedVertex out;
     Vector4 in_world = transform(state.world, {position[0], position[1], position[2], 1.0f});
 
@@ -222,11 +330,6 @@ ShadedVertex shade_mesh_vertex(MeshKind kind, const MeshState& state, const Mesh
 
     out.fog = std::clamp(state.fog_base + state.fog_slope * inverse(depth), 0.0f, 255.0f);
 
-    // Across and down the texture.
-    for (std::size_t c = 0; c < 2; c++) {
-        out.uv[c] = vertex.uv[c] * state.uv_scale[c] + state.uv_offset[c];
-    }
-
     // A second drawing, with a texture projected on the mesh.
     if (state.projected) {
         const Vector4 on =
@@ -236,23 +339,10 @@ ShadedVertex shade_mesh_vertex(MeshKind kind, const MeshState& state, const Mesh
         return out;
     }
 
-    // Static meshes have their light in their colours.
-    if (kind == MeshKind::Static) {
-        out.colour = static_colour(state, vertex);
-        return out;
-    }
+    const std::array<f32, 2> uv = place_on_texture(state, vertex);
 
-    out.colour = light(state, normal, kind != MeshKind::Shrub);
-
-    // The limit is not for the alpha.
-    for (std::size_t c = 0; c < 3; c++) {
-        out.colour[c] = std::min(out.colour[c], kind == MeshKind::Shrub ? kStaticLimit : kLitLimit);
-    }
-
-    // A tie's vertices have a colour of their own as well.
-    for (std::size_t c = 0; kind == MeshKind::Tie && c < 4; c++) {
-        out.colour[c] *= vertex.colour[c];
-    }
+    out.uv = {uv[0], uv[1], 1.0f};
+    out.colour = lit_colour(kind, state, lights_of(state), posed.normal, vertex);
 
     return out;
 }

@@ -15,13 +15,17 @@ for the modules of hostgen.json "modules", and writes two tables:
                     their spelling says, and the ones that go to another thing in another module
     data.tsv        each datum that functions of several modules use: its place in each
 
-    python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.trial.json \\
+    python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.json \\
         --source <a built rac5-sm-decomp> --objects <its level gate's work folder> [--image <the disc>]
     ... --check        # only say whether the tables are what this would write
 
 The objects are the ones the decompilation's gate proved against the disc (its tools/level_c_gate.py leaves
 them as body_<source>.o). Each is compared with the module here too: the same instructions, and the same
 words changed by the loader. Without --image the modules are read from the decompilation's baserom.
+
+Of another release ("modules" "release") the gate is the decompilation's of that release, which calls the
+objects of the sources that only the release has pal_<source>.o. It leaves the checks of those sources in
+build/pal/levels/levels.json.
 
 The tables hold names, offsets and checks, nothing of the game's code or data.
 """
@@ -34,7 +38,7 @@ import re
 import struct
 import sys
 from collections import Counter, defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -51,6 +55,8 @@ from translator.catalogue.modules import R_26, R_32, R_HI16, R_LO16, Body, Modul
 PINS = "config/levels/modules.tsv"
 SOURCES = "config/levels/body_sources.tsv"
 NUMBERS = "config/levels/absolute_symbols.tsv"
+# A release's sources, and what its gate left of them.
+THERE, THERE_PINS = "src/pal/", "build/pal/levels/levels.json"
 
 # The bits of an instruction that a relocation leaves alone.
 _KEPT = {R_26: 0xFC000000, R_HI16: 0xFFFF0000, R_LO16: 0xFFFF0000, R_32: 0}
@@ -207,11 +213,12 @@ def place(module: Module, body: Body, obj: Object, numbers: dict[str, int]) -> P
     return out
 
 
-def elsewhere_of(text: str, targets: dict[str, str]) -> dict[str, str]:
-    """The names of the body's TEXT that a table has to list: those that do not go where they are spelled."""
+def elsewhere_of(text: str, targets: dict[str, str],
+                 says: Callable[[str], str | None] = module_view.spelled) -> dict[str, str]:
+    """The names of the body's TEXT that a table has to list: those that do not go where their spelling SAYS."""
     out = {}
     for name in {n for _i, n in module_view.names_in(text)}:
-        spelled = module_view.spelled(name)
+        spelled = says(name)
         real = targets.get(name, module_view.UNUSED if spelled is not None else None)
         # A symbol of the executable under its own name is no name of the module.
         if real is not None and real != spelled and not (real == f"@{name}" and spelled is None):
@@ -340,7 +347,7 @@ def _placed(places: dict[int, int], written_for: int) -> tuple[Row, dict[int, in
         source = (view.source / body.source).read_bytes().replace(b"\r\n", b"\n")
         if hashlib.sha256(source).hexdigest() != pins[body.source]:
             raise ModuleError("not the source its object was made from")
-        path = objects / f"body_{Path(body.source).stem}.o"
+        path = objects / f"{'pal' if body.source.startswith(THERE) else 'body'}_{Path(body.source).stem}.o"
         obj, text = read_object(path.read_bytes(), path.name), view.text_of(body)
         for module, offset in places.items():
             # The object of this C at every place: the same instructions, and where the names go there.
@@ -348,8 +355,8 @@ def _placed(places: dict[int, int], written_for: int) -> tuple[Row, dict[int, in
             if module == home:
                 if placed.problems:
                     raise ModuleError("; ".join(placed.problems[:3]))
-                row.elsewhere = elsewhere_of(text, placed.targets)
-                targets = module_view.targets_of(text, row.elsewhere)
+                row.elsewhere = elsewhere_of(text, placed.targets, view.says(home))
+                targets = module_view.targets_of(text, row.elsewhere, view.says(home))
                 row.check = module_view.check_of(targets)
                 row.goes = {name: {} for name, target in targets.items() if module_view.is_offset(target)}
             elif placed.problems:
@@ -366,8 +373,11 @@ def _placed(places: dict[int, int], written_for: int) -> tuple[Row, dict[int, in
 
 def module_bytes(view: module_view.Modules, program: module_view.Program, image: Path | None) -> bytes:
     """PROGRAM's file, from the disc IMAGE or the decompilation's baserom, checked against the decompilation's pin."""
-    data = iso9660.read(image, program.file) if image else (view.source / "baserom" / program.file).read_bytes()
-    pin = {r[0]: r[2] for r in tables.read_tsv(view.source / PINS, required=True)}.get(program.file)
+    there = view.release_folder
+    folder = view.source / "baserom" / (there.name if there else "")
+    data = iso9660.read(image, program.file) if image else (folder / program.file).read_bytes()
+    pins = there / Path(PINS).name if there else view.source / PINS
+    pin = {r[0]: r[2] for r in tables.read_tsv(pins, required=True)}.get(program.file)
     if hashlib.sha256(data).hexdigest() != pin:
         raise ModuleError(f"{program.file} is not the one the decompilation is of")
     return data
@@ -376,9 +386,13 @@ def module_bytes(view: module_view.Modules, program: module_view.Program, image:
 def rows_of(view: module_view.Modules, modules: dict[int, Module], objects: Path, jobs: int) -> list[Row]:
     """Every function of the modules."""
     pins = {r[0]: r[1] for r in tables.read_tsv(view.source / SOURCES, required=True)}
+    numbered = [view.source / NUMBERS]
+    if view.release_folder:
+        pins.update(json.loads((view.source / THERE_PINS).read_text(encoding="utf-8"))["variants"])
+        numbered.append(view.release_folder / "levels" / Path(NUMBERS).name)
     by_file = {p.file.rpartition("/")[2]: p.overlay for p in view.programs}
     numbers: dict[tuple[int, str], dict[str, int]] = defaultdict(dict)
-    for row in tables.read_tsv(view.source / NUMBERS, ["module", "source", "symbol", "value"]):
+    for row in (r for path in numbered for r in tables.read_tsv(path, ["module", "source", "symbol", "value"])):
         if row["module"] in by_file:
             numbers[by_file[row["module"]], row["source"]][row["symbol"]] = int(row["value"], 0)
     bodies = {(module, b.offset): b for module, found in view.accepted().items() for b in found}

@@ -312,6 +312,15 @@ class OwnNumbers(unittest.TestCase):
         name = table.text("D_00142430", US_FILE)
         self.assertEqual(table.table["level_data"]["1"][name], "0x00142440")
 
+    def test_a_marked_name_has_the_levels_value_at_pals_number_too(self):
+        """The front end reads D_001D6C24, which it has no row for: the name is marked everywhere."""
+        text = "extern int D_001D6C24;\nint f(void) {\n    return D_001D6C24;\n}\n"
+        files = {**FILES, "src/frontbin/marked.c": text, PAL_FILE: text,
+                 "config/us/levels/names.tsv": FILES["config/us/levels/names.tsv"] + "01\tD_001D6C24\t001D6C24\n"}
+        table = build(files)
+        self.assertEqual(table.text("D_001D6C24", PAL_FILE), "D_PAL_001D6C24")
+        self.assertEqual(table.table["level_data"]["1"]["D_PAL_001D6C24"], "0x001D6C24")
+
 
 class LevelSlots(unittest.TestCase):
     """A $gp slot's name (D_001D8058_sda) is NTSC-U's slot in src/us/levels and PAL's in src/levels."""

@@ -161,7 +161,7 @@ phase 3 package owns keeps its layout and comment changes only.
 | C-02 | runtime: `port/runtime/` | C-01 | done | Lynder063 |
 | C-03 | platform: `port/platform/` | C-02 | done | Lynder063 |
 | C-04 | assets: `port/assets/` | C-03 | done | Lynder063 |
-| C-05 | audio: `port/audio/` | C-04 | done | Lynder063 |
+| C-05 | audio: `port/taunter/` (`port/audio/` then) | C-04 | done | Lynder063 |
 | C-06 | media: `port/media/` | C-05 | done | Lynder063 |
 | C-07 | renderer: `port/polaris/core/` (with `gl/`, `vulkan/`, `world/`) | C-06 | done | Lynder063 |
 | C-08 | scene: `port/polaris/features/scene/` | C-07 | done | Lynder063 |
@@ -280,7 +280,6 @@ Found while doing a package, for another package or the maintainers. A follow-up
 | P1-02 | Small helpers the draw path calls (`ring`, `barrier`, `end_rendering`, `resolve`, ...) are now in other translation units, which a build without LTO does not inline across (`fail`, `check` and `frame` are inline in the header; `standalone` builds with LTO). Not measured: the frame-time comparison is the maintainers' regression run. | the maintainers |
 | P0-06 | A save killed between writing and renaming leaves its `<cache>.<hex>.tmp` beside the cache, and nothing removes it. `remove_other_pipeline_caches` could remove such files once they are old, without touching a save in flight. | P3-03 |
 | P0-06 | On Windows a rename over a file another program holds open is refused, so a save made while another program reads the cache is lost (logged; the next program saves it). Not measured: CI's Windows job builds and runs only the runtime's tests, so `pipeline_cache_file` has not run on Windows. | P3-03, a later CI package |
-| P0-06 | `game/common/lib/sound_engine.cpp` joins its track readers by hand (`reader.thread.join()`); `common/joining_thread.h` gives them an owner that joins. | P3-01 |
 | P0-06 | Embree's static library takes one ISA with AppleClang, so an Intel Mac (SSE2, AVX, AVX2) still cannot build the probe baker through `build_port.py`. The launcher builds its macOS game on Apple silicon only, so CI does not see it. | the maintainers |
 | P0-03 | The test stanzas outside `port/CMakeLists.txt` are still written out: about 40 in `cmake/Window.cmake` (several run one program under more than one name: register the first through the helper, add the others with `add_test` on its target), 2 in `cmake/ProbeBake.cmake`, `sound_engine` in `cmake/Games.cmake`. Each moves to the helpers when its file is restructured (conventions, section 24.1). | P2-02 and P2-06 (`Window.cmake`), P3-01 (`sound_engine`), the rest when touched |
 | P0-03 | `openrac_add_module_tests` (`cmake/Assets.cmake`) makes the same `<dir>_<name>_test` / `<dir>_<name>` pair as `openrac_add_test`, plus SKIP_RETURN_CODE 77; its loop body could call the helper, leaving one way to register a test. | the next package in `cmake/Assets.cmake` |

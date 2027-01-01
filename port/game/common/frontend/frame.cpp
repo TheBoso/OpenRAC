@@ -12,8 +12,8 @@
 // Only the thread that opened the window runs it, once a tick, as with the state it reads
 // (state.h).
 
+#include <algorithm>
 #include <cstdint>
-#include <cstring>
 #include <exception>
 #include <optional>
 #include <span>
@@ -34,8 +34,10 @@
 #include "game/common/frontend/frame_internal.h"
 #include "game/common/frontend/input_latency.h"
 #include "game/common/frontend/menu_layers.h"
+#include "game/common/frontend/pacing.h"
 #include "game/common/frontend/ram_words.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/weather.h"
 #include "mod_menu.h"
 #include "mod_ui.h"
 #include "mods.h"
@@ -56,8 +58,49 @@ namespace openrac::frontend {
 
 namespace {
 
-// Bound consecutive omitted pictures so a heavily loaded game still presents regularly.
-constexpr int kMostSkipped = 3;
+// An OPENRAC_SHOT sequence with one picture per tick cannot lose a frame to pacing.
+bool recording_every_frame() {
+    return shots().every == 1;
+}
+
+// Returns how late a picture may come and still be drawn: no later than the next one is due. One of
+// several ticks that comes more than a tick late can still supply the frames of its later ticks.
+std::chrono::duration<double> latest_picture() {
+    if (pacing.picture.several_ticks()) {
+        return pacing.picture.span();
+    }
+
+    return pacing.split.two_ticks() ? pacing.split.span() : pacing.period;
+}
+
+// Preparation and both chances to skip the picture follow the same catch-up rule. Never with
+// OPENRAC_NO_RENDER's `shots`: the pictures drawn ahead of a shot make its tick late, and it is the
+// one to draw.
+bool catching_up() {
+    return !pictures_at_shots()
+           && may_skip_late_frame(
+               pacing.late, latest_picture(), g->skipped, recording_every_frame()
+           );
+}
+
+// Whether the picture's kind may last several ticks, by either clock.
+bool may_last_ticks() {
+    return pacing.split.active() || pacing.picture.active();
+}
+
+// Whether `views` hold the worlds of two players or more.
+bool several_worlds(std::span<const renderer::FrameView> views) {
+    return std::ranges::count_if(
+               views, [](const renderer::FrameView& view) { return view.has_world && view.valid(); }
+           )
+           >= 2;
+}
+
+// Whether each of the picture's `views` moves from the same player's in the last one
+// (Kept::split_motion).
+bool moves_by_view(std::span<const renderer::FrameView> views) {
+    return may_last_ticks() && several_worlds(views);
+}
 
 // The game mode word, as the game's front end names it (rac1: port/game/rac1/host/front_end.c); 6
 // in the boot program is the flight between planets. 0 for a game without one.
@@ -78,7 +121,7 @@ bool route_window_events() {
         }
 
         const bool consumed = window_key(event) || debug_overlay::event(event)
-                              || debug_menu::event(event, openrac_game_loaded_overlay());
+                              || debug_menu::event(event, openrac_game_loaded_level());
         debug_overlay::camera_debug_event(event);
 
         // Consumed by the port's own keys or menus, the event never reaches the game.
@@ -106,6 +149,10 @@ bool read_window_events() {
 
     // A controls file changed beside the game (the launcher) is applied within a second.
     g->controls.poll(static_cast<double>(SDL_GetTicks()) / 1000.0);
+    // The online menus have their own key table even when no mod took the keyboard.
+    g->input.set_keyboard_table(!g->keyboard_taken && !openrac_online.front_input);
+    refuse_devices();
+    choose_stick_dead_zones();
     g->input.update();
     input_latency::sampled(g->input.pad(0).buttons);  // [debug tools] OPENRAC_INPUT_LATENCY
 
@@ -117,7 +164,7 @@ bool read_window_events() {
     // The port's rows on the game's Video options page (options_menu.h), and the overlay's drawer
     // and menus: a changed one is applied. Before the debug menu, which adds its entry to the
     // Options list options_menu gives the game.
-    const bool changed = options_menu::update(openrac_game_loaded_overlay());
+    const bool changed = options_menu::update(openrac_game_loaded_level());
 
     // A setting changed in the overlay or on the Video options page is applied now, and so is a
     // swap that no longer fits: a refresh rate read since may draw one frame a tick (wanted_swap).
@@ -125,14 +172,14 @@ bool read_window_events() {
         apply_settings();
     }
 
-    debug_menu::update(openrac_game_loaded_overlay(), g->index);
+    debug_menu::update(openrac_game_loaded_level(), g->index);
     // A start or travel a mod asked for (interface 1.8), where the developer menu starts a level.
     mods::play_update();
     debug_overlay::meat_proxy_review_update();
     // The mods' entries go after the Planets entry debug_menu put in the same list (mod_menu.h).
-    mod_menu::update(openrac_game_loaded_overlay());
+    mod_menu::update(openrac_game_loaded_level());
     // The mods' items in the main menu and their pages of the game's widgets (mod_ui.h).
-    mod_ui::update(openrac_game_loaded_overlay());
+    mod_ui::update(openrac_game_loaded_level());
 
     return true;
 }
@@ -315,51 +362,42 @@ void energy_callback_quads() {
     }
 }
 
-// Keeps in `k` the last tick's corners of its effect quads that carry an id, for the frames drawn
-// between ticks to move each from.
-void keep_effect_corners(Kept& k) {
-    // The last tick's corners of the quads that carry an id, when it was the tick before this
-    // one: a frame drawn between ticks moves each from there, as the mobys move (scene_hud.cpp's
-    // set_packets). Kept effects of an older tick, or of a tick that kept no world, move nothing.
-    k.prev_effect_corners.clear();
-
-    // Only a profile that moves effect quads between ticks, and only from the tick right before.
-    if (g->render.profile->interpolates_effect_quads() && k.effects_frame + 1 == k.frame) {
-        // Each kept quad with an id gives its corners.
-        for (const renderer::EffectQuad& e : k.effects) {
-            // A quad with no id is not followed from tick to tick.
-            if (e.id != 0) {
-                auto& corners = k.prev_effect_corners[e.id];
-
-                std::memcpy(corners.data(), e.corner, sizeof(e.corner));
-            }
-        }
-    }
-}
-
-// Keeps where the tick's shaped quads with an id lie, and the last tick's when it was the tick
-// before this one (`adjacent`). `k` holds the tick's effects by now.
-void keep_shaped_places(Kept& k, bool adjacent) {
+// Keeps the sources for motion without building indexes until a frame needs them.
+void keep_quad_history(Kept& k) {
     std::swap(k.prev_shaped_places, k.shaped_places);
-    k.shaped_places.clear();
 
     // Only the tick right before moves anything, as for the quads' corners.
-    if (!adjacent) {
+    if (k.adjacent) {
+        // Pictures spanning ticks follow each player's camera separately.
+        const SplitMotion* views = may_last_ticks() ? &k.split_motion : nullptr;
+
+        k.prev_effect_corners.capture_corners(k.effects, views);
+        follow_weather(g->effects, k.effects, views);
+    } else {
+        k.prev_effect_corners.clear();
         k.prev_shaped_places.clear();
     }
 
-    // Nothing asks for them where effect quads stay at their tick.
-    if (!g->render.profile->interpolates_effect_quads()) {
-        return;
-    }
+    k.shaped_places.capture_places(g->effects);
+}
 
-    // Each quad that a frame between ticks may move by its corners gives its place.
-    for (const renderer::EffectQuad& e : k.effects) {
-        // A sprite moves by its centre alone, whatever lies where it was.
-        if (e.id != 0 && !e.rigid) {
-            k.shaped_places.insert(quad_place(e.corner));
-        }
-    }
+// Lets go of the effects, particles and sky sprites the game gave since the last tick.
+void forget_effects() {
+    g->effects.clear();
+    g->effect_images.clear();
+    g->particles.clear();
+    g->sky_sprites.clear();
+    // Kept until now: the views' cameras turned their particles.
+    g->view_states = {};
+}
+
+// Lets go of what the game gave for a tick that is not drawn.
+void forget_tick_parts() {
+    g->moby_cameras.clear();
+    g->world_hidden.clear();
+    g->sky_shell_mask = 0;
+    g->sky_shells_under_sprites = 0;
+    forget_effects();
 }
 
 // Keeps the world effects, the sky and the particles the game drew this tick, and
@@ -372,32 +410,31 @@ void keep_effects(std::span<const std::uint8_t> ram, const host::GameState& stat
     sky_sprite_quads(state);
     particle_quads(ram, state);
     energy_callback_quads();
-    keep_effect_corners(k);
 
-    const bool adjacent = k.effects_frame + 1 == k.frame;
+    // Even a tick drawn at its endpoint may supply motion to the next picture.
+    if (g->render.profile->interpolates_effect_quads()) {
+        keep_quad_history(k);
+    }
 
-    k.effects_frame = k.frame;
-    k.effects = std::move(g->effects);
-    keep_shaped_places(k, adjacent);
+    // The recorder can reuse the previous picture's storage once its corners have been kept.
+    k.effects.swap(g->effects);
     // The last tick's sky shells, when it was the tick before this one, for a frame drawn between
     // ticks to turn each from (scene_hud.cpp), as the mobys move from theirs: the loading screen's
     // stars and galaxy turn a little each pass (SkyDraw's copy, 0x003CE568).
     k.prev_sky_shells = k.sky_shells;
-    k.prev_sky_shell_mask = adjacent ? k.sky_shell_mask : 0u;
-    k.effect_images = std::move(g->effect_images);
+    k.prev_sky_shell_mask = k.adjacent ? k.sky_shell_mask : 0u;
+    k.effect_images.swap(g->effect_images);
     k.sky_shells = g->sky_shells;
     k.sky_shell_mask = std::exchange(g->sky_shell_mask, 0u);
     k.sky_shells_under_sprites = std::exchange(g->sky_shells_under_sprites, 0u);
 
-    g->effects.clear();
-    g->effect_images.clear();
-    g->particles.clear();
-    g->sky_sprites.clear();
+    forget_effects();
 }
 
 // Reports what this tick drew: in the log (OPENRAC_FRAME_LOG) and to the debug overlay.
 void report_tick(std::span<const std::uint8_t> ram, int level) {
     Kept& k = *g->kept;
+    const std::size_t quads = effect_count(k.effects);
     // OPENRAC_FRAME_LOG=FROM-TO: what each tick in that range drew, in the log.
     static const std::optional<FrameRange> frame_log = env_frames(env::Var::FrameLog);
 
@@ -412,7 +449,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
             k.length,
             k.before_world,
             k.recording.ui_quads.size(),
-            k.effects.size(),
+            quads,
             k.live.size()
         );
     }
@@ -427,7 +464,7 @@ void report_tick(std::span<const std::uint8_t> ram, int level) {
          k.frame,
          k.length,
          k.recording.ui_quads.size(),
-         k.effects.size(),
+         quads,
          k.strips.size(),
          k.live.size()}
     );
@@ -488,8 +525,7 @@ bool leave_late_frame() {
     }
 
     // A late tick is left out while the skip limit allows and its uploads can be kept.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->kept->has_camera
-        && g->index > 1 && keep_tick_images()) {
+    if (catching_up() && g->kept->has_camera && g->index > 1 && keep_tick_images()) {
         ++g->skipped;
         ++left_out;
         return true;
@@ -509,18 +545,18 @@ bool begin_capture(State& owner) {
     }
 
     // Deferred uploads belong to this frame, after the previous snapshot has finished.
-    if (owner.render.renderer && !owner.pending_images.empty()) {
+    if (owner.render.renderer && !owner.images.pending.empty()) {
         run_graphics([&] {
             // Each image the last tick sent goes to the renderer before this one changes the scene.
-            for (const auto& image : owner.pending_images) {
+            for (const auto& image : owner.images.pending) {
                 owner.render.renderer->textures().upload(image);
             }
         });
     }
 
     // What the game sent during the last tick goes again once that tick's list has been replayed.
-    owner.pending_images = std::move(owner.images_after_list);
-    owner.images_after_list.clear();
+    owner.images.pending = std::move(owner.images.after_list);
+    owner.images.after_list.clear();
 
     return read_window_events();
 }
@@ -548,7 +584,8 @@ void draw_tick_frame() {
     // The frame cap may hold the tick's own frame back: the tick is never made to wait for it. The
     // frame is then drawn between ticks, when it is due (between), or not at all when the next
     // tick comes first (a cap under the game's tick rate).
-    if (!frame_due(std::chrono::steady_clock::now()) && keep_tick_images()) {
+    if (!recording_every_frame() && !frame_due(std::chrono::steady_clock::now())
+        && keep_tick_images()) {
         pacing.first_pending = true;
         return;
     }
@@ -568,6 +605,7 @@ struct TickRead {
     bool world_ran;                         // The world renderers ran.
     bool only_own_camera;                   // Only mobys with a camera of their own were drawn.
     bool under_menu;                        // The world is a level's under a menu.
+    bool adjacent = false;                  // The last picture is where this one's motion starts.
     const bool* debug = nullptr;            // OPENRAC_DEBUG's switch, set once it is read.
 };
 
@@ -617,30 +655,25 @@ bool skip_tick(const TickRead& tick, const TickPackets& packets) {
     // OPENRAC_NO_RENDER: no picture is ever drawn, so the tick ends here as a skipped one does,
     // with the list walked (draw coverage, the list stream) but no mobys posed. Game logic poses
     // the mobys it needs itself (openrac_game_moby_chain), so its memory stays the same.
-    static const bool no_render = env::flag(env::Var::NoRender);
+    // With `shots` the ticks away from a shot end the same way.
+    const bool unseen = !picture_wanted(g->index);
 
     // Catch up before posing hundreds of objects for a picture that will never be displayed.
-    const bool catch_up = pacing.late > pacing.period && g->skipped < kMostSkipped && g->index > 1
-                          && tick.world_ran && (tick.draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud;
+    const bool catch_up = catching_up() && g->index > 1 && tick.world_ran
+                          && (tick.draws & OPENRAC_DRAW_TERRAIN) != 0 && g->hud;
 
-    // The tick's images are kept for those after it.
-    if (catch_up) {
+    // The tick's images are kept for those after it, where any is drawn.
+    if (g->hud && (catch_up || (unseen && pictures_at_shots()))) {
         g->hud->keep_images(packets.recording, packets.splices);
     }
 
     // Either way no picture is drawn this tick, so the poses wait.
-    if (no_render || catch_up) {
+    if (unseen || catch_up) {
+        pacing.split = {};
+        pacing.picture = {};
         g->skipped += catch_up ? 1 : 0;
         ++g->index;
-        g->moby_cameras.clear();
-        g->world_hidden.clear();
-        g->view_states = {};
-        g->effects.clear();
-        g->effect_images.clear();
-        g->particles.clear();
-        g->sky_sprites.clear();
-        g->sky_shell_mask = 0;
-        g->sky_shells_under_sprites = 0;
+        forget_tick_parts();
         return true;
     }
 
@@ -673,6 +706,41 @@ void keep_pause_camera(bool under_menu, bool world_ran) {
     }
 }
 
+// Tells the clocks of the picture that the tick `tick` brought, with a split screen's `views`.
+// Returns whether the last picture is where its motion starts.
+bool time_picture(const TickRead& tick, std::span<const renderer::FrameView> views) {
+    const host::GameProfile& profile = *g->render.profile;
+    // One frame a picture needs no more than the tick's own time, and only a world of the game's
+    // own moves between two pictures.
+    const bool several = !one_frame_a_tick()
+                         && settings::get().frame_rate != settings::FrameRate::Original
+                         && tick.world_ran && !tick.under_menu;
+    const std::uint64_t gap = g->index - g->kept->frame;
+
+    // Both split loops draw all players together. A console drawing every update has no
+    // intervening keep_picture and retains a single tick's duration.
+    const bool split = several && profile.interpolates_split_screen() && several_worlds(views);
+    const bool split_adjacent =
+        pacing.split.capture(split, gap, pacing.tick, pacing.period, pacing.late);
+
+    // A tick over a period late is counted from now (set_tick); this one was due before that.
+    const auto late = std::chrono::duration_cast<std::chrono::steady_clock::duration>(pacing.late);
+    const auto due = pacing.late > pacing.period ? pacing.tick - late : pacing.tick;
+
+    // The first frame is seen once it is drawn.
+    const bool long_adjacent = pacing.picture.capture(
+        several && profile.pictures_may_last_ticks(),
+        gap,
+        due,
+        pacing.period,
+        pacing.late + std::chrono::duration<double>(pacing.cost)
+    );
+
+    // Each game has one of the two clocks.
+    return (profile.pictures_may_last_ticks() ? long_adjacent : split_adjacent)
+           && !tick.state.new_shot;
+}
+
 // Returns whether the game says it drew this tick's world only to read its frame back
 // (openrac_game_play's world_read_back); false for a game that never does.
 bool world_read_back() {
@@ -683,16 +751,36 @@ bool world_read_back() {
 // Keeps the tick's 2D path (`packets`) and where its world goes; `under_menu`: a level's world
 // under a menu.
 void keep_packets(TickPackets& packets, bool under_menu) {
-    g->kept->length = packets.length;
-    g->kept->strip_vertices = std::move(packets.strip_vertices);
-    g->kept->strips = std::move(packets.strips);
-    g->kept->haze.insert(g->kept->haze.end(), packets.haze.begin(), packets.haze.end());
-    g->kept->before_world = bytes_before_world(packets.before_world, under_menu);
-    g->kept->splices_before_world =
-        splices_before_world(packets.recording, packets.splices, g->kept->before_world);
-    g->kept->recording = std::move(packets.recording);
-    g->kept->splices = std::move(packets.splices);
-    g->kept->views = std::move(packets.views);
+    Kept& k = *g->kept;
+
+    k.length = packets.length;
+
+    // The players' cameras are matched already (frame). A game that says itself where its strips
+    // were needs nothing more (strip_previous).
+    if (!k.adjacent || !interpolating() || !moves_by_view(packets.views)) {
+        k.split_motion = {};
+    } else if (pacing.split.active()) {
+        k.split_motion.match_hud(k.recording, packets.recording);
+        k.split_motion.match_strips(
+            {k.strips, k.strip_vertices, k.effect_images},
+            {packets.strips, packets.strip_vertices, g->effect_images}
+        );
+    }
+
+    k.strip_vertices = std::move(packets.strip_vertices);
+    k.strips = std::move(packets.strips);
+    // Only the picture right before is where the strips' motion starts.
+    k.strip_previous =
+        k.has_prev_state ? std::move(packets.strip_previous) : std::vector<renderer::Vec3>{};
+    k.picture_slides = k.has_prev_state ? std::move(packets.picture_slides)
+                                        : std::vector<renderer::PictureSlide>{};
+    k.haze.insert(k.haze.end(), packets.haze.begin(), packets.haze.end());
+    k.before_world = bytes_before_world(packets.before_world, under_menu);
+    k.splices_before_world =
+        splices_before_world(packets.recording, packets.splices, k.before_world);
+    k.recording = std::move(packets.recording);
+    k.splices = std::move(packets.splices);
+    k.views = std::move(packets.views);
 }
 
 // Keeps effects and schedules the committed tick (`tick`) unless
@@ -738,14 +826,13 @@ bool pose_and_finish(
                             );
     g->moby_cameras.clear();
     g->world_hidden.clear();
-    g->view_states = {};
     stats::gauge("render preparation ms", tick.prepared ? tick.prepared->seconds * 1000.0 : 0.0);
     part.emplace("lights");
     light_scene(tick.ram, tick.state);
     g->render.scene.set_moby_point_lights(mobys.point_lit);
     g->render.scene.set_point_light_rules(g->render.profile->point_light_rules());
     part.emplace("tick kept");
-    keep_tick(tick.ram, tick.state, tick.draws, std::move(mobys));
+    keep_tick(tick.ram, tick.state, tick.draws, std::move(mobys), tick.adjacent);
     g->kept->world_under_menu = tick.under_menu;
     g->kept->world_read_back = tick.world_ran && world_read_back();
     g->kept->overlay_phase = mods::overlay_phase();
@@ -837,14 +924,12 @@ bool prepare_frame(std::span<const std::uint8_t> ram, std::uint32_t chain) try {
     }
 
     // Synchronous frames have no job to overlap. A list-only run leaves moby poses to the game.
-    static const bool no_render = env::flag(env::Var::NoRender);
-
-    // No window state, no job to run alongside, or no picture at all: nothing to prepare.
-    if (!g || !render_pending() || no_render) {
+    // No window state, no job to run alongside, or no picture this tick: nothing to prepare.
+    if (!g || !render_pending() || !picture_wanted(g->index)) {
         return true;
     }
 
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
 
     // Loading and flight transitions need exclusive graphics ownership before changing level resources.
     if (level < 0 || g->backdrop.requested || g->backdrop.drawing
@@ -853,7 +938,7 @@ bool prepare_frame(std::span<const std::uint8_t> ram, std::uint32_t chain) try {
     }
 
     // Late ticks may discard their world snapshot after retaining the packet uploads.
-    if (pacing.late > pacing.period && g->skipped < kMostSkipped && g->world_camera) {
+    if (catching_up() && g->world_camera) {
         return true;
     }
 
@@ -901,7 +986,7 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
     std::optional<stats::Scope> scene(std::in_place, "scene");
 
     // The level program loaded now (-1: the boot program, title and menus), as the port knows it.
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
 
     begin_backdrop_tick(level);
     use_world(ram, level);
@@ -912,6 +997,7 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
         g->world_camera.reset();
         g->world_under_menu = false;
     }
+
     auto prepared = std::exchange(g->prepared_tick, std::nullopt);
     std::optional<stats::Scope> part(std::in_place, "game state");
     host::GameState state = captured_state(ram, level, prepared);
@@ -937,12 +1023,86 @@ bool frame(std::span<const std::uint8_t> ram, std::uint32_t chain, std::uint32_t
     TickPackets packets =
         openrac_game_unseen != 0 ? TickPackets{} : capture_tick_packets(tick, chain);
 
+    tick.adjacent = time_picture(tick, packets.views);
+
     // A tick that draws no picture ends here.
     if (skip_tick(tick, packets)) {
         return true;
     }
 
+    // Each player's view moves from its own last one.
+    if (tick.adjacent && moves_by_view(packets.views)) {
+        tick.adjacent = g->kept->split_motion.match_views(g->kept->views, packets.views);
+    }
+
     return pose_and_finish(tick, packets, part, scene);
+}
+
+namespace {
+
+// Counts a window frame on which the last picture stands, with its shot and its trace line.
+void count_kept_frame() {
+    shoot_kept(g->index);
+    ++g->index;
+    trace_kept();
+}
+
+// Takes a tick that brought no picture for another one of the kept picture. Returns whether that
+// picture goes on moving in it.
+bool continue_picture() {
+    const bool stands = g->render.repeat_frame;
+
+    // A picture that stands, or another level's, does not go on.
+    if (stands || g->kept->level != g->loaded) {
+        pacing.picture = {};
+    }
+
+    // Nor does a split screen's once the next program is loaded.
+    if (stands || g->kept->level != openrac_game_loaded_level()) {
+        pacing.split = {};
+    }
+
+    // Both clocks count the tick.
+    const bool split = pacing.split.hold();
+    const bool longer = pacing.picture.hold();
+
+    return (split || longer) && wants_between();
+}
+
+// Draws the frame of a tick that the kept picture goes on moving in, when the frame cap lets one
+// start: it may hold this tick's back as it may a picture's own. A game whose pictures all last
+// several ticks needs the time for its next one when it falls behind.
+void draw_continued() {
+    const bool behind = pacing.picture.active() && pacing.late > latest_picture();
+
+    if (!behind && frame_due(std::chrono::steady_clock::now())) {
+        draw_kept(std::exchange(pacing.first_pending, false));
+    }
+}
+
+}  // namespace
+
+bool keep_undrawn() {
+    // No window was opened (a headless run): there is no frame to count.
+    if (!g) {
+        return true;
+    }
+
+    // Counted as the blank with no list is (keep_picture). Left out, the frame numbers fell behind
+    // the ticks: a run of --frames N wrote a shot too few for each such tick, and its pictures ran
+    // ahead of its sound (OPENRAC_AUDIO_TICKED).
+    count_kept_frame();
+    // The effects of a tick that is not shown go with it: the next tick's picture is not theirs.
+    forget_tick_parts();
+
+    return !run_over();
+}
+
+void hold_picture() {
+    // Only a picture of the kind that lasts several ticks has anything to show in another one.
+    if (g && pacing.picture.active() && continue_picture()) {
+        draw_continued();
+    }
 }
 
 bool keep_picture() {
@@ -959,12 +1119,19 @@ bool keep_picture() {
     // The blank is a window frame as a drawn tick is: the scripted presses (OPENRAC_PRESS), the
     // shots and the run's end count them. Not counted, a script waiting on a frame number during
     // such a wait (the boot's) waited for ever.
-    ++g->index;
-    trace_kept();
+    count_kept_frame();
 
     // The run's frames are done.
     if (run_over()) {
         return false;
+    }
+
+    // The later blanks of a picture still have the same two complete snapshots: the scene goes on
+    // from the one to the other, without posing again or advancing the recording.
+    if (continue_picture()) {
+        draw_continued();
+
+        return !g->render_failed;
     }
 
     // The console shows its frame buffer as it is: the picture stands and nothing is drawn again.

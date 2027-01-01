@@ -25,7 +25,7 @@ uniform float aspect;         // the picture's width over its height
 uniform float scale;          // the picture's height over 720: pattern sizes follow it
 
 uniform vec4 tone;            // exposure (a factor), contrast, highlights, shadows (-1 to 1)
-uniform vec4 colour;          // saturation, temperature, tint (-1 to 1), 0
+uniform vec4 colour;          // saturation, temperature, tint (-1 to 1), 1 to keep light above white
 uniform vec3 grade_r;         // the filter's channel mix in linear light, by rows
 uniform vec3 grade_g;
 uniform vec3 grade_b;
@@ -234,6 +234,11 @@ void main() {
 
     // To display values; the shoulder rolls the brightest parts off gently instead of clipping.
     vec3 p = to_display(c);
+
+    // An HDR frame's light above white is taken off here and put back at the end, so the steps
+    // between work in 0..1 as they do in SDR, and the colour keeps its hue.
+    float above = colour.w > 0.5 ? max(max(max(p.r, p.g), p.b), 1.0) : 1.0;
+    p /= above;
     float knee = 1.0 - grade_curve.y * 0.35;
     vec3 over = max(p - knee, vec3(0.0));
     p = min(p, vec3(knee)) + over / (1.0 + over / max(1.0 - knee, 1e-3));
@@ -325,7 +330,7 @@ void main() {
     float amount = finish.y * 0.22 * (0.35 + 0.65 * (1.0 - abs(l - 0.45) * 1.6));
     p += (n + tint * 0.15) * amount;
 
-    p = clamp(p, 0.0, 1.0);
+    p = clamp(p, 0.0, 1.0) * above;
 
     // The crop's bars.
     if (uv.x < bars.x || uv.x > 1.0 - bars.y || uv.y < bars.z || uv.y > 1.0 - bars.w) {

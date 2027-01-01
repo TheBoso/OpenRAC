@@ -8,24 +8,25 @@
  * (game/rac1/host/foreign_class.c).
  *
  * The pack lists the classes in <mods>/level_NN/classes.tsv, one "class<TAB>map" a line, and puts
- * each class's data in classes/<class>.bin. Once the map's core load has registered the map's own
- * classes, before it makes its mobys (mp/maps.py CARRIED_CLASSES), each imported one is registered
- * after them with the map's own moby_class_register, and its update slot is set to the stand-in's
- * address: the stand-in enters the class's map, runs its update and leaves. A map with no
- * classes.tsv runs as before.
+ * each class's data in classes/<class>.bin; a custom online map's come from its store, which reads
+ * their data from the player's disc (mp_map_store.h). Once the map's core load has registered the
+ * map's own classes, before it makes its mobys (mp/maps.py CARRIED_CLASSES), each imported one is
+ * registered after them with the map's own moby_class_register, and its update slot is set to the
+ * stand-in's address: the stand-in enters the class's map, runs its update and leaves. A map that
+ * imports none runs as before.
  *
  * Every map's program is its data and then its code, the code last; every map's data ends below
  * every map's program end, so a class of any map runs on any other. */
 #include <stdio.h>
 #include <string.h>
 
+#include "mp_map_store.h"
+#include "mp_protected.h"
+#include "mp_wide.h"
 #include "openrac/foreign.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac3_version.h"
-
-/* NTSC-U: no map has its table yet (k_maps), so its maps import nothing. */
-#if RAC3_PAL
 
 #define FOREIGN_MAX 32
 /* The stand-in's code address: past the game's 32 MiB, where no program has code. */
@@ -44,18 +45,18 @@
 /* The engine's class tables, as level 39 (the menus) has them; each map has its copy, paired with
  * level 39's (OPENRAC_LDATA). Found in level 39's moby_class_register (0x005A0330) and
  * moby_class_update_set (0x005C0F30). */
-#define L39_CLASS_OBJECTS 0x00271B40u     /* the class's data, by slot */
-#define L39_CLASS_UPDATES 0x00271F00u     /* the update, by slot */
-#define L39_CLASS_AUX 0x002722C0u         /* the update row's index (a byte), by slot */
-#define L39_CLASS_BY_SLOT 0x002723B0u     /* the class, by slot (s16) */
-#define L39_SLOT_BY_CLASS 0x00272590u     /* the slot, by class (a byte, 0xFF: none) */
-#define L39_MODELLESS_UPDATES 0x00274590u /* a class with no data: its update */
-#define L39_MODELLESS_AUX 0x00274790u     /* and its row's index */
-#define L39_CLASS_SCALES 0x00275030u      /* the class's word +0x2D shifted, by slot */
-#define L39_CLASS_COUNT 0x0024BF40u       /* the classes with data */
-#define L39_MODELLESS_COUNT 0x0024BF44u   /* the classes with none */
+#define L39_CLASS_OBJECTS RAC3_LADDR(39, 0x00271B40u) /* the class's data, by slot */
+#define L39_CLASS_UPDATES RAC3_LADDR(39, 0x00271F00u) /* the update, by slot */
+#define L39_CLASS_AUX RAC3_LADDR(39, 0x002722C0u)     /* the update row's index (a byte), by slot */
+#define L39_CLASS_BY_SLOT RAC3_LADDR(39, 0x002723B0u) /* the class, by slot (s16) */
+#define L39_SLOT_BY_CLASS RAC3_LADDR(39, 0x00272590u) /* the slot, by class (a byte, 0xFF: none) */
+#define L39_MODELLESS_UPDATES RAC3_LADDR(39, 0x00274590u) /* a class with no data: its update */
+#define L39_MODELLESS_AUX RAC3_LADDR(39, 0x00274790u)     /* and its row's index */
+#define L39_CLASS_SCALES RAC3_LADDR(39, 0x00275030u) /* the class's word +0x2D shifted, by slot */
+#define L39_CLASS_COUNT RAC3_LADDR(39, 0x0024BF40u)  /* the classes with data */
+#define L39_MODELLESS_COUNT RAC3_LADDR(39, 0x0024BF44u) /* the classes with none */
 /* This screen's players (func_L39_0061BED0 returns one). */
-#define L39_PLAYERS 0x002FB000u
+#define L39_PLAYERS RAC3_LADDR(39, 0x002FB000u)
 #define PLAYERS 4u
 #define PLAYER_SIZE 0x4500u
 #define PLAYERS_SIZE (PLAYERS * PLAYER_SIZE)
@@ -64,11 +65,12 @@
 #define PLAYER_STATE_COUNT 6u
 /* The pools the multiplayer code scrambles a player's state and health into (decomp
  * docs/game/protected-values.md): filled as the map runs, eight bytes a value. */
-#define L39_POOL_255 0x004997E0u
-#define L39_POOL_209 0x00483A00u
-#define L39_POOL_193 0x00480760u
-#define L39_POOL_193_2 0x0049AAC0u
-#define L39_POOL_129 0x0049C340u
+#define L39_POOL_255 RAC3_LADDR(39, 0x004997E0u)
+#define L39_POOL_209 RAC3_LADDR(39, 0x00483A00u)
+#define L39_POOL_193 RAC3_LADDR(39, 0x00480760u)
+#define L39_POOL_193_2 RAC3_LADDR(39, 0x0049AAC0u)
+#define L39_POOL_HISTORY RAC3_LADDR(39, 0x004814A8u)
+#define L39_POOL_129 RAC3_LADDR(39, 0x0049C340u)
 
 /* Each program's moby_class_register, its class table (rows {class, update, aux pointer} ended by
  * -1) and the aux rows (36 bytes each) the update row's index counts: read from each map's own
@@ -78,34 +80,39 @@ static const struct {
     int map;
     gaddr register_fn, table, aux_rows;
 } k_maps[] = {
-    {39, 0x005A0330u, 0x004B2500u, 0x004B2920u},
-    {40, 0x0046CAE0u, 0x003C3F00u, 0x003C4560u},
-    {41, 0x0046E690u, 0x003C3580u, 0x003C3BE0u},
-    {42, 0x00465490u, 0x003BB480u, 0x003BBAE0u},
-    {43, 0x00463020u, 0x003BB200u, 0x003BB860u},
-    {44, 0x00462360u, 0x003BAF80u, 0x003BB5E0u},
-    {45, 0x0045FB90u, 0x003BB200u, 0x003BB860u},
-    {46, 0x00460488u, 0x003CB780u, 0x003CBDE0u},
-    {47, 0x00462D08u, 0x003CBB80u, 0x003CC1E0u},
-    {48, 0x00462008u, 0x003CC300u, 0x003CC960u},
-    {49, 0x00461988u, 0x003CB880u, 0x003CBEE0u},
-    {50, 0x0047DAE0u, 0x003D4F00u, 0x003D5560u},
-    {51, 0x0047F690u, 0x003D4580u, 0x003D4BE0u},
-    {52, 0x00476490u, 0x003CC480u, 0x003CCAE0u},
-    {53, 0x00474020u, 0x003CC200u, 0x003CC860u},
+    {39, RAC3_LADDR(39, 0x005A0330u), RAC3_LADDR(39, 0x004B2500u), RAC3_LADDR(39, 0x004B2920u)},
+    {40, RAC3_LADDR(40, 0x0046CAE0u), RAC3_LADDR(40, 0x003C3F00u), RAC3_LADDR(40, 0x003C4560u)},
+    {41, RAC3_LADDR(41, 0x0046E690u), RAC3_LADDR(41, 0x003C3580u), RAC3_LADDR(41, 0x003C3BE0u)},
+    {42, RAC3_LADDR(42, 0x00465490u), RAC3_LADDR(42, 0x003BB480u), RAC3_LADDR(42, 0x003BBAE0u)},
+    {43, RAC3_LADDR(43, 0x00463020u), RAC3_LADDR(43, 0x003BB200u), RAC3_LADDR(43, 0x003BB860u)},
+    {44, RAC3_LADDR(44, 0x00462360u), RAC3_LADDR(44, 0x003BAF80u), RAC3_LADDR(44, 0x003BB5E0u)},
+    {45, RAC3_LADDR(45, 0x0045FB90u), RAC3_LADDR(45, 0x003BB200u), RAC3_LADDR(45, 0x003BB860u)},
+    {46, RAC3_LADDR(46, 0x00460488u), RAC3_LADDR(46, 0x003CB780u), RAC3_LADDR(46, 0x003CBDE0u)},
+    {47, RAC3_LADDR(47, 0x00462D08u), RAC3_LADDR(47, 0x003CBB80u), RAC3_LADDR(47, 0x003CC1E0u)},
+    {48, RAC3_LADDR(48, 0x00462008u), RAC3_LADDR(48, 0x003CC300u), RAC3_LADDR(48, 0x003CC960u)},
+    {49, RAC3_LADDR(49, 0x00461988u), RAC3_LADDR(49, 0x003CB880u), RAC3_LADDR(49, 0x003CBEE0u)},
+    {50, RAC3_LADDR(50, 0x0047DAE0u), RAC3_LADDR(50, 0x003D4F00u), RAC3_LADDR(50, 0x003D5560u)},
+    {51, RAC3_LADDR(51, 0x0047F690u), RAC3_LADDR(51, 0x003D4580u), RAC3_LADDR(51, 0x003D4BE0u)},
+    {52, RAC3_LADDR(52, 0x00476490u), RAC3_LADDR(52, 0x003CC480u), RAC3_LADDR(52, 0x003CCAE0u)},
+    {53, RAC3_LADDR(53, 0x00474020u), RAC3_LADDR(53, 0x003CC200u), RAC3_LADDR(53, 0x003CC860u)},
 };
 
-/* An imported class: its class, its map, its update there, and whether its first run was said. */
+/* An imported class: its class, its map, its update there, whether its first run was said, and its
+ * data. */
 typedef struct {
     int oclass;
     int map;
     gaddr update; /* in that map's program; 0 until registered */
     int said;
+    const uint8_t* data; /* a custom online map's (s_borrowed) */
+    size_t size;
 } Foreign;
 
 /* The imported classes of the map loaded, read when its core loads; game thread only. */
 static Foreign s_foreign[FOREIGN_MAX];
 static int s_foreign_count;
+/* They are a custom online map's, not the mods folder's. */
+static int s_borrowed;
 /* The stand-in is registered with the guest once. */
 static int s_registered;
 
@@ -144,6 +151,7 @@ static void move_player_states(gaddr players, gaddr pool, gaddr from, gaddr to) 
     for (uint32_t i = 0; i < PLAYERS * PLAYER_STATE_COUNT; ++i) {
         const uint32_t at =
             i / PLAYER_STATE_COUNT * PLAYER_SIZE + PLAYER_STATES + i % PLAYER_STATE_COUNT;
+        /* This GREF also selects the local bank for the pool bytes below. */
         const uint32_t place = GREF(uint8_t, players + at);
         const uint32_t change = (from + at) ^ (to + at);
 
@@ -159,6 +167,14 @@ static void move_player_states(gaddr players, gaddr pool, gaddr from, gaddr to) 
             GREF(uint8_t, pool + place + 1u + row * 255u) ^= (uint8_t)(change >> (b * 8u));
         }
     }
+}
+
+/* Both switches run inside the same match. Using the ordinary load path
+ * here clears the extra players on the first widened table access. */
+static void borrow_overlay(int map) {
+    openrac_game_restore_overlay(map);
+    rac3_mp_wide_foreign_overlay(map);
+    rac3_mp_protected_relocate();
 }
 
 /* The stand-in update of every imported class: runs the update of `moby`'s class in the class's own
@@ -187,7 +203,7 @@ static void foreign_update(gaddr moby) {
     }
 
     say(f, "runs");
-    openrac_game_restore_overlay(f->map);
+    borrow_overlay(f->map);
 
     const gaddr players = OPENRAC_LDATA(39, L39_PLAYERS);
     const gaddr pool = OPENRAC_LDATA(39, L39_POOL_255);
@@ -196,7 +212,7 @@ static void foreign_update(gaddr moby) {
     openrac_guest_call_a0(f->update, moby);
     move_player_states(players, pool, players, own_players);
     openrac_guest_foreign_leave();
-    openrac_game_restore_overlay(loaded);
+    borrow_overlay(loaded);
 }
 
 /* Opens the mod's file `name` of map `map` (<mods>/level_NN/<name>), or returns NULL. */
@@ -242,7 +258,7 @@ static void read_classes(int map) {
             continue;
         }
 
-        s_foreign[s_foreign_count++] = (Foreign){oclass, from, 0, 0};
+        s_foreign[s_foreign_count++] = (Foreign){oclass, from, 0, 0, NULL, 0};
     }
 
     fclose(file);
@@ -261,6 +277,18 @@ static void read_classes(int map) {
         );
         openrac_game_warn(message);
     }
+}
+
+/* Takes the classes the custom online map that is on borrows. Returns whether it has any. */
+static int take_borrowed(void) {
+    rac3_map_class one;
+
+    /* The store has checked each one, and that they fit. */
+    while (s_foreign_count < FOREIGN_MAX && rac3_map_store_class(s_foreign_count, &one)) {
+        s_foreign[s_foreign_count++] = (Foreign){one.id, one.map, 0, 0, one.data, one.size};
+    }
+
+    return s_foreign_count > 0;
 }
 
 /* Returns class `f`'s update and its row's index in its own map's class table (0: none). */
@@ -312,7 +340,29 @@ static long read_blob(int map, int oclass, gaddr at, uint32_t room) {
     const long read = fits && size > 0 ? (long)fread(G(at), 1, (size_t)size, file) : 0;
 
     fclose(file);
+
     return fits && read == size ? size : -1;
+}
+
+/* Puts the data of `f`, a class map `map` imports, to `at` (at most `room` bytes). Returns its size,
+ * or -1 when it is missing, too small or too big. */
+static long put_data(const Foreign* f, int map, gaddr at, uint32_t room) {
+    /* A mod's. */
+    if (!s_borrowed) {
+        return read_blob(map, f->oclass, at, room);
+    }
+
+    /* More than fits. */
+    if (f->size > room) {
+        return -1;
+    }
+
+    /* None for a class that has no data. */
+    if (f->size > 0) {
+        memcpy(G(at), f->data, f->size);
+    }
+
+    return (long)f->size;
 }
 
 /* Registers map `map`'s imported classes after its own, with its moby_class_register. */
@@ -350,7 +400,7 @@ static void register_classes(int map) {
             continue;
         }
 
-        const long size = read_blob(map, f->oclass, at, FOREIGN_BLOBS + FOREIGN_BLOBS_SIZE - at);
+        const long size = put_data(f, map, at, FOREIGN_BLOBS + FOREIGN_BLOBS_SIZE - at);
 
         /* A class with no usable data file is left out. */
         if (size < 0) {
@@ -372,6 +422,7 @@ static void register_classes(int map) {
         /* The slot it took gets the stand-in, and the class's own map's row index. */
         const int with_data = size > 0;
         const uint32_t slot = GREF(uint32_t, with_data ? count : modelless) - 1u;
+
         const gaddr updates =
             OPENRAC_LDATA(39, with_data ? L39_CLASS_UPDATES : L39_MODELLESS_UPDATES);
         const gaddr aux_by_slot = OPENRAC_LDATA(39, with_data ? L39_CLASS_AUX : L39_MODELLESS_AUX);
@@ -396,12 +447,12 @@ void rac3_mp_foreign_classes_load(int map) {
     s_foreign_count = 0;
     openrac_guest_forget_foreign();
 
-    /* No mods folder imports nothing. */
-    if (openrac_game_mods_dir == NULL || openrac_game_mods_dir[0] == '\0') {
-        return;
-    }
+    s_borrowed = take_borrowed();
 
-    read_classes(map);
+    /* The disc's own map imports what the mods folder says, when there is one. */
+    if (!s_borrowed && openrac_game_mods_dir != NULL && openrac_game_mods_dir[0] != '\0') {
+        read_classes(map);
+    }
 
     /* A map that imports nothing is left as it is. */
     if (s_foreign_count == 0) {
@@ -433,11 +484,13 @@ void rac3_mp_foreign_classes_load(int map) {
         {L39_MODELLESS_AUX, 0x80u},
         {L39_CLASS_SCALES, CLASS_SLOTS * 4u},
         {L39_PLAYERS, PLAYERS_SIZE},
-        {L39_POOL_255, 255u * 8u},
-        {L39_POOL_209, 209u * 8u},
-        {L39_POOL_193, 193u * 8u},
-        {L39_POOL_193_2, 193u * 8u},
-        {L39_POOL_129, 129u * 8u},
+        /* The counter and spare precede the eight rows. */
+        {L39_POOL_HISTORY, 193u * 8u + 2u},
+        {L39_POOL_255, 255u * 8u + 2u},
+        {L39_POOL_209, 209u * 8u + 2u},
+        {L39_POOL_193, 193u * 8u + 2u},
+        {L39_POOL_193_2, 193u * 8u + 2u},
+        {L39_POOL_129, 129u * 8u + 2u},
     };
 
     /* Each table goes in and out whole. */
@@ -447,5 +500,3 @@ void rac3_mp_foreign_classes_load(int map) {
 
     register_classes(map);
 }
-
-#endif

@@ -28,9 +28,11 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "discs.h"
 #include "game/common/keyboard_mouse/core.hpp"
+#include "game/common/menu_mouse_rows.h"
 #include "game/rac1/host/prompt_spots.h"
 #include "game/rac1/keyboard_mouse/menus.hpp"
 #include "openrac/games/rac1.hpp"
@@ -200,6 +202,20 @@ float g_tick_yaw = 0.0f;
 // buttons it presses.
 int g_click_wait = 0;
 
+// The choice list's last step toward the row under the mouse: whether one was sent and has not
+// landed, the selection before it and the row it went toward; and whether the selection did not
+// move toward that row (the list's window scrolled), so no more steps go there.
+bool g_choice_stepped = false;
+int g_choice_from = 0;
+int g_choice_toward = -1;
+bool g_choice_stuck = false;
+// Whether the mouse moved over a choice list and its selection is still on its way to the row
+// under it: the steps go on when the mouse stops.
+bool g_choice_hover = false;
+// A click on a choice list's row not yet selected waits for the selection: the mouse's button,
+// held meanwhile, is not the game's Cross.
+bool g_choice_click = false;
+
 // The vendor's strip row a click asked for (-1 none) and the steps left to get there; whether a
 // click that pressed a button of its own is still down (its confirm then presses nothing more).
 int g_vendor_target = -1;
@@ -218,8 +234,25 @@ void (*g_look_along)(gaddr, float, float) = nullptr;
 // text list's, as the port's functions; null where this disc's build has none.
 void* g_grid_update = nullptr;
 void* g_list_update = nullptr;
+// A choice list's update (discs.h), as the port's function; null where this disc's build has none.
+void* g_choice_update = nullptr;
 // The map widget's handler (DrawMapScreen) as the port's function; null where the build has none.
 void* g_map_screen = nullptr;
+// The other menu widgets' functions (discs.h, KbmMenuFunction); null where this disc's build has
+// none.
+std::array<void*, OPENRAC_KBM_FN_COUNT> g_menu_functions{};
+// The page and the list the mouse was last over, and the row it holds there (kbm::stable_row).
+gaddr g_hover_widget = 0;
+gaddr g_hover_page = 0;
+int g_hover_row = -1;
+// A click this tick that confirms nothing, and a click that presses another button (0 none).
+bool g_suppress_click = false;
+std::uint16_t g_special_click = 0;
+// An item grid whose cell the mouse moved onto and the selection has not reached yet.
+gaddr g_grid_hover = 0;
+int g_grid_hover_cell = -1;
+int g_grid_hover_tries = 0;
+int g_grid_hover_from = -1;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -440,6 +473,92 @@ int focus_links(gaddr widget, std::uint32_t* out) {
     return 0;
 }
 
+// The function at a widget's word (+0 its update, +4 its draw), as the port's; null for none.
+void* widget_function(gaddr widget, gaddr offset) {
+    const gaddr at = read<std::uint32_t>(widget + offset);
+
+    return plausible(at) ? reinterpret_cast<void*>(g_mod->function_at<void (*)()>(at)) : nullptr;
+}
+
+// The other kinds of menu widget the mouse reads.
+enum class ListKind {
+    None,
+    Choice,
+    Options,
+    Sound,
+    Text,
+    Icons,
+    Save,
+    Ring,
+    Missions,
+    Epilogue,
+    Sketchbook,
+    PlanetHints,
+    Quit,
+    Prompt
+};
+
+// Whether the widget's update, or its draw, is the disc's function of that kind.
+bool has_menu_function(gaddr widget, KbmMenuFunction f, gaddr offset = 0) {
+    void* const known = g_menu_functions[static_cast<std::size_t>(f)];
+
+    return known != nullptr && widget_function(widget, offset) == known;
+}
+
+// Which kind of widget it is, by its functions.
+ListKind list_kind(gaddr widget) {
+    void* const fn = widget_function(widget, 0);
+
+    // A choice list: the Camera page, the pause Video page, the mods' pages.
+    if (fn != nullptr && fn == g_choice_update) {
+        return ListKind::Choice;
+    }
+
+    // A text list.
+    if (fn != nullptr && fn == g_list_update) {
+        return ListKind::Text;
+    }
+
+    struct KindOf {
+        KbmMenuFunction f;
+        ListKind kind;
+    };
+
+    constexpr KindOf kinds[] = {
+        {OPENRAC_KBM_FN_SOUND, ListKind::Sound},
+        {OPENRAC_KBM_FN_OPTIONS, ListKind::Options},
+        {OPENRAC_KBM_FN_ICONS, ListKind::Icons},
+        {OPENRAC_KBM_FN_SAVE, ListKind::Save},
+        {OPENRAC_KBM_FN_LOAD, ListKind::Save},
+        {OPENRAC_KBM_FN_SAVE2, ListKind::Save},
+        {OPENRAC_KBM_FN_RING, ListKind::Ring},
+        {OPENRAC_KBM_FN_MISSIONS, ListKind::Missions},
+        {OPENRAC_KBM_FN_EPILOGUE, ListKind::Epilogue},
+        {OPENRAC_KBM_FN_SKETCHBOOK, ListKind::Sketchbook},
+        {OPENRAC_KBM_FN_PLANET_HINTS, ListKind::PlanetHints},
+    };
+
+    // The other updates.
+    for (const KindOf& k : kinds) {
+        const void* const known = g_menu_functions[static_cast<std::size_t>(k.f)];
+
+        if (fn != nullptr && fn == known) {
+            return k.kind;
+        }
+    }
+
+    // Quit Game and the save prompt, by what draws them (the same on every disc).
+    if (has_menu_function(widget, OPENRAC_KBM_FN_QUIT, OPENRAC_KBM_WIDGET_DRAW)) {
+        return ListKind::Quit;
+    }
+
+    if (has_menu_function(widget, OPENRAC_KBM_FN_PROMPT, OPENRAC_KBM_WIDGET_DRAW)) {
+        return ListKind::Prompt;
+    }
+
+    return ListKind::None;
+}
+
 // A widget's rectangle on the screen, as the game wrote it this frame.
 kbm::Rect rect_of(gaddr widget) {
     kbm::Rect r;
@@ -450,6 +569,375 @@ kbm::Rect rect_of(gaddr widget) {
     r.h = read<std::int32_t>(widget + OPENRAC_KBM_WIDGET_RECT + 12u);
 
     return r;
+}
+
+// A list the mouse reads: its kind, how many rows, the selected one and where each is drawn.
+struct MouseList {
+    ListKind kind = ListKind::None;
+    int rows = 0;
+    int selected = 0;
+    kbm::RowCentres centres;
+};
+
+// How many rows of fixed size end at a zero word, 0 for none or no end.
+int ended_rows(gaddr items, gaddr size) {
+    // A pointer that is not in the game's memory means there is no list.
+    if (!plausible(items)) {
+        return 0;
+    }
+
+    int n = 0;
+
+    // Count the rows: each row's label is nonzero, and the list ends on a zero.
+    while (n < kMaxListRows && read<std::int32_t>(items + size * static_cast<gaddr>(n)) != 0) {
+        ++n;
+    }
+
+    return n < kMaxListRows ? n : 0;
+}
+
+// Reads the list the widget is, if it is one whose rows the mouse selects.
+bool mouse_list(gaddr widget, MouseList& out) {
+    const kbm::Rect rect = rect_of(widget);
+    const ListKind kind = list_kind(widget);
+    const gaddr items = read<std::uint32_t>(widget + OPENRAC_KBM_LIST_ITEMS);
+
+    out.kind = kind;
+
+    switch (kind) {
+        case ListKind::Choice:
+        case ListKind::Options:
+            out.rows =
+                ended_rows(items, kind == ListKind::Choice ? OPENRAC_KBM_CHOICE_ITEM_SIZE : 0x14u);
+            out.selected = read<std::int32_t>(widget + OPENRAC_KBM_CHOICE_SELECTED);
+            out.centres = kbm::spread_rows(rect, out.rows);
+            break;
+        case ListKind::Sound:
+            // Sound: effects, music, and stereo or mono (draw_sound_menu).
+            out.rows = 3;
+            out.selected = read<std::int32_t>(widget + 0x40u);
+            out.centres = kbm::spread_rows(rect, 3);
+            break;
+        case ListKind::Save: {
+            // Five save slots, 75 pixels apart, 84 on PAL (draw_save_slot_list).
+            const std::string_view version = g_disc->version;
+            const float step = version == "pal" || version == "pal1" ? 84.0f : 75.0f;
+
+            out.rows = 5;
+            out.selected = read<std::int32_t>(widget + 0x40u);
+            out.centres = {};
+
+            for (int i = 0; i < 5; ++i) {
+                kbm::add_centre(out.centres, step * (static_cast<float>(i) + 0.5f));
+            }
+            break;
+        }
+        case ListKind::Icons:
+            // Help's weapons and gadgets: icons 38 pixels apart from first_y, in sixteenths of a
+            // pixel, which holds the list's scroll (draw_menu_icon_list).
+            out.rows = read<std::int32_t>(widget + 0x40u);
+            out.selected = read<std::int32_t>(widget + 0x3Cu);
+            out.centres = {};
+
+            if (out.rows > 0 && out.rows <= kbm::kRac1MaxRows) {
+                const float first = static_cast<float>(read<std::int32_t>(widget + 0x5Cu)) / 16.0f;
+
+                for (int i = 0; i < out.rows; ++i) {
+                    kbm::add_centre(out.centres, first + 38.0f * static_cast<float>(i) + 16.0f);
+                }
+            }
+            break;
+        case ListKind::Ring:
+            out.rows = 8;
+            out.selected = read<std::int32_t>(widget + 0x50u);
+            out.centres = {};
+            break;
+        case ListKind::Missions: {
+            // The missions of the level chosen: from 24 pixels down, 16 each
+            // (draw_missions_menu2).
+            const std::int32_t level =
+                read<std::int32_t>(g_mod->relocate(g_disc->map_state) + 0x224u);
+
+            if (level < 0 || level >= 19) {
+                return false;
+            }
+
+            out.rows = read<std::int32_t>(widget + 0x7Cu);
+            out.selected = read<std::int32_t>(widget + 0x30u + 4u * static_cast<gaddr>(level));
+            out.centres = {};
+
+            if (out.rows > 0 && out.rows <= kbm::kRac1MaxRows) {
+                for (int i = 0; i < out.rows; ++i) {
+                    kbm::add_centre(out.centres, 24.0f + 16.0f * static_cast<float>(i) + 8.0f);
+                }
+            }
+            break;
+        }
+        case ListKind::Text:
+        case ListKind::None: {
+            // A widget of no known kind is a text list only where it looks like one.
+            if (kind == ListKind::None) {
+                const void* const fn = widget_function(widget, 0);
+
+                if ((fn != nullptr && fn == g_grid_update)
+                    || !text_list(widget, &out.rows, &out.selected)) {
+                    return false;
+                }
+            } else {
+                if (!plausible(items)) {
+                    return false;
+                }
+
+                int n = 0;
+
+                while (n < kbm::kRac1MaxRows
+                       && read<std::int16_t>(
+                              items + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<gaddr>(n)
+                          ) != 0) {
+                    ++n;
+                }
+
+                if (n == kbm::kRac1MaxRows) {
+                    return false;
+                }
+
+                out.rows = n;
+                out.selected = read<std::int32_t>(widget + OPENRAC_KBM_LIST_SELECTED);
+            }
+
+            out.kind = ListKind::Text;
+            const std::uint32_t flags = read<std::uint32_t>(widget + OPENRAC_KBM_LIST_FLAGS);
+            std::array<std::uint8_t, kbm::kRac1MaxRows> sub{};
+
+            for (int i = 0; i < out.rows; ++i) {
+                sub[static_cast<std::size_t>(i)] =
+                    read<std::int16_t>(
+                        items + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<gaddr>(i) + 8u
+                    ) != 0
+                        ? 1
+                        : 0;
+            }
+
+            const int font = kbm::rac1_font_size(flags);
+            const int step = (flags & 0x10u) != 0 ? font + 3 : rect.h / (out.rows + 1);
+
+            // draw_menu_text_list: each row its font and 10 apart, a second line under some, the
+            // whole moved up by its scroll.
+            if (has_menu_function(widget, OPENRAC_KBM_FN_TEXT_DRAW, OPENRAC_KBM_WIDGET_DRAW)) {
+                out.centres = {};
+                int y = step - read<std::int32_t>(widget + 0x44u);
+
+                for (int i = 0; i < out.rows; ++i) {
+                    kbm::add_centre(out.centres, static_cast<float>(y));
+                    y += font + 10;
+
+                    if (sub[static_cast<std::size_t>(i)] != 0) {
+                        y += font + 2 + step;
+                    }
+                }
+            } else if ((flags & 0x10u) != 0) {
+                // Fixed rows from the top (render_localized_ui_entry_list).
+                out.centres = {};
+                int line = 1;
+
+                for (int i = 0; i < out.rows; ++i) {
+                    kbm::add_centre(out.centres, static_cast<float>(step * line));
+                    line += sub[static_cast<std::size_t>(i)] != 0 ? 2 : 1;
+                }
+            } else {
+                out.centres = kbm::spread_rows(rect, out.rows, sub.data());
+            }
+            break;
+        }
+        default:
+            return false;
+    }
+
+    // No rows, too many, or a selection outside them: nothing to point at.
+    return out.rows > 0 && out.rows <= kbm::kRac1MaxRows && out.selected >= 0
+           && out.selected < out.rows && rect.h > 0;
+}
+
+// The row or slot of the list at (px, py), held against small moves over an edge; -1 for none.
+int mouse_list_hit(const MouseList& l, const kbm::Rect& rect, float px, float py, bool click) {
+    const int previous = g_hover_row < l.rows ? g_hover_row : -1;
+
+    // The ring: the slot round it.
+    if (l.kind == ListKind::Ring) {
+        return kbm::ring_slot(rect, px, py, click ? -1 : previous);
+    }
+
+    // The row the pointer is on.
+    const auto hit = [&](float y) {
+        // Below the fifth save slot is no slot.
+        if (l.kind == ListKind::Save) {
+            const float spacing = l.centres.at[1] - l.centres.at[0];
+
+            if (y - static_cast<float>(rect.y) >= spacing * 5.0f) {
+                return -1;
+            }
+        }
+
+        return kbm::nearest_row(rect, l.centres, y);
+    };
+
+    return kbm::stable_row(previous, py, kbm::row_margin(l.centres, previous), click, hit);
+}
+
+// The mouse over a list whose rows it reads: the selection steps to the row under the mouse, where
+// the mouse moved or clicked, one press at a time. The port's own windowed lists (Video, the mods'
+// pages) take the row at once. A click on a row not yet selected is held back, and pressed once the
+// selection is there, so it changes that row and not the one selected before; the mouse's motion
+// meanwhile steps nothing else. Returns the menu_mouse result.
+bool mouse_on_rows(
+    gaddr widget,
+    const kbm::Rect& rect,
+    const MouseList& l,
+    bool moved,
+    bool click,
+    float px,
+    float py
+) {
+    g_stepper.reset();
+    g_pulses.drop_motion();
+
+    const gaddr page = menu_page();
+
+    // Another list or page: what was under way on the one before is over.
+    if (widget != g_hover_widget || page != g_hover_page) {
+        if (g_hover_widget != 0 && g_choice_click && g_click_wait > 0 && page != g_hover_page) {
+            g_click_wait = 0;
+            g_choice_click = false;
+        }
+
+        g_hover_widget = widget;
+        g_hover_page = page;
+        g_hover_row = -1;
+        g_choice_toward = -1;
+        g_choice_stuck = false;
+        g_choice_stepped = false;
+        g_choice_hover = false;
+    }
+
+    const int selected = l.selected;
+    const int row = mouse_list_hit(l, rect, px, py, click);
+
+    g_hover_row = row;
+
+    // The pointer went onto another row: steps toward it start afresh.
+    if (row != g_choice_toward) {
+        g_choice_toward = row;
+        g_choice_stuck = false;
+    }
+
+    // A click held back, still waiting: one on a row not yet selected, or one on this list while it
+    // was not the focused item, which waits for the focus to move to it.
+    const bool pending = g_click_wait > 0;
+
+    // The port's own windowed lists: the row itself, at once, and the window stays (the wheel
+    // scrolls it).
+    if ((l.kind == ListKind::Choice || l.kind == ListKind::Options)
+        && openrac::menu_mouse_rows::state.knows(widget)) {
+        if (row >= 0 && row != selected && (moved || click || pending)) {
+            ref<std::int32_t>(widget + OPENRAC_KBM_CHOICE_SELECTED) = row;
+            openrac::menu_mouse_rows::state.held_list = widget;
+            openrac::menu_mouse_rows::state.held_row = row;
+        }
+
+        g_choice_hover = false;
+        g_choice_stepped = false;
+        g_choice_stuck = false;
+
+        // A click while another press still waits: after it.
+        if (click && g_pulses.count > 0) {
+            g_choice_click = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    // The last step has landed: if the selection stayed where it was, the list could not go there
+    // or its window scrolled instead, and more steps would only scroll on.
+    if (g_choice_stepped && g_pulses.idle()) {
+        g_choice_stepped = false;
+        g_choice_stuck = g_choice_stuck || (selected == g_choice_from && row != selected);
+    }
+
+    // A text list does not step down onto a row with no action: that step moves the focus to the
+    // list below, or goes round to the top.
+    bool blocked = false;
+
+    if (l.kind == ListKind::Text && row > selected) {
+        const gaddr items = read<std::uint32_t>(widget + OPENRAC_KBM_LIST_ITEMS);
+
+        blocked = read<std::int16_t>(
+                      items + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<gaddr>(selected + 1) + 2u
+                  )
+                  == 0;
+    }
+
+    const bool there = row >= 0 && row == selected;
+
+    // The selection is on the row under the mouse, or cannot get there.
+    const bool done = row < 0 || there || g_choice_stuck || blocked;
+
+    // The mouse moved or clicked onto another row: the selection goes there, and stops once there.
+    if (done) {
+        g_choice_hover = false;
+    } else if (moved || click) {
+        g_choice_hover = true;
+    }
+
+    // Not there: one step toward it, where the mouse moved or clicked and the last step is done.
+    if (!done && (moved || click || pending || g_choice_hover) && g_pulses.idle()) {
+        std::uint16_t dir = row < selected ? kbm::kUp : kbm::kDown;
+
+        // The ring goes round with R1 and L1, the shorter way.
+        if (l.kind == ListKind::Ring) {
+            const int forward = (row - selected + 8) % 8;
+
+            dir = forward <= 4 ? kbm::kR1 : kbm::kL1;
+        }
+
+        g_pulses.push(dir);
+        g_choice_stepped = true;
+        g_choice_from = selected;
+    }
+
+    // A click on no row of the save slots or the ring, or on a row the selection cannot reach,
+    // confirms nothing: it must not act on another row.
+    if ((row < 0 && (l.kind == ListKind::Save || l.kind == ListKind::Ring)) || blocked
+        || (!there && g_choice_stuck && row >= 0)) {
+        // Only a click is changed by this.
+        if (click) {
+            g_suppress_click = true;
+        }
+
+        if (pending) {
+            g_click_wait = 0;
+            g_choice_click = false;
+        }
+
+        return true;
+    }
+
+    // A click on a row not yet selected, or while a step is still on its way, waits for the
+    // selection to settle there.
+    if (click && (!done || g_pulses.count > 0)) {
+        g_choice_click = true;
+        return false;
+    }
+
+    // The click held back: keep it waiting while the selection is on its way, and press it on the
+    // next tick once the selection is there.
+    if (pending && !done && g_click_wait <= 1) {
+        g_click_wait = 2;
+    } else if (pending && done && g_click_wait > 1) {
+        g_click_wait = 1;
+    }
+
+    return true;
 }
 
 // Whether a widget is an item grid: its update is the grid's (discs.h).
@@ -526,7 +1014,7 @@ void queue_grid_steps(const kbm::GridLayout& g, int at, int cell) {
     }
 }
 
-// The mouse over the focused item grid: the selection steps to `cell`, the cell under the mouse
+// The mouse over the focused item grid: the selection steps to the cell under the mouse
 // (kbm::grid_cell_at), the presses for the whole way queued at once (a row at a time, then a
 // column). Returns the menu_mouse result: false for a click that must wait for the selection to
 // get there.
@@ -534,17 +1022,44 @@ bool mouse_on_grid(gaddr widget, const kbm::GridLayout& g, int cell, bool moved,
     const int at = read<std::int32_t>(widget + OPENRAC_KBM_GRID_SELECTED);
 
     g_stepper.reset();
+    g_pulses.drop_motion();
 
     // Between the cells, or already on the one under the mouse: nothing to step.
     if (cell < 0 || cell == at || at < 0 || at >= g.rows * g.cols) {
+        g_grid_hover = 0;
         return true;
     }
 
+    // The mouse moved or clicked onto the cell: the selection goes on to it after the mouse stops.
+    if (moved || click) {
+        if (g_grid_hover != widget || g_grid_hover_cell != cell || click) {
+            g_grid_hover_tries = 4;
+        }
+
+        if (g_grid_hover != widget || g_grid_hover_cell != cell) {
+            g_grid_hover_from = -1;
+        }
+
+        g_grid_hover = widget;
+        g_grid_hover_cell = cell;
+    }
+
+    // The last steps changed nothing: the grid cannot go further, so stop.
+    if (g_grid_hover == widget && g_pulses.idle() && g_grid_hover_from >= 0 && !moved && !click
+        && at == g_grid_hover_from) {
+        g_grid_hover = 0;
+    }
+
+    const bool going =
+        g_grid_hover == widget && g_grid_hover_cell == cell && g_grid_hover_tries > 0;
+
     // Steps already on their way (the selection is not where they lead yet): let them land.
-    if (!g_pulses.idle() || !(moved || click)) {
+    if (!g_pulses.idle() || !going) {
         return !click;
     }
 
+    --g_grid_hover_tries;
+    g_grid_hover_from = at;
     queue_grid_steps(g, at, cell);
 
     return !click;
@@ -610,39 +1125,161 @@ bool ask_focus(gaddr page, gaddr widget, bool moved, bool click) {
     return !click;
 }
 
-// The mouse over the focused `widget` at height `py`, its rectangle `rect`, when it is not an item
-// grid: a text list that the mouse moved over steps its selection to the row under the mouse.
-// Returns the menu_mouse result, or nothing where the d-pad steps instead (mouse_on_page).
-std::optional<bool> mouse_on_list(gaddr widget, const kbm::Rect& rect, bool moved, float py) {
-    int rows = 0;
-    int selected = 0;
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the icon clicks' free functions carry no state pointer (11.4)
+// The icons the game's text showed last (prompt_spots.h), kept while no frame drew new ones for a
+// few ticks (a tick with no frame between).
+std::array<kbm::PromptSpot, OPENRAC_RAC1_PROMPT_SPOTS_MAX> g_spots{};
+int g_spot_count = 0;
+int g_spots_age = 0;
 
-    // A text list that the mouse moved over: step its selection to the row under the mouse, once
-    // the last step is done.
-    if (moved && text_list(widget, &rows, &selected) && rows > 1 && g_pulses.idle()) {
-        const int row =
-            kbm::list_row(rect, rows, read<std::uint32_t>(widget + OPENRAC_KBM_LIST_FLAGS), py);
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-        // The row is on the list and not the selected one: one step of the d-pad toward it.
-        if (row >= 0 && row != selected) {
-            g_pulses.push(row < selected ? kbm::kUp : kbm::kDown);
+// The press of the button icon drawn on the line of the widget nearest the pointer: the line's
+// own button, 0 for none.
+std::uint16_t line_prompt(const kbm::Rect& rect, float py) {
+    std::uint16_t best = 0;
+    float best_d = 14.0f;
+
+    // Each icon drawn within the widget.
+    for (int i = 0; i < g_spot_count; ++i) {
+        const kbm::Rect& spot = g_spots[static_cast<std::size_t>(i)].rect;
+        const float cx = static_cast<float>(spot.x) + static_cast<float>(spot.w) * 0.5f;
+        const float cy = static_cast<float>(spot.y) + static_cast<float>(spot.h) * 0.5f;
+
+        if (rect.contains(cx, cy, 4.0f) && std::fabs(cy - py) < best_d) {
+            const std::uint16_t b = kbm::button_of_cell(g_spots[static_cast<std::size_t>(i)].cell);
+
+            if (b != 0) {
+                best = b;
+                best_d = std::fabs(cy - py);
+            }
         }
+    }
 
-        g_stepper.reset();
+    return best;
+}
+
+// A focused widget that is no list of rows but has answers or pages to click: Quit Game's two
+// answers, the epilogue's and the sketchbook's pages, the hints of a planet. Moving over it steps
+// nothing. Returns the menu_mouse result.
+bool mouse_on_answers(ListKind kind, const kbm::Rect& rect, bool click, float px, float py) {
+    g_stepper.reset();
+    g_pulses.drop_motion();
+
+    // Only a click does something here.
+    if (!click) {
         return true;
     }
 
-    // At rest, or over a text list that does not step: nothing more to do. Over another widget the
-    // d-pad steps below.
-    if (!moved || text_list(widget, &rows, &selected)) {
+    const float y = py - static_cast<float>(rect.y);
+    std::uint16_t b = 0;
+
+    switch (kind) {
+        case ListKind::Quit:
+            // draw_quit_game_menu: "no" at height - 40 (Triangle), "yes" at height - 20 (Circle).
+            // Only a click on an answer counts.
+            if (y >= static_cast<float>(rect.h - 42) && y < static_cast<float>(rect.h - 22)) {
+                b = kbm::kTriangle;
+            } else if (y >= static_cast<float>(rect.h - 22)) {
+                b = kbm::kCircle;
+            } else {
+                g_suppress_click = true;
+                return true;
+            }
+            break;
+        case ListKind::Epilogue:
+            // The left half the page before, the right half the next.
+            b = px < static_cast<float>(rect.x) + static_cast<float>(rect.w) * 0.5f ? kbm::kLeft
+                                                                                    : kbm::kRight;
+            break;
+        case ListKind::Sketchbook:
+        case ListKind::PlanetHints:
+        case ListKind::Prompt:
+            // The button whose icon the line shows.
+            b = line_prompt(rect, py);
+
+            if (b == 0) {
+                return true;
+            }
+            break;
+        default:
+            return true;
+    }
+
+    g_special_click = b;
+    return true;
+}
+
+// The mouse over the focused widget, its rectangle rect, when it is not an item grid: a list's
+// selection goes to the row under the mouse. Returns the menu_mouse result, or nothing where the
+// d-pad steps instead (mouse_on_page).
+std::optional<bool> mouse_on_list(
+    gaddr widget, const kbm::Rect& rect, bool moved, bool click, float px, float py
+) {
+    MouseList l;
+
+    // A list whose rows the mouse reads.
+    if (mouse_list(widget, l)) {
+        return mouse_on_rows(widget, rect, l, moved, click, px, py);
+    }
+
+    const ListKind kind = list_kind(widget);
+
+    // Answers and pages.
+    if (kind == ListKind::Quit || kind == ListKind::Epilogue || kind == ListKind::Sketchbook
+        || kind == ListKind::PlanetHints || kind == ListKind::Prompt) {
+        return mouse_on_answers(kind, rect, click, px, py);
+    }
+
+    // A list with nothing to point at now (an empty one, or a save in progress): no motion steps.
+    if (kind == ListKind::Choice || kind == ListKind::Options || kind == ListKind::Sound
+        || kind == ListKind::Icons || kind == ListKind::Save || kind == ListKind::Missions
+        || kind == ListKind::Text || kind == ListKind::Ring) {
+        g_stepper.reset();
+        g_pulses.drop_motion();
+        return true;
+    }
+
+    // At rest: nothing more to do. Over another widget the d-pad steps below.
+    if (!moved) {
         return true;
     }
 
     return std::nullopt;
 }
 
+// The Quick Select ring of the page, 0 for none. It never takes the focus (its update reads the
+// focused widget as an item grid): the mouse moves its slot with L1 and R1.
+gaddr page_ring(gaddr page) {
+    // Each widget of the page.
+    for (int i = 0; i < OPENRAC_KBM_PAGE_WIDGET_COUNT; ++i) {
+        const gaddr w =
+            read<std::uint32_t>(page + OPENRAC_KBM_PAGE_WIDGETS + 4u * static_cast<gaddr>(i));
+
+        if (plausible(w) && has_menu_function(w, OPENRAC_KBM_FN_RING)) {
+            return w;
+        }
+    }
+
+    return 0;
+}
+
+// The ring of the page under the point, at one of its slots, 0 for none.
+gaddr ring_under(gaddr page, float px, float py) {
+    const gaddr ring = page != 0 ? page_ring(page) : 0;
+
+    if (ring == 0) {
+        return 0;
+    }
+
+    const kbm::Rect r = rect_of(ring);
+    const int previous = g_hover_widget == ring ? g_hover_row : -1;
+
+    return r.contains(px, py) && kbm::ring_slot(r, px, py, previous) >= 0 ? ring : 0;
+}
+
 // The mouse over a menu page's item, at (px, py) in the game's screen: the item becomes the focused
-// one, or, once focused, a text list's row or an item grid's cell under the mouse is stepped to.
+// one, or, once focused, a list's row or an item grid's cell under the mouse is stepped to.
 // Returns the menu_mouse result where the mouse is over an item (false: the click must wait for
 // the focus or the selection to move), and nothing where it is over none, or over a widget whose
 // rows it cannot read, which the d-pad steps instead.
@@ -653,8 +1290,15 @@ std::optional<bool> mouse_on_page(gaddr page, bool moved, bool click, float px, 
     const gaddr focused = read<std::uint32_t>(page + OPENRAC_KBM_PAGE_FOCUS);
     const int hit = kbm::hit_widget(rects.data(), count, px, py);
 
-    // The mouse is over no item.
+    // The mouse is over no item: a slot of the Quick Select ring, which keeps the focus where it is.
     if (hit < 0) {
+        const gaddr ring = ring_under(page, px, py);
+        MouseList l;
+
+        if (ring != 0 && mouse_list(ring, l)) {
+            return mouse_on_rows(ring, rect_of(ring), l, moved, click, px, py);
+        }
+
         return std::nullopt;
     }
 
@@ -663,6 +1307,16 @@ std::optional<bool> mouse_on_page(gaddr page, bool moved, bool click, float px, 
     // The item under the mouse is not the focused one: ask the game to move the focus to it, where
     // the mouse moved or clicked and no move is already asked for.
     if (widget != focused) {
+        g_stepper.reset();
+        g_pulses.drop_motion();
+
+        // A click that waited for a row of another list presses nothing on this one.
+        if (g_choice_click && g_click_wait > 0 && g_hover_widget != 0 && g_hover_widget != widget
+            && g_hover_widget == focused) {
+            g_click_wait = 0;
+            g_choice_click = false;
+        }
+
         return ask_focus(page, widget, moved, click);
     }
 
@@ -673,7 +1327,7 @@ std::optional<bool> mouse_on_page(gaddr page, bool moved, bool click, float px, 
         return mouse_on_grid(widget, grid, kbm::grid_cell_at(grid, px, py), moved, click);
     }
 
-    return mouse_on_list(widget, rects[static_cast<std::size_t>(hit)], moved, py);
+    return mouse_on_list(widget, rects[static_cast<std::size_t>(hit)], moved, click, px, py);
 }
 
 bool beside_items(const Tick& t);
@@ -690,6 +1344,7 @@ bool menu_mouse(const Tick& t, bool click) {
 
     // The mouse has no say out of a menu, or when the player turned it off.
     if (!t.pointer || !g_set.menu_mouse) {
+        g_choice_hover = false;
         return true;
     }
 
@@ -709,6 +1364,17 @@ bool menu_mouse(const Tick& t, bool click) {
         // Beside every item: nothing is selected, the selection stays where it is.
         if (beside_items(t)) {
             g_stepper.reset();
+            g_pulses.drop_motion();
+            g_choice_hover = false;
+            g_grid_hover = 0;
+            g_hover_row = -1;
+
+            // A click that waited for its row confirms nothing now the pointer left the list.
+            if (g_choice_click && g_click_wait > 0) {
+                g_click_wait = 0;
+                g_choice_click = false;
+            }
+
             return true;
         }
     }
@@ -716,12 +1382,18 @@ bool menu_mouse(const Tick& t, bool click) {
     // Elsewhere (a dialog, or an item whose rows it cannot read) the mouse's motion steps the
     // d-pad, except on the title, which has nothing to step, and at the vendor, where the mouse
     // points (vendor_mouse).
-    if (moved && t.where != Context::Title && t.where != Context::Vendor && !g_map_shown) {
+    // A click, or a click that waits, presses nothing else: the motion of the click is forgotten.
+    const bool clicking =
+        click || g_click_wait > 0 || kbm::mouse_bind(g_set.binds, t, Action::MenuConfirm, false);
+
+    if (clicking) {
+        g_stepper.reset();
+    } else if (moved && t.where != Context::Title && t.where != Context::Vendor && !g_map_shown) {
         const std::uint16_t dir = g_stepper.step(in->mouse_dx, in->mouse_dy);
 
         // A step of the d-pad was due: press it.
         if (dir != 0) {
-            g_pulses.push(dir);
+            g_pulses.push_motion(dir);
         }
     }
 
@@ -788,14 +1460,6 @@ void map_mouse(const Tick& t) {
 
 // ---- Clicks on the game's button icons ----
 
-// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the icon clicks' free functions carry no state pointer (11.4)
-// The icons the game's text showed last (prompt_spots.h), kept while no frame drew new ones for a
-// few ticks (a tick with no frame between).
-std::array<kbm::PromptSpot, OPENRAC_RAC1_PROMPT_SPOTS_MAX> g_spots{};
-int g_spot_count = 0;
-int g_spots_age = 0;
-// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
-
 // How many ticks the last icons stand while no frame draws new ones.
 constexpr int kSpotsKeptTicks = 3;
 
@@ -836,7 +1500,7 @@ std::uint16_t prompt_click(const Tick& t) {
         const int count = page_items(page, widgets, rects);
 
         // The item under the mouse has the click.
-        if (kbm::hit_widget(rects.data(), count, px, py) >= 0) {
+        if (kbm::hit_widget(rects.data(), count, px, py) >= 0 || ring_under(page, px, py) != 0) {
             return 0;
         }
     }
@@ -1176,6 +1840,15 @@ void drop_queued() {
     g_pulses.clear();
     g_stepper.reset();
     g_click_wait = 0;
+    g_choice_hover = false;
+    g_choice_stepped = false;
+    g_choice_click = false;
+    g_hover_widget = 0;
+    g_hover_page = 0;
+    g_hover_row = -1;
+    g_grid_hover = 0;
+    g_grid_hover_cell = -1;
+    g_grid_hover_tries = 0;
     g_vendor_target = -1;
     g_click_held = false;
 }
@@ -1196,6 +1869,14 @@ ClickPress take_click(const Tick& t, kbm::ActionSet& held, bool click, bool map,
     const bool play = t.where == Context::Play;
     const bool mouse_click = click && kbm::mouse_bind(g_set.binds, t, Action::MenuConfirm, true);
     ClickPress press;
+
+    g_suppress_click = false;
+    g_special_click = 0;
+
+    // A new click is not a choice list's waiting one yet.
+    if (click) {
+        g_choice_click = false;
+    }
 
     // The vendor's monitors.
     if (t.where == Context::Vendor && t.pointer && g_set.menu_mouse) {
@@ -1219,6 +1900,19 @@ ClickPress take_click(const Tick& t, kbm::ActionSet& held, bool click, bool map,
             g_click_wait = kClickWaitTicks;
             g_click_button =
                 kbm::buttons_for(t.where, kbm::bit(Action::MenuConfirm), dialog_kind, map);
+
+            // The choice list's click waits for its row: while the mouse's button stays down, the
+            // game does not get Cross from it.
+            if (g_choice_click && mouse_click) {
+                press.taken = true;
+            }
+        }
+
+        // The mouse clicked an answer or another button's line, or a place that confirms nothing.
+        if (mouse_click && !press.taken && (g_suppress_click || g_special_click != 0)) {
+            held &= ~kbm::bit(Action::MenuConfirm);
+            press.taken = true;
+            press.button = g_special_click;
         }
     }
 
@@ -1617,6 +2311,17 @@ void reset_state() {
     g_capture.reset();
     g_reset_ticks = 0;
     g_click_wait = 0;
+    g_choice_stepped = false;
+    g_choice_toward = -1;
+    g_choice_stuck = false;
+    g_choice_hover = false;
+    g_choice_click = false;
+    g_hover_widget = 0;
+    g_hover_page = 0;
+    g_hover_row = -1;
+    g_grid_hover = 0;
+    g_grid_hover_cell = -1;
+    g_grid_hover_tries = 0;
     g_vendor_target = -1;
     g_click_held = false;
     g_follow_dx = 0.0f;
@@ -1674,7 +2379,18 @@ void load(openrac::Mod& mod) {
     // Without these the mouse moves no focus in the menus (it steps the d-pad there instead).
     g_grid_update = reinterpret_cast<void*>(mod.function<void (*)()>(g_disc->grid_update));
     g_list_update = reinterpret_cast<void*>(mod.function<void (*)()>(g_disc->list_update));
+    g_choice_update = reinterpret_cast<void*>(mod.function<void (*)()>(g_disc->choice_update));
     g_map_screen = reinterpret_cast<void*>(mod.function<void (*)()>(g_disc->map_screen));
+    g_menu_functions = {};
+
+    // The other menu widgets of this disc.
+    for (const KbmMenuFunctions& m : k_kbm_menu_functions) {
+        if (mod.version() == m.version) {
+            for (std::size_t i = 0; i < g_menu_functions.size(); ++i) {
+                g_menu_functions[i] = reinterpret_cast<void*>(mod.function<void (*)()>(m.names[i]));
+            }
+        }
+    }
 
     reset_state();
 

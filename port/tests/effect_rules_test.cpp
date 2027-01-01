@@ -4,7 +4,11 @@
 // The rules of the world's effect strips and quads, and how the games' blend words become the GPU's:
 // no GPU is used.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "check.h"
@@ -280,9 +284,62 @@ void test_native_blends() {
     CHECK(alpha_test_from_gs(gs::Test::decode(0)).compare == Compare::Always);
 }
 
+// Tests that every way the chip can mix a colour over the picture (ALPHA with D = Cd) is one of those
+// the pipeline seed is made of: MIXES in tools/pipeline_seed/seed.py, which must name the same.
+void test_every_mix_is_in_the_pipeline_seed() {
+    using openrac::renderer::gpu::BlendOp;
+    using openrac::renderer::gpu::Factor;
+
+    struct Mix {
+        Factor source;
+        Factor target;
+        BlendOp op = BlendOp::Add;
+
+        bool operator==(const Mix&) const = default;
+    };
+
+    constexpr std::array kMixes{
+        Mix{Factor::Zero, Factor::One},
+        Mix{Factor::One, Factor::One},
+        Mix{Factor::One, Factor::OneMinusSourceAlpha},
+        Mix{Factor::TargetAlpha, Factor::OneMinusTargetAlpha},
+        Mix{Factor::ConstantAlpha, Factor::OneMinusConstantAlpha},
+        Mix{Factor::TargetAlpha, Factor::One},
+        Mix{Factor::ConstantAlpha, Factor::One},
+        Mix{Factor::TargetColour, Factor::One},
+        Mix{Factor::Zero, Factor::OneMinusSourceAlpha},
+        Mix{Factor::Zero, Factor::OneMinusTargetAlpha},
+        Mix{Factor::Zero, Factor::OneMinusConstantAlpha},
+        Mix{Factor::One, Factor::One, BlendOp::TargetMinusSource},
+        Mix{Factor::SourceAlpha, Factor::One, BlendOp::TargetMinusSource},
+        Mix{Factor::TargetAlpha, Factor::One, BlendOp::TargetMinusSource},
+        Mix{Factor::ConstantAlpha, Factor::One, BlendOp::TargetMinusSource},
+    };
+    std::array<bool, kMixes.size()> met{};
+
+    // The register's A, B, D = Cd and C, two bits each, 3 as 2.
+    for (std::uint64_t word = 0x40; word < 0x80; ++word) {
+        // A constant weight below 1, 1 and above it.
+        for (const std::uint64_t fix : {0x40, 0x80, 0xFF}) {
+            const auto mix = translate_blend(gs::Alpha::decode(word | fix << 32)).mix;
+            const auto found = std::ranges::find(kMixes, Mix{mix.source, mix.target, mix.op});
+
+            CHECK(found != kMixes.end());
+
+            // Known.
+            if (found != kMixes.end()) {
+                met[static_cast<std::size_t>(found - kMixes.begin())] = true;
+            }
+        }
+    }
+
+    CHECK(std::ranges::all_of(met, std::identity{}));
+}
+
 }  // namespace
 
 int main() {
+    test_every_mix_is_in_the_pipeline_seed();
     test_blend_weights();
     test_native_blends();
     test_opaque_effects();

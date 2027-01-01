@@ -183,16 +183,20 @@ void prepare_enhanced(bool on) {
     backend().prepare_enhanced(on);
 }
 
+void expect_frame(int samples, bool float_colour) {
+    backend().expect_frame(samples, float_colour);
+}
+
 float prepare_draws(double seconds, Prepare wanted) {
     return backend().prepare_draws(seconds, wanted);
 }
 
-bool wants_programs() {
-    return backend().wants_programs();
+bool wants_programs(bool enhanced) {
+    return backend().wants_programs(enhanced);
 }
 
-void programs_made() {
-    backend().programs_made();
+void programs_made(bool enhanced) {
+    backend().programs_made(enhanced);
 }
 
 }  // namespace openrac::renderer::gpu

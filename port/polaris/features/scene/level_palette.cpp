@@ -29,10 +29,9 @@ void LevelScene::remember_mobys(const std::vector<Instance>& instances) {
     // Each instance's group, by its key (build_groups' lists are the groups, in order), and its
     // place in it, in the order build_groups appended it.
     for (std::size_t n = 0; n < instances.size(); ++n) {
-        const std::uint32_t key = group_key(instances[n]);
-        const std::size_t group = m_group_of_key.at(key);
+        const std::size_t group = m_group_of_key.at(list_key(instances[n], n));
 
-        layout.keys[n] = key;
+        layout.keys[n] = group_key(instances[n]);
         layout.group[n] = static_cast<std::uint32_t>(group);
         layout.slot[n] = layout.filled[group]++;
         layout.spheres[n] = instances[n].world_sphere;

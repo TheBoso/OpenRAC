@@ -1,6 +1,7 @@
 //! A play the launcher started, and the two lines the game writes about it on stderr
 //! (docs/port/LAUNCHER_SESSION.md, port/platform/launcher_session.h): "shown" once its window
-//! shows frames, when the launcher hides, and "leaving" when the player quits, when it comes back.
+//! shows frames, when the launcher minimises, and "leaving" when the player quits, when it comes
+//! back.
 //! The game's exit is the last word: a game that crashes writes no "leaving".
 
 use std::hash::{BuildHasher, Hasher};

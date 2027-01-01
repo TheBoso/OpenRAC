@@ -40,6 +40,13 @@ The run proof makes up its arguments and memory, so it does not reach every inst
 part"). Translate with `--ps2-floats` for it: then a difference in a float is not only a last bit.
 Its other known kinds of difference are in the tool's own text.
 
+`--only NAME...` proves a few functions and compiles only their files. A made-up number can be more than an
+array of the function has room for; then nothing it does means anything. `--range NAME:PARAMETER:LOW:HIGH`
+keeps a parameter within its limits.
+
+A game whose levels are modules (Size Matters) has no links file. The places of what its functions share come
+from the modules' own relocation records (`tables/modules/`), and the link proof needs the disc.
+
 ## When the decompilation or a table changes
 
 ```sh

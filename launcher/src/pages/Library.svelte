@@ -9,7 +9,6 @@
   import DiscShelf from "$components/DiscShelf.svelte";
   import FolderPrompt from "$components/FolderPrompt.svelte";
   import Icon from "$components/Icon.svelte";
-  import PlayerNotice from "$components/PlayerNotice.svelte";
   import { onAndroid } from "$lib/api";
   import { app, openVersion } from "$lib/app.svelte";
   import { playerVersion } from "$lib/player.svelte";
@@ -41,7 +40,7 @@
       </div>
     </div>
   {/if}
-  <div class="prompt"><PlayerNotice /><FolderPrompt /></div>
+  <div class="prompt"><FolderPrompt /></div>
   <DiscShelf games={lib.games} />
 {:else}
   <div class="page">

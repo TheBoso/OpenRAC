@@ -22,7 +22,7 @@
 #include "openrac/game_host.h"
 #include "rac2.h"
 
-/* The active camera block (g_active_camera, g_hero_effect_state in the arena's code). */
+/* The active camera block (g_camera, g_camera_l02 in the arena's code). */
 #define ACTIVE_CAMERA OPENRAC_DATA(RAC2_ADDR(0x001B5200u))
 /* The boss the camera turns to, in the camera block. */
 #define CAMERA_BOSS 0x284u

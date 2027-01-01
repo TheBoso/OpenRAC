@@ -642,6 +642,15 @@ pub fn port_version(dir: &Path) -> String {
         .unwrap_or_default()
 }
 
+/// The title of a new set shared by this player.
+pub fn share_name(player: &str) -> String {
+    if !crate::multiplayer::is_valid(player) {
+        return "Shared mods".to_string();
+    }
+    let suffix = if player.ends_with(['s', 'S']) { "'" } else { "'s" };
+    format!("{player}{suffix} mods")
+}
+
 /// The set of this game's enabled mods. `extras`: the optional mods the sharer ticked. `name`: who
 /// shares it. `openrac`: the version of OpenRAC.
 pub fn build(
@@ -1299,6 +1308,14 @@ pub fn restore(dir: &Path, id: &str) -> Result<(), String> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn shared_titles_keep_the_players_spelling() {
+        assert_eq!(share_name("keros"), "keros' mods");
+        assert_eq!(share_name("KeroS"), "KeroS' mods");
+        assert_eq!(share_name("Ada"), "Ada's mods");
+        assert_eq!(share_name(""), "Shared mods");
+    }
 
     #[test]
     fn one_change_of_a_games_mods_at_a_time() {

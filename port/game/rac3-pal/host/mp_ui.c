@@ -22,14 +22,18 @@
 #include "mp/game_protos.h"
 #include "mp_bot.h"
 #include "mp_front.h"
+#include "mp_late.h"
 #include "mp_log.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_room.h"
+#include "mp_rooms.h"
 #include "mp_ui_parts.h"
 #include "mpui/words.h"
 #include "openrac/host_env.h"
-#include "openrac/player_login.h"
+#ifdef OPENRAC_PROFILE_CHECK
+#include "openrac/mp_front.h"
+#endif
 
 /* The profile each local player picked, -1 none, and the text of each skin's name (the table
  * func_L39_006C20B0 reads). */
@@ -50,20 +54,15 @@
 #define PROFILE_UNLOCKS 0x50u
 
 /* The staging screen: its START, whether that may be pressed, what kind of game it is (2 a clan's)
- * and whether it has teams (func_L39_006C38E0); and the settings' mode. */
+ * and whether it has teams (func_L39_006C38E0). */
 #define STAGING_START_WIDGET 4
 #define STAGING_START_ENABLED 0x2A8u
 #define STAGING_KIND 0x2CCu
 #define STAGING_TEAMS 0x2E5u
 #define KIND_CLAN 2
-#define SETTINGS_MODE 0x180u
-#define MODE_SIEGE 2
 
 /* The level of the first map. */
 #define FIRST_MAP_LEVEL 40
-/* The game's own licence page and the event that accepts it, Square (func_L39_006AF5D8). */
-#define SCREEN_LICENCE 0x14
-#define LICENCE_ACCEPT 8
 #define LOCAL_STAGING_SEATS 0x2D8u
 /* Its player of each pad's place, -1 none; and the settings' level (func_L39_006AE3D8). */
 #define LOCAL_STAGING_PAD_PLAYERS 0x2B8u
@@ -100,8 +99,7 @@ static int g_owner = -1;
 static gaddr g_screen;
 static int g_room;
 
-static int g_social = -1; /* whether the launcher answers for friends and clans, -1 unasked */
-static int g_social_wait; /* the updates since it did not */
+static int g_social_wait; /* Updates since the last query about friends and clans. */
 static int g_press;       /* the event the front end pressed for the player, 0 none */
 
 /* ---- The screens ---- */
@@ -180,7 +178,7 @@ int mp_ui_room_open(gaddr mgr) {
 }
 
 void mp_ui_forget(void) {
-    g_social = -1;
+    g_social_wait = 0;
     g_owner = -1;
     g_screen = 0;
     g_room = 0;
@@ -210,7 +208,7 @@ int rac3_mp_ui_teams(void) {
         return 0;
     }
 
-    return GREF(int32_t, GREF(gaddr, GAME_SETTINGS) + SETTINGS_MODE) == MODE_SIEGE ? 8 : 2;
+    return rac3_room_teams();
 }
 
 /* ---- The pads of two players ---- */
@@ -224,14 +222,13 @@ int rac3_mp_ui_pads_ready(void) {
     return !two_in_room() || GREF(gaddr, SECOND_PLAYER_PAD) != 0;
 }
 
-/* Gives the first player the pad the menus follow, and the second the first other one that is
- * connected. The game's own room waits for a press of the second, which the front end does not
- * pass on. */
-static void share_pads(void) {
+/* The second player's pad is the first other one that is connected. The game's own room waits for a
+ * press of it, which the front end does not pass on. */
+void rac3_mp_ui_share_pads(void) {
     const gaddr pads = GREF(gaddr, ACTIVE_PAD);
 
-    /* Once a match starts, its players keep what they have. */
-    if (pads == 0 || rac3_room_phase() != RAC3_ROOM_STAGING) {
+    /* Once a match starts, its players keep what they have. Who joins it late has nothing yet. */
+    if (pads == 0 || (rac3_room_phase() != RAC3_ROOM_STAGING && !mp_late_outside())) {
         return;
     }
 
@@ -372,7 +369,7 @@ int rac3_mp_ui_start(void) {
 int mp_func_L39_006C30A0(gaddr screen_object) {
     /* The game's own room gives the pads out by their presses. */
     if (rac3_front_shown()) {
-        share_pads();
+        rac3_mp_ui_share_pads();
     }
 
     const int result = rac3_front_shown() ? staging_check_unpressed(screen_object)
@@ -386,15 +383,21 @@ int mp_func_L39_006C30A0(gaddr screen_object) {
     static int last = -1;
     const int ready = rac3_room_ready_count(), count = rac3_room_count();
 
-    GREF(uint8_t, (gaddr)screen_object + STAGING_START_ENABLED) = ready == count;
+    /* The game only knows about seats already filled. */
+    const int enabled = ready == count && !mp_bots_waiting();
 
-    if (ready != last) {
-        last = ready;
+    GREF(uint8_t, (gaddr)screen_object + STAGING_START_ENABLED) = enabled;
+
+    /* A stalled fill can end without changing the number ready. */
+    const int change = ready * 2 + enabled;
+
+    if (change != last) {
+        last = change;
         rac3_mp_log(
             "[info] rac3: room: %d ready of %d players: START %s\n",
             ready,
             count,
-            ready == count ? "enabled" : "greyed"
+            enabled ? "enabled" : "greyed"
         );
     }
 
@@ -406,14 +409,18 @@ int mp_func_L39_006C30A0(gaddr screen_object) {
 /* Returns whether the launcher answers for friends and clans (mp_social.c): it does not without an
  * account, or when the game was started alone. */
 static int social_available(void) {
-    if (g_social < 0 || (!g_social && ++g_social_wait >= SOCIAL_RETRY)) {
-        char answer[4096];
+    const int status = mp_contacts_status();
 
-        g_social = openrac_player_social("buddies", answer, sizeof answer) != 0;
-        g_social_wait = 0;
+    /* Use the same buddy list as the room. Retry an unavailable launcher occasionally. */
+    if (!status && (!g_social_wait || g_social_wait >= SOCIAL_RETRY)) {
+        mp_room_refresh();
+        g_social_wait = 1;
+    } else if (!status) {
+        ++g_social_wait;
     }
 
-    return g_social == 1;
+    /* A pending first read must not permanently grey the commands on this screen. */
+    return mp_contacts_status() != 0;
 }
 
 /* Returns whether widget `n` of the current screen can have the cursor. */
@@ -538,6 +545,31 @@ static void mark_menu_log(gaddr mgr) {
 int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
     int event = mp_func_L39_00686138__game(mgr, pad);
 
+    gaddr screen = 0;
+    const int id = mp_ui_top_screen((gaddr)mgr, &screen);
+
+    /* Only the first pad advances a covered login page. */
+    if (pad == GREF(gaddr, ACTIVE_PAD)) {
+        const int press = rac3_way_in_press(id, screen);
+
+#ifdef OPENRAC_PROFILE_CHECK
+        /* The top popup can block the outer update. Report only its state, never pad input. */
+        openrac_front_walk_disc(
+            id,
+            press != 0,
+            lobby.connected,
+            mp_net_hub_logged_in(),
+            lobby.regions_count,
+            stats.count
+        );
+#endif
+
+        /* A covered page takes this event before the front end reads input. */
+        if (press) {
+            return press;
+        }
+    }
+
     if (rac3_front_event(pad, event)) {
         const int pressed = (gaddr)pad == GREF(gaddr, ACTIVE_PAD) ? g_press : 0;
 
@@ -547,9 +579,6 @@ int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
 
         return pressed;
     }
-
-    gaddr screen = 0;
-    const int id = mp_ui_top_screen((gaddr)mgr, &screen);
 
     /* The player accepts a server's own rules on the way into it (mp_rules.c), once. */
     if (id == SCREEN_LICENCE) {
@@ -574,17 +603,17 @@ int mp_func_L39_00686138(gaddr mgr, gaddr pad) {
 static void follow_screen(void) {
     gaddr screen = 0;
     const int id = rac3_mp_ui_screen(&screen);
-    const int room = rac3_room_active();
+    const int in_room = rac3_room_active();
 
-    if (id == g_owner && screen == g_screen && (id != SCREEN_STAGING || room == g_room)) {
+    if (id == g_owner && screen == g_screen && (id != SCREEN_STAGING || in_room == g_room)) {
         return;
     }
 
     g_owner = id;
     g_screen = id >= 0 ? screen : 0;
-    g_room = room;
+    g_room = in_room;
 
-    if (id == SCREEN_RESULTS && room) {
+    if (id == SCREEN_RESULTS && in_room) {
         rac3_room_results_open();
     } else if (id == SCREEN_LOCAL_STAGING || (mp_ui_in_room() && openrac_online.active)) {
         /* Local play needs the letters too, for the line under the pause menu. */
@@ -662,6 +691,7 @@ static void update_screens(gaddr mgr) {
     }
 }
 
+/* Updates the lobby screens and finishes a cancelled start still in staging. */
 void mp_func_L39_006862D0(gaddr mgr) {
     /* A match that starts closes the box over its staging room, as Triangle would, before the map
      * takes its place in memory. */
@@ -681,6 +711,16 @@ void mp_func_L39_006862D0(gaddr mgr) {
     /* Local Play's staging room waits for a second player to press a button of their own. */
     if (rac3_mp_ui_screen(&screen) == SCREEN_LOCAL_STAGING) {
         rac3_local_players_want(2);
+    }
+
+    /* An error can reach staging before it hands control to the loader. Leave through the same
+     * screen as the player's Back command (seen in game code: mp_staging_leave). */
+    if (dme.start.failure && rac3_mp_ui_screen(&screen) == SCREEN_STAGING
+        && GREF(int32_t, mgr + MGR_POPUP) < 0
+        && GREF(int32_t, mgr + MGR_REQUESTS) == MGR_NO_REQUEST) {
+        mp_late_leave();
+        mp_func_L39_006C3778(screen, 1, 0, -1);
+        return;
     }
 
     update_screens(mgr);

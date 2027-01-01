@@ -13,6 +13,10 @@
 #include <stdint.h>
 #include <string.h>
 
+/* These routines run on the game's thread, so ps2float.h's fast forms hold. */
+#define OPENRAC_PS2FLOAT_FAST 1
+
+#include "game/common/lib/vu_ops.h"
 #include "openrac/ee.h"
 #include "openrac/ee_ops.h"
 #include "openrac/game_host.h"
@@ -92,16 +96,21 @@ void func_00282A28(void) {
 
 /* fastfunc: x clamped to [lo, hi] as max then min (max.s, min.s). */
 float func_00282C68(float x, float lo, float hi) {
-    const float m = x > lo ? x : lo;
+    const float m = openrac_ps2_gt(x, lo) ? x : lo;
 
-    return m < hi ? m : hi;
+    return openrac_ps2_lt(m, hi) ? m : hi;
 }
 
 /* fastfunc: out = a * b in all four fields (vmul). */
 void func_00282D78(gaddr out, gaddr a, gaddr b) {
     const float* x = quad(a);
     const float* y = quad(b);
-    const float r[4] = {x[0] * y[0], x[1] * y[1], x[2] * y[2], x[3] * y[3]};
+    float r[4];
+
+    /* Each of the four fields on its own. */
+    for (int i = 0; i < 4; ++i) {
+        r[i] = vu_mul(x[i], y[i]);
+    }
 
     memcpy(quad(out), r, sizeof r);
 }
@@ -113,19 +122,18 @@ void func_00282DD8(gaddr out, gaddr a, gaddr b) {
     const float ax = x[0], ay = x[1], az = x[2];
     const float bx = y[0], by = y[1], bz = y[2];
 
-    vf3[0] = by * az - ay * bz;
-    vf3[1] = bz * ax - az * bx;
-    vf3[2] = bx * ay - ax * by;
+    vf3[0] = vu_msub(vu_mul(by, az), ay, bz);
+    vf3[1] = vu_msub(vu_mul(bz, ax), az, bx);
+    vf3[2] = vu_msub(vu_mul(bx, ay), ax, by);
     memcpy(quad(out), vf3, sizeof vf3);
 }
 
 /* sceVu0Normalize (the second entry of func_001290BC): out = v / |v| in x, y and z, w 0 (vmul,
  * vaddy, vaddz, vsqrt, vdiv, vmulq). */
 void func_001290E0(gaddr out, gaddr v) {
-    const float* x = quad(v);
-    const float len = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
-    const float q = 1.0f / len;
-    const float r[4] = {x[0] * q, x[1] * q, x[2] * q, 0.0f};
+    float r[4] = {0.0f};
+
+    vu_normalize(r, quad(v));
 
     memcpy(quad(out), r, sizeof r);
 }
@@ -133,7 +141,7 @@ void func_001290E0(gaddr out, gaddr v) {
 /* sceVu0ScaleVector (the second entry of func_00129120): out = v * s in all four fields (vmulx). */
 void func_00129148(gaddr out, gaddr v, float s) {
     const float* x = quad(v);
-    const float r[4] = {x[0] * s, x[1] * s, x[2] * s, x[3] * s};
+    const float r[4] = {vu_mul(x[0], s), vu_mul(x[1], s), vu_mul(x[2], s), vu_mul(x[3], s)};
 
     memcpy(quad(out), r, sizeof r);
 }
@@ -165,7 +173,7 @@ void func_L00_002EE058(gaddr out, gaddr a, gaddr b) {
 
     /* Each of the four fields on its own. */
     for (int i = 0; i < 4; ++i) {
-        r[i] = x[i] > y[i] ? x[i] : y[i];
+        r[i] = openrac_ps2_gt(x[i], y[i]) ? x[i] : y[i];
     }
 
     memcpy(quad(out), r, sizeof r);
@@ -179,7 +187,7 @@ void func_L00_002EE078(gaddr out, gaddr a, gaddr b) {
 
     /* Each of the four fields on its own. */
     for (int i = 0; i < 4; ++i) {
-        r[i] = x[i] < y[i] ? x[i] : y[i];
+        r[i] = openrac_ps2_lt(x[i], y[i]) ? x[i] : y[i];
     }
 
     memcpy(quad(out), r, sizeof r);
@@ -196,7 +204,7 @@ void func_L04_0030EDE0(gaddr unused, gaddr a, gaddr b) {
     (void)unused;
     float* x = quad(a);
     const float* y = quad(b);
-    const float r[3] = {x[0] - y[0], x[1] - y[1], x[2] - y[2]};
+    const float r[3] = {vu_sub(x[0], y[0]), vu_sub(x[1], y[1]), vu_sub(x[2], y[2])};
 
     memcpy(x, r, sizeof r);
 }
@@ -224,7 +232,7 @@ void func_L01_003042AC(gaddr out, gaddr a, gaddr clut, gaddr b, gaddr unused, in
         }
     }
 
-    const float keep = 1.0f - f;
+    const float keep = vu_sub(1.0f, f);
 
     /* One blended texel for each of the `count` indices. */
     for (int i = 0; i < count; ++i) {
@@ -234,11 +242,10 @@ void func_L01_003042AC(gaddr out, gaddr a, gaddr clut, gaddr b, gaddr unused, in
 
         /* R, G, B and A blended on their own. */
         for (int lane = 0; lane < 4; ++lane) {
-            /* Two products, then their sum (vmulw, vmulx, vadd): no fused multiply-add. */
-            volatile float p = x[lane] * keep;
-            volatile float q = y[lane] * f;
+            /* Two products, then their sum (vmulw, vmulx, vadd). */
+            const float sum = vu_add(vu_mul(x[lane], keep), vu_mul(y[lane], f));
 
-            o[lane] = (uint8_t)(int32_t)(p + q);
+            o[lane] = (uint8_t)openrac_ps2_ftoi(sum);
         }
     }
 }
@@ -271,15 +278,8 @@ void func_00129178(gaddr m) {
  * func_001292C0, func_00129368) with its argument and result in the unit's registers: the angle in
  * vf6.x, the result in vf4.x. A polynomial in x^2 with the four coefficients at 0x00137EA0 (vf5),
  * summed from the highest term down in vf4.x, then cos from it as +/- sqrt(1 - s^2) by a3 (zero:
- * plus). Each step is a macro instruction of the routine, in its order, with what the unit does to
- * a denormal result (flushed to a signed zero); the registers it leaves are part of its result
- * (vf4, vf5, vf6, vf7, vf8, Q). Not "ps2_float": host floats, as hostgen's translation of it. */
-static float vu_flush(float x) {
-    return openrac_ee_vu_flush(x);
-}
-
-/* Runs the sine kernel on the vector unit's registers as described above; `a3` picks the
- * cosine's sign. Returns 0. */
+ * plus). Each step is a macro instruction of the routine, in its order; the registers it leaves are
+ * part of its result (vf4, vf5, vf6, vf7, vf8, Q). `a3` picks the cosine's sign. Returns 0. */
 int func_001291A0(int a0, int a1, int a2, int a3) {
     (void)a0;
     (void)a1;
@@ -294,70 +294,39 @@ int func_001291A0(int a0, int a1, int a2, int a3) {
         vf[5][i] = k[i];
     }
 
-    vf[6][3] = vf[6][0];                      /* vmr: x kept in w */
-    vf[4][0] = vu_flush(0.0f + vf[6][0]);     /* vaddx.x vf4, vf0, vf6 */
-    vf[6][0] = vu_flush(vf[6][0] * vf[6][0]); /* x^2 */
+    vf[6][3] = vf[6][0];                   /* vmr32.w: x kept in w */
+    vf[4][0] = vu_add(0.0f, vf[6][0]);     /* vaddx.x vf4, vf0, vf6 */
+    vf[6][0] = vu_mul(vf[6][0], vf[6][0]); /* x^2 */
 
-    /* vf4's y, z and w cleared. */
+    /* vf4's y, z and w cleared (vmulx.yzw vf4, vf4, vf0). */
     for (int i = 1; i < 4; ++i) {
-        vf[4][i] = vu_flush(vf[4][i] * 0.0f); /* vmulx.yzw vf4, vf4, vf0 */
+        vf[4][i] = vu_mul(vf[4][i], 0.0f);
     }
 
-    float t[4];
-
-    /* The coefficients times x, rounded as the unit would. */
+    /* The coefficients times x, into vf8, and vf5 cleared (vsub vf5, vf0, vf0). */
     for (int i = 0; i < 4; ++i) {
-        t[i] = vf[5][i] * vf[6][3]; /* coefficients times x */
+        vf[8][i] = vu_mul(vf[5][i], vf[6][3]);
+        vf[5][i] = 0.0f;
     }
 
-    /* The products flushed into vf8. */
-    for (int i = 0; i < 4; ++i) {
-        vf[8][i] = vu_flush(t[i]);
-    }
-
-    /* vf5's x, y and z cleared. */
-    for (int i = 0; i < 3; ++i) {
-        vf[5][i] = vu_flush(0.0f - 0.0f); /* vsub vf5, vf0, vf0 */
-    }
-
-    vf[5][3] = vu_flush(1.0f - 1.0f);
-
-    /* Each term gets one more x^2 per step down, and is added to the sum as it is finished. */
-    for (int i = 0; i < 4; ++i) {
-        t[i] = vf[8][i] * vf[6][0];
-    }
-
-    /* The products flushed back into vf8. */
-    for (int i = 0; i < 4; ++i) {
-        vf[8][i] = vu_flush(t[i]);
-    }
-
-    /* Three steps down from the highest term, each adding one finished term to the sum. */
-    for (int n = 3; n >= 1; --n) {
-        /* The terms not yet finished take one more x^2. */
-        for (int i = 0; i < n; ++i) {
-            t[i] = vf[8][i] * vf[6][0];
+    /* Each step gives the terms not yet finished one more x^2 and adds the finished one. */
+    for (int n = 3; n >= 0; --n) {
+        /* The lanes 0 to n are still open. */
+        for (int i = 0; i <= n; ++i) {
+            vf[8][i] = vu_mul(vf[8][i], vf[6][0]);
         }
 
-        /* The products flushed back into vf8. */
-        for (int i = 0; i < n; ++i) {
-            vf[8][i] = vu_flush(t[i]);
-        }
-
-        vf[4][0] = vu_flush(vf[4][0] + vf[8][n]);
+        vf[4][0] = vu_add(vf[4][0], vf[8][n]);
     }
 
-    vf[4][0] = vu_flush(vf[4][0] + vf[8][0]);
-    t[0] = vf[5][0] + vf[4][0];
-    t[1] = vf[5][1] + vf[4][0];
-    vf[4][0] = vu_flush(t[0]);
-    vf[4][1] = vu_flush(t[1]);
-    vf[7][0] = vu_flush(vf[4][0] * vf[4][0]);
-    vf[7][3] = vu_flush(1.0f - vf[7][0]);
-    vu->q = openrac_ee_sqrt(vf[7][3]);
-    vf[7][0] = vu_flush(0.0f + vu->q);
+    vf[4][1] = vu_add(vf[5][1], vf[4][0]);
+    vf[4][0] = vu_add(vf[5][0], vf[4][0]);
+    vf[7][0] = vu_mul(vf[4][0], vf[4][0]);
+    vf[7][3] = vu_sub(1.0f, vf[7][0]);
+    vu->q = openrac_ps2_sqrt(vf[7][3]);
+    vf[7][0] = vu_add(0.0f, vu->q);
     /* A zero `a3` gives the plus sign. */
-    vf[4][0] = vu_flush(a3 != 0 ? vf[5][0] - vf[7][0] : vf[5][0] + vf[7][0]);
+    vf[4][0] = a3 != 0 ? vu_sub(vf[5][0], vf[7][0]) : vu_add(vf[5][0], vf[7][0]);
 
     return 0;
 }

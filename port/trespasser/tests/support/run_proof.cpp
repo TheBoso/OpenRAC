@@ -74,11 +74,15 @@ constexpr std::uint32_t kPage = 4096;
 constexpr std::uint32_t kCode = 0x00100000u;   // Where the game's programs start.
 constexpr std::uint32_t kArena = 0x01800000u;  // Where made-up pointers point.
 constexpr std::uint32_t kArenaSize = 0x00100000u;
-constexpr std::uint32_t kStack = 0x01F00000u;  // The disc side's stack pointer.
-constexpr std::uint32_t kStackLow = 0x01E80000u;
+constexpr std::uint32_t kStack = 0x01D80000u;  // The disc side's stack pointer.
+constexpr std::uint32_t kStackLow = 0x01D00000u;
+constexpr std::uint32_t kStackAbove =
+    0x00010000u;                                // The most of its caller's stack that is looked at.
 constexpr std::uint32_t kFrames = 0x00020000u;  // The most of the C's stack that a function uses.
 constexpr std::uint64_t kInstructions = 300'000;
 constexpr std::size_t kMostCalls = 5000;
+constexpr std::uint32_t kAfter =
+    32;                           // The bytes after a global's address that a trial changes too.
 constexpr double kSeconds = 4.0;  // The longest that one function is tried.
 
 // One line of the tests file: a function at a place.
@@ -93,6 +97,8 @@ struct Test {
     std::vector<int> passed;              // functions to run in place, not to note as a call
     std::vector<std::uint32_t> pointers;  // the parameters that are pointers, as a set of bits
     bool bare = false;                    // some returns of its C give no value
+    std::vector<std::array<int, 3>>
+        ranges;  // a parameter, and the least and the most it is tried with
 };
 
 // A call that a side made.
@@ -113,6 +119,8 @@ struct Outcome {
 const Test* g_test;
 void* g_library;
 std::unordered_map<openrac_host_fn, int> g_numbers;
+std::unordered_map<std::uint32_t, int> g_at;  // where the functions are in the loaded program
+std::unordered_map<int, std::vector<openrac_fn_entry>> g_tables;  // what each program has
 std::vector<bool> g_passed;
 Outcome* g_running;
 std::uint64_t g_seed;
@@ -272,6 +280,12 @@ unsigned long long proof_call(int number, const unsigned long long* arguments) {
     );
 }
 
+// What the generated functions.c calls in place of openrac_guest_register.
+void proof_register(int overlay, const openrac_fn_entry* entries, size_t count) {
+    g_tables[overlay].assign(entries, entries + count);
+    openrac_guest_register(overlay, entries, count);
+}
+
 int proof_passes(int number) {
     return g_passed[static_cast<std::size_t>(number)] ? 1 : 0;
 }
@@ -317,6 +331,18 @@ public:
         }
 
         count_ = 0;
+    }
+
+    // The pages that the run wrote, as they are now.
+    std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> kept() const {
+        std::unordered_map<std::uint32_t, std::vector<std::uint8_t>> out;
+
+        for (const std::uint32_t page : *this) {
+            const std::uint8_t* from = memory_ + page * kPage;
+            out.emplace(page, std::vector<std::uint8_t>(from, from + kPage));
+        }
+
+        return out;
     }
 
     const std::uint32_t* begin() const { return pages_.data(); }
@@ -379,6 +405,17 @@ public:
 private:
     const char* kinds_;
 };
+
+// The function at an address of the loaded program, by its number; -1 for none. The runtime's own
+// answer for one that only calls another is that other.
+int function_at(std::uint32_t at) {
+    if (const auto here = g_at.find(at); here != g_at.end()) {
+        return here->second;
+    }
+
+    const auto found = g_numbers.find(openrac_guest_function(at));
+    return found != g_numbers.end() ? found->second : -1;
+}
 
 // The disc's side: the interpreter with the calls out of the function noted.
 class Disc {
@@ -469,6 +506,19 @@ public:
         return returned && !ee_.lost && !out.device && ee_.mirrored == 0 && ee_.unknown == 0;
     }
 
+    // Whether the last run wrote over the stack of its caller: with a made-up number a function can
+    // run past the end of an array of its own, and what comes then is not its work.
+    bool overran(const std::vector<std::uint8_t>& pristine) const {
+        constexpr std::uint32_t kArguments = 0x100;  // What it was given there, and may change.
+
+        return std::memcmp(
+                   memory_.ram(kStack + kArguments),
+                   pristine.data() + kStack + kArguments,
+                   kStackAbove - kArguments
+               )
+               != 0;
+    }
+
     int instructions_run() const {
         return static_cast<int>(std::count_if(cover_.begin(), cover_.end(), [](auto c) {
             return c != 0;
@@ -476,6 +526,12 @@ public:
     }
 
 private:
+    bool is_jalr(std::uint32_t at) const {
+        std::uint32_t word = 0;
+        std::memcpy(&word, memory_.ram(at), sizeof word);
+        return (word & 0xFC00003Fu) == 0x9u;
+    }
+
     // A register's value that nobody set.
     std::uint64_t unset() {
         junk_ ^= junk_ << 13;
@@ -495,17 +551,21 @@ private:
             return false;
         }
 
-        const auto found = g_numbers.find(openrac_guest_function(at));
-        const int number = found != g_numbers.end() ? found->second : -1;
+        const int number = function_at(at);
+
+        // What is called by an address that the game keeps is no work of the compiler's.
+        const bool by_address = back >= 8 && back < kRam && is_jalr(back - 8);
 
         if (number >= 0
-            && (g_passed[static_cast<std::size_t>(number)] || proof_stubs[number].helper != 0)) {
+            && (g_passed[static_cast<std::size_t>(number)]
+                || (proof_stubs[number].helper != 0 && !by_address))) {
             return false;
         }
 
         if (number < 0) {
             // Code that no table names: the compiler's arithmetic, or the inside of a function.
-            if (at % 4 == 0 && at >= kCode && at < kArena) {
+            // (Size Matters has its executable above the arena and the stack.)
+            if (at % 4 == 0 && at >= kCode && at < kRam && (at < kArena || at >= kStack)) {
                 return false;
             }
 
@@ -566,13 +626,13 @@ private:
 };
 
 // Calls the C under test. The host's calling convention puts integers and floats in registers of
-// their own, whatever their order, so one type fits every function with up to 8 of each.
+// their own, whatever their order, so one type fits every function with up to 14 integers and 8 floats.
 std::uint64_t call_c(
     openrac_host_fn fn, const char* kinds, char result, const std::vector<std::uint64_t>& given
 ) {
     using U = std::uint64_t;
     using D = double;
-    std::array<U, 10> whole{};
+    std::array<U, 14> whole{};
     std::array<D, 8> single{};
     std::size_t wholes = 0, singles = 0;
 
@@ -588,33 +648,38 @@ std::uint64_t call_c(
     const auto& s = single;
 
     if (result == 'f' || result == 'd') {
-        const D out =
-            reinterpret_cast<D (*)(U, U, U, U, U, U, D, D, D, D, D, D, D, D, U, U, U, U)>(fn)(
-                w[0],
-                w[1],
-                w[2],
-                w[3],
-                w[4],
-                w[5],
-                s[0],
-                s[1],
-                s[2],
-                s[3],
-                s[4],
-                s[5],
-                s[6],
-                s[7],
-                w[6],
-                w[7],
-                w[8],
-                w[9]
-            );
+        const D out = reinterpret_cast<
+            D (*)(U, U, U, U, U, U, D, D, D, D, D, D, D, D, U, U, U, U, U, U, U, U)>(fn)(
+            w[0],
+            w[1],
+            w[2],
+            w[3],
+            w[4],
+            w[5],
+            s[0],
+            s[1],
+            s[2],
+            s[3],
+            s[4],
+            s[5],
+            s[6],
+            s[7],
+            w[6],
+            w[7],
+            w[8],
+            w[9],
+            w[10],
+            w[11],
+            w[12],
+            w[13]
+        );
         U raw = 0;
         std::memcpy(&raw, &out, sizeof raw);
         return result == 'f' ? static_cast<std::uint32_t>(raw) : raw;
     }
 
-    return reinterpret_cast<U (*)(U, U, U, U, U, U, D, D, D, D, D, D, D, D, U, U, U, U)>(fn)(
+    return reinterpret_cast<
+        U (*)(U, U, U, U, U, U, D, D, D, D, D, D, D, D, U, U, U, U, U, U, U, U)>(fn)(
         w[0],
         w[1],
         w[2],
@@ -632,7 +697,11 @@ std::uint64_t call_c(
         w[6],
         w[7],
         w[8],
-        w[9]
+        w[9],
+        w[10],
+        w[11],
+        w[12],
+        w[13]
     );
 }
 
@@ -643,9 +712,15 @@ bool own_place(std::uint64_t value) {
            || (at >= GUEST_PORT && at < GUEST_PORT + GUEST_PORT_SIZE);
 }
 
-// The same string at both addresses, each in its side's memory.
+// The same string or table at both addresses, each in its side's memory.
 bool same_text(ps2::GuestMemory& memory, std::uint64_t disc, std::uint64_t c) {
+    constexpr std::size_t kTable = 64;  // Enough of a table to know it by.
     const auto there = static_cast<std::uint32_t>(disc), here = static_cast<std::uint32_t>(c);
+
+    if (here >= GUEST_STATICS && here < GUEST_STATICS + GUEST_STATICS_SIZE - kTable
+        && there < kRam - kTable) {
+        return std::memcmp(memory.ram(there), G(here), kTable) == 0;
+    }
 
     if (here < GUEST_STRINGS || here >= GUEST_STRINGS + GUEST_STRINGS_SIZE || there >= kRam - 256) {
         return false;
@@ -734,8 +809,12 @@ std::string compare_calls(
     return {};
 }
 
-// The first word of main memory that differs; empty when none does.
-std::string compare_memory(ps2::GuestMemory& memory) {
+using Pages = std::unordered_map<std::uint32_t, std::vector<std::uint8_t>>;
+
+// The first word of main memory that differs; empty when none does. `first` has what the disc's
+// first run wrote: a word that its second one wrote with another value nobody set (the upper half
+// of a register that is stored whole).
+std::string compare_memory(ps2::GuestMemory& memory, const Pages& first) {
     for (const Watched* side : {&g_disc_memory, &g_c_memory}) {
         for (const std::uint32_t page : *side) {
             const std::uint8_t *x = memory.ram(page * kPage),
@@ -750,8 +829,12 @@ std::string compare_memory(ps2::GuestMemory& memory) {
                 std::memcpy(&a, x + at % kPage, 4);
                 std::memcpy(&b, y + at % kPage, 4);
 
+                const auto wrote = first.find(page);
+
                 if (a != b && (at < kStackLow || at >= kStack + 0x100)
-                    && !(own_place(a) && own_place(b))) {
+                    && !same_value(memory, 'w', a, b)
+                    && (wrote == first.end()
+                        || std::memcmp(wrote->second.data() + at % kPage, &a, 4) == 0)) {
                     return text("memory %08x w: disc %x, C %x", at, a, b);
                 }
             }
@@ -777,6 +860,13 @@ std::vector<std::uint64_t> made_arguments(const Test& test, const char* kinds) {
                     : below(4) == 0 ? made_pointer()
                     : below(8) != 0 ? below(12)
                                     : below(600) - 100;
+        }
+
+        for (const auto& [parameter, low, high] : test.ranges) {
+            if (static_cast<std::size_t>(parameter) == i) {
+                value = static_cast<std::uint32_t>(low)
+                        + below(static_cast<std::uint32_t>(high - low + 1));
+            }
         }
 
         value = narrowed(i < test.narrow.size() ? test.narrow[i] : '-', value);
@@ -895,16 +985,23 @@ void run_test(
         g_seed = next() | 1;
         const std::vector<std::uint64_t> arguments = made_arguments(test, stub.kinds);
         std::vector<std::pair<std::uint32_t, std::uint32_t>> pokes;
+        // In some trials most of the words that start as zero are pointers: a record of them.
+        const bool pointers = below(4) == 0;
 
         for (const std::uint32_t global : test.globals) {
             // The words after it too: a table, or what the C reads when its address is wrong.
-            for (std::uint32_t at = global; at < global + 16 && at < kRam; at += 4) {
+            for (std::uint32_t at = global; at < global + kAfter && at < kRam; at += 4) {
                 std::uint32_t now = 0;
                 std::memcpy(&now, pristine.data() + at, sizeof now);
 
                 // A word that starts as zero is set by the game while it runs. A word after a
                 // global can be a number that the C has as a literal: that one keeps its value.
-                if (now == 0 ? below(2) != 0 : at == global && !is_place(now) && below(4) == 0) {
+                if (now == 0 && pointers) {
+                    if (below(8) != 0) {
+                        pokes.emplace_back(at, made_pointer());
+                    }
+                } else if (now == 0 ? below(2) != 0
+                                    : at == global && !is_place(now) && below(4) == 0) {
                     pokes.emplace_back(at, is_single(now) ? bits(between(-10, 10)) : made_word());
                 }
             }
@@ -917,7 +1014,10 @@ void run_test(
         };
         Outcome once, again, c;
         poke(memory.ram(0));
-        bool ran = disc.run(arguments, g_seed * 0x9E3779B97F4A7C15ull, once);
+        bool ran =
+            disc.run(arguments, g_seed * 0x9E3779B97F4A7C15ull, once) && !disc.overran(pristine);
+
+        const Pages first_run = g_disc_memory.kept();
 
         if (ran) {
             g_disc_memory.undo();
@@ -953,7 +1053,7 @@ void run_test(
         }
 
         if (what.empty()) {
-            what = compare_memory(memory);
+            what = compare_memory(memory, first_run);
         }
 
         ++(what.empty() ? same : differs);
@@ -997,9 +1097,9 @@ std::vector<Test> read_tests(const char* path) {
     for (std::string line; std::getline(file, line);) {
         std::stringstream in(line);
         Test t;
-        std::string at, globals, numbers, passed, pointers;
+        std::string at, globals, numbers, passed, pointers, ranges;
         in >> t.program >> at >> t.size >> t.number >> t.symbol >> t.narrow >> pointers >> globals
-            >> numbers >> passed >> t.bare;
+            >> numbers >> passed >> t.bare >> ranges;
         t.at = static_cast<std::uint32_t>(std::stoul(at, nullptr, 16));
         t.pointers = read_list(pointers, 10);
         t.globals = read_list(globals, 16);
@@ -1007,6 +1107,13 @@ std::vector<Test> read_tests(const char* path) {
 
         for (const std::uint32_t number : read_list(passed, 10)) {
             t.passed.push_back(static_cast<int>(number));
+        }
+
+        std::stringstream each(ranges);
+
+        for (std::string item; ranges != "-" && std::getline(each, item, ',');) {
+            auto& r = t.ranges.emplace_back();
+            std::sscanf(item.c_str(), "%d:%d:%d", &r[0], &r[1], &r[2]);
         }
 
         out.push_back(std::move(t));
@@ -1061,6 +1168,14 @@ int main(int argc, char** argv) {
         std::vector<std::uint8_t> pristine(kRam);
         proof::load(programs.front(), pristine.data());
         proof::load(program, pristine.data());
+        g_at.clear();
+
+        for (const int overlay : {-1, program.level}) {
+            for (const auto& entry : g_tables[overlay]) {
+                g_at.insert_or_assign(entry.address, g_numbers.at(entry.fn));
+            }
+        }
+
         std::memcpy(memory.ram(0), pristine.data(), kRam);
         std::memcpy(openrac_guest_base, pristine.data(), kRam);
 

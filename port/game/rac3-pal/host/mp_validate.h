@@ -8,6 +8,9 @@
 
 /* Body excludes the kind and optional send flags. No guest memory reads. */
 int mp_validate_body(int kind, int flags, const uint8_t* body, size_t bytes, int width);
+/* For a receiver that has no room to measure against yet. A room past sixteen has more to a push and
+ * to its settings, so the body passes if either size of room could have sent it. */
+int mp_validate_any(int kind, int flags, const uint8_t* body, size_t bytes);
 
 /* The caller has checked the body and resolved the session in FIFO order. */
 int mp_validate_sender(int kind, const uint8_t* body, size_t bytes, int client, int host);

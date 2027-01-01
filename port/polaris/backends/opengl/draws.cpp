@@ -650,6 +650,11 @@ void OpenGlBackend::record_draws(
         const GLenum shape = number_of(draw.topology);
         const auto count = static_cast<GLsizei>(draw.count);
 
+        // Only what this draw passes is counted.
+        if (draw.counted_as != 0) {
+            m_counter.begin(m_gl, draw.counted_as, m_dialect.es);
+        }
+
         // Without indices the vertices are drawn in their own order.
         if (geometry.indices != nullptr) {
             m_gl.DrawElementsBaseVertex(
@@ -663,8 +668,17 @@ void OpenGlBackend::record_draws(
             m_gl.DrawArraysInstanced(shape, static_cast<GLint>(draw.first), count, 1);
         }
 
+        // The count ends with the draw.
+        if (draw.counted_as != 0) {
+            m_counter.end(m_gl);
+        }
+
         note_draw(draw.topology);
     }
+}
+
+std::vector<SampleCount> OpenGlBackend::take_sample_counts() {
+    return m_counter.take(m_gl);
 }
 
 void OpenGlBackend::dispatch(unsigned, unsigned, unsigned) {

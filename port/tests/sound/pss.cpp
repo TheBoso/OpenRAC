@@ -16,7 +16,7 @@
 #include <optional>
 #include <vector>
 
-#include "assets/sound/adpcm.h"
+#include "taunter/formats/adpcm.h"
 #include "tests/check.h"
 
 using namespace openrac::assets;

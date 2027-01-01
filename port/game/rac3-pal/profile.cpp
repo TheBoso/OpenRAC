@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <iterator>
@@ -28,9 +29,12 @@
 #include "game/common/lib/effect_texture.h"
 #include "game/common/moby_proc.h"
 #include "game/common/scenery_sway.h"
+#include "game/common/tie_colours.h"
 #include "game/rac3-pal/backdrop_water.h"
+#include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "polaris/core/math.h"
+#include "polaris/features/scene/game_scenery.h"
 
 namespace openrac::game::rac3 {
 namespace {
@@ -339,6 +343,23 @@ std::int32_t hero_class(std::span<const std::uint8_t> ram, const ClassTables& ta
     return look > 0 && look < kHeroLooks ? kHeroLookClasses + look : -1;
 }
 
+// His ship's hull (its nose) is loaded over class 3412: ship_load (frontbin func_00398BB8) reads hull
+// n of 3 (ship_config bits 0-1) and keeps n at 0x0016C598 (+0x18 of 0x0016C580, on both discs), for
+// the hull he has and for each one the Ship Upgrades menu previews. The export has hull 0 as the
+// class and the others as classes of their own (extractor/moby_class.py, SHIP_BODY_CLASSES), as Going
+// Commando's.
+constexpr int kShipClass = 3412;
+constexpr std::int32_t kShipHullClasses = 6030;
+constexpr std::int32_t kShipHulls = 3;
+constexpr std::uint32_t kShipHull = 0x0016C598;
+
+// Returns the class his ship is drawn as: the loaded hull's, or -1 for hull 0, the class's own.
+std::int32_t ship_class(std::span<const std::uint8_t> ram) {
+    const std::int32_t hull = host::read_guest<std::int32_t>(ram, kShipHull);
+
+    return hull > 0 && hull < kShipHulls ? kShipHullClasses + hull : -1;
+}
+
 // The palette a moby is drawn with. A class's textures can have several CLUTs (class header byte
 // 0xB: its textures in the high nibble, the palettes of each in the low), stored before its
 // texture table (+0x20). Byte +0x7E with bit 7 set picks palette (+0x7E >> 4) & 7, which MobyProc
@@ -431,6 +452,12 @@ std::optional<host::LiveMoby> read_live_moby(
         live.model_class = hero_class(ram, tables);
     } else {
         live.model_class = drawn_class(ram, m, live.class_id, tables);
+
+        // His ship takes the hull the game loaded over its class.
+        if (live.class_id == kShipClass && live.model_class < 0) {
+            live.model_class = ship_class(ram);
+        }
+
         // Ratchet's byte is his own (his packs' textures, not his class's palettes).
         live.palette = moby_palette(ram, m);
     }
@@ -582,6 +609,7 @@ void read_moby_table(
     // The table starts at the word before moby_first (the mobys the level places); moby_first is
     // where the spawned ones begin, as in Going Commando.
     const auto ram_size = static_cast<std::uint32_t>(ram.size());
+
     auto first = openrac_guest_ram_address_for_size(
         host::read_guest<std::uint32_t>(ram, a.moby_first), ram_size
     );
@@ -639,8 +667,58 @@ bool essential_moby(int class_id) {
            || class_id == 0xCDB;
 }
 
+// The turret of Marcadia and the Kerwan Ranger missions, and its state while the hero rides it
+// (host/vehicle_mouse.c, host/touch.c).
+constexpr std::int16_t kTurretClass = 0x1AD5;
+constexpr std::uint32_t kMobyState = 0x20;
+constexpr std::uint8_t kTurretRidden = 2;
+
+// The turret's two guns: each one's four joints, the first carrying the others, the second the
+// barrel's.
+constexpr std::array<std::size_t, 2> kTurretGuns = {4, 8};
+constexpr std::size_t kTurretGunJoints = 4;
+
+// How far before the riding camera the sides of the game's 4:3 picture cut the guns, in the
+// model's units: the guns stand 9.1 to either side, and half the view's tangent is 0.63.
+constexpr float kTurretGunsCut = 9.1f / 0.63f;
+
+// Draws the ridden turret's guns nearer the camera in a view `wider` times the game's. The riding
+// animations hide the turret's body and leave the guns, whose open rear ends the sides of the 4:3
+// picture cut off; a wider view shows them floating in the air. Along its barrel each gun moves
+// back by as much as the wider sides cut nearer, so they cut it where the game's do.
+void pull_turret_guns(float wider, std::span<assets::rac1::JointMatrix> pose) {
+    const float back = kTurretGunsCut * (1.0f - 1.0f / wider) * 1024.0f;
+
+    // Both guns, each along its own barrel.
+    for (const std::size_t gun : kTurretGuns) {
+        // A pose without the gun's joints is not the turret's.
+        if (gun + kTurretGunJoints > pose.size()) {
+            return;
+        }
+
+        const std::array<float, 4> barrel = pose[gun + 1][0];
+        const float length = std::hypot(barrel[0], barrel[1], barrel[2]);
+
+        // A gun an animation scales away has no direction to move in.
+        if (length < 0.1f) {
+            continue;
+        }
+
+        // All its joints together.
+        for (std::size_t j = gun; j < gun + kTurretGunJoints; ++j) {
+            // The translation's three axes.
+            for (std::size_t axis = 0; axis < 3; ++axis) {
+                pose[j][3][axis] -= barrel[axis] / length * back;
+            }
+        }
+    }
+}
+
 // The scene of the loading screen the game chose, 0 to kShipScene (host/tools.c).
 extern "C" int rac3_loading_scene(void);
+
+// The players' shadow directions in a room past eight players (host/mp_wide.h).
+extern "C" const float* rac3_mp_wide_shadow_directions(int* slots);
 constexpr int kShipScene = 5;
 
 // His ship's paint job: texture_slot_load (frontbin func_00398C80, Veldin's 0x00425E10) loads paint
@@ -650,6 +728,9 @@ constexpr int kShipScene = 5;
 constexpr std::uint32_t kShipPaint = 0x0016C5B0;
 constexpr std::int32_t kShipPaints = 32;
 
+// The glass over his ship's cockpit, a part of its own (vendor_preview, func_L01_004BF980).
+constexpr int kShipGlassClass = 0x10E3;
+
 // Clank's skin: clank_texture_load (Veldin's 0x00425FE0) loads skin n over his picture, 0 his own
 // and 1 the secret agent's suit, which Holostar Studios and the cheats menu ask for, and keeps n at
 // 0x001D4BA0 (-1 before the first load), on both discs; the export writes both (extractor/port.py
@@ -657,11 +738,64 @@ constexpr std::int32_t kShipPaints = 32;
 constexpr std::uint32_t kClankSkin = 0x001D4BA0;
 constexpr std::int32_t kClankSkins = 2;
 
+// The sounds: 52 slots of 128 bytes (games/rac3's src/levels/shared/audio/sound_update.c). The single-player's are
+// at D_001A3170 on both discs, the multiplayer's 0xC0 past the head of its own sound state: PAL's D_001FE020 and
+// NTSC-U's D_001FE1A0 (rac3-ntsc's mp/release_names.json), the same for every map.
+constexpr host::SoundSlots kSounds{0x001A3170u, 52, 0x80, 0x58, 0x10, 0x04};
+constexpr host::SoundSlots kPalMultiplayerSounds{0x001FE0E0u, 52, 0x80, 0x58, 0x10, 0x04};
+constexpr host::SoundSlots kUsMultiplayerSounds{0x001FE260u, 52, 0x80, 0x58, 0x10, 0x04};
+
+// Where a disc has the root of its walls, coll_line's record (host/coll_line.c, host/mp_ping_hud.c): Veldin's, and the
+// multiplayer menus' for every map.
+struct Walls {
+    std::uint32_t veldin;
+    std::uint32_t multiplayer;
+};
+
+constexpr Walls kPalWalls{0x001EAA00, 0x0025F740};
+constexpr Walls kUsWalls{0x001EAA80, 0x0025F840};
+// Whether the camera is under water, past its rows (games/rac3's D_L01_001E2E90 and D_L39_0024E2D0), and how far the
+// second player's camera is from the first's.
+constexpr std::uint32_t kUnderwaterPastRows = 0x4B0;
+constexpr std::uint32_t kNextCamera = 0x460;
+
 // The game's profile: its memory read by program, and the display list it sends.
 class Profile final : public host::GameProfile {
 public:
-    // Builds the profile over `release`'s addresses, kept by reference.
-    explicit constexpr Profile(const Release& release) : m_release(release) {}
+    // Builds the profile over `release`'s addresses, the multiplayer's `sounds` and the disc's `walls`, kept by
+    // reference.
+    constexpr Profile(const Release& release, const host::SoundSlots& sounds, const Walls& walls)
+        : m_release(release),
+          m_multiplayer_sounds(sounds),
+          m_walls(walls) {}
+
+    [[nodiscard]] host::SoundSlots sound_slots(int level) const override {
+        const bool multiplayer =
+            level >= kFirstMultiplayer && level < static_cast<int>(std::size(kPal.levels));
+
+        return multiplayer ? m_multiplayer_sounds : kSounds;
+    }
+
+    [[nodiscard]] taunter::GameSound sound() const override {
+        return {.library = taunter::LibraryVersion::Second};
+    }
+
+    [[nodiscard]] host::SoundWorldPlaces sound_world(int level) const override {
+        // The front end has no level.
+        if (level < 1 || level >= static_cast<int>(std::size(kPal.levels))) {
+            return {};
+        }
+
+        const std::uint32_t rows = addresses(level).camera_rows;
+        const bool maps = level >= kFirstMultiplayer;
+
+        return {
+            .walls = maps ? openrac_relocate_level_data(kFirstMultiplayer, m_walls.multiplayer)
+                          : openrac_relocate_level_data(1, m_walls.veldin),
+            .underwater = rows + kUnderwaterPastRows,
+            .second_eye = rows - kEyeBeforeRows + kNextCamera,
+        };
+    }
 
     [[nodiscard]] host::GameState read_state(
         std::span<const std::uint8_t> ram, int level
@@ -755,6 +889,27 @@ public:
     // snapshot points its record slot at the snapshot.
     [[nodiscard]] bool moby_layer_records() const override { return true; }
 
+    // Marcadia's turret (game fix fix_wide_turret_guns): see pull_turret_guns.
+    void fit_pose_to_view(
+        const std::uint8_t* moby, float wider, std::span<assets::rac1::JointMatrix> pose
+    ) const override {
+        std::int16_t oclass = 0;
+
+        std::memcpy(&oclass, moby + kMobyClass, sizeof(oclass));
+
+        // Any other moby, a turret not ridden and a 4:3 view keep the game's pose.
+        if (oclass != kTurretClass || moby[kMobyState] != kTurretRidden || wider <= 1.0f) {
+            return;
+        }
+
+        static const unsigned char* const fix = openrac_game_fix("fix_wide_turret_guns");
+
+        // The fix switched off leaves the guns where the game has them.
+        if (*fix != 0) {
+            pull_turret_guns(wider, pose);
+        }
+    }
+
     // The glow word MobyProc copies to its job: +0x78 (boot 0x003CCD38, lw a2 0x78($fp)), as Going
     // Commando's; the bangles' word is +0x7C there too (0x003CBEDC).
     [[nodiscard]] std::uint32_t moby_glow_word() const override { return 0x78; }
@@ -801,6 +956,28 @@ public:
     }
 
     [[nodiscard]] bool shadow_slab_on_up_axis() const override { return true; }
+
+    // The multiplayer maps' table has a direction for each player too, which a room past eight
+    // players keeps in the port's tables (host/mp_wide.c).
+    [[nodiscard]] scene::MobyShadowSlab moby_shadow_slab() const override {
+        // A single-player level's table has the four alone.
+        if (!multiplayer()) {
+            return scene::kRac2ShadowSlab;
+        }
+
+        scene::MobyShadowSlab slab = scene::kRac3MultiplayerShadowSlab;
+        int slots = 0;
+        const float* own = rac3_mp_wide_shadow_directions(&slots);
+
+        // A wide room's rows.
+        if (own != nullptr) {
+            slab.player_directions = {
+                reinterpret_cast<const std::array<float, 4>*>(own), static_cast<std::size_t>(slots)
+            };
+        }
+
+        return slab;
+    }
 
     // The light bank MobyProc sends to the scratchpad (toSPR, 0x50 quadwords: 16 directional sets,
     // then 8 point lights), Going Commando's D_001C2740 (21c7d4f03): filled from the gameplay file
@@ -873,6 +1050,14 @@ public:
         return scene::PointLightRules::ByLuminance;
     }
 
+    // The cockpit glass of his ship in Ship Upgrades: vendor_frame (func_L01_004BDF78) gives it half
+    // the alpha of the ship's other parts. Its mode has 0x2000, which MobyProc draws in two passes;
+    // the first is to lay depth alone (TEST 0x52001) but tests another register for the mode
+    // (NTSC level 3's 0x0042CA94), so it draws colour too, and the glass is coloured twice.
+    [[nodiscard]] bool menu_glass(int class_id) const override {
+        return class_id == kShipGlassClass;
+    }
+
     // The gameplay subjects enhanced lighting gives its rim (Going Commando's 3741a2d76).
     [[nodiscard]] bool gameplay_essential(int class_id) const override {
         return essential_moby(class_id);
@@ -885,7 +1070,8 @@ public:
     ) const override {
         return {
             scene::known_variant(host::read_guest<std::int32_t>(ram, kShipPaint), kShipPaints),
-            scene::known_variant(host::read_guest<std::int32_t>(ram, kClankSkin), kClankSkins)
+            scene::known_variant(host::read_guest<std::int32_t>(ram, kClankSkin), kClankSkins),
+            -1
         };
     }
 
@@ -897,6 +1083,9 @@ public:
     [[nodiscard]] std::optional<std::uint32_t> cutscene_mode() const override { return 2; }
 
     [[nodiscard]] std::optional<std::uint32_t> pause_mode() const override { return 4; }
+
+    // split_screen_loop_mp waits twice between pictures of all local players.
+    [[nodiscard]] bool interpolates_split_screen() const override { return true; }
 
     // A frame between ticks moves each effect quad and particle that carries an id (PartProc's
     // pool slot, host/render.c) part way from its last tick's place, with the mobys' fraction, as
@@ -925,6 +1114,18 @@ public:
     }
 
     [[nodiscard]] std::uint32_t tie_cap_after_records() const override { return 0x40; }
+
+    // Reads the persistent colour even when the console's vertex cache has no slot for this tie.
+    [[nodiscard]] scene::TieColours tie_colours(
+        std::span<const std::uint8_t> ram, std::span<const std::uint8_t> records
+    ) const override {
+        // Each program has its own class table, shared with the sway pass.
+        const auto& tables = multiplayer() ? m_release.multiplayer_sway : m_release.veldin_sway;
+
+        return host::read_tie_colours(
+            ram, records, openrac_relocate_level_data(scenery_matrices_level(), tables[0])
+        );
+    }
 
     // TieProc (Veldin 0x004B3590, level 39 0x005F6640) and ShrubProc (0x004A5A60, 0x005EDE90) read
     // their class tables, their counts beside the words above and the frame counter ($gp + 0x3098,
@@ -976,6 +1177,8 @@ private:
 
     // The release's addresses, a constant that outlives the profile.
     const Release& m_release;
+    const host::SoundSlots& m_multiplayer_sounds;  // The disc's.
+    const Walls& m_walls;                          // The same.
 };
 
 static_assert(kFrontbinOverlay >= static_cast<int>(std::size(kPal.levels)));
@@ -1067,8 +1270,8 @@ constexpr Release kUs{
 
 // The one instance per disc, a constant for the program's life.
 // The two releases' profiles, which game_profile picks between.
-const Profile kPalProfile{kPal};
-const Profile kUsProfile{kUs};
+const Profile kPalProfile{kPal, kPalMultiplayerSounds, kPalWalls};
+const Profile kUsProfile{kUs, kUsMultiplayerSounds, kUsWalls};
 
 }  // namespace
 }  // namespace openrac::game::rac3

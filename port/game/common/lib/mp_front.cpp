@@ -22,9 +22,16 @@
 #include "mpui/description.h"
 #include "mpui/front/front.h"
 #include "mpui/front/keys.h"
+#include "mpui/front/look.h"
+#include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "openrac/ui.h"
+
+#ifdef OPENRAC_PROFILE_CHECK
+#include "common/env.h"
+#include "mp_profile_walk.h"
+#endif
 
 namespace {
 
@@ -98,6 +105,11 @@ struct FontMeasure {
 };
 
 const openrac_front_host* g_host = nullptr;
+
+// How much wider than its glyphs the game's menus print `font`.
+float stretch(int font) {
+    return font == 0 && g_host->wide > 0.0f ? g_host->wide : 1.0f;
+}
 std::array<FontMeasure, 2> g_fonts;
 // The icon sheet and a plain white, as images of the game's (make_images).
 openrac_game_ui_image g_icons{};
@@ -154,6 +166,29 @@ const Letter& letter(int font, std::uint32_t code) {
     g_host->glyph(font, out.code, &out.glyph);
 
     return out;
+}
+
+// Maps the current page's ink from texels into the drawn cell.
+Area letter_ink(int font, const openrac_front_glyph& glyph, const Area& cell) {
+    openrac_game_ui_image page{};
+    const float source[] = {glyph.u, glyph.v, glyph.u + glyph.w, glyph.v + glyph.h};
+    float edges[4];
+
+    // A missing or blank glyph contributes no edges, even in the middle of a word.
+    if (glyph.w <= 0 || glyph.h <= 0 || !g_host->page(font, glyph.page, &page)
+        || !openrac_frame_glyph_ink(&page, source, edges)) {
+        return {};
+    }
+
+    const float x = cell.w / glyph.w;
+    const float y = cell.h / glyph.h;
+
+    return {
+        cell.x + edges[0] * x,
+        cell.y + edges[1] * y,
+        (edges[2] - edges[0]) * x,
+        (edges[3] - edges[1]) * y
+    };
 }
 
 // Reads the line's top and height of `font`. Returns false while the font is not loaded.
@@ -244,13 +279,18 @@ std::uint32_t pack(Colour colour) {
            | static_cast<std::uint32_t>(colour.g) << 8 | colour.r;
 }
 
+// Returns the menus' width in units: the window's shape, as far as the game's look has layouts.
+float picture_width() {
+    return std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, look().widest);
+}
+
 // The picture on the game's 2D layer. The game draws in a 4:3 screen of its own pixels; the front
 // end's units are square, and a wide picture reaches out past both sides of that screen.
 class NativeCanvas final : public Canvas {
 public:
     NativeCanvas() {
         openrac_ui_screen(&m_screen_w, &m_screen_h);
-        m_width = std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, kWideWidth);
+        m_width = picture_width();
         m_x = m_screen_w / kNarrowWidth;
         m_y = m_screen_h / kPictureHeight;
         m_left = m_screen_w * 0.5f - m_width * 0.5f * m_x;
@@ -307,27 +347,48 @@ public:
     }
 
     float text_width(std::string_view text, TextStyle style) const override {
-        return run(text, style, [](const Letter&, float) {});
+        return run(text, style, [](const Letter&, Area) {});
+    }
+
+    [[nodiscard]] Area text_ink(std::string_view text, TextStyle style) const override {
+        // The host numbers the wide font first.
+        const int font = style.font == Font::WIDE ? 0 : 1;
+        Area bounds;
+
+        // The same pen positions as the drawing pass include kerning and internal spaces.
+        run(text, style, [&](const Letter& letter, Area cell) {
+            const Area ink = letter_ink(font, letter.glyph, cell);
+
+            // A later missing letter must not extend the bounds back to the origin.
+            if (ink.w <= 0.0f) {
+                return;
+            }
+
+            // The first letter sets all four edges, even with a blank left or top margin.
+            if (bounds.w == 0) {
+                bounds = ink;
+            } else {
+                const float left = std::min(bounds.x, ink.x);
+                const float top = std::min(bounds.y, ink.y);
+                bounds =
+                    {left,
+                     top,
+                     std::max(bounds.right(), ink.right()) - left,
+                     std::max(bounds.bottom(), ink.bottom()) - top};
+            }
+        });
+
+        return bounds;
     }
 
     void text(Point at, std::string_view text, TextStyle style, Colour colour) override {
         const int font = style.font == Font::WIDE ? 0 : 1;
 
-        if (!measure_font(font)) {
-            return;
-        }
-
-        const FontMeasure& measure = g_fonts[static_cast<std::size_t>(font)];
-        const float scale = style.size / measure.high;
-        const float across = scale * kGlyphStretch * style.across;
-        run(text, style, [&](const Letter& letter, float x) {
+        // Each cell starts relative to the line's origin.
+        run(text, style, [&](const Letter& letter, Area cell) {
             const openrac_front_glyph& glyph = letter.glyph;
-            const Area cell{
-                at.x + x,
-                at.y + (glyph.rise - measure.top) * scale,
-                glyph.w * across,
-                glyph.h * scale
-            };
+            cell.x += at.x;
+            cell.y += at.y;
             openrac_game_ui_image page{};
 
             if (glyph.w > 0.0f && g_host->page(font, glyph.page, &page) != 0) {
@@ -403,6 +464,18 @@ public:
         return true;
     }
 
+    // Lets the page use its fallback when the game has no model ready.
+    bool hero(int slot, int skin, int team, const Area& area) override {
+        if (g_host->hero == nullptr || area.w <= 0.0f || area.h <= 0.0f) {
+            return false;
+        }
+
+        const float place[4] =
+            {to_x(area.x), to_y(area.y), to_x(area.right()), to_y(area.bottom())};
+
+        return g_host->hero(slot, skin, team, place) != 0;
+    }
+
     void clip(const Area* area) override {
         m_clipped = area != nullptr;
 
@@ -416,7 +489,7 @@ private:
 
     float to_y(float y) const { return y * m_y; }
 
-    // Calls `each` with every letter of `text` and where its cell starts. Returns the width.
+    // Calls `each` with every letter and its cell relative to the line origin. Returns the advance.
     template <typename Each>
     float run(std::string_view text, TextStyle style, Each&& each) const {
         const int font = style.font == Font::WIDE ? 0 : 1;
@@ -425,8 +498,9 @@ private:
             return 0.0f;
         }
 
-        const float scale = style.size / g_fonts[static_cast<std::size_t>(font)].high
-                            * kGlyphStretch * style.across;
+        const FontMeasure& measure = g_fonts[static_cast<std::size_t>(font)];
+        const float down = style.size / measure.high;
+        const float scale = down * kGlyphStretch * stretch(font) * style.across;
         float pen = 0.0f;
         const Letter* before = nullptr;
 
@@ -437,8 +511,12 @@ private:
             if (before != nullptr) {
                 pen += (g_host->kerning(font, before->code, now.code) - now.glyph.bearing) * scale;
             }
+
+            // Spaces move the pen without contributing visible edges.
             if (now.code != ' ') {
-                each(now, pen);
+                const openrac_front_glyph& g = now.glyph;
+
+                each(now, Area{pen, (g.rise - measure.top) * down, g.w * scale, g.h * down});
             }
 
             pen += (now.glyph.w + now.glyph.advance) * scale;
@@ -485,7 +563,16 @@ private:
     void draw_mark(const Letter& letter, const Area& cell, float size, Colour colour) {
         const float s = size / 17.0f;
         const float middle = cell.middle_x();
-        const float top = cell.y - 1.2f * s;
+        // Deadlocked's font gives every letter a cell with room for a capital's accent: a capital
+        // starts lower in it, and a small letter lower still.
+        const bool small = letter.code >= 'a' && letter.code <= 'z' && letter.code != 'd'
+                           && letter.code != 'l' && letter.code != 't' && letter.code != 'i';
+        const bool tall = g_host->look == OPENRAC_FRONT_LOOK_DEADLOCKED;
+        const float top = cell.y
+                          + (!tall   ? 0.0f
+                             : small ? 0.44f * cell.h
+                                     : 0.22f * cell.h)
+                          - 1.2f * s;
         const float bottom = cell.bottom() - 0.6f * s;
         const float thick = 1.5f * s;
         const auto stroke = [&](Point a, Point b) {
@@ -576,8 +663,7 @@ Front& front() {
 
 // The pointer's shares of the 4:3 picture as a point of the front end's.
 Point pointer_place(const openrac_front_input& input) {
-    const float width =
-        std::clamp(kNarrowWidth * openrac_game_picture_wider(), kNarrowWidth, kWideWidth);
+    const float width = picture_width();
 
     return {input.x * kNarrowWidth + (width - kNarrowWidth) * 0.5f, input.y * kPictureHeight};
 }
@@ -604,12 +690,63 @@ Input read_input(const openrac_front_input& in) {
     return out;
 }
 
+#ifdef OPENRAC_PROFILE_CHECK
+// Only play_signed's hidden loopback run can drive a new, disposable profile.
+std::optional<ProfileWalk>& profile_walk() {
+    static auto walk = []() -> std::optional<ProfileWalk> {
+        using namespace openrac::env;
+
+        const auto name = system_variable("SIGNED_WALK");
+        const auto hub = system_variable("SIGNED_HUB");
+
+        if (name && hub && flag(Var::Hidden) && value(Var::Signer) == "pipe"
+            && value(Var::Server) == "127.0.0.1:" + *hub) {
+            return ProfileWalk(*name);
+        }
+
+        return {};
+    }();
+
+    return walk;
+}
+#endif
+
 }  // namespace
 
 extern "C" {
 
+#ifdef OPENRAC_PROFILE_CHECK
+void openrac_front_walk_disc(int id, int press, int connected, int login, int cities, int pending) {
+    static std::array<int, 6> last{-1};
+    const std::array now{id, press, connected, login, cities, pending};
+
+    if (now != last && profile_walk()) {
+        last = now;
+        openrac::log::info(
+            "profile disc [screen={} accept={} lobby={} hub={} cities={} stats={}]",
+            id,
+            press,
+            connected,
+            login,
+            cities,
+            pending
+        );
+    }
+}
+
+int openrac_front_walk_returning(void) {
+    const auto& walk = profile_walk();
+
+    return walk && walk->page() == "confirm";
+}
+#endif
+
 void openrac_front_install(const openrac_front_host* host) {
     g_host = host;
+    use_look(
+        host != nullptr && host->look == OPENRAC_FRONT_LOOK_DEADLOCKED ? kDeadlocked
+                                                                       : kUpYourArsenal
+    );
 }
 
 void openrac_front_program_changed(void) {
@@ -648,7 +785,37 @@ uint32_t openrac_front_frame(const openrac_front_state* state, const openrac_fro
             g_host->spread(1);
         }
 
-        front().frame(canvas, *state, read_input(*input));
+        Input controls = read_input(*input);
+
+#ifdef OPENRAC_PROFILE_CHECK
+        auto& walk = profile_walk();
+
+        if (walk) {
+            const auto before = walk->page();
+
+            static std::string_view last;
+            const auto view = walk->view(front(), *state);
+            if (view != last) {
+                last = view;
+                openrac::log::info("profile view [{}]", view);
+            }
+
+            controls = walk->frame(front(), *state);
+            if (walk->page() != before) {
+                openrac::log::info("profile walk [{}]", walk->page());
+                if (walk->page() == "restored" || walk->page() == "failed") {
+                    openrac_game_request_quit();
+                }
+            }
+        }
+#endif
+
+        front().frame(canvas, *state, controls);
+
+        // Loading keeps the front end on screen while the game takes its controls back.
+        openrac_online.front_input =
+            state->stage != OPENRAC_FRONT_STAGE_LOADING
+            && (front().screen() != OPENRAC_FRONT_CLOSED || state->rules.id != 0);
 
         if (g_host->spread != nullptr) {
             g_host->spread(0);
@@ -666,6 +833,10 @@ int openrac_front_take(openrac_front_command* out) {
 
 void openrac_front_open(int screen) {
     openrac::c_boundary::call("mp_front", [&] { front().open(screen); });
+}
+
+void openrac_front_begin(int screen) {
+    openrac::c_boundary::call("mp_front", [&] { front().begin_at(screen); });
 }
 
 int openrac_front_screen(void) {
@@ -696,6 +867,7 @@ int openrac_front_describe(const char* json, size_t size) {
 }
 
 void openrac_front_reset(void) {
+    openrac_online.front_input = 0;
     openrac::c_boundary::call("mp_front", [&] { front().reset(); });
 }
 

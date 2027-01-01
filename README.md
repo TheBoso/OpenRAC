@@ -45,7 +45,8 @@ OpenRAC brings the PlayStation 2 Ratchet & Clank games to PC as real native game
 - **Playable now:** Ratchet & Clank (PAL / NTSC).
 - **Playable, not yet tried by players:** Ratchet & Clank's PAL v1.00 and Japanese discs, each built from the same C as PAL v2.00.
 - **Playable now:** Going Commando, from any of its three discs (USA v1.01, USA v2.00 Greatest Hits, Europe's *Locked and Loaded*). Like Ratchet & Clank, the launcher needs only your disc: nothing is built on your computer.
-- **In progress:** Up Your Arsenal, Deadlocked, Size Matters and Secret Agent Clank.
+- **Playable now:** Up Your Arsenal (PAL / NTSC), with online multiplayer.
+- **In progress:** Deadlocked, Size Matters and Secret Agent Clank.
 - **How:** each game is decompiled into C that rebuilds the original exactly, then built for your PC.
 - **No game files included:** models, textures, sound and levels come from your own disc.
 
@@ -79,6 +80,7 @@ How much of each game's code is decompiled so far. More on [openrac.dev](https:/
   <tr><td>Deadlocked (NTSC)</td><td><a href="https://git.openrac.dev/OpenRAC/rac4-decomp">rac4-decomp</a></td><td align="right"><a href="https://bytematch.dev/OpenRAC/rac4-decomp/SCUS_974.65"><img src="https://bytematch.dev/OpenRAC/rac4-decomp.svg?mode=shield&amp;label=&amp;measure=matched_code_percent&amp;version=SCUS_974.65&amp;color=ffb443&amp;style=flat-square" alt="Deadlocked (NTSC): code decompiled"></a></td></tr>
   <tr><td>Deadlocked (PAL)</td><td><a href="https://git.openrac.dev/OpenRAC/rac4-decomp">rac4-decomp</a></td><td align="right"><a href="https://bytematch.dev/OpenRAC/rac4-decomp/SCES_532.85"><img src="https://bytematch.dev/OpenRAC/rac4-decomp.svg?mode=shield&amp;label=&amp;measure=matched_code_percent&amp;version=SCES_532.85&amp;color=ffb443&amp;style=flat-square" alt="Deadlocked (PAL): code decompiled"></a></td></tr>
   <tr><td>Size Matters (NTSC)</td><td><a href="https://git.openrac.dev/OpenRAC/rac5-sm-decomp">rac5-sm-decomp</a></td><td align="right"><a href="https://bytematch.dev/OpenRAC/rac5-sm-decomp/SCUS_976.15"><img src="https://bytematch.dev/OpenRAC/rac5-sm-decomp.svg?mode=shield&amp;label=&amp;measure=matched_code_percent&amp;version=SCUS_976.15&amp;color=ffb443&amp;style=flat-square" alt="Size Matters (NTSC): code decompiled"></a></td></tr>
+  <tr><td>Size Matters (PAL)</td><td><a href="https://git.openrac.dev/OpenRAC/rac5-sm-decomp">rac5-sm-decomp</a></td><td align="right"><a href="https://bytematch.dev/OpenRAC/rac5-sm-decomp/SCES_550.19"><img src="https://bytematch.dev/OpenRAC/rac5-sm-decomp.svg?mode=shield&amp;label=&amp;measure=matched_code_percent&amp;version=SCES_550.19&amp;color=ffb443&amp;style=flat-square" alt="Size Matters (PAL): code decompiled"></a></td></tr>
 </table>
 <!-- badges:end -->
 

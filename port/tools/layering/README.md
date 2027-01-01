@@ -25,11 +25,11 @@ module with no layer).
 ## The layers
 
 ```
-sdk, common  <  runtime  <  platform, assets, audio, media  <  renderer, polaris/backends/vulkan, polaris/features/world
+sdk, common  <  runtime  <  platform, assets, taunter, media  <  renderer, polaris/backends/vulkan, polaris/features/world
              <  scene  <  enhanced  <  game/common  <  game/<id>  <  viewer, extract, tools, android, tests
 ```
 
-This is the diagram of section 18, with three readings it leaves to the
+This is the diagram of section 18, with four readings it leaves to the
 checker:
 
 - `sdk` is the mod SDK's C ABI (`sdk/include/openrac/`, found through the
@@ -38,6 +38,8 @@ checker:
 - `renderer` has three submodules on its layer, `polaris/features/world` (the
   world's shared state) and `polaris/backends/vulkan` (the Vulkan backend). All build
   on `renderer`, the backends on its `polaris/gpu`; rules.tsv allows those edges and no others.
+- `taunter/formats` (the sound formats' readers) is a submodule of `taunter` on its layer, so that
+  `assets` and `media` may use it without the engine.
 - Every `game/<id>` directory (`game/rac1`, `game/rac1-pal`, ...) is a module
   of its own on one layer. A game version includes `game/common` and below,
   not another version.

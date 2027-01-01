@@ -90,8 +90,17 @@ bool neutral(const Look& look);
 
 // Draws the window's box (`x`, `y` from its bottom left, `width` x `height`, framebuffer pixels)
 // of the default framebuffer, `window_width` x `window_height`, back through `look`.
+// `float_colour`: the framebuffer is in half floats (docs/port/HDR.md), so light above white is
+// kept.
 void apply(
-    int window_width, int window_height, int x, int y, int width, int height, const Look& look
+    int window_width,
+    int window_height,
+    int x,
+    int y,
+    int width,
+    int height,
+    const Look& look,
+    bool float_colour
 );
 
 // The same over `framebuffer`, `target_width` x `target_height` (a photo drawn larger than the
@@ -104,7 +113,8 @@ void apply_to(
     int y,
     int width,
     int height,
-    const Look& look
+    const Look& look,
+    bool float_colour
 );
 
 // Frees the look's GPU objects (the device is open); the next apply makes them again.

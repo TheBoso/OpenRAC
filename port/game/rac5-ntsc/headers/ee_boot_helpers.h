@@ -1,13 +1,13 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The port's ee_boot_helpers.h (hostgen.trial.json "headers"): the decompilation's helpers for system
+ * The port's ee_boot_helpers.h (hostgen.json "headers"): the decompilation's helpers for system
  * instructions, in C. The port has no interrupts (handlers run at set points) and no live $gp:
  * the register always holds the executable's _gp, the value translated code and the data use. */
 #ifndef EE_BOOT_HELPERS_H
 #define EE_BOOT_HELPERS_H
 
-/* The executable's _gp (config/boot/symbols.tsv), hostgen.trial.json's "asm" "gp". */
+/* The executable's _gp (config/boot/symbols.tsv), hostgen.json's "asm" "gp". */
 #define RAC5_GP ((void*)0x01F300F0)
 
 /* Waits for the pipeline: hostgen writes it as a compiler barrier. */

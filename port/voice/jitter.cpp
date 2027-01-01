@@ -26,6 +26,7 @@ bool Jitter::add(std::uint32_t sequence, Bytes packet, std::int64_t now) {
         expected_ = sequence;
         duration_ = duration;
         initialized_ = true;
+        ++turn_;
         playing_ = false;
         active_delay_ = delay_;
         hold_ = 0;

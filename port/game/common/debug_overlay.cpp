@@ -45,6 +45,7 @@
 #include "game/common/frontend/step_glide.h"
 #include "mods.h"
 #include "openrac/game_host.h"
+#include "openrac/match_room.h"
 #include "platform/input.h"
 #include "platform/shortcut_keys.h"
 #include "polaris/backends/vulkan/vk.h"
@@ -254,7 +255,8 @@ void configure() {
     // OPENRAC_KEYS=FRAME[+HELD]:KEY,...: keys pressed by script at those window frames, as
     // OPENRAC_PRESS presses pad buttons: KEY is SDL's name of a key (F3, F5, Return, ...), or
     // click@X,Y for a left click at that place of the window (in its own units, not pixels).
-    // +HELD: that many pictures later while the game is paused at FRAME, where frames do not count.
+    // +HELD: that many pictures into the pause at FRAME or the next after it (script_pause.h), as
+    // frames do not count while the game is paused.
     // The scripted keys are parsed once, here.
     if (const auto value = env::value(env::Var::Keys)) {
         configure_scripted_input(*value);
@@ -304,21 +306,6 @@ float window_ui_scale(SDL_Window* window) {
         kDesktop,
         settings::get().menu_size
     );
-}
-
-// The scale for a screen that fills the window. A phone is held close and its pixels are small, so
-// its texts are never smaller than its menu's.
-float window_screen_scale(SDL_Window* window) {
-    int width = 0;
-    int height = 0;
-
-    SDL_GetWindowSize(window, &width, &height);
-#if defined(__ANDROID__)
-    const float least = window_ui_scale(window);
-#else
-    constexpr float least = 1.0f;
-#endif
-    return full_screen_scale(static_cast<float>(width), static_cast<float>(height), least);
 }
 
 // The overlay's windows (the panel, Enhanced Settings, the inspectors) in the
@@ -1199,7 +1186,7 @@ bool visible() {
 }
 
 bool online_match() {
-    return openrac_online.active && openrac_online.match;
+    return (openrac_online.active && openrac_online.match) || openrac_match_room_busy() != 0;
 }
 
 bool takes_input() {
@@ -2034,7 +2021,7 @@ namespace {
 // settings windows, the panel and its marks, the menus, photo mode and the notifications.
 void draw_windows(const Shown& shown) {
     // Photo mode's look goes on the game's picture, under everything the port draws.
-    photo_mode_look(shown);
+    photo_mode_look(shown, vk::hdr_frame());
     begin_ui_frame(window_ui_scale(shown.window));
 #ifdef OPENRAC_VOICE
     voice_menu_tick();
@@ -2057,6 +2044,7 @@ void draw_windows(const Shown& shown) {
         menu_window(shown);
     }
 
+    audio_delay_light();
     menu_sounds_frame();
 
     // The bar that resizes the on-screen pad, while it is edited.
@@ -2217,35 +2205,6 @@ void draw(const Shown& shown) {
     write_shot(shown, scripted_shot, control_shot);
     finish_photos(shown);
     finish_prepared_screenshot(shown);
-}
-
-void draw_compile_screen(const Shown& shown, const CompileScreen& screen) {
-    run_graphics([&] {
-        renderer::gpu::set_target(0, {.width = shown.window_width, .height = shown.window_height});
-        renderer::gpu::clear({.colour = {{0.0f, 0.0f, 0.0f, 1.0f}}});
-    });
-
-    // No window or no ImGui: the window stays black.
-    if (shown.window == nullptr || !initialise(shown.window)) {
-        return;
-    }
-
-    begin_ui_frame(window_screen_scale(shown.window));
-    compile_screen(screen, shown.window);
-    ImGui::Render();
-    run_graphics([] { render_ui(ImGui::GetDrawData()); });
-
-    // OPENRAC_OVERLAY_SHOT writes it too, each tenth of it once.
-    if (s.shot_every > 0) {
-        static int written = -1;
-        const int tenth = static_cast<int>(screen.done * 10.0f);
-
-        // A share not written yet, once the screen is out of black.
-        if (tenth != written && screen.light >= 1.0f) {
-            written = tenth;
-            write_shot(shown, std::format("{}compile_{}.png", s.shot_prefix, tenth), false);
-        }
-    }
 }
 
 void pad(std::uint16_t buttons, const std::uint8_t analog[4]) {

@@ -774,7 +774,8 @@ They share a name.
 | `runtime/` | `openrac::runtime` | `openrac_runtime` | exists |
 | `platform/` | `openrac::platform` | `openrac_platform` | exists |
 | `assets/` | `openrac::assets` (`::disc`, `::rac1` for subdirectories) | `openrac_assets` | exists |
-| `audio/`, `media/` | `openrac::audio`, `openrac::media` | `openrac_audio`, `openrac_media` | exist |
+| `taunter/` | `openrac::taunter`; what moved in keeps its own (`openrac::audio` in `library/` and `sequencer/pitch.h`, `openrac::assets` in `formats/`) | `openrac_taunter`, `openrac_taunter_formats`, `openrac_taunter_output` | exists |
+| `media/` | `openrac::media` | `openrac_media` | exists |
 | `polaris/` | `openrac::renderer` (`::gpu`, `::world` for those folders) | `openrac_renderer` | exists, with the modules below in it |
 | `polaris/backends/vulkan/` | `openrac::vk` | `openrac_renderer_vulkan` | exists |
 | `polaris/features/scene/` | `openrac::scene` | `openrac_scene` | exists (with `openrac_scene_renderer`, its GPU library) |
@@ -1342,7 +1343,7 @@ reads `~`).
 The modules form layers. A module includes and links only modules at or below its own layer:
 
 ```
-common, sdk  <  runtime  <  platform, assets, audio, media, mpui  <  renderer (gl, vulkan, world), materials
+common, sdk  <  runtime  <  platform, assets, taunter, media, mpui  <  renderer (gl, vulkan, world), materials
              <  scene  <  enhanced  <  host (game/common), ui  <  game/<id>
              <  apps (viewer, extract, tools, android, ios, tests)
 ```
@@ -1352,8 +1353,8 @@ common, sdk  <  runtime  <  platform, assets, audio, media, mpui  <  renderer (g
 - `enhanced` plugs into `renderer` and `scene` through interfaces those modules own and it
   registers with; `renderer` never includes `polaris/enhanced/`.
 - Apps depend on libraries, never the other way round.
-- A third-party library belongs to one module (4.5): SDL3 to `platform` (and the program), the
-  graphics APIs to `renderer`, Luau to the host's script mods.
+- A third-party library belongs to one module (4.5): SDL3 to `platform` (and the program), and
+  to `taunter` for the sound's device, the graphics APIs to `renderer`, Luau to the host's script mods.
 
 The layering checker ([`port/tools/layering/`](../port/tools/layering/README.md)) reads every include,
 fails on an edge the diagram does not allow, and lists today's violations as known exceptions to be

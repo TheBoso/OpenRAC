@@ -25,9 +25,14 @@
 #define QUEUE 0x1F0u
 #define TICK_MS (1000.0 / 60.0)
 #define TICKS 72000 /* 20 minutes */
+/* Each driver gets a separate copy of the test's player, vehicle and queue. */
+#define DRIVER_BYTES 0x10000u
+#define VEHICLE 0x6000u
+#define DRIVERS 5
 
 uint8_t* openrac_guest_base;
 static const char* g_case = "start";
+static gaddr g_players[PLAYERS];
 
 int mp_net_log(void) {
     return 1;
@@ -50,11 +55,13 @@ int mp_net_send_part(const uint8_t* packet, size_t length, int spare) {
     g_part.length = length;
     g_part.spare = spare;
     g_part.count++;
+
     return 1;
 }
 
+/* The game's player table can have gaps after players leave. */
 gaddr mp_net_map_player(int slot) {
-    return slot == 1 ? PLAYER : 0;
+    return g_players[slot];
 }
 
 /* ---- The game's side ---- */
@@ -202,9 +209,12 @@ static void read_report(gaddr player) {
     seen.still += !memcmp(G(NET + QUEUE_REPORT), k_rest, REPORT_BYTES);
 }
 
+/* Start with one remote player in slot one. */
 static void begin(const char* name) {
     g_case = name;
-    memset(openrac_guest_base, 0, 0x10000);
+    memset(openrac_guest_base, 0, DRIVER_BYTES);
+    memset(g_players, 0, sizeof g_players);
+    g_players[1] = PLAYER;
     memset(&seen, 0, sizeof seen);
     memset(g_playback, 0, sizeof g_playback);
     seen.last = -1;
@@ -410,6 +420,7 @@ static void play_correction(gaddr player) {
     float* move = &GREF(float, player + PLAYER_CORRECTION);
     float* place = &GREF(float, player + PLAYER_PLACE);
     float* measured = &GREF(float, player + PLAYER_PLAYED_PLACE);
+
     const int follows = packet
                         && GREF(int32_t, player + PLAYER_PLAYED_PACKET)
                                == (uint8_t)(GREF(uint8_t, packet + ENTRY_SEQUENCE) - 1);
@@ -540,12 +551,18 @@ static void check_state_changes(void) {
 
     CHECK(seen.packet == due);
 
-    /* Far too old: it must not be taken for a new one. */
+    /* Far too old: it must not count now, nor when its number comes round again. */
     GREF(uint8_t, PLAYER + PLAYER_CHANGE_PACKET) = (uint8_t)(seen.packet - 100);
     GREF(uint8_t, PLAYER + PLAYER_CHANGE_TICK) = 0;
-    receive(number++);
-    frame();
-    CHECK(seen.state == 2);
+
+    for (const int end = seen.packet + 300; seen.packet < end;) {
+        if (GREF(int32_t, NET + QUEUE_COUNT) < 3) {
+            receive(number++);
+        }
+
+        frame();
+        CHECK(seen.state == 2);
+    }
 }
 
 /* Plays 20 packets with these heights. Returns how often the player was put on the ground. */
@@ -632,6 +649,7 @@ static void check_own_place(void) {
     for (int i = 0; i < 20; i++) {
         place += 0.125f;
         const float sent = own_tick(place, 5, packet, i & 1 ? full : part);
+
         CHECK(sent == place - (i < 4 ? 0 : 5) * 0.125f);
     }
 
@@ -732,8 +750,88 @@ static void check_parts(void) {
     CHECK(g_part.count == 33);
 }
 
+/* Packets for a departed client must stop finding the queue when its slot changes hands. */
+static void check_reused_queue(gaddr net, uint8_t* packet) {
+    const int old_client = 12;
+    const int new_client = GREF(int32_t, net);
+
+    GREF(int32_t, net) = old_client;
+    rac3_mp_playback_receive(old_client, packet, PACKET_BUTTONS);
+    CHECK(GREF(uint8_t, net + QUEUE + ENTRY_SEQUENCE) == 0);
+    rac3_mp_playback_received();
+
+    GREF(int32_t, net) = new_client;
+    rac3_mp_playback_receive(old_client, packet, PACKET_BUTTONS);
+    CHECK(GREF(uint8_t, net + QUEUE + ENTRY_SEQUENCE) == packet[ENTRY_SEQUENCE]);
+    rac3_mp_playback_received();
+}
+
+/* A complete packet can replace only its own driver's partial pad reports, even when every
+ * driver has the same sequence number and two are on the same client. */
+static void test_driver_reports(void) {
+    /* Local driver first, swapped client and slot numbers, a second seat and a reused slot. */
+    const int slots[DRIVERS] = {0, 9, 1, 23, 17};
+    const int clients[DRIVERS] = {0, 1, 9, 1, 18};
+    const uint8_t seats[DRIVERS] = {0, 0, 0, PACKET_SEAT, 0};
+    uint8_t packet[PACKET_BUTTONS] = {0};
+    uint8_t local[PACKET_BUTTONS + PACKET_END];
+    uint8_t reports[DRIVERS][REPORT_BYTES];
+
+    begin("drivers");
+    packet[ENTRY_SEQUENCE] = 1;
+
+    /* Part of a packet sent on foot is still queued when the driver takes a seat. */
+    for (gaddr i = 0; i < DRIVERS; ++i) {
+        const gaddr base = i * DRIVER_BYTES;
+        const gaddr net = base + NET;
+        const gaddr part = net + QUEUE;
+
+        g_players[slots[i]] = base + PLAYER;
+        GREF(int32_t, base + PLAYER + PLAYER_SLOT) = slots[i];
+        GREF(gaddr, base + PLAYER + PLAYER_NET) = net;
+        GREF(gaddr, base + PLAYER + PLAYER_VEHICLE) = base + VEHICLE;
+        GREF(int32_t, net) = clients[i];
+        GREF(gaddr, net + QUEUE_CURRENT) = part;
+        GREF(uint8_t, part + ENTRY_SEQUENCE) = packet[ENTRY_SEQUENCE];
+        GREF(uint8_t, part + PACKET_FLAGS) = PACKET_PART | PART_ONE | seats[i];
+        memcpy(G(part + ENTRY_TICKS), k_rest, REPORT_BYTES);
+        memcpy(reports[i], k_rest, REPORT_BYTES);
+    }
+
+    check_reused_queue((DRIVERS - 1) * DRIVER_BYTES + NET, packet);
+
+    /* A different stick and button report arrives for each remote driver. */
+    for (gaddr i = 1; i < DRIVERS; ++i) {
+        const gaddr net = i * DRIVER_BYTES + NET;
+        const gaddr part = net + QUEUE;
+        const gaddr whole = part + ENTRY_SIZE;
+
+        packet[PACKET_FLAGS] = seats[i];
+        rac3_mp_playback_receive(clients[i], packet, sizeof packet);
+        CHECK(GREF(uint8_t, part + ENTRY_SEQUENCE) == 0);
+
+        /* The game appends the complete packet before playback joins the reports. */
+        GREF(int32_t, net + QUEUE_COUNT) = 2;
+        GREF(gaddr, part + ENTRY_NEWER) = whole;
+        GREF(uint8_t, whole + ENTRY_SEQUENCE) = packet[ENTRY_SEQUENCE];
+        GREF(uint8_t, whole + PACKET_FLAGS) = seats[i];
+        reports[i][2] = (uint8_t)~slots[i]; /* Buttons. */
+        reports[i][6] = (uint8_t)slots[i];  /* Left stick. */
+        memcpy(G(whole + ENTRY_TICKS), reports[i], REPORT_BYTES);
+        rac3_mp_playback_received();
+        /* The local driver sends the current position even with a tick of delay on foot. */
+        CHECK(own_tick((float)i, 1, local, sizeof local) == (float)i);
+    }
+
+    /* Slot zero keeps its neutral report. */
+    for (gaddr i = 0; i < DRIVERS; ++i) {
+        CHECK(!memcmp(G(i * DRIVER_BYTES + NET + QUEUE + ENTRY_TICKS), reports[i], REPORT_BYTES));
+    }
+}
+
+/* Run the simulated lines and the packet checks against guest memory. */
 int main(void) {
-    openrac_guest_base = calloc(1, 0x10000);
+    openrac_guest_base = calloc(DRIVERS, DRIVER_BYTES);
 
     for (size_t i = 0; i < sizeof k_lines / sizeof *k_lines; i++) {
         for (unsigned seed = 1; seed <= 10; seed++) {
@@ -750,6 +848,8 @@ int main(void) {
     check_wrong_jump();
     check_own_place();
     check_parts();
+    test_driver_reports();
     free(openrac_guest_base);
+
     return 0;
 }

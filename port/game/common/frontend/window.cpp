@@ -74,10 +74,6 @@ void window_event(const SDL_Event& event) {
         case SDL_EVENT_WINDOW_FOCUS_GAINED:
             g->muted = event.type == SDL_EVENT_WINDOW_FOCUS_LOST;
             break;
-        // Back from the background (a phone's app switch): the sound device starts fresh.
-        case SDL_EVENT_DID_ENTER_FOREGROUND:
-            program::reopen_sound();
-            break;
         // The display's HDR turned on or off, or another display: HDR output follows (On).
         case SDL_EVENT_WINDOW_HDR_STATE_CHANGED:
             apply_hdr();
@@ -203,8 +199,15 @@ void apply_settings() {
 
     // A swap interval other than the one asked last is asked on the graphics thread.
     if (wanted_swap() != g->swap_asked) {
+        const platform::SwapInterval previous = g->swap;
+
         g->swap_asked = wanted_swap();
         run_graphics([] { g->swap = g->window->set_swap_interval(g->swap_asked); });
+
+        // Log when the swap's actual mode changes after startup (e.g. once refresh is read).
+        if (g->swap != previous) {
+            log::info("graphics: the swap now {}", swap_name(g->swap));
+        }
     }
 
     g->window->set_low_latency(s.low_latency_frames);

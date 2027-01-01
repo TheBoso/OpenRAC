@@ -98,6 +98,8 @@ NETWORK = [
      "void (unsigned int)"),
     ("00663900", "net", "rac3RemotePadMap", "wrap", "a remote player's last pad report",
      "void (unsigned int)"),
+    ("00662C30", "net", "rac3RemoteHeroConstructMap", "wrap", "a remote player's hero record cleared",
+     "void (unsigned int)"),
     ("005B5FD0", "gameplay", "rac3DamageQueueMap", "wrap", "a hit's record queued for a moby",
      "void (unsigned int, unsigned int)"),
     ("005B60C8", "gameplay", "rac3DamageAddMap", "wrap", "a hit queued for a moby",
@@ -111,6 +113,15 @@ NETWORK = [
     ("0055E2E0", "", "", "ref", "a node turret's think", "int (unsigned int, int)"),
     ("0061D7B0", "", "", "ref", "a moby's network object", "unsigned int (unsigned int)"),
     ("00673540", "", "", "ref", "a weapon given to a player", "void (unsigned int, int, int)"),
+    ("00671448", "gameplay", "rac3SpawnPointMap", "wrap", "a player's place to spawn",
+     "void (unsigned int, unsigned int, unsigned int, int)"),
+    ("00635270", "draw", "rac3PlayerNamesMap", "wrap", "the names over the players' heads",
+     "void (unsigned int)"),
+    ("00640738", "gameplay", "rac3ItemSwitchMap", "wrap", "a player's change of the item in a hand",
+     "void (unsigned int, int)"),
+    ("40:004301D8", "net", "rac3FlagEventMap", "wrap", "a flag's net event (taken, returned, dropped)",
+     "void (unsigned int, unsigned int)"),
+    ("0063D240", "", "", "ref", "a player lets go of the flag", "void (unsigned int, int)"),
     ("40:003F52E0", "gameplay", "rac3DroidMotionMap", "wrap", "Shock Droid movement",
      "void (unsigned int)"),
 ]
@@ -183,6 +194,10 @@ def build(source: Path) -> tuple[list[str], list[str]]:
             places.append(place)
             if port != "ref":
                 why = "the keyboard and mouse's hook" if key in KEYBOARD_ROWS else "a stock bug fixed"
+                if key == "00671448":
+                    why = "places for the players past eight"
+                if key == "00635270":
+                    why = "names kept apart in a room wider than eight"
                 if key in {"40:0053F570", "40:0053F6E0"}:
                     why = "unit diagnostics"
                 lines.append(f"func_L{m}_{place}\t{lib}\t{name}{m}\t{port}\tmap {m}'s copy of {what} "

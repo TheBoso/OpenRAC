@@ -38,6 +38,17 @@ decompilation's objects and the disc): each function's places, where the names o
 go where they are spelled, and the data the modules share. hostgen stops when a source has other names
 than the tables were written for.
 
+Another release of the game is read from the same decompilation, whose names state the first release's
+offsets in all its C. "release" says where it has that release's tables, and which of the port's tables
+has the executable's symbols there:
+
+    "modules": {
+      "release": {"tables": "config/versions/pal/levels", "symbols": "tables/symbols.txt"},
+
+Its bodies.tsv has the places, and its addresses.tsv where each stretch of a module went. A name then goes
+where the thing that it spells went; one of the release's own (`func_PAL_L01_0B4FD0`) spells its place. A
+program of it states its "code_end" too, which the decompilation has in no table.
+
 With the disc, the module itself is relocated the same way for the assembly stage (`retail_parts`):
 what the console's loader leaves in memory, at the same address.
 """
@@ -50,7 +61,7 @@ import sys
 import tempfile
 import zlib
 from bisect import bisect_right
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -66,6 +77,8 @@ from translator.catalogue.program import VARIES, is_varying  # noqa: E402
 BODIES = "config/levels/bodies.tsv"
 CODE_ENDS = "config/levels/code_intervals.tsv"
 BOOT_SYMBOLS = "config/boot/symbols.tsv"
+# In a release's folder of tables: where each stretch of a module went.
+ADDRESSES = "addresses.tsv"
 # The shared headers of the levels' sources.
 SHARED = "src/levels/shared"
 # The port's tables (module_names.py).
@@ -218,6 +231,8 @@ _TOKEN = re.compile(
 _IDENTIFIER = re.compile(r"[A-Za-z_$][\w$]*\Z")
 # A name that spells an offset in the module it was written for.
 SPELLED = re.compile(r"(?:func|D|DAT|d|jtbl|lbl|sub|off)_([0-9A-Fa-f]{6,8})(?:_\w+)?\Z")
+# One that spells an offset in the module of another release, for a thing that only that release has.
+_SPELLED_THERE = re.compile(r"(?:func|D)_[A-Z]{3}_(?:L\d\d|FE)_([0-9A-Fa-f]{6,8})\Z")
 _ASM_LABEL = re.compile(r"(?:__asm__|__asm|asm)\Z")
 # Each header a source includes has its hash in a comment on the line; the other #include lines are in
 # comments (where the C runtime's sources come from).
@@ -240,6 +255,26 @@ def spelled(name: str) -> str | None:
     return f"{int(found.group(1), 16):06X}" if found else None
 
 
+class Moved:
+    """Where the things of one module went in another release: STRETCHES of (first offset, last, its place there)."""
+
+    def __init__(self, stretches: Iterable[tuple[int, int, int]]):
+        self.stretches = sorted(stretches)
+        self._firsts = [first for first, _last, _there in self.stretches]
+
+    def __call__(self, name: str) -> str | None:
+        """`spelled`, in that release."""
+        own = _SPELLED_THERE.match(name)
+        if own is not None:
+            return f"{int(own.group(1), 16):06X}"
+        offset = spelled(name)
+        if offset is None:
+            return None
+        # Between two stretches nothing is sure: the tables say where such a name goes, unless this is right.
+        first, _last, there = self.stretches[max(bisect_right(self._firsts, int(offset, 16)) - 1, 0)]
+        return f"{max(int(offset, 16) - first + there, 0):06X}"
+
+
 def names_in(text: str) -> Iterator[tuple[int, str]]:
     """(position among the tokens, name) of each identifier of the C in TEXT, and of each assembler label
     on a declaration (`extern Rec D_reset __asm__("D_22F7D8")`), which names the symbol."""
@@ -253,12 +288,13 @@ def names_in(text: str) -> Iterator[tuple[int, str]]:
             before = [before[1], token]
 
 
-def targets_of(text: str, elsewhere: Mapping[str, str]) -> dict[str, str]:
+def targets_of(text: str, elsewhere: Mapping[str, str],
+               says: Callable[[str], str | None] = spelled) -> dict[str, str]:
     """Each name of TEXT that stands for a thing of the module -> where it goes: as ELSEWHERE has it, else
-    where it is spelled."""
+    where its spelling SAYS."""
     out = {}
     for _i, name in names_in(text):
-        target = elsewhere.get(name) or spelled(name)
+        target = elsewhere.get(name) or says(name)
         if target is not None:
             out[name] = target
     return out
@@ -301,12 +337,13 @@ def assembly_as_c(text: str) -> str:
 
 @dataclass(frozen=True)
 class Program:
-    """One module of the program: its overlay number, its folder's name, its file on the disc and the
-    address the game loads it at."""
+    """One module of the program: its overlay number, its folder's name, its file on the disc, the address
+    the game loads it at, and where its code ends when hostgen.json says it."""
     overlay: int
     folder: str
     file: str
     base: int
+    code_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -385,22 +422,52 @@ class Layout:
 class Modules:
     """The modules of a program (hostgen.json "modules"), read from the decompilation's tables and the port's."""
 
-    def __init__(self, source: Path, config_dir: Path, cfg: dict, tables: bool = True):
+    def __init__(self, source: Path, config_dir: Path, cfg: dict, tables: bool = True,
+                 answered: frozenset[str] = frozenset()):
         spec = cfg["modules"]
         self.source, self.names = source, config_dir / spec["names"]
-        self.programs = [Program(p["overlay"], p["folder"], p["file"], int(p["base"], 16)) for p in spec["programs"]]
+        self.programs = [Program(p["overlay"], p["folder"], p["file"], int(p["base"], 16),
+                                 int(p["code_end"], 16) if "code_end" in p else None) for p in spec["programs"]]
         self.by_number = {p.overlay: p for p in self.programs}
+        # Another release than the one that the decompilation's names state the offsets of.
+        there = spec.get("release")
+        folder = source / there["tables"] if there else None
+        self.bodies = folder / Path(BODIES).name if folder else source / BODIES
+        self.symbols = config_dir / there["symbols"] if there else source / BOOT_SYMBOLS
+        self.addresses = folder / ADDRESSES if folder else None
+        self.moved = self._read_moved() if folder else {}
+        # config/versions/<release>, with the pins of its modules.
+        self.release_folder = folder.parent if folder else None
         # The headers the port has copies of (hostgen.json "headers") stay an #include.
         headers = config_dir / cfg["headers"] if cfg.get("headers") else None
         self.kept = frozenset(p.name for p in headers.glob("*.h")) if headers else frozenset()
         self.skip = set(cfg.get("skip", []))
+        self.answered = answered
         self.layout = self.read_layout(set(cfg.get("from_assembly", []))) if tables else None
+
+    def _by_file(self) -> dict[str, int]:
+        """Each module's number, by the name of its file."""
+        return {p.file.rpartition("/")[2]: p.overlay for p in self.programs}
+
+    def _read_moved(self) -> dict[int, Moved]:
+        """Where each module's things went in the release that this program is of."""
+        by_file, stretches = self._by_file(), {p.overlay: [] for p in self.programs}
+        for row in tables.read_tsv(self.addresses, ["module", "us_start", "us_last", "pal_start"], required=True):
+            if row["module"] in by_file:
+                stretches[by_file[row["module"]]].append(tuple(int(row[k], 0) for k in ("us_start", "us_last", "pal_start")))
+        if not all(stretches.values()):
+            raise ModuleError(f"{self.addresses} says nothing of some of the modules")
+        return {module: Moved(found) for module, found in stretches.items()}
+
+    def says(self, module: int) -> Callable[[str], str | None]:
+        """What the names of the C in MODULE say: `spelled`, or its answer in the release that this program is of."""
+        return self.moved.get(module, spelled)
 
     def accepted(self) -> dict[int, list[Body]]:
         """The accepted bodies of each module."""
         out: dict[int, list[Body]] = {p.overlay: [] for p in self.programs}
-        by_file = {p.file.rpartition("/")[2]: p.overlay for p in self.programs}
-        for row in tables.read_tsv(self.source / BODIES, ["module", "offset", "size", "source"], required=True):
+        by_file = self._by_file()
+        for row in tables.read_tsv(self.bodies, ["module", "offset", "size", "source"], required=True):
             if row["module"] in by_file:
                 out[by_file[row["module"]]].append(Body(int(row["offset"], 0), int(row["size"], 0), row["source"]))
         return out
@@ -411,6 +478,8 @@ class Modules:
 
     def code_ends(self) -> dict[int, int]:
         """Where the code of each module ends."""
+        if all(p.code_end is not None for p in self.programs):
+            return {p.overlay: p.code_end for p in self.programs}
         ends = {row[0]: int(row[2], 16) for row in tables.read_tsv(self.source / CODE_ENDS, required=True)
                 if row[2].startswith("0x")}
         try:
@@ -420,22 +489,24 @@ class Modules:
 
     def read_layout(self, from_assembly: set[str]) -> Layout:
         """The functions and the data, as the port's tables have them. One that is translated from its instructions
-        ("skip", FROM_ASSEMBLY) has those of each module, so it is a function of its own in each."""
+        ("skip", FROM_ASSEMBLY) has those of each module, so it is a function of its own in each; not one that the
+        port's own C answers for ("libraries", "own_units"), which is the same for all."""
         accepted = {(module, b.offset): b for module, found in self.accepted().items() for b in found}
         self.source_of = {place: b.source for place, b in accepted.items()}
         functions, known = [], set()
         for row in tables.read_tsv(self.names / FUNCTIONS, required=True):
             home, check, others, elsewhere, apart, module = [*row, "", "", "", ""][:6]
-            places = dict(_places(home) + _places(others))
+            places = dict(places_in(home) + places_in(others))
             f = Function(places, 0, check, dict(cell.rsplit("=", 1) for cell in elsewhere.split()),
                          {(name, int(module)): int(to, 16) for name, module, to in
                           (_APART.fullmatch(cell).groups() for cell in apart.split())})
             if any(place not in accepted for place in places.items()):
-                raise ModuleError(f"{FUNCTIONS} has places that {BODIES} does not have, {home} (write it again: module_names.py)")
+                raise ModuleError(f"{FUNCTIONS} has places that {self.bodies} does not have, {home} (write it again: module_names.py)")
             f.size = accepted[f.home].size
             f.written_for = (int(module), places[int(module)]) if module else f.home
             known.update(places.items())
-            if len(places) > 1 and (self.unit(f) in self.skip or self.name_at(*f.home, True) in from_assembly):
+            name = self.name_at(*f.home, True)
+            if len(places) > 1 and name not in self.answered and (self.unit(f) in self.skip or name in from_assembly):
                 functions += [replace(f, places=dict([place]), whole=f) for place in places.items()]
             else:
                 functions.append(f)
@@ -445,7 +516,7 @@ class Modules:
         for f in functions:
             if f.whole is not None:
                 self._copies.setdefault(self.name_at(*f.whole.home, True), []).append(self.name_at(*f.home, True))
-        data = [dict(_places(first) + _places(others)) for first, others in
+        data = [dict(places_in(first) + places_in(others)) for first, others in
                 tables.read_tsv(self.names / DATA, required=True)]
         alone = set()
         for d in data:
@@ -476,13 +547,13 @@ class Modules:
     def inputs(self) -> list[Path]:
         """What the units are written from, for hostgen's fingerprint (the headers and the port's tables are
         in it already)."""
-        return [self.source / t for t in (BODIES, CODE_ENDS, BOOT_SYMBOLS)] + sorted(
+        listed = [self.bodies, self.symbols, *([self.addresses] if self.addresses else []), self.source / CODE_ENDS]
+        return listed + sorted(
             {self.source / self.source_of[f.row.written_for] for f in self.layout.functions})
 
     def executable(self) -> dict[str, int]:
         """The executable's symbols and their addresses."""
-        return {r[0]: int(r[1], 16) for r in tables.read_tsv(self.source / BOOT_SYMBOLS, required=True)
-                if r[0] != "symbol"}
+        return read_symbols(self.symbols)
 
     def name_at(self, module: int, offset: int, code: bool) -> str:
         """The name that says a place."""
@@ -548,14 +619,23 @@ class Modules:
     def retail_programs(self) -> dict:
         """What the assembly stage needs to read the modules from the disc (hostgen.json "asm" "retail")."""
         ends = self.code_ends()
-        return {"symbols": str(self.source / BOOT_SYMBOLS), "programs": [
+        return {"symbols": str(self.symbols), "programs": [
             {"overlay": p.overlay, "file": p.file, "base": p.base, "code_end": ends[p.overlay]} for p in self.programs]}
+
+
+def read_symbols(path: Path) -> dict[str, int]:
+    """The executable's symbols and their addresses: the decompilation's table (.tsv), or the port's of another
+    release (`name = 0x01E62480;` lines)."""
+    if path.suffix == ".tsv":
+        return {r[0]: int(r[1], 16) for r in tables.read_tsv(path, required=True) if r[0] != "symbol"}
+    return {name: int(value, 16) for name, value in
+            re.findall(r"^(\w+) = (0x[0-9A-F]+);", path.read_text(encoding="utf-8"), re.M)}
 
 
 # A name that goes to another thing in one module: `func_1B83E0@02=1C4410`.
 _APART = re.compile(r"(\S+)@(\d+)=([0-9A-F]+)")
 
-def _places(text: str) -> list[tuple[int, int]]:
+def places_in(text: str) -> list[tuple[int, int]]:
     """The places of a table's cell."""
     return [(int(module), int(offset, 16)) for module, _, offset in (cell.partition(":") for cell in text.split(",") if cell)]
 
@@ -688,7 +768,7 @@ def _write_function(number: int) -> Written:
     done = Written()
     try:
         text = modules.text_of(Body(f.row.home[1], f.size, source))
-        targets = targets_of(text, f.elsewhere)
+        targets = targets_of(text, f.elsewhere, modules.says(f.row.home[0]))
         if check_of(targets) != f.check:
             raise ModuleError(f"it has other names than {FUNCTIONS} was written for (write it again: module_names.py)")
         if modules.skipped(f):
@@ -696,7 +776,7 @@ def _write_function(number: int) -> Written:
         text = writer.rewritten(text, f, targets, done)
         if source.endswith(".cc"):
             with tempfile.TemporaryDirectory(prefix="openrac-cxx-") as scratch:
-                text = cxx_c.convert(text, Path(scratch) / "unit.cc")
+                text = cxx_c.convert(text, Path(scratch) / "unit.cc", writer.executable)
     except (ModuleError, cxx_c.NotC, KeyError, OSError) as e:
         done.problem = f"{source} at {f.home[0]:02d}:{f.home[1]:06X}: {e or type(e).__name__}"
         return done
@@ -722,7 +802,7 @@ def retail_parts(spec: dict, *, image: Path | None = None, folder: Path | None =
     """The modules of SPEC (Modules.retail_programs) as the assembly stage reads a level's program: from the
     disc IMAGE, or from FOLDER, where the decompilation's setup put the disc's files beside the executable.
     Overlay -> the parts, at the addresses the game gives them. A module that is not there is left out."""
-    executable = {r[0]: int(r[1], 16) for r in tables.read_tsv(Path(spec["symbols"]), required=True) if r[0] != "symbol"}
+    executable = read_symbols(Path(spec["symbols"]))
     out = {}
     for p in spec["programs"]:
         if image is not None:
@@ -751,6 +831,8 @@ def beside_the_executable(asm: dict, base: Path) -> list[Path]:
     return [(base / exe).parent / p["file"] for p in (asm.get("modules") or {}).get("programs", [])] if exe else []
 
 
-def configured(source: Path, config_dir: Path, cfg: dict, tables: bool = True) -> Modules | None:
-    """The modules of hostgen.json CFG, None for a program that has none. TABLES: read the port's tables."""
-    return Modules(source, config_dir, cfg, tables) if cfg.get("modules") else None
+def configured(source: Path, config_dir: Path, cfg: dict, tables: bool = True,
+               answered: frozenset[str] = frozenset()) -> Modules | None:
+    """The modules of hostgen.json CFG, None for a program that has none. TABLES: read the port's tables. ANSWERED:
+    the functions that the port's own C stands for."""
+    return Modules(source, config_dir, cfg, tables, answered) if cfg.get("modules") else None

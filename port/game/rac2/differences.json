@@ -3,6 +3,17 @@
   "game": "rac2",
   "differences": [
     {
+      "id": "fov-marks",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Aim rings on targets",
+      "discs": ["ntsc", "ntsc2", "pal"],
+      "original": "The game places the target ring and lens flare using its original field of view.",
+      "port": "The marks follow the player's Field of View so the ring stays on the enemy. At 100% nothing changes.",
+      "setting": {"key": "fix_fov_marks", "default": true},
+      "refs": ["port/game/rac2/host/screen_project.c"]
+    },
+    {
       "id": "planet-platinum-count",
       "kind": "fix",
       "group": "hud",
@@ -69,6 +80,26 @@
       ]
     },
     {
+      "id": "camera-water",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Blue screen at walls",
+      "discs": [
+        "ntsc",
+        "ntsc2",
+        "pal"
+      ],
+      "original": "Two solid objects by the glass room in the first level are marked as water. When the camera goes through one, the picture turns blue and the sound goes dull as under water, and it stays so while there is no floor under the camera.",
+      "port": "The camera counts an object as water only when the game's own type for it says water. Real water does not change. Original keeps the console's blue picture.",
+      "setting": {
+        "key": "fix_camera_water",
+        "default": true
+      },
+      "refs": [
+        "port/game/rac2/host/camera_water.c"
+      ]
+    },
+    {
       "id": "pal-megaturret",
       "kind": "fix",
       "group": "gameplay",
@@ -124,6 +155,28 @@
       "refs": ["port/game/rac2/host/gorn_mist.c", "port/game/rac2/host/render.c"]
     },
     {
+      "id": "wide-arena-glow",
+      "kind": "fix",
+      "group": "widescreen",
+      "name": "Arena door glow",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "The door that opens Maktar's and Joba's arenas has a yellow glow along its edge, as wide as a 4:3 picture. In a wider picture it stops short of the sides, with the HUD in the centre as two hard edges.",
+      "port": "The glow is as wide as the picture. Off draws the console's 4:3 glow.",
+      "setting": {"key": "fix_wide_arena_glow", "default": true},
+      "refs": ["port/game/rac2/host/hud.c"]
+    },
+    {
+      "id": "full-fades",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Fades fill the screen",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "A fade or a wipe of the whole screen, such as the one that opens Maktar's arena, ends a pixel short of the right and bottom edge. A thin line of the level stays visible there. A television's edge hid most of it.",
+      "port": "A fill of the whole screen reaches every edge of the picture. Original leaves the console's line.",
+      "setting": {"key": "fix_full_fades", "default": true},
+      "refs": ["port/game/common/frontend/scene_frame.cpp", "port/polaris/features/direct/direct.cpp"]
+    },
+    {
       "id": "electrolyzer-text",
       "kind": "fix",
       "group": "hud",
@@ -133,6 +186,21 @@
       "port": "The top line is drawn 4 lines lower, in the middle of its banner. Only the picture changes. PAL draws that line in a smaller font and is left as it is.",
       "setting": {"key": "fix_electrolyzer_text", "default": true},
       "refs": ["port/game/rac2/host/font.c"]
+    },
+    {
+      "id": "map-clip",
+      "kind": "fix",
+      "group": "hud",
+      "name": "Map icons and labels",
+      "discs": ["ntsc"],
+      "original": "On USA v1.01 the first label on the map ends the map's clip. Labels at the map's edge, the icons after them and Ratchet's arrow are drawn over the frame and past it. USA v2.00 and PAL keep them inside.",
+      "port": "Everything on the map is cut at the map's edge, as on USA v2.00 and PAL. Original lets it run over the frame.",
+      "bypassed": {
+        "ntsc2": "v2.00 prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)",
+        "pal": "PAL prints the labels with the text window's flag 0x10, which keeps the clip: host/map_labels.c reads the key in v1.01's build alone (RAC2_PRIMARY)"
+      },
+      "setting": {"key": "fix_map_clip", "default": true},
+      "refs": ["port/game/rac2/host/map_labels.c", "port/game/rac2/host/draw_settings.c"]
     },
     {
       "id": "wide-nanotech-orbs",
@@ -152,9 +220,20 @@
       "name": "Scenery at the sides",
       "discs": ["ntsc", "pal", "ntsc2"],
       "original": "The draw callbacks cull what they send against the 4:3 view.",
-      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
+      "port": "Each draw callback list runs with the view tests opened as far as the picture is wider, and a little more for a camera that turns between two ticks. Off, they run against the 4:3 view, and what they draw is missing near the sides.",
       "setting": {"key": "fix_wide_liquids", "default": true},
-      "refs": ["port/game/rac2/host/wide_view.c"]
+      "refs": ["port/game/rac2/host/wide_view.c", "port/game/common/frontend/recorder.cpp"]
+    },
+    {
+      "id": "liquid-gaps",
+      "kind": "fix",
+      "group": "gameplay",
+      "name": "Gaps in ice and water",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Some levels place their sheets of water and ice a little apart, and a thin dark line shows between them (Yeedil's ice).",
+      "port": "The sheets are drawn side by side, so no line shows. The game itself still has them where the level puts them. Off, the line is back.",
+      "setting": {"key": "fix_liquid_gaps", "default": true},
+      "refs": ["port/game/rac2/host/strips.c"]
     },
     {
       "id": "sheep-once",
@@ -177,6 +256,16 @@
       "refs": ["port/game/rac2-ntsc/hand/func_L14_003F4F98.c", "games/rac2/decomp src/us2/levels/14_aranos_prison/help_prompt_update.c"]
     },
     {
+      "id": "tabora-arrival",
+      "kind": "always",
+      "group": "gameplay",
+      "name": "Tabora arrival",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "Arriving on Tabora with its desert spawn point saved but without its wrench upgrade (a challenge mode save whose wrench is back at its starting level), the hero is sent to the desert while the level loads the mines below it: he falls through empty space back to that point, without end.",
+      "port": "Until the wrench has Tabora's upgrade, the hero stays where he arrives, in the mines the level loads, where the upgrade is. A hero with the upgrade is sent to the desert as on the disc.",
+      "refs": ["port/game/rac2/host/tabora_arrival.c", "games/rac2/decomp src/levels/08_tabora/tabora_progress_update.c"]
+    },
+    {
       "id": "mapper-markers",
       "kind": "always",
       "group": "gameplay",
@@ -185,6 +274,16 @@
       "original": "USA v1.01's and PAL's Mapper only show the whole map: crystals on Tabora and moonstones on Grelbin are not marked. USA v2.00 added the markers.",
       "port": "With the Mapper, Tabora's crystals and Grelbin's moonstones pulse on the map as USA v2.00 marks them (its classes, colours and icon, drawn after the disc's own map).",
       "refs": ["port/game/rac2/host/map_markers.c", "games/rac2/decomp src/us2/game/ui/display/map_draw_class_markers.c"]
+    },
+    {
+      "id": "giant-clank-planets",
+      "kind": "always",
+      "group": "limits",
+      "name": "Giant Clank planets",
+      "discs": ["ntsc", "pal", "ntsc2"],
+      "original": "In the two Giant Clank battles (Dobbo Orbit and Damosel Orbit) the ground and buildings get simpler with distance. Buildings past the horizon are taken away, and ground in view can go missing from a high jump.",
+      "port": "With Draw distance on Unlimited the whole planet is drawn, always at full detail. Destroyed buildings stay gone. The other steps of Draw distance keep the game's own choice.",
+      "refs": ["port/game/rac2/profile.cpp", "port/game/common/frontend/world.cpp", "games/rac2/decomp src/levels/shared/hero/player_slot_has_object.c"]
     },
     {
       "id": "frames-between-ticks",

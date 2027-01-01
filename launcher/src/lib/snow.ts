@@ -421,12 +421,14 @@ function hangWire(canvas: HTMLCanvasElement, rail: boolean): Wire {
 }
 
 /** How the snow runs. `still`: drawn once, no motion. `rail`: Android (no lights along the top).
- *  `shift`: where Android's wheel of discs is. `deep`: a canvas behind the wave for some flakes. */
+ *  `shift`: where Android's wheel of discs is. `deep`: a canvas behind the wave for some flakes.
+ *  `rung`: a click rang a light. */
 export interface SnowOptions {
   still?: boolean;
   rail?: boolean;
   shift?: () => number;
   deep?: HTMLCanvasElement;
+  rung?: () => void;
 }
 
 /** Starts the theme on `canvas`; the returned function stops it. `rail`: Android, where the lights
@@ -434,7 +436,7 @@ export interface SnowOptions {
  *  (in discs); as it turns the snow drifts with it and falls faster, as the wave behind does. */
 export function startSnow(
   canvas: HTMLCanvasElement,
-  { still = false, rail = false, shift = () => 0, deep }: SnowOptions = {},
+  { still = false, rail = false, shift = () => 0, deep, rung }: SnowOptions = {},
 ): () => void {
   const ctx = canvas.getContext("2d");
   const far = deep?.getContext("2d") ?? null;
@@ -711,6 +713,7 @@ export function startSnow(
     const { b, x } = found;
 
     clink(0.6, LIGHT_PITCH[lights.indexOf(b) % LIGHT_PITCH.length] ?? 2200);
+    rung?.();
     if (still) return;
     push(b, x);
     // Stopped (the window was away): a click means it has the focus again, and the frames with it.

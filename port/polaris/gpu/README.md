@@ -16,6 +16,7 @@ without Vulkan 1.1.
 | [framebuffer.h](framebuffer.h) | Pictures to draw into |
 | [target.h](target.h) | The framebuffer and the part of it that draws go to |
 | [draw.h](draw.h) | `Draw`, `PassDesc`, `draw_pass()` and `clear()`: a pass as plain data |
+| [sample_counts.h](sample_counts.h) | How many samples a counted draw passed, a frame or two later |
 | [draw_state.h](draw_state.h), [slots.h](slots.h), [vertex_inputs.h](vertex_inputs.h), [submit.h](submit.h) | The same in steps, for renderers with many draws that share most of their state |
 | [device.h](device.h) | What the device is and can do |
 | [stats.h](stats.h) | Counts of draws and changes, for the debug tools |

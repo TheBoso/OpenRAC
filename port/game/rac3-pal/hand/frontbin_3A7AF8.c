@@ -8,13 +8,13 @@
 
 void func_003A7AF8(void *arg) {
     ShipGlassQuad q;
-    V_003A7AF8 mtx[4];
-    V_003A7AF8 nrm_w;
-    V_003A7AF8 ref;
-    V_003A7AF8 eye;
-    V_003A7AF8 *verts;
-    V_003A7AF8 *norms;
-    ShipGlassVertexRef (*quads)[4];
+    vu0_v4 mtx[4];
+    vu0_v4 nrm_w;
+    vu0_v4 ref;
+    vu0_v4 eye;
+    vu0_v4 *verts;
+    vu0_v4 *norms;
+    ShipGlassIndex (*quads)[4];
     s32 nverts;
     s32 nquads;
     s32 col;
@@ -34,10 +34,10 @@ void func_003A7AF8(void *arg) {
     tex = func_00389598(0x15);
     col = 0x3CA5A281;
     if (D_001D5B94_003A7AF8 == 2) col = 0x28A5A281;
-    q.f80 = 0xFF9000000260UL;
-    q.f78 = tex;
-    q.f88 = 0x8000000044UL;
-    q.f70 = 0;
+    q.unk_80 = 0xFF9000000260UL;
+    q.tex = tex;
+    q.unk_88 = 0x8000000044UL;
+    q.unk_70 = 0;
     q.col[3] = col;
     q.col[2] = col;
     q.col[1] = col;
@@ -99,6 +99,6 @@ void func_003A7AF8(void *arg) {
             q.uv[j][0] = D_0022DC70[k].u;
             q.uv[j][1] = D_0022DC70[k].v;
         }
-        ((void (*)(void *, s32, s32, void *))func_003D2DA0)(&q, 0, 0, &q.f70);
+        ((void (*)(void *, s32, s32, void *))func_003D2DA0)(&q, 0, 0, &q.unk_70);
     }
 }

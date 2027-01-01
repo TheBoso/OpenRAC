@@ -27,7 +27,11 @@
   "about": "Function pairs taken as they are where nothing else pairs them: the primary's name, the release's (in the release's names), the evidence.",
   "func_L00_003A09F8": {
    "is": "func_L00_003A3FC8",
-   "why": "The PAL decompilation's DrawTiledScreenOverlay_pal (src/pal/levels/shared/render/draw_tiled_screen_overlay.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
+   "why": "The PAL decompilation's gfx_draw_tiled_screen_overlay_pal (src/pal/levels/shared/render/gfx_draw_tiled_screen_overlay.c) tiles the same texture for the Visibomb watcher, with the PAL signal-loss duration."
+  },
+  "func_L17_003A4740": {
+   "is": "func_L17_003A7DB8",
+   "why": "rac2-decomp's func_PAL_L17_003A7DB0 (gfx_draw_fading_tile_grid_pal, src/pal/levels/17_smolg/cutscene_update_spark_effects.c), its PAL copy at 0x003A7DB8 in Smolg: the same C with PAL's 75-tick signal-loss duration"
   },
   "func_002B88F0": {
    "is": "func_002B94A8",
@@ -47,7 +51,7 @@
   },
   "func_L01_003D2E50": {
    "is": "func_L01_003D7098",
-   "why": "rac2-decomp's func_PAL_L01_003D7098 (src/pal/levels/01_oozla/item_vendor_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L01_003D7098 (src/pal/levels/01_oozla/update_item_vendor_moby.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L01_00416440": {
    "is": "func_L01_0041B900",
@@ -71,7 +75,7 @@
   },
   "func_L11_004618C0": {
    "is": "func_L11_004676D0",
-   "why": "rac2-decomp's func_PAL_L11_004676D0 (src/pal/levels/11_joba/joba_purchase_controller_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L11_004676D0 (src/pal/levels/11_joba/update_joba_purchase_controller.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L11_003F8510": {
    "is": "func_L11_003FCA30",
@@ -79,11 +83,11 @@
   },
   "func_L18_003F90A0": {
    "is": "func_L18_003FD180",
-   "why": "rac2-decomp's func_PAL_L18_003FD180 (src/pal/levels/18_damosel/damosel_group_trigger_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L18_003FD180 (src/pal/levels/18_damosel/group_encounter_controller_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_L18_00440718": {
    "is": "func_L18_00445BB0",
-   "why": "rac2-decomp's func_PAL_L18_00445BB0 (src/pal/levels/18_damosel/parts_purchase_npc_update.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
+   "why": "rac2-decomp's func_PAL_L18_00445BB0 (src/pal/levels/18_damosel/update_parts_purchase_npc.c), its PAL copy: the same C with this release's constants and calls, built to the release's bytes"
   },
   "func_001158F8": {
    "is": "func_001158F8",
@@ -99,7 +103,7 @@
   },
   "func_0033ED88": {
    "is": "func_00340D78",
-   "why": "The PAL ship statistics draw in src/pal/game/ui/display/info_panel_draw_counters.c; same three global counts with larger widgets and shifted label IDs. Host replacement uses release-specific fields and preserves the original when disabled."
+   "why": "The PAL ship statistics draw in src/pal/game/ui/display/planet_screen_draw_counters.c; same three global counts with larger widgets and shifted label IDs. Host replacement uses release-specific fields and preserves the original when disabled."
   }
  },
  "constants": {
@@ -135,6 +139,10 @@
   "PICTURE_TOP": {
    "value": "16",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (PAL: 448 lines)"
+  },
+  "SHOWN_ROWS": {
+   "value": "512",
+   "why": "SetPalMode sets a shown buffer of 0x200 rows on PAL"
   }
  },
  "hand_names": {
@@ -153,7 +161,7 @@
   },
   "func_V1_L01_00321178": {
    "is": "func_L01_00323068",
-   "why": "PAL has its own C of moby_l01_turn_toward_target (func_PAL_L01_00323068, the same fingerprint), so the view marks v1.01's func_V1_, a stub with no C. The entry hooks the overrides carry (0x003D2898 in level 2, 0x00448968 in 6, 0x00409F00 in 9) jal this function's copy in their level on the disc (0x003335E0, 0x0036E2B0, 0x00329DF0). With the stub, PAL's dropped Chickenbots hung in the air"
+   "why": "PAL has its own C of moby_turn_toward_target_l01 (func_PAL_L01_00323068, the same fingerprint), so the view marks v1.01's func_V1_, a stub with no C. The entry hooks the overrides carry (0x003D2898 in level 2, 0x00448968 in 6, 0x00409F00 in 9) jal this function's copy in their level on the disc (0x003335E0, 0x0036E2B0, 0x00329DF0). With the stub, PAL's dropped Chickenbots hung in the air"
   }
  },
  "hand": {
@@ -218,7 +226,7 @@
     },
     "F500f9762_FUN_00283CF0": {
      "is": "func_002845B0",
-     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls FloatToInt (v1.01 func_00283CF0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/render/gfx_start_color_fade.c), so the view would keep v1.01's address, another function in PAL (PAL's func_00283CF0 is mat_fast_helper_b, which returns nothing); PAL's own code at 0x002AC290 calls 0x002845B0 here"
+     "why": "v1.01's C of gfx_start_color_fade and its sibling (func_002AB800, func_002AB8C0: PAL's FUN_002AC290, FUN_002AC3C0) calls FloatToInt (v1.01 func_00283CF0) by its F500f9762_ spelling, which PAL's build gives no value (PAL builds its own copies, src/pal/game/render/gfx_start_color_fade.c), so the view would keep v1.01's address, another function in PAL (PAL's func_00283CF0 is euler_to_matrix_ee, which returns nothing); PAL's own code at 0x002AC290 calls 0x002845B0 here"
     },
     "F500f9762_FUN_002A04B8": {
      "is": "func_002A0E78",

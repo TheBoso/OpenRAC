@@ -32,6 +32,11 @@
  * (+0xB0 across, +0xB4 up). They ended inside a wider picture, or one the Field of View opens, so
  * those two are opened while the bars are drawn, as the list's view tests are.
  *
+ * A 2D mark on a point of the world (the ring on the enemy a weapon aims at, the lock-on reticle, a
+ * lens flare, a player's name) takes its place from world_to_screen (Veldin's func_L01_00400720),
+ * which projects with the game's own lens. The window's Field of View moves the point and not the
+ * mark, so the place is moved by as much (game fix fix_fov_marks).
+ *
  * Written with Veldin's copies, as render.c. The multiplayer maps have their own copies of the
  * runners and of the sphere test, which read the maps' own blocks (MP_MAP_LISTS below); they have no
  * nanotech cluster.
@@ -44,6 +49,7 @@
 #include "openrac/guest.h"
 #include "rac3_screen.h"
 #include "rac3_version.h"
+#include "split_view.h"
 
 /* A global of Veldin's program, in the program loaded now. */
 #define VELDIN(a) OPENRAC_LDATA(1, (gaddr)(a))
@@ -215,8 +221,44 @@ int func_L01_0040F5F0(int sphere, float far) {
     return wide_sphere(game_sphere, (gaddr)sphere, far, g_effects, g_effect_wider, g_effect_taller);
 }
 
-/* Each multiplayer map's five runners and its sphere test (mp/maps.py CARRIED_LISTS). */
-#define MP_MAP_LISTS(m, first, second, third, fourth, fifth, sphere_test)                          \
+/* world_to_screen's place at `out` (x and y in 16ths of a pixel) moved to where the window's lens
+ * shows the point: that many times nearer the view's middle, which the view context at `view` has. */
+static void place_by_lens(gaddr out, gaddr view) {
+    enum {
+        VIEW_MIDDLE_X = 0x1A0, /* view context: the middle of the view, in pixels ... */
+        VIEW_MIDDLE_Y = 0x1A4  /* ... across and down */
+    };
+
+    static const unsigned char* fix;
+
+    /* The fix's switch is looked up once and read on every call. */
+    if (!fix) {
+        fix = openrac_game_fix("fix_fov_marks");
+    }
+
+    const float lens = *fix ? openrac_game_view_lens() : 1.0f;
+
+    /* The game's own lens moves nothing. */
+    if (lens == 1.0f || !(lens > 0.0f)) {
+        return;
+    }
+
+    const float x = GREF(float, view + VIEW_MIDDLE_X) * 16.0f;
+    const float y = GREF(float, view + VIEW_MIDDLE_Y) * 16.0f;
+
+    GREF(float, out) = x + (GREF(float, out) - x) / lens;
+    GREF(float, out + 4u) = y + (GREF(float, out + 4u) - y) / lens;
+}
+
+/* world_to_screen, where the window's Field of View shows the point. */
+void func_L01_00400720(gaddr out, gaddr point) {
+    func_L01_00400720__game(out, point);
+    place_by_lens(out, VELDIN(RAC3_LADDR(1, 0x001E7580u)));
+}
+
+/* Each multiplayer map's five runners, its sphere test and its world_to_screen (mp/maps.py
+ * CARRIED_LISTS). A split screen's views always have the game's own lens (split_views.cpp). */
+#define MP_MAP_LISTS(m, first, second, third, fourth, fifth, sphere_test, to_screen)               \
     void mp_func_L##m##_##first(void) {                                                            \
         run_list(0x##first##u, 1);                                                                 \
     }                                                                                              \
@@ -239,6 +281,13 @@ int func_L01_0040F5F0(int sphere, float far) {
     int mp_func_L##m##_##sphere_test(int sphere, float far) {                                      \
         g_multiplayer = 1;                                                                         \
         return wide_sphere(game_sphere_##m, (gaddr)sphere, far, 0, 1.0f, 1.0f);                    \
+    }                                                                                              \
+    void mp_func_L##m##_##to_screen##__game(gaddr out, gaddr point);                               \
+    void mp_func_L##m##_##to_screen(gaddr out, gaddr point) {                                      \
+        mp_func_L##m##_##to_screen##__game(out, point);                                            \
+        if (!rac3_split_view()) {                                                                  \
+            place_by_lens(out, MAP(RAC3_LADDR(39, 0x0025D6C0u)));                                  \
+        }                                                                                          \
     }
 #include "mp_maps.h"
 

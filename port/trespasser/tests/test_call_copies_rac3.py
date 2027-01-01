@@ -18,7 +18,7 @@ sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.nam
 
 from translator.links import call_copies_rac3  # noqa: E402
 from translator.csource import ctype  # noqa: E402
-from translator.catalogue.program import Function, Program, Signature, call_copy, inherit_results, read_call_copies, tail_callee  # noqa: E402
+from translator.catalogue.program import Function, Program, Signature, call_copy, call_copy_by_registers, inherit_results, read_call_copies, tail_callee  # noqa: E402
 
 NOP, JR_RA = 0, 0x03E00008
 
@@ -218,6 +218,22 @@ class MisnamedCalleeTest(unittest.TestCase):
         program.places["func_L01_004EF840"].append((8, 0x4D1000))
         self.assertIsNone(call_copy(program, "func_L08_004D1D30", "func_L01_004EF840"))
 
+    def test_a_copy_that_takes_more_is_called_by_registers(self):
+        # Deadlocked: func_0047EFA8's hooks are empty in the executable, and one level's takes an object.
+        program = Program()
+        for name, params in (("func_a", "int"), ("func_b", ""), ("func_c", "")):
+            sig = Signature(ctype.Base("void"), [ctype.Base("int")] if params else [])
+            program.functions[name] = Function(name, sig)
+        program.call_copies = {("func_x", n): (0, 0x1000, 80, 0x1100, 0x900) for n in ("func_a", "func_b", "func_c")}
+        program.call_copy_callees = {"func_x": [(n, frozenset({3})) for n in ("func_a", "func_b", "func_c")]}
+        program.call_copies_same_shape = True
+        self.assertIsNone(call_copy(program, "func_x", "func_b"))
+        self.assertFalse(call_copy_by_registers(program, "func_x", "func_b"))
+        program.call_copies_same_shape = "registers"
+        self.assertEqual(call_copy(program, "func_x", "func_b"), (0, 0x1000, 80, 0x1100, 0x900))
+        self.assertTrue(call_copy_by_registers(program, "func_x", "func_b"))
+        self.assertFalse(call_copy_by_registers(program, "func_x", "func_a"))
+
     def test_a_listed_misnamed_call_takes_the_discs_wrapper(self):
         program = Program()
         with tempfile.TemporaryDirectory() as d:
@@ -277,6 +293,22 @@ class FrontEndNamesInLevels(unittest.TestCase):
 
         self.assertEqual(tail_callee(program, caller).symbol, "func_L01_0043C710")
         self.assertEqual(inherit_results(program), [])
+
+    def test_a_wrapped_function_passes_a_result_on_only_when_its_row_declares_one(self):
+        # rac3's func_L39_0066C7D8 looks up a team's name: void C that ends in text_get, wrapped by the port.
+        def of(name: str, result: str, tail: str | None = None) -> Function:
+            return Function(name, Signature(ctype.Base(result), []), "src/lookup.c", tail=tail)
+
+        for declared, changed in ((set(), []), ({"lookup"}, ["lookup"])):
+            with self.subTest(declared=declared):
+                program = Program()
+                program.wrap_host = {"lookup"}
+                program.wrap_results = declared
+
+                for f in (of("lookup", "void", "text_get"), of("text_get", "int")):
+                    program.functions[f.symbol] = f
+
+                self.assertEqual(inherit_results(program), changed)
 
     def test_a_closing_call_is_never_the_levels_own_function_at_that_number(self):
         # NTSC-U: func_L01_004AD960 closes with frontbin's func_003C9888, whose copy in the level is void.

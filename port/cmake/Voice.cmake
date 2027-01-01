@@ -3,22 +3,7 @@
 #
 # Voice input and DSP are separate from the game's SDL output. No second engine or file codecs.
 include(FetchContent)
-FetchContent_Declare(miniaudio
-  URL https://raw.githubusercontent.com/mackron/miniaudio/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6/miniaudio.h
-  URL_HASH SHA256=6b376c7fbb1352ba1e0e432ab66069b335ea9405e45cb6c30b97ef0f3c9c3e0e
-  DOWNLOAD_NAME miniaudio.h DOWNLOAD_NO_EXTRACT TRUE)
-FetchContent_MakeAvailable(miniaudio)
-file(CONFIGURE OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/generated/voice_miniaudio.c"
-     CONTENT "#define MINIAUDIO_IMPLEMENTATION\n#include <miniaudio.h>\n" @ONLY)
-add_library(openrac_miniaudio STATIC "${CMAKE_CURRENT_BINARY_DIR}/generated/voice_miniaudio.c")
-target_include_directories(openrac_miniaudio SYSTEM PUBLIC "${miniaudio_SOURCE_DIR}")
-target_compile_definitions(openrac_miniaudio PUBLIC MA_NO_ENGINE MA_NO_RESOURCE_MANAGER
-  MA_NO_NODE_GRAPH MA_NO_DECODING MA_NO_ENCODING MA_NO_GENERATION)
-target_link_libraries(openrac_miniaudio PRIVATE ${CMAKE_DL_LIBS} Threads::Threads)
-if(APPLE)
-  target_link_libraries(openrac_miniaudio PRIVATE "-framework CoreAudio" "-framework AudioToolbox"
-    "-framework CoreFoundation")
-endif()
+include(Miniaudio)
 
 option(OPENRAC_SYSTEM_OPUS "Use a locally installed Opus 1.6.1 for voice" OFF)
 if(OPENRAC_SYSTEM_OPUS)
@@ -43,10 +28,19 @@ else()
   set(voice_codec opus)
 endif()
 
-add_library(openrac_voice STATIC voice/codec.cpp voice/datagram.cpp voice/device.cpp
-  voice/jitter.cpp voice/mixer.cpp voice/session.cpp voice/spatial.cpp voice/transport.cpp)
+# The chat's own devices, the half of Taunter's output that rac3 alone needs.
+add_library(openrac_taunter_voice STATIC taunter/output/capture.cpp)
+target_include_directories(openrac_taunter_voice PUBLIC "${PROJECT_SOURCE_DIR}")
+target_link_libraries(openrac_taunter_voice PRIVATE openrac_miniaudio)
+if(ANDROID)
+  target_link_libraries(openrac_taunter_voice PRIVATE openrac_sdl3 log android)
+endif()
+openrac_warnings(openrac_taunter_voice)
+
+add_library(openrac_voice STATIC voice/codec.cpp voice/datagram.cpp voice/jitter.cpp
+  voice/mixer.cpp voice/permission.cpp voice/session.cpp voice/spatial.cpp voice/transport.cpp)
 target_include_directories(openrac_voice PUBLIC "${PROJECT_SOURCE_DIR}" game/common/include)
-target_link_libraries(openrac_voice PUBLIC openrac_miniaudio ${voice_codec}
+target_link_libraries(openrac_voice PUBLIC openrac_taunter_voice openrac_miniaudio ${voice_codec}
   PRIVATE MbedTLS::mbedcrypto Threads::Threads)
 if(APPLE)
   target_sources(openrac_voice PRIVATE voice/permission.mm)
@@ -60,3 +54,12 @@ elseif(WIN32)
 endif()
 openrac_warnings(openrac_voice)
 openrac_add_test(voice LIBS openrac_voice)
+# The voices in the sound engine, whose tests cmake/Games.cmake has the parts of.
+if(TARGET openrac_audio_bench_sounds)
+  openrac_add_test(taunter_chat SOURCES tests/taunter/chat.cpp
+    LIBS openrac_voice openrac_audio_bench_sounds openrac_taunter_guard)
+  # Both ask for the one microphone lease a computer has.
+  set_tests_properties(voice taunter_chat PROPERTIES RESOURCE_LOCK microphone_lease)
+  # The longest test, almost two minutes: started last, it runs on alone.
+  set_tests_properties(taunter_chat PROPERTIES COST 110)
+endif()

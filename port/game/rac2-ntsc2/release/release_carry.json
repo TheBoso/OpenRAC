@@ -5,13 +5,13 @@
   "function: called": 31,
   "function: changed": 104,
   "function: found": 28,
-  "function: near": 73,
+  "function: near": 82,
   "function: not found": 3,
-  "function: same": 880,
+  "function: same": 892,
   "global: aligned": 6,
-  "global: between": 18,
-  "global: exact": 119,
-  "global: the release's build": 144
+  "global: between": 8,
+  "global: exact": 122,
+  "global: the release's build": 156
  },
  "functions": {
   "func_001158F8": [
@@ -414,6 +414,11 @@
    "changed",
    "libraries.tsv Arena_MaktarWin"
   ],
+  "func_L02_004002E0": [
+   "func_L02_00401A20",
+   "near",
+   "host C"
+  ],
   "func_L03_002AD540": [
    "func_L03_002AD640",
    "near",
@@ -482,7 +487,7 @@
   "func_L08_003F6E18": [
    "func_L08_003F82B0",
    "near",
-   "libraries.tsv Moby_TaboraWrench_Update"
+   "host C"
   ],
   "func_L08_0040E9B8": [
    "func_L08_0040FF80",
@@ -513,6 +518,11 @@
    "func_L11_00444008",
    "changed",
    "libraries.tsv Arena_JobaWin"
+  ],
+  "func_L11_00445B30": [
+   "func_L11_00447550",
+   "near",
+   "host C"
   ],
   "func_L11_004618C0": [
    "func_L11_00463368",
@@ -631,11 +641,6 @@
    "between",
    "host C 0x00152C68"
   ],
-  "boot:002652B0": [
-   "00265270",
-   "between",
-   "RAC2_K HELP_8"
-  ],
   "ref_L00_00290B48_00": [
    "00356D07",
    "its value plus what the C adds",
@@ -644,7 +649,7 @@
  },
  "level_hooks": {
   "carried": 31,
-  "count": 47,
+  "count": 44,
   "from": "0026F718",
   "to": "0026F818"
  },

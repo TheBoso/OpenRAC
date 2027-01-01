@@ -36,6 +36,7 @@ for Jak's pointers. hostgen writes the C against it:
 | a pointer, of any type | a `gaddr`: the 32-bit game address it held on the console |
 | `*p`, `p->f`, `p[i]` | an access to game memory: `GREF(T, addr)`, `((S *)G(p))->f` |
 | pointer arithmetic | scaled by the pointee's size, which is the console's: every record keeps its layout, since its pointers are 4-byte `gaddr`s too |
+| a record's bit-fields | the same, where the console's compiler put them. Windows' layout gives a run of them whole units of their declared types, which moves what follows (Size Matters' camera, by 4 bytes); such a run is written with types whose units end where the console's run does ([bitfields.py](translator/csource/bitfields.py)) |
 | a global (`D_0013E650`, or a named one with its address) | the object at its retail address in game memory |
 | a literal address made a pointer (`*(s32 *)0x1610A8`, `((S *)0x160F08)->f`) | the global a name at that address would be, relocated the same way: in a range the levels move (`relocate`), the loaded level's copy, not the executable's under it |
 | a local whose address is taken, a local array, struct or union | a slot in a frame on the game stack (`GFRAME`), given back when the function returns; an array or record with no machine mode of its own (a `float v[3]`) gets a slot aligned to 16 and rounded up to 16 bytes, as the console's compiler gave it, since the game writes whole quadwords into such locals |
@@ -47,7 +48,7 @@ for Jak's pointers. hostgen writes the C against it:
 | an asm statement that calls through a register with a0 set (`beq %1,$0,1f; move $4,%2; jal $31,%1`: rac2-decomp's `call_hook`, rac1's moby update loop, the NTSC decomp's `MOBY_CALL_UPDATE`) | the call, through the code address (`openrac_guest_call_a0`), skipped when the address is 0 |
 | an asm statement of stores and moves only (`sb`, `sh`, `sw`, `swc1`, `sq $0`; `daddu`, `addu` or `or` with `$0`, `move`): Up Your Arsenal's front end, `sb $5, 0x74($4)`, `sq $0,0x0(%0)`, `daddu %0, %1, $0` | each instruction as C. A store's value and base are an input operand, `$0`, or the register an argument arrives in (`$4`-`$11`, `$f12`-`$f19`), the argument only in the function's first statement; anything else leaves the statement a barrier, reported |
 | a float `/`, a float converted to an integer | the EE's divide and conversion (`openrac_fdiv`, `openrac_f2i`, [guest.h](../runtime/include/openrac/guest.h)): no infinity, saturating. The other float arithmetic is the host's, with the game's thread rounding toward zero and denormals as zero (`openrac_ee_float_mode`) |
-| float `+ - * /`, comparisons, `!f`, `(float)i`, `(int)f` in a function `ps2_float` names | the EE FPU's arithmetic in software ([ps2float.h](../runtime/include/openrac/ps2float.h)): results cut to 24 bits, the adder's dropped bits, no infinities, NaNs or denormals, comparisons by sign and magnitude |
+| float `+ - * /`, comparisons, `!f`, `(float)i`, `(int)f` in a function `ps2_float` names | the EE FPU's arithmetic in software ([ps2float.h](../runtime/include/openrac/ps2float.h)): the last bits of the console's adder, multiplier and divider, no infinities, NaNs or denormals, comparisons by sign and magnitude |
 
 Because addresses keep their meaning, the C's habits work unchanged:
 absolute addresses, a global plus a large offset into its neighbours, the
@@ -115,7 +116,38 @@ the port's own headers (`"headers"`), or the value is whatever memory held.
 Loading a constant (`li %0, -1`) is written as that assignment.
 
 `"sources"` names folders, or single files where a decompilation keeps a body in
-another program's folder.
+another program's folder. A C++ file is read only when it is named: its unit is
+the same path with `.c`, and its C is what
+[cxx_c.py](translator/csource/cxx_c.py) makes of it.
+
+### Auditing calls and memory
+
+Run `python3 port/trespasser/translator/checks/abicheck.py <gen> --diagnostics calls.json`
+from the repository root against the generated directory of one build.
+The optional JSON records the file, line, column, caller, overlay, target
+and both signatures for each indirect call the checker examines. It follows
+`OPENRAC_PLACE` through each caller overlay. Computed targets and missing
+table entries are marked `unresolved`. The ordinary ABI check keeps its exit
+status and coverage.
+
+Start with `missing_arguments` and `usage: referenced`. A wrapper can silently
+drop a register its caller supplied. Inspect the corresponding definition
+and its callers before changing the signature. Usage is a text check on
+the generated parameter names, so an occurrence is a lead and a missing or
+ambiguous definition yields `unknown`. The report also flags extra arguments,
+incompatible argument or result kinds, integer width changes (including
+32-bit guest addresses), and ABI differences across copies of a call site.
+Several rows can describe a single call. A difference need not cause a crash.
+
+For a diagnostic game build, configure CMake with
+`-DOPENRAC_CHECK_GUEST_ACCESS=ON` and rebuild the game. Its C checks the
+guest map before converting an address with `G` (one byte) or accessing an
+lvalue with `GREF` (the entire type). A failure reports the address, size,
+function, file and line through the runtime's fatal log. A valid mapping
+does not imply a live object. Address zero is mapped on the guest, and a
+field offset or a bulk copy beyond the base checked by `G` may still fault.
+This mode adds work on memory accesses and defaults to off.
+
 
 ## Functions with no C: C from their assembly
 
@@ -359,8 +391,26 @@ Where a game's tables get more slots (`"asm"` `"wide"`), both sides run with tho
 ([tests/discdiff_wide.h](tests/support/discdiff_wide.h)), and the report lists the edits no trial took past the
 game's own slots.
 
+### Checking a whole game against the disc
+
+[discgate.py](translator/proof/discgate.py) does the same with every function of Deadlocked that hostgen wrote C for, before anyone
+plays: the test program is built once, each function is a shared object, and the port's own `runtime/guest.cpp` finds
+what a level's program moved. It needs x86-64 Linux and hostgen's output (`games/rac4-ntsc/gen` of a build).
+
+```sh
+python3 port/trespasser/translator/proof/discgate.py --gen GEN --source <rac4-decomp> --work DIR --reuse run   # what changed since
+python3 port/trespasser/translator/proof/discgate.py --gen GEN --source <rac4-decomp> --work DIR show func_00422320
+python3 port/trespasser/translator/proof/discgate.py --gen GEN --source <rac4-decomp> --work DIR check
+```
+
+`check` fails on a function that differs and has no row with a reason in the game's `checks/discgate.tsv`, and on a row
+whose function no longer differs that way. The verdicts are at the head of the file.
+
+[addresses_rac4.py](translator/proof/addresses_rac4.py) (`--gen GEN --source <rac4-decomp>`, a minute, any machine) compares the addresses
+the C names with those the disc's code at the same place can form, in the functions no trial reaches too.
+
 Work in that order: read what the routine does, write the C, run the second command on it alone
-(seconds, no build), then add its rows to `hand.tsv`, `checks.tsv` and `"ps2_float"`. When it
+(seconds, no build), then add its rows to `hand.tsv` and `checks.tsv`. When it
 says an instruction never ran, write a seed file that leads there. Build the port once for a
 whole batch.
 
@@ -372,7 +422,10 @@ there changes nothing here: hostgen and the table tools read the copy
 [decomp_view.py](translator/csource/decomp_view.py) makes, with every path (the decompilation's
 `config/file_names.tsv`) and every rac3 name (its own `tools/rename.py --address-view`) spelled
 by its address. rac2's names are C macros (`include/names.h`), which hostgen reads itself
-("aliases"). Older pins are read as they are.
+("aliases"). rac4-decomp has both tables and macros (`include/names/`):
+[rac4_view.py](translator/csource/rac4_view.py) (`by_address`) has the decompilation's own `tools/names.py` put the
+addresses back, and `rac4_view.py DECOMP OUT` writes that copy to a folder to look at. Older pins
+are read as they are.
 
 Write `func_XXXXXXXX` and a file's address path (`src/levels/shared/L01_0041BFE8.c`) in the
 port's tables, and `mp_func_XXXXXXXX` in rac3's host C, on every disc. hostgen's messages say
@@ -473,7 +526,7 @@ describes every key). What hostgen itself reads:
 | Key | |
 |---|---|
 | `sources`, `skip` | the C to translate (`src`, without `src/libgcc`: the host compiler has its own; and without `src/data`: the port reads those values from the player's disc) |
-| `long_long_128` | `{"except_objects": TABLE, "except_compilers": [...]}`: the units whose `long long` is the 128-bit integer of the game's own compiler (SN's GCC 2.95.3: `*(long long *)p = 0` is `por` + `sq`), every unit of `sources` but `skip` and the objects TABLE (in the decompilation: object, address, compiler) gives one of `except_compilers`. Their `long long` is written `openrac_ti` / `openrac_uti` in hostgen's copy ([prep.py](translator/csource/prep.py)); candidates and the port's own C keep a 64-bit one. rac1/pal's leaves out `config/core_text.objects`' `ee29` objects, the libraries Sony's compiler built. Or `{"units": {UNIT: [TYPEDEF, ...]}}`: those units alone, with the header's typedefs of `long long` each uses (rac3's levels copy quadwords through `u64`) |
+| `long_long_128` | `{"except_objects": TABLE, "except_compilers": [...]}`: the units whose `long long` is the 128-bit integer of the game's own compiler (SN's GCC 2.95.3: `*(long long *)p = 0` is `por` + `sq`), every unit of `sources` but `skip` and the objects TABLE (in the decompilation: object, address, compiler) gives one of `except_compilers`, and those `except_units: [UNIT, ...]` names. Their `long long` is written `openrac_ti` / `openrac_uti` in hostgen's copy ([prep.py](translator/csource/prep.py)); candidates and the port's own C keep a 64-bit one. rac1/pal's leaves out `config/core_text.objects`' `ee29` objects, the libraries Sony's compiler built. Or `{"units": {UNIT: [TYPEDEF, ...]}}`: those units alone, with the header's typedefs of `long long` each uses (rac3's levels copy quadwords through `u64`) |
 | `includes`, `defines` | how to read it, relative to the decompilation |
 | `headers` | a directory beside the configuration with the port's own copies of headers of the decompilation, found before its own (`-I` first) when hostgen reads it: the same names in C the host compiles, where the decompilation's are inline assembly Clang refuses. Up Your Arsenal's `headers/vu0.h` writes the vector-library helpers of its `include/vu0.h` (VU0 macro-mode asm on GCC's `"j"` register class, `abs.s`, `sqrt.s`, `pextlh`...) as C, which hostgen then inlines where they are called like any static helper |
 | `names` | how the decompilation names code and data by address: regular expressions with an `addr` group (and `overlay` for a level's code). The defaults (`func_`, `func_Lnn_`, `D_`, `D_Lnn_`) also cover Going Commando's current `master` |
@@ -482,11 +535,13 @@ describes every key). What hostgen itself reads:
 | `derived` | `{"build": "build/boot/placed.json", "table": "derived_names.json"}`: the table of derived values (as in `aliases`) read both as aliases and as symbols. `build` is the decompilation's own (relative to it), read when that checkout has been built; otherwise `table`, the port's copy beside the configuration (names and addresses only), so a build with no build of the decompilation (CI, a default configure) still has them. With neither, hostgen stops with an error rather than writing a program whose functions that use them are stubs; when the copy has no value for a name the C uses (the decompilation was synced past it: a newly matched function's `ref_L00_002F5FB8_04` references among them), it warns. [derived.py](translator/catalogue/derived.py) writes the copy again from a built checkout (`--source`) and checks that it covers the C (`--check`) |
 | `places` | where each level function sits in each level (`config/overlays/functions.tsv` of rac1/pal). A release's catalogue also lists `boot:ADDR` places: copies of level functions in the executable. They are added to `functions.c` when `same` is yes, or the release's `map.tsv` (next to the catalogue) says the C matches there, and the address is free. Their level data is paired with the executable's at run time |
 | `place_levels` | the levels whose programs this executable loads (Up Your Arsenal's multiplayer executable: 39-53). The catalogue's places in other levels are dropped, and a function named after another executable's level (rac3-decomp names the engine code the multiplayer maps share with the story after its first place, `func_L01_0041BFE8`) is named after its first place here (`func_L39_0059BD60`) and translated from this program's instructions; a level's unit that calls it by the other name calls that one. That C is written with the other executable's addresses: bound at the multiplayer menus' places it wrote level 1's globals (`0x001DFD00`) into the multiplayer core's own data. The level units named after the other levels (`src/levels/shared/L01_...`) are left out, and a translation that still names such a level's function or global stops the build: list its function in `from_assembly`. A name of one of its own levels at an address below every level's program (`relocate`) is the executable's function there (rac3-decomp's level 39 C calls the multiplayer core's memset `func_L39_0011D534`). A program that reads the levels' C names its levels' copies of front-end functions as the story does (`"place_kinds_as_levels": ["frontbin"]`): left under frontbin's name (`func_0038E7E8`), the menus' C called its translation and not the `FontPrintMenus` row at its place (`func_L39_00592238`), and drew nothing |
+| `other_spelling_answers` | where the decompilation has a function's C only under its name in another program, a call through its address in this one goes to that C. Deadlocked's main image has 15 such functions, three of them called through an address (`func_00415090`, `func_00433098`, `func_004144E0`) |
 | `own_level_first` | in a level's table of functions, the level's own function at an address (`func_L40_…` in level 40's) before another level's function the catalogue places there (`places_are_functions`); the runtime keeps the first. Up Your Arsenal's multiplayer maps carry copies of level 39's code: level 39's translation run in level 40 calls level 39's functions by name, where level 40's own copies are the port's (`libraries.tsv`, the maps' draw passes), and level 40's tie pass ran level 39's VU code and faulted |
 | `calls_as` | per caller (a function's name, or `LNN` for every function of a level), a callee name and the name of the function the caller's own jal reaches in its place: the C names a routine this program has under another name. rac3-decomp declares a call it does not check by a per-caller alias of a function (`func_L01_00484A80_0067EF00`), and hostgen calls the function the alias's base is (its first place here); where the catalogue's fingerprint folds that base with another wrapper of one call, the alias can name the wrong one. The multiplayer menus' screen inserts (`func_L39_0067F060`) called `func_L39_0068D7E0` where the disc's jal reaches `func_L39_00612F48`: no screen was put in the UI manager's table, and the menus drew nothing. Compare a program's calls with the disc's jals when its C changes |
 | `sda` | `{"story_gp": "0x001DC8B0", "gp": "0x00247FC0"}`: a `$gp` slot the decompilation names after its address under another program's `$gp` (rac3-decomp's `D_001E1B48_sda`, `$gp + 0x5298`) is at this program's `$gp` plus the same offset, the same in every level program that has it. Without it the name's number is the address: the multiplayer program read the story's `0x001E1B48`, its core's data, for its menus' camera (`0x0024D258`) |
 | `groups` | parts of the tree that are programs of their own, loaded over part of the executable (Up Your Arsenal's menu, `src/frontbin`): their definitions are their own symbols (`func_00385750__frontbin`) in their own overlay, and their calls find their own functions first |
 | `candidates` | a table in the decompilation (`name<TAB>file` lines, the file relative to the decompilation) of C for functions it still has as assembly: near misses that do what the retail function does without matching its bytes. Each goes at the end of its file in place of the stub ([prep.py](translator/csource/prep.py)); the report counts them. A candidate for a function the port writes itself (`host_functions`, a `host` row of `libraries`) is not read, unless its file is also the candidate of a function the port does not replace. A missing table means none. rac1/pal's is `nonmatching/functional.tsv`, the near misses its `tools/equiv.py` finds to be the same program |
+| `assembly_named` | `true`: every run prints how many functions it translated from the disc's code instead of C, and their names, and fails when one has no row in `assembly_allow`, whether code reaches it or not. For a game whose decompilation is whole (rac4) |
 | `candidates_left_out` | `{NAME: why}`: a candidate left out by name (C Clang cannot read yet, or C that runs wrong). A row whose name has no candidate with its file in the table leaves nothing out: hostgen fails the run until the row goes, as for `assembly_allow` (the primary release only; another release's rows are carried from it) |
 | `candidate_folders_left_out` | `{FOLDER: why}`: every candidate whose file is under that folder of the decompilation is left out, as `candidates_left_out` leaves out one by name. Up Your Arsenal's `nonmatching/frontbin`: NTSC-U drafts for a program whose own code the build reads from the disc, translated from it instead |
 | `candidate_scopes` | `{FOLDER: SOURCE_DIR}`: a candidate whose file is under FOLDER (relative to the decompilation) replaces stubs under SOURCE_DIR only. For programs whose functions share addresses, where one name is a different function in each: Up Your Arsenal's boot front end (`src/boot_elf`) and `frontbin` both run from 0x381080, and frontbin's candidate for func_003EFBB0 (its twin of the boot program's func_003EF7F8) had replaced the boot program's own func_003EFBB0, the menu's label draw. Candidates under no folder named go everywhere, as without the key |
@@ -496,13 +551,22 @@ describes every key). What hostgen itself reads:
 | `asm` | `{"enabled": true, "dirs": [...], "gp": "0x00166D00", "files": 8}`: translate stubs from the assembly under `dirs` (relative to the decompilation; missing ones are skipped), with `$gp` at `gp`, into `asm_0.c` ... (`files` of them). Off when absent or `enabled` is false; `--asm on` / `--asm off` overrides `enabled`, and `--asm-source DIR` (the build's `OPENRAC_<ID>_ASM_SOURCE`) reads the directories from another copy of the decompilation, the one the game's setup ran in. `"retail"` names the retail program to read where the files are not ([above](#the-retail-program-where-the-assembly-is-not)) |
 | `drafts` | `{"guard": "NON_MATCHING", "units": "drafts.tsv"}`: files of the decompilation (one a line, from its top) whose own pending C, kept under the `#else` of `#ifndef <guard>` around the assembly stub, is read in place of the stub. For a decompilation that keeps drafts it never compiles (the NTSC decomp); a file whose stub a candidate replaced keeps the candidate |
 | `level_hooks` | stubs of the executable that only return, which every level's program fills with a function of its own (rac1/pal's `func_001E9780` to `func_001E97C0`). A call to one from engine code the levels also carry goes to what the loaded level's copy calls at the same instruction (`openrac_hook_in_copy`, [guest.h](../runtime/include/openrac/guest.h)); in the executable's own program it is the stub |
+| `call_copies_same_shape` | `true`: a call that differs between a function's copies (`call_copies`) follows the running copy only where every copy's callee takes no more than the named one and gives its result alike; else the named one is called. `"registers"`: such a call follows the copy too, with the EE's registers. |
+| `folded_calls` | a table (`copy_tables_rac4.py`) of the calls to a function the catalogue has at several places of one program that some copy of the caller makes to another function: the k-th such call follows the word of the caller's own code, with the EE's registers. |
 | `misnamed_calls` | a TSV with `call_copies.tsv`'s columns, kept by hand: calls whose C names another small wrapper than the disc's code calls. The wrappers have one shape, so the decompilation's match does not see it. The call and the function's address then follow the disc |
+| `misnamed_guard` | true: a whole run fails on a row of `misnamed_calls` that corrected no call, since it names the callee another way than the C is read |
+| `idle_rows` | "ci": rows of the guards' tables (`stub_allow`, `assembly_allow`, `result_allow`, `data_allow`, `misnamed_calls`) that nothing needs any more are reported together, and fail a run only where `CI` is set |
+| `findings` | "ci": a row of `result_allow` that nothing needs any more is reported, and fails a run only where `CI` is set. What the tables do not excuse, a new stub or a result taken as 0, fails every run; the output is complete either way |
 | `level_twins` | a TSV (`copycalls.py --twins`): name, entry, size, level places. Functions of the executable that the levels' programs carry, entered away from the address their name says (leftover instructions of the function before sit in front: Going Commando's `func_0031FC28`, the ammo pickup's update, is entered at `0x0031FC60`), whose copies the level catalogue lists under level names (`func_L00_003D1258`). The entry is the function's address: what its callers form relocates to the level's copy, and `functions.c` registers it there. Its calls of `level_hooks` go through those places (`openrac_hook_in_copy`); without them they ran the empty stub, and the pickup gave no ammo |
 | `from_assembly` | functions whose C in the decompilation is left out for C from their instructions (`asm`): matching C whose declaration leaves out registers its callers pass and it forwards (a wrapper that hands its second and third arguments on without naming them, which on the EE simply stay in their registers). Each becomes a stub that the assembly stage writes, reading those registers as parameters, so its callers pass them. The report's `arguments_filled_with_zero` names candidates |
 | `retail_patches` | `{"table": TSV, "programs": {NAME: PROGRAM}, "places": CATALOGUE, "place_kinds_as_levels": KINDS}`: words put into the disc's code before the assembly stage reads it (retail.read_patches, asmc.patch_words), and the functions they are in translated from that code (asmc.patched_functions). A row is program, function, offset, the disc's word, the new word; NAME is its program column and PROGRAM where hostgen loads that program (-1 the executable, an overlay's number); a `levels` row is at each place of its function, from "places" (the decompilation's catalogue) or the program's own ("place_kinds_as_levels" as for the program's own "places"). A word the disc does not hold is left as it is, with a warning. rac3-pal's `tables/pal60.tsv` (rac3_pal60.py, checked by rac3_pal60_check.py): its 50 Hz numbers as NTSC-U's. `"c": TSV` names the functions among them that keep their C, the new numbers written into its literals instead (patched_c.py; written with the disc by `--patched-c-out`, `"sizes"` giving the core programs' function sizes), each row with a fingerprint of the C's literals that a changed C no longer has (the build stops). A row that names its literals (`#12>i27`) is one the original compiler proved ([literal_proof.py](translator/checks/literal_proof.py)), but those `"c_checked": {NAME: why}` lists: their literals were found by reading the changed code, because the compiler gives the same work another layout (a register, a second word for a float) or because a helper of the function's file has some of the numbers (an `overrides` row for the helper). `"c_by_hand": {NAME: why}` names the functions whose C in `hand/` has the new numbers itself. Both are checked against the changed code (`discdiff.py --gen`) |
 | `vu0_assembly_from_retail` | `true`: a definition whose inline assembly runs VU0 instructions the lowering does not write as C is translated from its assembly instead, as a `from_assembly` row would leave it; so is one that calls a static helper of its unit with such assembly. The first translation writes every VU0 statement it can as C on locals (see "VU0 inline assembly" above); when a statement is refused (`inline_assembly_unsupported`) or its VU0 instructions are skipped, hostgen translates again with those functions left to their assembly, and names them on stderr (list them in `from_assembly` to save the second translation; it takes the first one's reading of the units, and of the retail program's pairs, while the prepared copy is unchanged). Up Your Arsenal's divide_vector_xyz (`func_L01_0040E408`) is the reason: as a barrier its C wrote nothing. Clobbers naming VU0 registers that the preparation does not turn into `"memory"` (`: "vi1"`), which Clang has no name for, are dropped from the prepared copy, so such a statement no longer makes its function a stub (Veldin's `func_L01_003AA658`). The report's `vu0_assembly_from_retail` names each one moved and the instructions |
 | `caller_aliases` | `true`: a call by a per-caller declaration of a function the port wraps or replaces (`libraries.tsv` `wrap` or `host`), the function's name with its caller's address after it, is a call of that function. Up Your Arsenal's matched C declares FontPrint as `func_0038EBC8_00390768` in func_00390768's file; without this the call ran a translation of its own at 0x0038EBC8 and the port's FontPrint (and the menu log) never saw the text. A level function's name counts too: Veldin's main loop swaps its display lists through `func_L01_004C5858_003F08C8`, and past the port's wrapper the window kept every old list's commands and dropped them in every other frame |
+| `helpers_data_copies` | `true`: a static helper that names a global of `data_copies` is translated once for each call, as part of the function that calls it, whose copy in the level loaded says where the global is. |
+| `stack_arguments` | `{"func_L01_004A70D8": 7}`: a variadic function that walks its arguments with `__builtin_next_arg` and is called with more than the registers hold: how many can follow on the stack. Every call then passes that many more doublewords, the unset ones 0. |
 | `records_by_address` | `true`: a definition that takes a record of more than eight bytes by value takes its address instead, and copies the record into its frame first, as the EE's ABI has it; its callers pass the address of a copy. Without it such a definition has no shared prototype and hostgen leaves it, and every definition in another unit that calls it, to its assembly (Up Your Arsenal's func_L05_0043F7E0 and the 31 like it). A record whose size the declarations do not show to be more than eight bytes stays a record |
+| `unit_data` | a table (`unit<TAB>name<TAB>symbol`) of the globals a file defines under a name of its own, which gives no address: a library's tables (`two_over_pi`) or a `$gp` slot a match needed defined (`D_gp_a`, another one in each file). The unit reads the retail program's at the symbol's address. Without a row the function is a stub ("global ... has no known address"). A `static const` scalar needs none: its value is written |
+| `records_by_value` | `true`: a record of eight bytes or less, or of one quadword, that a definition takes by value is the integer its argument register holds, and the call sites pass it so, whatever they call its type; one a function gives back comes in `$v0`, and a bigger one in the place its caller hands over before the arguments, as the EE's ABI has them. Without it such a function has no shared prototype, and it and its callers are left to their assembly: 96 of Deadlocked's, whose network library passes its addresses by value |
 | `own_units` | a table as `hand` of the port's own C for functions that no file of the decompilation defines or has as assembly, so that there is no unit to put it in: a variant `split_places` names, a routine only its callers name. A file for a function whose code another's C has too is `#define <the other> <the function>` (a line more for each datum this one has elsewhere) and the `#include` of its file. Each file, or function in the table, is a unit of its own under `port_own/` in the source directory of its program (hostgen.py `own_unit_texts`) |
 | `frontbin_copies` | a table of functions that run another program's C under their own addresses: the copy, that function's name, the file with its C, the renames, how a call to the copy reads. For the levels' copies of Up Your Arsenal's front end ([frontbin_copies_rac3.py](translator/match/frontbin_copies_rac3.py)) and, with `frontbin_copies_of` (the `hostgen.json` of the disc's first program), for a second executable's copies of the first's functions ([game_copies_rac3.py](translator/match/game_copies_rac3.py)) |
 | `same_c` | `{NAME: FUNCTION}`: an address the disc's code calls that is not where FUNCTION starts but whose instructions do what its C does (a nop comes first). NAME runs that C. Not for a store that comes first: a caller may give the address stored to for the source as well |
@@ -513,12 +577,21 @@ describes every key). What hostgen itself reads:
 | `data_copies` | a table of the level functions whose global does not pair between levels: `function`, `address`. The running copy's own address is read (`openrac_data_in_copy`). With two more columns, `level` and `address`, the C names the global in the wrong level, and that place is used |
 | `data_copies_by_place` | `true`: a `data_copies` row also applies to a global the C names by another release's address, by the address this release has it at; so do the globals of a function with two places in one level |
 | `fallen_results` | `true`: a function with an integer or pointer result whose body ends without a return gives its callers what the EE's `$v0` holds there: the result of the call it ends with, or of the call that its closing `if` tests against zero before the one branch that returns (otherwise the C leaves the result undefined). Up Your Arsenal's certificate readers in the multiplayer (func_L39_004FAA68) return only on an error, and their callers read the length that is left; the report's `results_fallen` lists them |
+| `file_statics` | `true`: a file's own `static` with an initializer that no symbol table places (newlib's `static const char blanks[]`, fdlibm's tables) gets game memory of the port's, with the C's values, as a function's own `static` has it: one variable for the functions of its file; a constant one that is a number is that number, whatever address the symbols have for its name. Without it a function that names one is left to its assembly. Not for a game whose assembly the port still translates and that shares such a variable with the C: the assembly uses the console's |
+| `locals_from_zero` | `true`: a local that the C reads before it sets it is 0, whatever compiler and system built the game: `-ftrivial-auto-var-init=zero` ([Games.cmake](../cmake/Games.cmake)) for the host's stack, a cleared frame (`GFRAME`, [guest.h](../runtime/include/openrac/guest.h)) for the game's. On the console it is what an earlier call left. Two computers that play in step need the same |
+| `quad_registers` | `true`: a call with the EE's registers (`openrac_guest_call_regs`: a folded callee, a computed address, a cast to another prototype) keeps all 128 bits of a vector passed or given back by value, its upper half in `openrac_guest_hi_args` and `openrac_guest_hi_result`; the functions that take or give one go by their thunk on every platform. Without it such a vector loses z and w: Deadlocked's hover drone aims with func_L01_0064F680's |
 | `unpassed_registers` | `true`: an argument a call to a K&R function leaves out is the register the caller left there, its own argument in that position, as for a prototyped callee (Calls, above), not 0. Clang refuses such a call, so [clangast.py](translator/csource/clangast.py) fills the missing arguments with `openrac_hostgen_unset()`, which [lower.py](translator/lower/lower.py) drops when this is on and writes as 0 otherwise. Up Your Arsenal's func_003ABB30 calls `func_003AB3F0()` to hand it its own three arguments. A call through a computed address of a K&R type (`void (*)()`) hands on the caller's own arguments the same way (`openrac_guest_call_regs`), since the function reached is known only at run time: the front end's page dispatchers (func_003E73D0 to func_003E7470) call a page's callback `fn()` with the page still in `$a0`, and the pages' updates take it (without it, backing out of LOAD GAME wrote through a host address's low word and crashed) |
 | `records_by_address` | `true`: a record of more than eight bytes passed by value goes by its address, as the EE's ABI (EABI) has it, and the function that takes it makes a copy ([program.py](translator/catalogue/program.py) `by_address`) |
 | `records_in_registers` | `true`: a record of up to eight bytes passed by value is the 64-bit register that the EE has it in, and one returned by value the register, or the two of up to sixteen bytes ([program.py](translator/catalogue/program.py) `in_registers`). Two units' types for one record differ, and so do the hosts' ABIs; the register does not. Without it such a function has no shared prototype, and it and its callers come from their instructions |
 | `executable_extents` | `{"sources": [DIR, ...]}` (the decompilation's C definitions and `INCLUDE_ASM` / `ASM_FUNC` / `LINKER_REMNANT` lines under those directories, each running to the next) and/or `{"report": PATH, "units": PREFIX}` (the sizes of its objdiff progress report): an executable address inside a function so placed starts no function of its own ([retail.py](translator/disc/retail.py) `starts_of`). A name the C only declares there (another program's or another release's address) otherwise cuts the function in two and drops its jump tables' targets past the cut: Up Your Arsenal's pad update, func_003A3B40, kept one of its switch's 79 cases |
 | `level_extents` | `true`: the same for the levels, from the catalogue's places and sizes: a level place strictly inside a function the catalogue places there starts nothing for a name the C only declares. Up Your Arsenal's func_L03_0044DC88 declares func_L01_003242C8 (rac2's name for another routine), 0x128 bytes into func_L01_003241A0, whose state switch then kept one of its eleven cases |
-| `ps2_float` | functions whose float `+ - * /` (and their compound assignments), comparisons, truth tests and conversions between `int` and `float` are the EE FPU's own, computed in software ([ps2float.h](../runtime/include/openrac/ps2float.h), the model of [ps2_float.h](../common/ps2_float.h)), where the host's arithmetic gives a result the game tells apart: a sum cut to an integer, a comparison one last place decides. The values hold the console's bit patterns, so a divide by zero's `0x7FFFFFFF` is a large number there, not the host's NaN. A name with no C to translate is an index problem. rac1/pal's: FastTweenColor (`func_001FA8A8`) |
+| `hand_addresses` | `true`: an address written with its eight digits in the port's own C ("hand", "overrides", "own_units") that the levels' programs move ("relocate") is the loaded level's, a macro that is added to included (`#define GRID 0x002480E0`). Without it only a constant cast to a pointer is; Deadlocked's queries of the moby grid read the executable's grid in every level. A mask in that range is written with fewer digits |
+| `level_file_data` | `true`: a global a level's file names by its address alone (`D_00222358`) is that level's in the file's static helpers too, as it is in the level's functions, not the executable's datum of that address. Deadlocked's func_L00_005D3C40 (level 0) turns a table's offsets into pointers through a helper; read as the executable's, the offsets stayed offsets in every level |
+| `ps2_float` | functions whose float `+ - * /` (and their compound assignments), comparisons, truth tests and conversions between `int` and `float` are the EE FPU's own, computed in software ([ps2float.h](../runtime/include/openrac/ps2float.h), the model of [ps2_float.h](../common/ps2_float.h)), where the host's arithmetic gives a result the game tells apart: a sum cut to an integer, a comparison one last place decides. The values hold the console's bit patterns, so a divide by zero's `0x7FFFFFFF` is a large number there, not the host's NaN. A name with no C to translate is an index problem. rac1/pal's: FastTweenColor (`func_001FA8A8`). The value "every" selects all functions. It can also be a table instead, a name a line: Deadlocked's names every function that computes with floats ([float_functions.py](translator/disc/float_functions.py)) |
+| `ps2_double` | `true`: the C's doubles are worked out as the console's, which were libgcc's software ([ps2double.h](../runtime/include/openrac/ps2double.h)): `+ - * /`, their compound assignments and a double cut to a float round to the nearest, where the game thread's own doubles round toward zero. Without it a float that the C works out in doubles (`x * 0.5`, `x < 0.1 ? ...`) is one unit in the last place off half the time, and Deadlocked's `rint` is one off. A float variable given for a double parameter is then also passed as that double; without the key the callee gets another argument or 0 (rac3-pal's func_00120908 hands its printf's `%f` the format's address, only in what it prints) |
+| `mask_shifts` | Shift counts always use the low five bits for words and six for doublewords. With `true`, a constant count past the width and the count of an `__int128` (seven bits) are cut too, and signed left shifts operate on unsigned bits, then recover the signed result. |
+| `ee_compound_division` | `/=` and `%=` of a 32-bit integer always use the EE's division helpers. With `true`, those of a narrower one do too, in the promoted arithmetic type. |
+| `double_bits` | A double keeps its bits where the other side of a call by name has an integer or a pointer, as in the console's general register. With `true`, the result of a call through an address does too. Deadlocked's: newlib's `ratio()` is matched with `__divdf3` as `u64 (u64, u64)` |
 | `entries` | `{"func_L06_0024A080": "0x20"}`: functions whose C begins that many bytes into their catalogue place (rac1/pal's HUD gauge draw: the catalogue starts it at four `addiu $sp, $sp, N; nop` pairs the function before left in front of it, its callers pass `func_L06_0024A080 + 0x20`, and its C is the body). `functions.c` registers each place plus the offset too, so a call through that address reaches the C |
 | `libraries` | the game's table of library entry points ([port/game/rac1-pal/libraries.tsv](../game/rac1-pal/libraries.tsv)) |
 | `library_api` | the shared replacements' table, `../common/libraries.tsv` by default |
@@ -566,7 +639,7 @@ with C). A level function is one named `func_Lnn_...` or `FUN_Lnn_...`.
 | File | |
 |---|---|
 | `<unit>.c` | each file of the decompilation, written again |
-| `game_protos.h` | every function of the program, with the signature calls are matched to |
+| `game_protos.h` | every function of the program, with the signature calls are matched to. For the port's own C: a `<unit>.c` has the prototypes of the functions it names in it, so that a changed signature has only their callers compiled again |
 | `stubs.c` | the functions with no C yet |
 | `asm_<n>.c` | the functions with no C, translated from their assembly (when `asm` is on) |
 | `functions.c` | every function by code address, per level program (`openrac_game_register_functions`), and, where `OPENRAC_REGS_THUNKS` is on, each one's thunk for a call with the EE's registers |
@@ -583,6 +656,20 @@ with C). A level function is one named `func_Lnn_...` or `FUN_Lnn_...`.
 
 Names other than `func_...` get a `game_` prefix in the generated C, so
 the game's own `memcpy` or `main` never meets the host's.
+
+### What the next translation keeps
+
+Three files in the output keep what a translation worked out ([reuse.py](translator/reuse.py)). To
+start from nothing, delete them (or the folder).
+
+| File | Keeps | A file is done again when |
+|---|---|---|
+| `prep.cache` | the prepared copies (`prep/`) | it, its copy, the options or the port's C for it changed |
+| `units-read.cache` | what each file defines | its text or a header it includes changed |
+| `units-written.cache` | what each file's C was written from | as above, or an answer of the program it asked for changed (a callee's signature, an address) |
+
+The last is recorded, not guessed: the lowering reads the program through tables that note each key asked of
+them. Another version of the translator, of Python or of Clang keeps nothing.
 
 ### Comparing copies across levels
 
@@ -667,6 +754,7 @@ translated for each module by itself.
 | `"modules"` | |
 |---|---|
 | `names` | the folder of the port's two tables: `functions.tsv`, each function's places, a check of the names of its C and where those go that do not go where they are spelled; `data.tsv`, the places of each datum that several modules use |
+| `release` | for a second release of the game, read from the same decompilation: `tables`, the decompilation's folder with that release's places (`bodies.tsv`, and `addresses.tsv`, which says where each stretch of a module went), and `symbols`, the port's table of the executable's names there. The names of the C state the first release's offsets, and go where those things went |
 | `programs` | for each module its `overlay`, the `folder` of its units (`modules/levels/<folder>/<offset>.c`), its `file` on the disc and its `base`, where the game loads it. The first modules give their names to what several have |
 
 The bodies are the rows of the decompilation's `config/levels/bodies.tsv`. A function whose C cannot be read is
@@ -685,9 +773,36 @@ tables, and stops when a source has other names than they were written for. Afte
 with the folder of objects that its level gate leaves:
 
 ```sh
-python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.trial.json \
+python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-ntsc/hostgen.json \
     --source <rac5-sm-decomp> --objects <the gate's output folder> --image <the disc image>
 ```
+
+Another release's port is written from the first one's by [release_carry_rac5.py](translator/match/release_carry_rac5.py),
+which runs this too ([rac5-pal](../game/rac5-pal/README.md)).
+
+### Arguments passed through a shared wrapper
+
+A module may use a wrapper for a function with no parameters while another
+uses the same instructions to pass an object or a float. The EE register
+survives that wrapper. A host call through a shorter prototype can lose it.
+
+`module_forwarders` in `hostgen.json` maps the wrapper's generated symbol to
+its full incoming parameter list. Use it only for measured register transfers.
+The supported scalar types are `void *`, `int`, `unsigned int` and `float`.
+Hostgen checks the existing prefix, adds only missing parameters, and routes
+variable module calls through the selected target's register thunk. Calls
+into these wrappers through a module table use the same path.
+
+RAC5's menu pages pass their object to the reset routine. Its multiplayer
+lobby passes a player index. Seven shared wrappers pass records, keys or
+update values to different targets depending on the loaded level. The
+European configuration carries the same contracts at its own addresses.
+An empty list marks a dispatcher with no incoming parameters. Its computed
+zero-argument calls use the target's thunk too. This covers the multiplayer
+menu's mode 49 entry, whose wrapper needs a parameter in other overlays.
+When updating the decompilation, check both the generated calls and their
+callers before removing a contract. A shared wrapper can still need the
+register thunk after the primary definition names all its arguments.
 
 ## Files
 
@@ -699,19 +814,26 @@ python3 port/trespasser/translator/match/module_names.py --game port/game/rac5-n
 | [ctype.py](translator/csource/ctype.py) | C types as Clang prints them, parsed and printed back for the host |
 | [program.py](translator/catalogue/program.py) | what the whole program defines: signatures, addresses, typedefs |
 | [lower.py](translator/lower/lower.py) | the translation of one unit |
+| [bitfields.py](translator/csource/bitfields.py) | the types a record's bit-fields are written with, so that Windows places them as the console |
 | [asm.py](translator/disc/asm.py), [asmc.py](translator/mips/asmc.py) | reading the decompilation's assembly, and C from it for the functions with no C |
 | [retail.py](translator/disc/retail.py), [test_retail.py](tests/test_retail.py) | the same instructions from the retail program (the disc image, or the executable and level dumps) |
-| [links/](translator/links) | what each call and address reaches, read from the disc's code ([LINKS.md](LINKS.md)) |
-| [link_proof.py](translator/proof/link_proof.py), [address_proof.py](translator/proof/address_proof.py), [run_proof.py](translator/proof/run_proof.py), [tree_compare.py](translator/proof/tree_compare.py) | the proofs |
 | [derived.py](translator/catalogue/derived.py), [test_derived.py](tests/test_derived.py) | the names a decompilation's build derives: which table is read, and the port's copy written again |
-| [release.py](translator/catalogue/release.py), [release_rac1.py](translator/match/release_rac1.py), [release_carry.py](translator/match/release_carry.py), [release_rac3.py](translator/match/release_rac3.py), [test_release.py](tests/test_release.py) | another release's names for the primary's (the release view), its port tables carried (rac1, rac2), and rac3-ntsc's table |
+| [release.py](translator/catalogue/release.py), [release_rac1.py](translator/match/release_rac1.py), [release_carry.py](translator/match/release_carry.py), [release_rac3.py](translator/match/release_rac3.py), [release_carry_rac5.py](translator/match/release_carry_rac5.py), [test_release.py](tests/test_release.py) | another release's names for the primary's (the release view), its port tables carried (rac1, rac2, rac5), and rac3-ntsc's table |
 | [modules.py](translator/catalogue/modules.py), [shared_modules.py](translator/catalogue/shared_modules.py), [module_names.py](translator/match/module_names.py), [cxx_c.py](translator/csource/cxx_c.py), [test_modules.py](tests/test_modules.py) | levels that are relocatable modules: their C with one name for each thing, the tables of where the names go, and their C++ sources as C |
 | [no_c.py](translator/checks/no_c.py), [test_no_c.py](tests/test_no_c.py) | which functions with no C need C: each game's `no_c.tsv` |
 | [data_refs.py](translator/links/data_refs.py) | the places the disc's data holds a function's address: each game's `data_refs.tsv`, for data_guard |
 | [tests/assembler.py](tests/support/assembler.py) | the tests' small assembler: assembly files written the way the setup writes them |
 | [wide_c.py](translator/csource/wide_c.py), [test_wide_c.py](tests/test_wide_c.py) | more players than the game's tables have slots for, in the functions' C: where the edits of `"asm"` `"wide"` (rac3-pal's `mp/wide.json`) go |
+| [player_rows.py](translator/checks/player_rows.py), [test_player_rows.py](tests/test_player_rows.py) | what of the generated C still holds for the disc's ten players only (rac4-ntsc's `checks/player_rows_allow.tsv`); run on hostgen's output |
+| [coop_rows.py](translator/checks/coop_rows.py), [test_coop_rows.py](tests/test_coop_rows.py) | which tables of the generated C have room for two heroes only, where the campaign may have four (rac4-ntsc's `checks/coop_rows_allow.tsv`); run on hostgen's output |
 | [test_hostgen.py](tests/test_hostgen.py), [tests/harness.c](tests/support/harness.c) | small programs in the console's C, translated, built, run and checked |
+| [discgate.py](translator/proof/discgate.py), [tests/discdiff_linked.h](tests/support/discdiff_linked.h), [test_discgate.py](tests/test_discgate.py) | Every function's C against the disc's instructions (above). |
+| [addresses_rac4.py](translator/proof/addresses_rac4.py), [test_addresses_rac4.py](tests/test_addresses_rac4.py) | Every address the C names against the disc's code (above). |
 | [discdiff.py](translator/proof/discdiff.py), [tests/discdiff.cpp](tests/support/discdiff.cpp), [tests/discdiff_calls.h](tests/support/discdiff_calls.h), [tests/discdiff_guide.h](tests/support/discdiff_guide.h), [tests/discdiff_wide.h](tests/support/discdiff_wide.h) | hand C against the disc's own instructions, for `hand/checks.tsv` ([above](#checking-hand-c-against-the-disc)) |
 | [release_hand.py](translator/match/release_hand.py), [rac3_hand_pairs.py](translator/match/rac3_hand_pairs.py), [test_rac3_hand_pairs.py](tests/test_rac3_hand_pairs.py) | the primary release's hand C read in another release's names (`hand_shared`); rac3's names, paired from both discs |
 | [game_copies_rac3.py](translator/match/game_copies_rac3.py), [test_game_copies_rac3.py](tests/test_game_copies_rac3.py) | Up Your Arsenal's multiplayer functions that run the main game's C: `mp/game_copies.tsv` |
+| [left_args.py](translator/checks/left_args.py), [test_left_args.py](tests/test_left_args.py) | arguments a definition does not name and only leaves in their registers for a call through a pointer, from the decompilation's C and the disc's code (no hostgen run; `--version us` or `pal`): what [dropped_args.py](translator/checks/dropped_args.py) cannot see. `--game … --check` fails where `extra_params` does not name them: run it after every move of the decompilation's pin |
+| [handed_on.py](translator/checks/handed_on.py), [test_handed_on.py](tests/test_handed_on.py) | arguments a short call hands on from its caller although the disc's code has written their register since, from the report's `arguments_handed_on` |
 | [priority.py](translator/checks/priority.py), [test_priority.py](tests/test_priority.py) | what to backfill first: the weak functions each level program reaches, ranked |
+| [links/](translator/links) | what each call and address reaches, read from the disc's code ([LINKS.md](LINKS.md)) |
+| [link_proof.py](translator/proof/link_proof.py), [address_proof.py](translator/proof/address_proof.py), [run_proof.py](translator/proof/run_proof.py), [tree_compare.py](translator/proof/tree_compare.py) | the proofs |

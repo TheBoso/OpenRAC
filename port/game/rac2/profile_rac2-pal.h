@@ -52,6 +52,8 @@ constexpr Release kPal{
     {0x00216280u, 0x00212650u, 0x001B1598u},  // versionmap: exact
     0x001B1B90u,  // versionmap: exact
     0x00189EA0u,  // the release's build
+    {0x001A9094u, 0x001A909Cu},  // the release's names, both battles
+    {0x001B1994u, 0x001B1998u},  // the release's MobyProc
 };
 
 }  // namespace

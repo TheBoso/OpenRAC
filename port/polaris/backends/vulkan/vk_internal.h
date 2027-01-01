@@ -38,6 +38,7 @@
 #include "polaris/backends/vulkan/context/driver_quirks.h"
 #include "polaris/backends/vulkan/diagnostics/frame_capture_internal.h"
 #include "polaris/backends/vulkan/pipelines/shader_compiler.h"
+#include "polaris/backends/vulkan/pipelines/shared_variants.h"
 #include "polaris/backends/vulkan/presentation/latency_sleep.h"
 #include "polaris/backends/vulkan/vk.h"
 #include "polaris/backends/vulkan/vk_objects.h"
@@ -45,6 +46,7 @@
 #include "polaris/core/gpu_draw.h"
 #include "polaris/core/graph/submission.h"
 #include "polaris/gpu/format.h"
+#include "polaris/gpu/sample_counts.h"
 
 namespace openrac::vk::detail {
 
@@ -81,6 +83,11 @@ struct Context {
     VkDescriptorSetLayout material_layout = VK_NULL_HANDLE;
     std::uint64_t material_draws = 0, material_records = 0, material_textures = 0;
     bool open = false;  // True once open() has finished.
+
+    // The next draw's gpu::Draw::counted_as, 0 for a draw that is not counted, and the counts that
+    // came back and were not taken yet.
+    std::uint32_t counted_as = 0;
+    std::vector<renderer::gpu::SampleCount> sample_counts;
 
     // The shadow depth composition pass (depth_combine.cpp), made on first use.
     struct DepthCombine {
@@ -196,7 +203,7 @@ struct Context {
     // The window's surface went with the app to the background (Android lets go of its window
     // there): a new one is made from the window SDL holds before the next frame is shown.
     std::atomic<bool> surface_lost{false};
-    int interval = 1;  // -1 adaptive, 0 immediate, 1 vsync
+    int interval = 1;  // -1 adaptive, 0 immediate, 1 vsync, 2 mailbox
     // The present mode shows each image at once (immediate), not at the next refresh (mailbox,
     // FIFO latest ready, FIFO): what swap_shows_at_once answers.
     bool shows_at_once = false;
@@ -297,6 +304,8 @@ struct Context {
 
     PipelineTable pipelines;                // Every graphics pipeline, by key (pipeline_for).
     PipelineManifest manifest;              // The keys to make ahead, by program identity (R-10).
+    SharedVariants shared_variants;         // The shaders MoltenVK takes from one thread at a time.
+    bool molten_vk = false;                 // The driver is MoltenVK (describe_device).
     PipelinePrewarm prewarm;                // The workers that make them (R-10).
     PipelineLibraries libraries;            // Parts linked at a draw (vk-pipeline-library).
     JoiningThread cache_saver;              // A save of the caches on its own thread, if any.
@@ -700,6 +709,14 @@ void timing_end();
 // Its fence must have signalled.
 void timing_results(Frame& f);
 
+// Starts to count the samples the next recorded draw passes, under g->counted_as, inside the open
+// pass; false, with nothing recorded, when the recording has no query left.
+bool begin_sample_count();
+// Ends that count.
+void end_sample_count();
+// Moves frame slot `f`'s counts to g->sample_counts. Its fence must have signalled.
+void sample_count_results(Frame& f);
+
 // Ends both command buffers and submits them, `upload` first; `wait` waits for them to finish
 // (a read of pixels, finish()), and the next ones are begun. With `present` (present_cmd), that
 // buffer is ended and goes in a second batch of the same submit, which alone waits for
@@ -875,16 +892,16 @@ std::vector<ManifestEntry> manifest_entries();
 // Saves `entries` as the manifest at `path`, logging a failure. Any thread: it reads nothing else.
 void write_manifest(const std::filesystem::path& path, std::span<const ManifestEntry> entries);
 
-// Whether the manifest has keys this machine's driver does not hold: the seed's on a first run,
-// and every key after a driver change. All programs are then made ahead at once, before the first
+// Whether the manifest has keys of the plain or the `enhanced` renderer that this machine's driver
+// does not hold: the seed's on a first run, and every key after a driver change. All programs are then made ahead at once, before the first
 // level (polaris/enhanced/renderer/programs_ahead.h).
-bool programs_wait();
+bool programs_wait(bool enhanced);
 
 // Whether such a key is of the program with `identity`, and no linked program has it already.
 bool program_waits(std::uint64_t identity);
 
 // Ends that: a key left over belongs to no program this device links, so no later run waits for it.
-void settle_programs();
+void settle_programs(bool enhanced);
 
 // Adds key `k` of program `p` to the manifest, as made by this run, unless the program has no
 // identity or the manifest is full; a key already there becomes this run's again.

@@ -934,6 +934,42 @@ void test_the_pad_hides_when_left_alone() {
 
 // Checks that the options button presses nothing of the game's and sits clear of Select and
 // Start.
+// Checks that a pad cut down to its options button gives the game nothing, and comes back whole.
+void test_only_the_options_button_is_left() {
+    TouchPad touch;
+
+    touch.set_aspect(16.0f / 9.0f);
+    touch.set_menu_button(true);
+    const TouchControl cross = control(touch, TouchControl::Kind::Button, Button::Cross);
+    const TouchControl options = control(touch, TouchControl::Kind::Menu);
+    const std::size_t all = touch.controls().size();
+
+    // A finger that holds Cross as the game stops taking touch presses nothing more.
+    touch.finger_down(1, cross.x, cross.y);
+    CHECK(read(touch).held(Button::Cross));
+    touch.set_options_only(true);
+    CHECK(read(touch) == Pad{});
+    CHECK(touch.controls().size() == 1);
+
+    // Nothing where Cross was, no camera and no stick under a finger, and the drawer still opens.
+    touch.finger_down(2, cross.x, cross.y);
+    touch.finger_down(3, 0.7f, 0.3f);
+    touch.finger_move(3, 0.8f, 0.3f);
+    touch.finger_down(4, 0.2f, 0.7f);
+    touch.finger_move(4, 0.2f, 0.5f);
+    CHECK(read(touch) == Pad{});
+    CHECK(!touch.take_menu_press());
+    touch.finger_down(5, options.x, options.y);
+    CHECK(touch.take_menu_press());
+
+    // The controls come back with the game's touch, and the old fingers hold none of them.
+    touch.set_options_only(false);
+    CHECK(touch.controls().size() == all);
+    CHECK(read(touch) == Pad{});
+    touch.finger_down(6, cross.x, cross.y);
+    CHECK(read(touch).held(Button::Cross));
+}
+
 void test_the_options_button() {
     // The options button: nothing until the window has a drawer to open, then a press of its own,
     // none of the game's buttons, and no stick brought under it.
@@ -1310,6 +1346,83 @@ void test_the_wrench_throw_shows_only_for_ratchet() {
     }
 }
 
+// Deadlocked's built-in set (sets/rac4.json over common.json): each context its touch.c gives
+// exists, every icon is drawn, and lock-strafe crouches by R2.
+void test_deadlockeds_contexts() {
+    TouchActionSets sets;
+    std::string error;
+
+    CHECK(sets.read(touch_file("sets/common.json"), "common", error));
+    CHECK(sets.read(touch_file("sets/rac4.json"), "rac4", error));
+
+    // Each context the game's touch.c names has buttons, each with its icon.
+    for (const char* context :
+         {"foot",
+          "foot_strafe",
+          "default",
+          "swim",
+          "grind",
+          "vehicle",
+          "hoverbike",
+          "gunner",
+          "menu",
+          "dialog",
+          "cutscene",
+          "front_end"}) {
+        const std::vector<TouchAction> actions = sets.actions(context);
+
+        CHECK(!actions.empty());
+
+        // Every action's icon is one of the built-in ones.
+        for (const TouchAction& a : actions) {
+            CHECK(!touch_file("icons/" + a.icon + ".svg").empty());
+        }
+    }
+
+    const std::vector<TouchAction> strafe_set = sets.actions("foot_strafe");
+    const TouchAction* crouch = find_action(strafe_set, "crouch");
+
+    CHECK(crouch != nullptr && crouch->press == bit(Button::R2));
+}
+
+// Size Matters' built-in set (sets/rac5.json over common.json): each context its touch.c gives
+// exists with its icons, and the always strafing layout has the shoulder buttons' other jobs.
+void test_size_matters_contexts() {
+    TouchActionSets sets;
+    std::string error;
+
+    CHECK(sets.read(touch_file("sets/common.json"), "common", error));
+    CHECK(sets.read(touch_file("sets/rac5.json"), "rac5", error));
+
+    // Each context has buttons, each with its icon.
+    for (const char* context :
+         {"foot",
+          "foot_strafe",
+          "giant_clank",
+          "hoverboard",
+          "menu",
+          "vendor",
+          "cutscene",
+          "front_end"}) {
+        const std::vector<TouchAction> actions = sets.actions(context);
+
+        CHECK(!actions.empty());
+
+        // Every action's icon is one of the built-in ones.
+        for (const TouchAction& a : actions) {
+            CHECK(!touch_file("icons/" + a.icon + ".svg").empty());
+        }
+    }
+
+    const std::vector<TouchAction> foot = sets.actions("foot");
+    const std::vector<TouchAction> strafe_set = sets.actions("foot_strafe");
+
+    CHECK(find_action(foot, "strafe") != nullptr);
+    CHECK(find_action(foot, "crouch")->press == bit(Button::R1));
+    CHECK(find_action(strafe_set, "crouch")->press == bit(Button::R2));
+    CHECK(find_action(strafe_set, "look")->press == bit(Button::L2));
+}
+
 // Up Your Arsenal's built-in set (sets/rac3.json over common.json): each context its touch.c
 // gives exists, every icon is drawn, and the moves the game makes are on the right buttons.
 void test_up_your_arsenals_contexts() {
@@ -1393,6 +1506,7 @@ int main() {
     test_the_stick_comes_to_the_thumb();
     test_the_pad_hides_when_left_alone();
     test_the_options_button();
+    test_only_the_options_button_is_left();
     test_a_finger_on_the_right_turns_the_camera();
     test_no_control_covers_another();
     test_the_controls_size();
@@ -1420,7 +1534,9 @@ int main() {
     test_a_finger_on_nothing_holds_nothing();
     test_a_steering_finger_without_its_action_pushes_nothing();
     test_the_wrench_throw_shows_only_for_ratchet();
+    test_size_matters_contexts();
     test_up_your_arsenals_contexts();
+    test_deadlockeds_contexts();
 
     return openrac::test::result();
 }

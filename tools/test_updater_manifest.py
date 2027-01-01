@@ -34,6 +34,20 @@ class TestUpdaterManifest(unittest.TestCase):
             self.assertTrue(manifest["platforms"]["android-aarch64"]["url"].endswith("_android-arm64.apk"))
             self.assertNotIn("darwin-aarch64-app", manifest["platforms"])
 
+    def test_linux_installers_keep_their_processor(self):
+        names = {"x86_64": ("OpenRAC.Launcher_1.2.1_amd64.AppImage", "OpenRAC.Launcher_1.2.1_amd64.deb",
+                            "OpenRAC.Launcher-1.2.1-7.x86_64.rpm"),
+                 "aarch64": ("OpenRAC.Launcher_1.2.1_aarch64.AppImage", "OpenRAC.Launcher_1.2.1_arm64.deb",
+                             "OpenRAC.Launcher-1.2.1-7.aarch64.rpm")}
+        with tempfile.TemporaryDirectory() as tmpdir:
+            for name in names["x86_64"] + names["aarch64"]:
+                with open(os.path.join(tmpdir, name + ".sig"), "w", encoding="utf-8") as f:
+                    f.write(name)
+            platforms = generate_manifest(tmpdir, "launcher-v1.2.1")["platforms"]
+        self.assertEqual({key: entry["signature"] for key, entry in platforms.items()},
+                         {f"linux-{arch}-{kind}": name for arch, files in names.items()
+                          for kind, name in zip(("appimage", "deb", "rpm"), files)})
+
     def test_a_dev_build_names_its_commit(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             self.assertNotIn("commit", generate_manifest(tmpdir, "launcher-v0.5.0"))

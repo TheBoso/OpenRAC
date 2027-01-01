@@ -104,9 +104,8 @@ Box frame_box(int window_width, int window_height, float aspect) {
     return {(window_width - width) / 2, (window_height - height) / 2, width, height};
 }
 
-float movie_aspect(float aspect) {
-    // Only a picture wider than 4:3 gets the frame stretched back.
-    return aspect > kTvAspect ? kMovieAspect : kTvAspect;
+float movie_aspect(float aspect, bool anamorphic) {
+    return anamorphic && aspect > kTvAspect ? kMovieAspect : kTvAspect;
 }
 
 Box box_inside(const Box& picture, float aspect) {
@@ -410,6 +409,21 @@ bool usable_camera(const CameraPose& pose) {
 
     // Forward and up along one line leave no side axis: the view squashes the world flat.
     return std::fabs(renderer::dot(pose.forward, pose.up)) <= 0.999f * forward * up;
+}
+
+void open_strip_cut(std::array<float, 16>& cut, float wider, float taller) {
+    // Row 0 gives a corner's x and row 1 its y, against the w of row 3: one entry a column.
+    for (std::size_t column = 0; column < 4; ++column) {
+        // No wider than the game's view.
+        if (wider > 1.0f) {
+            cut[column * 4] /= wider;
+        }
+
+        // No taller than the game's view.
+        if (taller > 1.0f) {
+            cut[column * 4 + 1] /= taller;
+        }
+    }
 }
 
 bool usable_view(const renderer::Mat4& view, const renderer::Mat4& projection) {

@@ -20,7 +20,10 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "exec.h"
+#include "game/common/lib/program_records.h"
 #include "openrac/game_host.h"
+#include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "openrac/host_env.h"
 #include "pal60_data.h"
@@ -97,22 +100,8 @@ void rac3_program_keep_level(int level, gaddr buffer_word) {
     }
 
     const gaddr buffer = (gaddr)word(buffer_word);
-    gaddr at = buffer + (gaddr)word(buffer);
-    const gaddr entry = (gaddr)word(at + 12u);
 
-    /* The level's records share one entry; the walk ends at the first record of another program. */
-    while (at + 16u <= 0x02000000u && (gaddr)word(at + 12u) == entry) {
-        const gaddr base = (gaddr)word(at), size = (gaddr)word(at + 4u);
-
-        /* A record whose bytes would run past main memory is corrupt, so the walk stops there. */
-        if (size > 0x02000000u - (at + 16u)) {
-            break;
-        }
-
-        openrac_guest_add_level_program(level, base, (const uint8_t*)G(at + 16u), size);
-        at += 16u + size;
-    }
-
+    openrac_program_keep(level, buffer + (gaddr)word(buffer), OPENRAC_RECORD_PACKED);
     kept |= (uint64_t)1 << level;
 }
 
@@ -208,16 +197,42 @@ void openrac_game_restore_overlay(int overlay) {
                          : OPENRAC_OVERLAY_EXE;
 }
 
+/* Only in the level it was taken in, as on Going Commando, and only in the single-player game: the
+ * multiplayer executable's programs share the levels' numbers, and a match has other players. */
+int openrac_game_snapshot_fits(int overlay) {
+    return rac3_exec_program() == RAC3_EXEC_BOOT && overlay >= 0 && overlay < LEVELS
+           && overlay != FRONTBIN_OVERLAY && overlay == loaded_overlay && !leaving
+           && !openrac_mc_busy();
+}
+
+/* The same load of the same level goes on. */
+void openrac_game_snapshot_restored(void) {}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    (void)out;
+    (void)in;
+    return 0;
+}
+
 /* request_level_change (frontbin's 0x00392DF0, NTSC-U 0x00417DA0): (level, save) sets the level's
  * level_next and its change request, which the level's main loop (Veldin's func_L01_003F08C8) acts
  * on at the top of its next frame: level_change tears the level down and level_switch loads the
  * next one with the transition level_load picks for the pair. Each story level's program has its
- * own copy (rac3-decomp config/levels/functions.tsv, func_00392DF0's places); the multiplayer maps
- * have none. */
+ * own copy (rac3-decomp config/levels/functions.tsv, func_00392DF0's places; NTSC-U's are
+ * func_0038E5B8's in config/us/levels/functions.tsv); the multiplayer maps have none. */
 static const struct {
     int8_t level;
     gaddr at;
 } kRequestLevelChange[] = {
+#ifdef RAC3_NTSC
+    {1, 0x00417DA0u},  {2, 0x003F0508u},  {3, 0x00405020u},  {4, 0x004286B8u},  {5, 0x004114D8u},
+    {6, 0x003FC970u},  {7, 0x004186B0u},  {8, 0x003FB0B0u},  {9, 0x00430FC0u},  {10, 0x003FAE40u},
+    {11, 0x003F14B8u}, {12, 0x00419628u}, {13, 0x003F9100u}, {14, 0x00402830u}, {16, 0x004277D0u},
+    {17, 0x003F3690u}, {18, 0x0042ACA8u}, {19, 0x0040CAD8u}, {20, 0x00436170u}, {21, 0x003F0A00u},
+    {22, 0x0041D390u}, {23, 0x003FAC78u}, {24, 0x003FFEF8u}, {26, 0x00421900u}, {27, 0x003F1608u},
+    {28, 0x003E3A28u}, {29, 0x004243A8u}, {30, 0x003EB808u}, {31, 0x003EFE08u}, {32, 0x003F85C8u},
+    {33, 0x003F0A80u}, {34, 0x003F20B0u}, {35, 0x003F1130u}, {36, 0x003F6B08u},
+#else
     {1, 0x0041A3F0u},  {2, 0x003F3048u},  {3, 0x004078A0u},  {4, 0x0042B178u},  {5, 0x004141D8u},
     {6, 0x003FEEB0u},  {7, 0x0041AC90u},  {8, 0x003FDC10u},  {9, 0x00433840u},  {10, 0x003FDAC0u},
     {11, 0x003F3D38u}, {12, 0x0041BE88u}, {13, 0x003FBAC0u}, {14, 0x00404FB0u}, {16, 0x0042A090u},
@@ -225,6 +240,7 @@ static const struct {
     {22, 0x0041FB90u}, {23, 0x003FD228u}, {24, 0x004026B8u}, {26, 0x004244C0u}, {27, 0x003F3A68u},
     {28, 0x003E6608u}, {29, 0x00426DC8u}, {30, 0x003EDEA8u}, {31, 0x003F2268u}, {32, 0x003FAAE8u},
     {33, 0x003F2EA0u}, {34, 0x003F4610u}, {35, 0x003F3610u}, {36, 0x003F9028u},
+#endif
 };
 
 /* What a menu's choice writes (0x003B3A80: the exit word and the level to go to), so the front end

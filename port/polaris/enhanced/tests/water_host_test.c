@@ -38,6 +38,11 @@ gaddr openrac_relocate_level_data(int from, gaddr at) {
     return at;
 }
 
+void openrac_game_sound_blast(gaddr position, float radius) {
+    (void)position;
+    (void)radius;
+}
+
 int openrac_game_enhanced_water(void) {
     return enabled;
 }

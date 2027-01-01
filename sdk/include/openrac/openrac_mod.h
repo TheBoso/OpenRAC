@@ -480,8 +480,9 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
  * choice, Triangle goes back a level. A game whose front end the port does not know shows none.
  * ------------------------------------------------------------------------------------------ */
 
-/* The most pages the mods together make, items a page lists, footer lines, choices an item steps
- * through, and characters a text keeps (longer ones are cut). Since 1.7. */
+/* The most pages a mod makes (before 1.43: all the mods together), items a page lists, footer
+ * lines, choices an item steps through, and characters a text keeps (longer ones are cut).
+ * Since 1.7. */
 #define OPENRAC_UI_PAGES_MAX 16
 #define OPENRAC_UI_ITEMS_MAX 12
 #define OPENRAC_UI_FOOTER_MAX 3
@@ -492,9 +493,14 @@ typedef int (*openrac_menu_fn)(void* user, const openrac_menu_frame* frame);
  * Clank's has room for two rows below its own three. Since 1.7. */
 #define OPENRAC_UI_MAIN_ITEMS_MAX 2
 
-/* The most items the mods together add to the pause menu's Options page (openrac_api.ui_pause_item).
- * Since 1.9. */
+/* The most rows the mods' items have on the pause menu's Options page (openrac_api.ui_pause_item),
+ * and so the most items but in Going Commando (OPENRAC_UI_PAUSE_LIST_ITEMS_MAX). Since 1.9. */
 #define OPENRAC_UI_PAUSE_ITEMS_MAX 2
+
+/* The most items the mods together add to Going Commando's pause menu's Options page
+ * (openrac_api.ui_pause_item), the built-in keyboard and mouse's not counted: those that do not
+ * fit in its rows share one, "Mods", which lists them. Since 1.43. */
+#define OPENRAC_UI_PAUSE_LIST_ITEMS_MAX 8
 
 /* The most items the mods together add to the pause menu's Specials page
  * (openrac_api.ui_specials_item). Since 1.43. */
@@ -1323,6 +1329,26 @@ typedef struct openrac_text {
  * (openrac_api.sound_play). Since 1.12. */
 #define OPENRAC_SOUNDS_MAX 64
 #define OPENRAC_SOUND_VOICES_MAX 16
+
+/* What the port can do to one of the mods' sounds (openrac_api.sound_effect_set). NONE: nothing. WALL: as
+ * behind a wall, dull and a little quieter. FAR: a blast far away, late by up to 0.3 seconds and soft; how
+ * far is settled when the sound begins. ROOM: it rings as the room around the camera does, and not in
+ * the open. WATER: as under water. RADIO: as over a radio. Since 1.43. */
+#define OPENRAC_SOUND_EFFECT_NONE 0
+#define OPENRAC_SOUND_EFFECT_WALL 1
+#define OPENRAC_SOUND_EFFECT_FAR 2
+#define OPENRAC_SOUND_EFFECT_ROOM 3
+#define OPENRAC_SOUND_EFFECT_WATER 4
+#define OPENRAC_SOUND_EFFECT_RADIO 5
+
+/* Where a sound of the mod's is (openrac_api.sound_play_at), in the game's units and axes (z up). Set
+ * `size` to sizeof(openrac_sound_place). Since 1.43. */
+typedef struct openrac_sound_place {
+    uint32_t size;
+    float position[3];
+    float near_distance; /* Up to here from the camera it is as loud as it is, 0 or more. */
+    float far_distance;  /* From here on it is not heard; more than near_distance. */
+} openrac_sound_place;
 
 /* The most frames a camera shake may count down (openrac_api.camera_shake). Since 1.33. */
 #define OPENRAC_CAMERA_SHAKE_FRAMES_MAX 600
@@ -2170,6 +2196,16 @@ typedef struct openrac_menu_row {
     float height;
 } openrac_menu_row;
 
+/* An item of the pause menu's "Mods" list (openrac_api.ui_pause_item_info). Since 1.43. */
+typedef struct openrac_ui_pause_item_info {
+    /* sizeof(openrac_ui_pause_item_info), set by the caller. */
+    uint32_t size;
+    /* The loaded mod it belongs to, as mod_entry counts them. */
+    int32_t mod;
+    /* Its label, UTF-8, valid for the life of the program once every mod has loaded. */
+    const char* label;
+} openrac_ui_pause_item_info;
+
 /* The states of an option of the port's menu (openrac_api.menu_option_set). Since 1.37. */
 #define OPENRAC_MENU_OPTION_DEFAULT 0 /* the port's own choice */
 #define OPENRAC_MENU_OPTION_ON 1      /* usable, even where the port greys it out */
@@ -2376,18 +2412,20 @@ typedef struct openrac_api {
      * Since 1.6. */
     int (*on_tick_boundary)(openrac_mod* mod, openrac_tick_boundary_fn fn, void* user);
 
-    /* The byte size of this port build's warm, same-process snapshot; 0 where the running game
-     * has none (Ratchet & Clank PAL and NTSC have one). Since 1.6. */
+    /* The byte size of this port build's snapshot; 0 where the running game has none (Ratchet &
+     * Clank, Going Commando and Up Your Arsenal's single player have one). Since 1.6. */
     size_t (*savestate_size)(void);
 
     /* Captures a snapshot into `out`, `size` being savestate_size(). Only inside on_tick_boundary;
-     * returns 0 on success. The bytes are private to this process and build, not for a cold
-     * restore or another version. Since 1.6. */
+     * returns 0 on success. The bytes are private to this port, game and disc: a later run may load
+     * them, and another build of the port with the same savestate_format. Since 1.6. */
     int (*savestate_save)(void* out, size_t size);
 
     /* Restores a snapshot savestate_save made, under the same constraints; returns 0 on success.
-     * It may refuse when the runtime allocated new guest statics or strings since the snapshot,
-     * because translated call sites cache those addresses in process memory. Since 1.6. */
+     * Refused with nothing changed when the game is not where the snapshot can go on: another
+     * level in Going Commando and Up Your Arsenal, another loop of the game (a scene, the title),
+     * or a memory card command on its way. Go to the level first (play_travel, play_start) and try
+     * again at a later tick. Since 1.6. */
     int (*savestate_load)(const void* data, size_t size);
 
     /* Makes a page of the game's own menus (OPENRAC_UI_OWN_BACK or 0 in `flags`), with nothing on
@@ -2608,9 +2646,13 @@ typedef struct openrac_api {
      * and while a question is open, which Triangle answers no); a question (ui_confirm) is the
      * title with two rows, Yes and No; the footer is the game's. ui_open swaps another of the
      * mod's pages into its place, ui_cursor only reads the cursor and ui_sound plays nothing
-     * there. Two go in the order they were added. Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN
-     * for no label, a page that is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX, or
-     * OPENRAC_HOOK_TOO_LATE after openrac_mod_load. Since 1.9. */
+     * there. Two go in the order they were added. Going Commando (since 1.43): the built-in
+     * keyboard and mouse keeps its row, and when the mods' items do not fit beside it they share
+     * one row, "Mods", which opens a list of them to pick from (or a mod's page:
+     * ui_pause_list_take). Returns OPENRAC_HOOK_OK, OPENRAC_HOOK_UNKNOWN for no label, a page that
+     * is not the mod's, or past OPENRAC_UI_PAUSE_ITEMS_MAX (Going Commando:
+     * OPENRAC_UI_PAUSE_LIST_ITEMS_MAX), or OPENRAC_HOOK_TOO_LATE after openrac_mod_load.
+     * Since 1.9. */
     int (*ui_pause_item)(openrac_mod* mod, const char* label, int page);
 
     /* The in-level scene playing now: a cutscene of the level's own, which the game starts from
@@ -3844,6 +3886,88 @@ typedef struct openrac_api {
      * OPENRAC_E_TAKEN when another mod has one of them (nothing changes), or OPENRAC_E_UNKNOWN for
      * a bit this port has not or a mod without an overlay callback. Since 1.43. */
     int (*menu_rows_take)(openrac_mod* mod, uint32_t menus);
+
+    /* Plays a loaded sound as sound_play does, from a place in the world: as loud as it is up to
+     * place->near_distance from the camera, falling to nothing at far_distance, and from its side.
+     * It begins with the game's next tick, so a sound_effect_set right after counts from its first
+     * moment. Returns the voice, which sound_set and sound_stop take too, or 0 as sound_play does,
+     * and for a place that is none. Since 1.43. */
+    uint32_t (*sound_play_at)(
+        openrac_mod* mod,
+        int sound,
+        const openrac_sound_place* place,
+        float volume,
+        float pitch,
+        int loop
+    );
+
+    /* Has a voice sound_play_at gave be at position from the next tick on; it goes there without a
+     * jump. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for a voice that has ended, is not the mod's
+     * or is from nowhere. Since 1.43. */
+    int (*sound_move)(openrac_mod* mod, uint32_t voice, const float position[3]);
+
+    /* Puts so much (0 to 1) of an effect of the port's (OPENRAC_SOUND_EFFECT_*) on a voice of the
+     * mod's, in place of the one it had, whatever effects the player has on. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN for a voice that has ended or is not the mod's, or no such effect.
+     * Since 1.43. */
+    int (*sound_effect_set)(openrac_mod* mod, uint32_t voice, int effect, float amount);
+
+    /* A number for the snapshots this port makes (savestate_save), the same in every build that
+     * loads them: a mod that keeps one in a file keeps this with it. After an update of the port
+     * that still gives the number, the file loads; after one that gives another it never will, and
+     * the mod should tell the player so. It is another number for each game and disc's kind of
+     * snapshot too, and 0 where savestate_size is 0. Since 1.43. */
+    uint32_t (*savestate_format)(void);
+
+    /* Going Commando: the colour of ship paint 0 to 255's icon in the Ship Shack's list
+     * (0x00BBGGRR), where the game's own table has none for it (it has the disc's paints 0-16);
+     * UINT32_MAX clears it, back to the game's cream. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for
+     * another game or a paint out of range. Since 1.43. */
+    int (*vendor_paint_color_set)(openrac_mod* mod, int paint, uint32_t color);
+
+    /* Going Commando: a row of the Ship Shack's list, after the game's own (its fields as the
+     * game's rows: the ship word's bits mask to set to value, a paint's mask 0x1F0000 and value
+     * paint << 16; the price in raritanium; shown once the player has skill_points; name, UTF-8, at
+     * most 95 bytes). Like the game's rows it is left out while the ship has it; the list scrolls
+     * through every row (up to 256 a session). Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN for another
+     * game, a bad row or a full list. Since 1.43. */
+    int (*vendor_row_add)(
+        openrac_mod* mod,
+        uint32_t mask,
+        uint32_t value,
+        int price,
+        int skill_points,
+        const char* name
+    );
+
+    /* Going Commando: the mod's `page` (ui_page) is shown in place of OpenRAC's own list of the
+     * mods' items in the pause menu's Options (ui_pause_item). The "Mods" row is then there even
+     * with one item or none, and opens `page`; the mod lists the items there (ui_pause_item_info)
+     * and opens the one the player picks (ui_pause_item_open). A later call by the same mod names
+     * another of its pages. Only during openrac_mod_load; a mod that does not load gives the list
+     * back. Returns OPENRAC_OK, OPENRAC_E_TAKEN when another mod has the list, OPENRAC_E_TOO_LATE
+     * after load, or OPENRAC_E_UNKNOWN for a page that is not the mod's or another game.
+     * Since 1.43. */
+    int (*ui_pause_list_take)(openrac_mod* mod, int page);
+
+    /* Going Commando: item `index` (0 up, in the order added) of the pause menu's "Mods" list, into
+     * `out`, whose `size` the caller sets: its label and the loaded mod it belongs to. The built-in
+     * keyboard and mouse is not in the list: its row stays on Options. Complete once every mod has
+     * loaded. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last, for a size it cannot fill or
+     * another game. Since 1.43. */
+    int (*ui_pause_item_info)(openrac_mod* mod, int index, openrac_ui_pause_item_info* out);
+
+    /* Opens item `index`'s page (as ui_pause_item_info counts them) from the page of the mod that
+     * took the list (ui_pause_list_take), or from one that page opened: the mod's page gets
+     * OPENRAC_UI_HIDE, then the item's OPENRAC_UI_SHOW, as if its own row had opened it. The item's
+     * mod then has the input and the events, opens its own pages and handles its own Back; going
+     * back from its first page (Triangle, or ui_open with OPENRAC_UI_GO_BACK) gives it
+     * OPENRAC_UI_HIDE and shows the page this was called from again. Meanwhile OpenRAC draws the
+     * rows even when the list's mod took them (menu_rows_take), and menu_view answers that mod
+     * OPENRAC_E_UNKNOWN. Leaving the pause menu closes it all. Returns OPENRAC_OK, or
+     * OPENRAC_E_UNKNOWN when the mod's page is not on the screen from the "Mods" row, for the page
+     * shown already, or past the last item. Since 1.43. */
+    int (*ui_pause_item_open)(openrac_mod* mod, int index);
 
     /* moby_spawn_from: makes a moby of class spawn->oclass of story level spawn->level in the level
      * loaded, whether or not that level has the class, and lets the game run it by its own update:

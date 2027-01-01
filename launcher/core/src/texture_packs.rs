@@ -187,6 +187,8 @@ pub fn title(id: &str) -> String {
         "rac3-pal" => "Up Your Arsenal (PAL)".into(),
         "rac4-ntsc" => "Deadlocked (NTSC-U)".into(),
         "rac4-pal" => "Deadlocked (PAL)".into(),
+        "rac5-ntsc" => "Size Matters (NTSC-U)".into(),
+        "rac5-pal" => "Size Matters (PAL)".into(),
         other => other.into(),
     }
 }

@@ -1,16 +1,16 @@
 {
  "about": "How release_carry.py paired what the primary release's port names: what rests on less than the same code, and what it found nowhere.",
  "counts": {
-  "function: by hand": 36,
+  "function: by hand": 37,
   "function: called": 28,
   "function: changed": 109,
   "function: found": 28,
-  "function: near": 156,
-  "function: same": 804,
-  "global: aligned": 5,
-  "global: between": 16,
-  "global: exact": 159,
-  "global: the release's build": 106
+  "function: near": 159,
+  "function: same": 819,
+  "global: aligned": 6,
+  "global: between": 6,
+  "global: exact": 162,
+  "global: the release's build": 117
  },
  "functions": {
   "func_001158F8": [
@@ -202,6 +202,11 @@
    "func_002AE6D8",
    "changed",
    "libraries.tsv Bolt_SpawnPickups"
+  ],
+  "func_002B0990": [
+   "func_002B14F8",
+   "near",
+   "unit_aliases src/levels/11_joba/L11_00432628.c"
   ],
   "func_002B6480": [
    "func_002B7038",
@@ -721,7 +726,7 @@
   "func_L08_003F6E18": [
    "func_L08_003FB598",
    "near",
-   "libraries.tsv Moby_TaboraWrench_Update"
+   "host C"
   ],
   "func_L08_0040E9B8": [
    "func_L08_004137E8",
@@ -833,6 +838,11 @@
    "changed",
    "extra_params"
   ],
+  "func_L17_003A4740": [
+   "func_L17_003A7DB8",
+   "by hand",
+   "host C"
+  ],
   "func_L18_003F90A0": [
    "func_L18_003FD180",
    "by hand",
@@ -905,11 +915,6 @@
    "between",
    "host C 0x00152C68"
   ],
-  "boot:002652B0": [
-   "00265030",
-   "between",
-   "RAC2_K HELP_8"
-  ],
   "ref_L00_00290B48_00": [
    "003581A7",
    "its value plus what the C adds",
@@ -918,7 +923,7 @@
  },
  "level_hooks": {
   "carried": 31,
-  "count": 38,
+  "count": 36,
   "from": "0026F580",
   "to": "0026F678"
  }

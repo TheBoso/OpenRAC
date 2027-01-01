@@ -96,6 +96,17 @@ class NativePipeline(unittest.TestCase):
         self.assertEqual(stamps[0]['placed_lighting_revision'], 1)
         self.assertNotIn('placed_lighting_revision', stamps[1])
 
+    def test_last_maps_of_the_us_up_your_arsenal_bake(self):
+        """The NTSC-U disc has two split-screen maps more than PAL's, 54 and 55."""
+        for level, number in zip(self.levels, (54, 55)):
+            (level/'bake-inputs/gameplay.bin').write_bytes(bytes(0x1a0))
+            manifest = json.loads((level/'manifest.json').read_text())
+            manifest.update(game='rac3', version='ntsc', level=number)
+            (level/'manifest.json').write_text(json.dumps(manifest))
+            (level/'probe-bake.json').write_text(json.dumps(dict(version=1,
+                regions=dict(enabled=False, interior_lighting=True))))
+        self.run_bake()
+
     def test_log_build_identity_survives_packaging_and_appended_retries(self):
         """Main and per-level logs identify the compiled baker and each calling launcher."""
         prefix = 'Probe build context: '
@@ -1114,6 +1125,26 @@ class NativePipeline(unittest.TestCase):
         records = json.loads((self.cache/'bake-all-result.json').read_text())['levels']
         self.assertFalse(records[0]['verified'])
         self.assertTrue(records[1]['verified'])
+
+    def test_refused_levels_say_what_to_do(self):
+        manifest = self.levels[0]/'manifest.json'
+        document = json.loads(manifest.read_text())
+        for number, advice in ((999, 'update OpenRAC'), (3, 'read the levels from the disc again')):
+            manifest.write_text(json.dumps(dict(document, format=number)))
+            self.assertIn(advice, self.run_bake(success=False).stdout)
+        manifest.unlink()
+        self.assertIn('has no manifest.json: read the levels from the disc again',
+                      self.run_bake(success=False).stdout)
+        manifest.write_text(json.dumps(document))
+        moved = self.root/'moved'
+        self.levels[0].rename(moved)
+        try:
+            self.levels[0].symlink_to(moved, target_is_directory=True)
+        except OSError:
+            self.skipTest('this system does not allow symbolic links')
+        result = self.run_bake(success=False)
+        self.assertIn('is a link to', result.stdout)
+        self.assertIn('give --levels-dir the folder that holds the real levels', result.stdout)
 
     def test_resume_and_interrupted_installation_retain_verified_grids(self):
         self.run_bake()

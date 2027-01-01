@@ -49,7 +49,7 @@ library (`libopenrac-rac1-pal.so`, whose `main` SDL calls as `SDL_main`). It
 runs in its own process (`:game`), because it reserves 4 GB of address space
 and quits with `exit()`, and in its own task, so the game and the launcher
 are two windows in Recents. While the game runs, its page in the launcher
-offers *Return to game* and *Stop the game*.
+offers *Resume* and *Quit game*, and Play is greyed out for the other games.
 
 ## Building and running the game
 
@@ -64,6 +64,9 @@ offers *Return to game* and *Stop the game*.
 - **Files.** The launcher passes every path on the command line and in the
   environment (`--data`, `--levels`, `HOME`, `XDG_DATA_HOME`), so `main.cpp`
   has no Android paths.
+- **Online play.** A process of its own (`:player`, `LauncherLink.java`) keeps
+  the player's profile and signs in. The game binds it, so it runs as long as
+  the game, even when Android ends the launcher in the background.
 - **Older Android.** bionic has `backtrace()` only from Android 13 (API 33);
   Android 9 to 12 use a replacement built on `_Unwind_Backtrace`
   (`port/android/compat`). `memfd_create` goes through `syscall` below
@@ -289,6 +292,9 @@ path has three parts:
 write, so the vertex stages leave it out there (`driver_quirks.h`,
 `no_clip_distance`). Samsung's Xclipse driver (Exynos 2200 and later)
 crashes and hangs in other apps. Neither GPU has been played on yet.
+Qualcomm's driver below Vulkan 1.3 drew a level in flat black and white on an
+Adreno 642L. The material pages are the likely cause, so there each mesh binds
+its own textures (`no_material_pages`). That is not checked on a phone yet.
 
 `--debug-dump` writes the renderer's numbers per frame (`vk_*`: draws,
 pipelines made, ring use, flushes, CPU time drawing, presenting and waiting).

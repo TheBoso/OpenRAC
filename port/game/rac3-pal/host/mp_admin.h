@@ -95,7 +95,9 @@ const char* mp_admin_reason(int index);
 int mp_admin_length(int index, const char** label);
 /* Show this warning before a shared-address ban. */
 const char* mp_admin_ip_warning(void);
-/* Move a console to side 0 or 1 during staging. */
+/* Returns the choices for moving `session`. The host's own bots go to any team of the room. */
+int mp_admin_teams(int32_t session);
+/* Moves a console to a team during staging. */
 int mp_admin_team(int32_t session, int team, const char* reason);
 /* Kick from the game as host or creator, or from the server as admin. */
 int mp_admin_kick(int32_t session, int minutes, const char* reason);

@@ -58,28 +58,95 @@ enum stats_source mp_net_stats_source(int32_t* account) {
     return local_index() || hub.verified_index ? STATS_VERIFIED : STATS_RETAIL;
 }
 
-/* func_00196700 writes cosmetic bytes. Import the old hub copy once when a
- * device has no encrypted profile. A failed read must not overwrite it. */
-void mp_net_profile_load(int32_t account, int migrate) {
-    stats.generation++;
-    stats.ladder_known = 0;
+/* A local career read and the player's choice of ladder, owned by the launcher worker. */
+typedef struct {
+    unsigned generation;          /* The login that requested the read. */
+    int32_t account;              /* Only the hub can supply a missing career. */
+    int migrate;                  /* Whether the hub is available. */
+    int selected;                 /* The launcher serves the ladder. */
+    int loaded;                   /* Whether the career bytes are present. */
+    int profile;                  /* Local, legacy or unreadable, as in net_stats_state. */
+    uint8_t career[CAREER_BYTES]; /* The encrypted profile's cosmetic bytes. */
+} ProfileRead;
+
+/* Reads both local settings on the pipe worker. */
+static void read_profile_settings(void* record) {
+    ProfileRead* own_read = record;
     char answer[8];
-    selected_index = openrac_player_social("index2", answer, sizeof answer) && !strcmp(answer, "1");
-    const int loaded = openrac_player_career(stats.career, 0);
-    stats.profile = loaded >= 0 ? 1 : openrac_env_string("OPENRAC_SIGNER") ? -1 : 0;
-    stats.career_known = loaded > 0;
-    if (!stats.career_known && migrate && stats.profile >= 0) {
-        mp_net_stats_ask(STATS_CAREER_READ, 0, 0, NULL, 0, account);
+
+    own_read->selected =
+        openrac_player_social("index2", answer, sizeof answer) && !strcmp(answer, "1");
+    own_read->loaded = openrac_player_career(own_read->career, 0);
+
+    /* An empty career still belongs to a writable profile. Only guests can fall back on failure. */
+    if (own_read->loaded >= 0) {
+        own_read->profile = 1;
+    } else {
+        own_read->profile = openrac_player_signed() ? -1 : 0;
     }
 }
+
+/* Publishes only to the requesting account before Medius can ask for its stats. */
+static void profile_ready(void* record) {
+    const ProfileRead* own_read = record;
+
+    /* Logout and a new login both retire earlier reads. */
+    if (stats.generation != own_read->generation) {
+        return;
+    }
+
+    stats.loading = 0;
+
+    /* A failed write can close the authenticated link between the reply and this callback. */
+    if (lobby.login_waiting
+        && !(own_read->migrate ? mp_net_hub_logged_in() : srv.stream && srv.login == LOGIN_READY)) {
+        mp_net_lobby_reply_login(M_LOGIN_FAILED);
+        return;
+    }
+
+    selected_index = own_read->selected;
+    stats.profile = own_read->profile;
+    stats.career_known = own_read->loaded > 0;
+
+    /* A device with no local profile imports the hub copy once. */
+    if (stats.career_known) {
+        memcpy(stats.career, own_read->career, sizeof stats.career);
+    } else if (own_read->migrate && stats.profile >= 0) {
+        mp_net_stats_ask(STATS_CAREER_READ, 0, 0, NULL, 0, own_read->account);
+    }
+
+    /* A late reply cannot complete a login that the game has already abandoned. */
+    if (lobby.login_waiting) {
+        mp_net_lobby_reply_login(M_SUCCESS);
+    }
+}
+
+/* Starts the local profile read without delaying the server list or the network pump. */
+void mp_net_profile_load(int32_t account, int migrate) {
+    ProfileRead own_read =
+        {.generation = ++stats.generation, .account = account, .migrate = migrate, .profile = -1};
+
+    stats.ladder_known = 0;
+    stats.career_known = 0;
+    stats.saving = 0;
+    stats.loading = 1;
+
+    /* Treat an unavailable worker like an unreadable profile. */
+    if (!openrac_player_post(read_profile_settings, profile_ready, &own_read, sizeof own_read)) {
+        profile_ready(&own_read);
+    }
+}
+
+/* A null request imports the hub copy without a Medius reply. */
+static void store_career(const uint8_t* bytes, const uint8_t* req, const lobby_reply* reply);
 
 /* The reply to the game's request W: from the hub's answer R (after the account id, which matched),
  * or a failure when R is NULL. */
 static void stats_reply(const stats_request* w, reader* r) {
-    /* Port reads never enqueue a Medius reply. */
-    if (w->cls == 0) {
-        /* A previous login may still have a read on the wire. */
-        if (w->generation != stats.generation) {
+    /* The game may have joined the port's migration request while it was in flight. */
+    if (w->cls == 0 || w->migration) {
+        /* A previous login may still have a read on the wire. Retire its Medius wait too. */
+        if (w->generation != stats.generation && !w->migration) {
             return;
         }
 
@@ -90,17 +157,21 @@ static void stats_reply(const stats_request* w, reader* r) {
         }
 
         /* Only a career read that the hub answered carries the bytes. */
-        if (r != NULL && !stats.career_known) {
+        if (r != NULL && w->generation == stats.generation && !stats.career_known) {
             memset(stats.career, 0, sizeof stats.career);
             memcpy(stats.career, r->p, r->n < CAREER_BYTES ? r->n : CAREER_BYTES);
             stats.career_known = 1;
-            if (stats.profile > 0 && r->n == CAREER_BYTES
-                && openrac_player_career(stats.career, 1) != 1) {
-                rac3_mp_log("[warning] rac3: career migration failed\n");
+
+            /* Import only a complete career into a writable profile. */
+            if (stats.profile > 0 && r->n == CAREER_BYTES) {
+                store_career(stats.career, NULL, NULL);
             }
         }
 
-        return;
+        /* Only a joined Medius request also needs a game callback. */
+        if (!w->cls) {
+            return;
+        }
     }
 
     const lobby_reply* lr = mp_net_lobby_reply_of(w->cls, w->type);
@@ -239,6 +310,64 @@ static void stats_reply(const stats_request* w, reader* r) {
     mp_net_lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
 }
 
+/* A career upload retains the same MessageID and reply as a legacy write. */
+typedef struct {
+    stats_request request; /* The Medius request, or class zero for migration. */
+    int saved;             /* Only the launcher can acknowledge the write. */
+} CareerWrite;
+
+/* Saves on the same worker as subsequent profile reads. */
+static void save_career(void* record) {
+    CareerWrite* write = record;
+
+    /* LOBBY_CAREER_STATS_UPLOAD_REQUEST holds the career at byte 0x26. */
+    write->saved = openrac_player_career(write->request.req + 0x26, 1) == 1;
+}
+
+/* A late acknowledgement may only update the profile that requested it. */
+static void career_saved(void* record) {
+    const CareerWrite* write = record;
+    reader empty = {0};
+
+    /* Logout retires the upload and its MessageID. */
+    if (write->request.generation != stats.generation) {
+        return;
+    }
+
+    --stats.saving;
+
+    /* Only the game's uploads need a callback. */
+    if (write->request.cls) {
+        stats_reply(&write->request, write->saved ? &empty : NULL);
+    } else if (!write->saved) {
+        rac3_mp_log("[warning] rac3: career migration failed\n");
+    }
+}
+
+static void store_career(const uint8_t* bytes, const uint8_t* req, const lobby_reply* reply) {
+    CareerWrite write = {.request = {.generation = stats.generation, .op = STATS_CAREER_WRITE}};
+
+    /* Copy only the career and the MessageID from the game's upload. */
+    memcpy(write.request.req + 0x26, bytes, CAREER_BYTES);
+
+    /* A repeated upload of the last saved copy needs no new request. */
+    if (req) {
+        write.request.cls = reply->cls;
+        write.request.type = reply->type;
+        memcpy(write.request.req, req, sizeof lobby.login);
+        write.saved = stats.profile > 0 && !stats.saving && stats.career_known
+                      && !memcmp(stats.career, bytes, CAREER_BYTES);
+    }
+
+    ++stats.saving;
+
+    /* A profile that could not be read must never be overwritten. */
+    if (write.saved || stats.profile <= 0
+        || !openrac_player_post(save_career, career_saved, &write, sizeof write)) {
+        career_saved(&write);
+    }
+}
+
 /* Removes waiting request `i` and replies to the game from the hub's answer `r`, or with a failure
  * when `r` is NULL. */
 static void stats_drop(int i, reader* r) {
@@ -251,37 +380,39 @@ static void stats_drop(int i, reader* r) {
     stats_reply(&w, r);
 }
 
-/* The launcher validates complete rows and removes the account prefix for stats_reply. */
-static void selected_ladder(int i) {
-    const stats_request* w = &stats.wait[i];
-    const uint8_t* q = w->req;
-    const int page = w->op == STATS_LADDER_PAGE;
-    int column = page ? get32(q + 0x18) : get32(q + M_BODY);
-    int order = page ? get32(q + M_BODY) : 0;
-    if (w->op == STATS_LADDER_POSITION) {
-        order = get32(q + 0x20);
+/* A selected ladder is read through the launcher. Keep the same deadline as a hub read. */
+typedef struct {
+    unsigned number;   /* Retired on timeout or logout. */
+    char command[128]; /* The rank2 fields below in decimal. */
+    char answer[8001]; /* At most 4000 bytes in hex and a terminator. */
+} LadderRead;
+
+/* The launcher validates complete rows and removes the account prefix. */
+static void read_ladder(void* record) {
+    LadderRead* request = record;
+
+    /* An empty reply has no valid row or list terminator. */
+    if (!openrac_player_social(request->command, request->answer, sizeof request->answer)) {
+        request->answer[0] = 0;
     }
-    const int first = page ? get32(q + 0x20) : 1;
-    int size = page ? get32(q + 0x24) : 1;
-    if (size > LADDER_PAGE_MAX) {
-        size = LADDER_PAGE_MAX;
+}
+
+/* The queue may have moved or dropped the request during the read. */
+static void ladder_ready(void* record) {
+    const LadderRead* request = record;
+    const char* answer = request->answer;
+    int i = 0;
+
+    /* No other request may receive this player's row. */
+    while (i < stats.count && stats.wait[i].launcher != request->number) {
+        ++i;
     }
-    char command[128], answer[8001];
-    snprintf(
-        command,
-        sizeof command,
-        "rank2 %d %d %d %d %d %d",
-        w->op,
-        w->account,
-        column < 0 || column >= LADDER_VALUES ? 0 : column,
-        !!order,
-        first > 0 ? first : 1,
-        size > 0 ? size : 1
-    );
-    if (!openrac_player_social(command, answer, sizeof answer)) {
-        stats_drop(i, NULL);
+
+    /* Logout or a timeout already answered the game. */
+    if (i == stats.count) {
         return;
     }
+
     uint8_t data[4000];
     const char* digits = "0123456789abcdef";
     const size_t n = strlen(answer);
@@ -296,6 +427,47 @@ static void selected_ladder(int i) {
     }
     reader reply = {data, n / 2};
     stats_drop(i, &reply);
+}
+
+/* Saves the request number before posting, so even an immediate reply can find it. */
+static void selected_ladder(int i) {
+    stats_request* w = &stats.wait[i];
+    const uint8_t* q = w->req;
+    const int page = w->op == STATS_LADDER_PAGE;
+    int column = page ? get32(q + 0x18) : get32(q + M_BODY);
+    int order = page ? get32(q + M_BODY) : 0;
+    if (w->op == STATS_LADDER_POSITION) {
+        order = get32(q + 0x20);
+    }
+    const int first = page ? get32(q + 0x20) : 1;
+    int size = page ? get32(q + 0x24) : 1;
+    if (size > LADDER_PAGE_MAX) {
+        size = LADDER_PAGE_MAX;
+    }
+    LadderRead request = {.number = ++stats.next_read};
+
+    /* Zero belongs to reads that have not yet been posted. */
+    if (!request.number) {
+        request.number = ++stats.next_read;
+    }
+
+    w->launcher = request.number;
+    snprintf(
+        request.command,
+        sizeof request.command,
+        "rank2 %d %d %d %d %d %d",
+        w->op,
+        w->account,
+        column < 0 || column >= LADDER_VALUES ? 0 : column,
+        !!order,
+        first > 0 ? first : 1,
+        size > 0 ? size : 1
+    );
+
+    /* An unavailable launcher cannot be replaced with another ladder. */
+    if (!openrac_player_post(read_ladder, ladder_ready, &request, sizeof request)) {
+        stats_drop(i, NULL);
+    }
 }
 
 /* Sends request W to the hub: the game family, then the opcode's fields. */
@@ -397,6 +569,12 @@ void mp_net_stats_pump(void) {
             continue;
         }
 
+        /* A local read consumes one slot until it completes or times out. */
+        if (stats.wait[i].launcher) {
+            ++i;
+            continue;
+        }
+
         /* A failed selected read must never silently show another ladder. */
         const int op = stats.wait[i].op;
         if (selected_index && !stats.wait[i].sent && stats.budget >= 1.0 && op >= STATS_LADDER_READ
@@ -408,7 +586,8 @@ void mp_net_stats_pump(void) {
 
         /* A request not yet sent goes out while the budget has a whole request and the hub is
          * up. */
-        if (!stats.wait[i].sent && stats.budget >= 1.0 && (hub.stream || local_index())) {
+        if (!stats.wait[i].sent && stats.budget >= 1.0
+            && (mp_net_hub_logged_in() || local_index())) {
             stats.budget -= 1.0;
             stats_send(&stats.wait[i]);
         }
@@ -419,6 +598,25 @@ void mp_net_stats_pump(void) {
 
 /* Queues one of the game's stats requests (or, with CLS 0, the port's own read) for the hub. */
 void mp_net_stats_ask(int op, int cls, int type, const uint8_t* req, size_t size, int32_t account) {
+    /* Reuse an outstanding migration for the game's first read of the same career. */
+    if (cls && op == STATS_CAREER_READ) {
+        for (int i = 0; i < stats.count; ++i) {
+            stats_request* asked_before = &stats.wait[i];
+
+            /* Keep the original send time and budget charge, but answer this MessageID. */
+            if (!asked_before->cls && asked_before->op == op && asked_before->account == account
+                && asked_before->generation == stats.generation) {
+                asked_before->migration = 1;
+                asked_before->cls = cls;
+                asked_before->type = type;
+                asked_before->size =
+                    size < sizeof asked_before->req ? size : sizeof asked_before->req;
+                memcpy(asked_before->req, req, asked_before->size);
+                return;
+            }
+        }
+    }
+
     /* A full queue drops its oldest request, which the game then sees fail. */
     if (stats.count == STATS_WAITS) {
         stats_drop(0, NULL);
@@ -500,19 +698,7 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
     const int request = cls << 8 | type;
     if (stats.profile && net_login.account > 0) {
         if (request == LOBBY_CAREER_STATS_UPLOAD_REQUEST && size >= 0x126) {
-            uint8_t bytes[CAREER_BYTES];
-            memcpy(bytes, req + 0x26, sizeof bytes);
-            const int saved = stats.profile > 0
-                              && ((stats.career_known && !memcmp(stats.career, bytes, sizeof bytes))
-                                  || openrac_player_career(bytes, 1) == 1);
-            if (saved) {
-                memcpy(stats.career, bytes, sizeof bytes);
-                stats.career_known = 1;
-            }
-            const lobby_reply* lr = mp_net_lobby_reply_of(cls, type);
-            uint8_t reply[LOBBY_REPLY_MAX];
-            mp_net_lobby_start(reply, lr, req, saved ? M_SUCCESS : M_SERVER_ERROR);
-            mp_net_lobby_push(lr->reply_cls, lr->reply_type, reply, lr->size);
+            store_career(req + 0x26, req, mp_net_lobby_reply_of(cls, type));
             return 1;
         }
         if (request == LOBBY_ACCOUNT_INFO_REQUEST && size >= 0x2C
@@ -527,7 +713,7 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
         }
     }
     /* A local index serves ladder reads only. Never upload a career on a failed profile open. */
-    if ((local_index() || stats.profile < 0)
+    if ((!mp_net_hub_logged_in() || stats.profile < 0)
         && (request == LOBBY_CAREER_STATS_UPLOAD_REQUEST
             || request == LOBBY_ACCOUNT_INFO_REQUEST)) {
         return 0;
@@ -621,6 +807,12 @@ int mp_net_stats_request_from_game(int cls, int type, const uint8_t* req, size_t
 
             const int32_t account = get32(req + 0x28);
 
+            /* A disc profile that never went online asks for account -1, which nobody has. The
+             * lobby's empty reply is right, and the game does not wait STATS_GIVE_UP_MS for it. */
+            if (account <= 0) {
+                return 0;
+            }
+
             /* This account's own career bytes, once known, are answered without asking the hub. */
             if (account == net_login.account && stats.career_known) {
                 const lobby_reply* lr = mp_net_lobby_reply_of(cls, type);
@@ -651,6 +843,8 @@ void mp_net_stats_forget(void) {
 
     stats.career_known = 0;
     stats.profile = 0;
+    stats.saving = 0;
+    stats.loading = 0;
     selected_index = 0;
     stats.ladder_known = 0;
 }

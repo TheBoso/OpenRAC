@@ -19,11 +19,13 @@
 
 namespace openrac::mpui::front {
 
-// Where a text sits in its area, across.
+// Horizontal alignment. Beside buttons, centre the capitals vertically within the row.
 enum class Align : std::uint8_t {
     LEFT,
     CENTRE,
     RIGHT,
+    CapsLeft,
+    CapsCentre,
 };
 
 // The corners of an area that are cut off.
@@ -34,6 +36,11 @@ enum Cut : std::uint8_t {
     CUT_BOTTOM_RIGHT = 4,
     CUT_BOTTOM_LEFT = 8,
     CUT_ALL = 15,
+};
+
+// How much narrower, then smaller, a text prints to fit its place.
+struct Fit {
+    float across = 1.0f, size = 1.0f;
 };
 
 // Draws on one canvas for one frame.
@@ -57,6 +64,14 @@ public:
     void fill(const Area& area, Colour colour);
     void fill_down(const Area& area, Colour top, Colour bottom);
     void fill_across(const Area& area, Colour left, Colour right);
+
+    // Fills `area` from `lit` in its top right and bottom left corners to `dim` in the other two.
+    void fade(const Area& area, Colour lit, Colour dim) {
+        fill_corners(area, {dim, lit, lit, dim});
+    }
+
+    // Fills the quad `corners` (in strip order), a colour each.
+    void quad(const Point (&corners)[4], const Colour (&colours)[4]);
 
     // Fills the convex outline `points`.
     void shape(std::span<const Point> points, Colour colour);
@@ -84,7 +99,7 @@ public:
 
     // Returns how wide `text` prints.
     float width(std::string_view text, TextStyle style) const {
-        return m_canvas.text_width(text, style);
+        return m_canvas.text_width(text, as_look(style));
     }
 
     // Splits `text` into the lines that print within `width`, as wrapped() does.
@@ -100,6 +115,15 @@ public:
         Colour colour,
         Align align = Align::LEFT
     );
+    // Returns how much narrower and smaller text() prints `text` to fit `room`.
+    Fit fit(std::string_view text, TextStyle style, float room) const;
+    // The same for one of several lines that share a `fit`, so that they stand at one size.
+    float text(
+        const Area& area, std::string_view text, TextStyle style, Colour colour, const Fit& fit
+    );
+
+    // Centres the visible letters of a button label on both axes, shrinking them to fit.
+    void button_text(const Area& area, std::string_view text, TextStyle style, Colour colour);
 
     // Prints `text` on as many lines as it needs, `pitch` apart, from the top of `area`; smaller when
     // they do not all fit, and then as many as do. Returns the height used.
@@ -115,10 +139,37 @@ public:
     // Draws `icon` in the middle of `area`, `size` units square.
     void icon(Icon icon, const Area& area, float size, Colour colour);
 
+    // Shows the player's skin `skin` in 3D over `area`, in the colour of `team`. Returns false when
+    // the game has none to show. `slot` tells several on one screen apart.
+    bool hero(int slot, int skin, int team, const Area& area) {
+        const Point at = place({area.x, area.y});
+
+        return m_canvas.hero(slot, skin, team, {at.x, at.y, area.w, area.h});
+    }
+
     // Draws `picture` so that it covers `area`, or a quiet field while it is not there.
     void picture(const Picture& picture, const Area& area, Colour colour);
 
+    // Stretches a level strip out of the middle of `picture` over `area`, or draws nothing while the
+    // picture is not there. `high` is the strip's share of the picture's height.
+    void strip(const Picture& picture, const Area& area, float high, Colour colour);
+
 private:
+    // Returns `style` as the game's look prints it.
+    static TextStyle as_look(TextStyle style);
+
+    // These take a style that is the look's already. print_fitted() only shortens a line.
+    Fit fit_of(std::string_view text, TextStyle style, float room) const;
+    float print(
+        const Area& area, std::string_view text, TextStyle style, Colour colour, Align align
+    );
+    float print_fitted(
+        const Area& area, std::string_view text, TextStyle style, Colour colour, Align align
+    );
+
+    // Draws a line and its shadow from the same foreground origin.
+    void shadowed(Point at, std::string_view text, TextStyle style, Colour colour);
+
     // One push() in force.
     struct Layer {
         float alpha = 1.0f;

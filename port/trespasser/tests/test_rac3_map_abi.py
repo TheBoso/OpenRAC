@@ -46,20 +46,20 @@ class MapAbi(unittest.TestCase):
                     contracts = [(cols[1], cols[2].removesuffix(str(level)), cols[3], *cols[5:])
                                  for cols in names]
                     self.assertEqual(len({cols[0] for cols in names}), len(names))
-                    # Only PAL replaces the live HUD. Four maps have no Shock Droid.
+                    # Every map's live HUD is replaced. Four maps have no Shock Droid.
                     hud = ("hud", "rac3LiveScoresMap", "host", "int (int, int)")
                     droid = ("gameplay", "rac3DroidMotionMap", "wrap")
-                    self.assertEqual(contracts.count(hud), int(version == "rac3-pal"))
+                    self.assertEqual(contracts.count(hud), 1)
                     self.assertEqual(contracts.count(droid), int(level not in range(46, 50)))
-                    # Only PAL runs the moby classes of other maps (host/mp_foreign_class.c).
+                    # Every map runs the moby classes of others (host/mp_foreign_class.c).
                     classes = ("moby", "rac3ClassSizesMap", "wrap", "int (int, int, int)")
-                    self.assertEqual(contracts.count(classes), int(version == "rac3-pal"))
+                    self.assertEqual(contracts.count(classes), 1)
                     # Only the maps with open water draw its plane.
                     water = ("render", "rac3WaterPlaneDrawMap", "host", "void (int)")
                     self.assertEqual(contracts.count(water), int(level in WATER_MAPS))
                     contracts = [row for row in contracts if row not in (hud, droid, classes, water)]
                     if reference is None:
-                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 38, "wrap": 73})
+                        self.assertEqual(Counter(row[2] for row in contracts), {"host": 38, "wrap": 81})
                         reference = contracts
                     self.assertCountEqual(contracts, reference)
 

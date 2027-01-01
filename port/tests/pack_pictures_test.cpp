@@ -333,6 +333,12 @@ void test_bad_svgs_and_links_draw_nothing() {
     CHECK(!pack_pictures::rasterize_svg(
         R"(<svg xmlns="http://www.w3.org/2000/svg"></svg>)", 8, 8, why
     ));
+    CHECK(!pack_pictures::rasterize_svg(
+        R"(<svg xmlns="http://www.w3.org/2000/svg" id="viewBox"><rect width="8" height="8"/></svg>)",
+        8,
+        8,
+        why
+    ));
     CHECK(!pack_pictures::rasterize_svg(kHalf, 9000, 8, why));
     // A link to another file draws nothing from it: no file is read.
     const std::string linked =

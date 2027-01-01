@@ -290,7 +290,7 @@ pub fn release_for(manifest: &str, platform: &str, current: &str, switching: boo
 /// process's TLS provider as it is.
 fn https() -> Result<reqwest::blocking::Client, String> {
     let roots = rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
-    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+    let tls = rustls::ClientConfig::builder_with_provider(Arc::new(crate::transport::crypto()))
         .with_safe_default_protocol_versions()
         .map_err(|e| e.to_string())?
         .with_root_certificates(roots)

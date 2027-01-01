@@ -65,12 +65,12 @@ static int mask(const openrac_material* material) {
            && material->dest_m == 1;
 }
 
-void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
+int openrac_world_quad_prepare(openrac_world_quad* quad, int found) {
     openrac_game_quad* out = &quad->quad;
 
     /* A setting the window has no form for: no quad of the games has one. */
     if (!openrac_strip_material(&quad->settings, &out->material)) {
-        return;
+        return 0;
     }
 
     /* The window draws the quads after the world they stand in, so the world hides them whatever
@@ -84,9 +84,29 @@ void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
         out->material.flags &= ~OPENRAC_MATERIAL_DEPTH_WRITE;
     }
 
-    out->flags = found == OPENRAC_STRIP_IMAGE     ? OPENRAC_QUAD_IMAGE
-                 : found == OPENRAC_STRIP_PICTURE ? OPENRAC_QUAD_FRAME_COPY
-                                                  : 0u;
+    /* Of the flags only how it follows its attachment is the caller's. */
+    out->flags &= OPENRAC_QUAD_ATTACHED_PLACE;
+    out->flags |= found == OPENRAC_STRIP_IMAGE     ? OPENRAC_QUAD_IMAGE
+                  : found == OPENRAC_STRIP_PICTURE ? OPENRAC_QUAD_FRAME_COPY
+                  : found == OPENRAC_STRIP_KEPT    ? OPENRAC_QUAD_PICTURE
+                                                   : 0u;
+
+    /* A frame has no other side to go on at past its edge. */
+    if (found == OPENRAC_STRIP_KEPT) {
+        out->material.flags &= ~(OPENRAC_MATERIAL_REPEAT_S | OPENRAC_MATERIAL_REPEAT_T);
+    }
+
+    out->flags |= quad->fogged && openrac_strip_state_fog_now(out->fog, &out->fog_colour)
+                      ? OPENRAC_QUAD_FOG
+                      : 0u;
     out->texture = quad->settings.texture;
-    openrac_game_effect_quad(out);
+
+    return 1;
+}
+
+void openrac_world_quad_draw(openrac_world_quad* quad, int found) {
+    /* The window can draw only settings with a native material. */
+    if (openrac_world_quad_prepare(quad, found)) {
+        openrac_game_effect_quad(&quad->quad);
+    }
 }

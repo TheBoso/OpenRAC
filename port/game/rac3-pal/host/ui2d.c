@@ -58,7 +58,7 @@
 #include "effect_state.h"
 #include "exec.h"
 #include "game_protos.h"
-#include "menu_texts.h"
+#include "menu_font.h"
 #include "mp/game_protos.h"
 #include "mp_ping.h"
 #include "openrac/frame.h"
@@ -280,7 +280,7 @@ static int send_flat(const openrac_game_ui_rect* q, gaddr cursor) {
     }
 
     quad.flags = OPENRAC_UI_FLAT | ((q->flags & 32u) != 0 ? OPENRAC_UI_SHADED : 0u);
-    rac3_menu_box(quad.x, quad.y);
+    openrac_menu_box_drawn(quad.x, quad.y);
     rac3_ui_adapter_install();
     anchor_at(cursor);
 
@@ -623,7 +623,7 @@ static int record_glyph_corners(
     glyph.rect[2] = ((float)c[2] - ofx) / 16.0f;
     glyph.rect[3] = ((float)c[3] - ofy) / 16.0f;
     note_glyph(from_page);
-    rac3_menu_text_glyph(u, v, glyph.rect);
+    openrac_menu_text_glyph(u, v, glyph.rect);
 
     /* A glyph of a known page draws from the page's distance field. */
     if (from_page) {
@@ -744,7 +744,7 @@ static Print print_begin(gaddr cursor, const FontTables* fonts) {
 static void print_end(gaddr cursor, Print p) {
     --g_glyphs;
     openrac_ui_line_end();
-    rac3_menu_text_end();
+    openrac_menu_text_end();
 
     /* Only a print drawn wholly natively has its unused header taken out. */
     if (g_print.native > 0 && g_print.sent == 0) {
@@ -757,7 +757,7 @@ void rac3_menu_log_text(float x, float y, gaddr text, int length); /* menu_log.c
 /* A print of `text` at (`x`, `y`) starts: for the menu log and for the mouse in the menus. */
 static void note_text(float x, float y, gaddr text, int length) {
     rac3_menu_log_text(x, y, text, length);
-    rac3_menu_text_begin(text, length);
+    openrac_menu_text_begin(&rac3_menu_font, text, length);
 }
 
 /* Begins a print of `text` at (`x`, `y`) with the level's fonts at the display list `cursor`. */
@@ -2105,12 +2105,22 @@ void func_L01_00346668(gaddr position, float a, float b, float c, float d) {
  * clear (func_L01_004CA8C8 and func_L01_00403C48, below). */
 static int g_frame_clear;
 
+/* Set with it for a frame that draws its HUD as well (func_L01_00403C48). */
+static int g_frame_hud;
+
 /* Wraps the level's darkening, as func_0038B200, leaving out the clear of a frame of mobys. */
 void func_L01_004059C8(int r, int g, int b, int a) {
     /* The black at full strength is the frame's clear, not a fill (below). Only the first: a fill
      * the frame's own callbacks draw later goes over its picture. */
     if (g_frame_clear && (r | g | b) == 0 && a >= 0x80) {
         g_frame_clear = 0;
+
+        /* The mobys go here, under what the frame draws next. */
+        if (g_frame_hud) {
+            anchor_at(rac3_ui2d_level().cursor);
+            openrac_frame_world(OPENRAC_DRAW_MOBYS);
+        }
+
         return;
     }
 
@@ -2140,12 +2150,18 @@ void func_L01_004CA8C8(void) {
 /* The frame of a moby's own screen (game mode 7: the Hacker's puzzle, class 0x1AE0): black at full
  * strength, then DrawFrame with the mobys and effects alone (layer mask 0xF0). The puzzle's tunnel,
  * its targets and its beam are those mobys and effects; the black sent as a fill went over them,
- * and only the puzzle's panels, drawn later, were seen. Left out as the upgrade's above. */
+ * and only the puzzle's panels, drawn later, were seen. Left out as the upgrade's above.
+ *
+ * The world's marker goes in its place: DrawTfrag, which puts it in a level's frame, does not run in
+ * this one, and without a marker the whole 2D went under the mobys. The tunnel then hid the pause
+ * prompt, the help box and the pause's darkening. */
 void func_L01_00403C48__game(void);
 
 void func_L01_00403C48(void) {
     g_frame_clear = 1;
+    g_frame_hud = 1;
     func_L01_00403C48__game();
+    g_frame_hud = 0;
     g_frame_clear = 0;
 }
 
@@ -3147,7 +3163,7 @@ static int port_labels;
 #define MP_MAP_UI(                                                                                 \
     m,                                                                                             \
     reticles,                                                                                      \
-    marker,                                                                                        \
+    ping_marker,                                                                                   \
     select_font,                                                                                   \
     text_width,                                                                                    \
     text_get,                                                                                      \
@@ -3174,20 +3190,23 @@ static int port_labels;
     scope                                                                                          \
 )                                                                                                  \
     void mp_func_L##m##_##reticles(int local) {                                                    \
-        mp_func_L##m##_##reticles##__game(local);                                                  \
+        /* The aiming ring would show through the shared settings page. */                         \
+        if (!mp_pause_covers()) {                                                                  \
+            mp_func_L##m##_##reticles##__game(local);                                              \
+        }                                                                                          \
         const MpHud hud =                                                                          \
-            {mp_func_L##m##_##marker,                                                              \
-             mp_func_L##m##_##select_font,                                                         \
-             mp_func_L##m##_##font_print,                                                          \
-             mp_func_L##m##_##text_width,                                                          \
-             mp_func_L##m##_##text_get,                                                            \
-             mp_func_L##m##_##team_colour,                                                         \
-             mp_func_L##m##_##flat_box_one};                                                       \
+            {.marker = mp_func_L##m##_##ping_marker,                                               \
+             .font = mp_func_L##m##_##select_font,                                                 \
+             .print = mp_func_L##m##_##font_print,                                                 \
+             .width = mp_func_L##m##_##text_width,                                                 \
+             .text = mp_func_L##m##_##text_get,                                                    \
+             .team = mp_func_L##m##_##team_colour,                                                 \
+             .box = mp_func_L##m##_##flat_box_one};                                                \
         port_labels = 1;                                                                           \
         rac3_split_part(RAC3_SPLIT_PANELS);                                                        \
         mp_ping_view(m, local, &hud);                                                              \
         mp_chat_view(local, &hud);                                                                 \
-        mp_pause_view(local, &hud);                                                                \
+        mp_pause_view(local);                                                                      \
         rac3_split_part(RAC3_SPLIT_HUD);                                                           \
         port_labels = 0;                                                                           \
     }                                                                                              \
@@ -3295,14 +3314,6 @@ static int port_labels;
     void mp_func_L##m##_##darken_one(int r, int g, int b, int a) {                                 \
         if (!darken(MP_MAP_CURSOR, MP_DARKEN_PACKET, r, g, b, a)) {                                \
             mp_func_L##m##_##darken_one##__game(r, g, b, a);                                       \
-        }                                                                                          \
-        /* The paused view is dark now. */                                                         \
-        if (mp_pause_waits()) {                                                                    \
-            port_labels = 1;                                                                       \
-            rac3_split_part(RAC3_SPLIT_PANELS);                                                    \
-            mp_pause_draw();                                                                       \
-            rac3_split_part(RAC3_SPLIT_HUD);                                                       \
-            port_labels = 0;                                                                       \
         }                                                                                          \
     }                                                                                              \
     void mp_func_L##m##_##flat_box_one(int y0, int y1, int x0, int x1, unsigned long long c) {     \

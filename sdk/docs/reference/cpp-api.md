@@ -127,6 +127,10 @@ What a setting of a loaded mod takes (openrac_mod_setting_info; Mod::mod_setting
 
 What a menu whose rows OpenRAC draws shows now (Mod::menu, since 1.43): openrac_menu_view with its rows. Its texts stay valid until the overlay callback it was read in returns.
 
+## `openrac::PauseListItem`
+
+An item of the pause menu's "Mods" list (Mod::pause_list_items, since 1.43): its place in the list, its label, and the loaded mod it belongs to, as Mod::mods counts them.
+
 ## `openrac::UiItem`
 
 ---------------------------------------------------------------------------------------------- Pages of the game's own menus (since 1.7) ---------------------------------------------------------------------------------------------- One item of a page (openrac_ui_item), as the mod puts it in a UiContent. Since 1.7.
@@ -281,6 +285,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `template <class F> void on_tick_boundary(F&& callable)` | Calls `callable(tick)` after vertical-blank handlers. Snapshot calls are valid only here. Since 1.6; only during load. |
 | `bool has_savestates() const` | Since 1.6: returns whether the port offers tick-boundary and warm-snapshot calls. |
 | `std::size_t savestate_size() const` | The exact size of this build's warm, same-process snapshot. Since 1.6. |
+| `std::uint32_t savestate_format() const` | Since 1.43: the number of the snapshots this port makes (openrac_api.savestate_format): a kept one of another number never loads. 0 for a port or a game without. |
 | `void savestate_save(void* out, std::size_t size) const` | Save/load only inside on_tick_boundary. Loading may be refused if the runtime allocated new guest statics or strings after capture, since translated call sites cache their addresses. Throws when called outside that boundary or when the port refuses the supplied blob. Since 1.6. |
 | `void savestate_load(const void* data, std::size_t size) const` |  |
 | `template <class F> void on_pad(F&& callable)` | Calls `callable(port, report, size)` for each pad report, before the game reads it: the callable may change the report's bytes. Throws openrac::Error when refused. Only during load. |
@@ -363,6 +368,10 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool camera_visibility_bypass(bool enabled) const` | Since 1.33: draws the level's gameplay view with frustum culling alone, without the level's baked camera visibility, until cleared (`enabled` false) or the level goes (see openrac_api.camera_visibility_bypass). False outside a level in play, and on a port without it. |
 | `int sound_load(const std::string& path) const` | Since 1.12: a sound of the mod's (a .wav or .ogg in its folder): its id, or -1. |
 | `std::uint32_t sound_play(int sound, float volume = 1.0f, float pitch = 1.0f, bool loop = false) const` | Since 1.12: plays sound `sound` at the game's sound volume: its voice, 0 for none. |
+| `bool has_sound_place() const` | Since 1.43: whether the port offers sounds with a place and effects on them (the three below). |
+| `std::uint32_t sound_play_at( int sound, const float position[3], float near_distance, float far_distance, float volume = 1.0f, float pitch = 1.0f, bool loop = false ) const` | Since 1.43: plays sound `sound` at `position` in the world, as loud as it is up to `near_distance` from the camera and silent from `far_distance` on: its voice, 0 for none. |
+| `bool sound_move(std::uint32_t voice, const float position[3]) const` | Since 1.43: such a voice somewhere else from now on (false once it has ended); so much, 0 to 1, of an effect (OPENRAC_SOUND_EFFECT_*) on any voice of the mod's, in place of the one it had. |
+| `bool sound_effect_set(std::uint32_t voice, int effect, float amount = 1.0f) const` |  |
 | `bool sound_set(std::uint32_t voice, float volume, float pitch) const` | Since 1.12: a voice's volume and pitch (false once it has ended); stops a voice. |
 | `void sound_stop(std::uint32_t voice) const` |  |
 | `bool hero_set_joints(const std::vector<openrac_joint_offset>& joints) const` | Since 1.12: turns and moves the hero's joints on top of his animation (openrac_joint_offset) until the next call, composed with other mods' offsets; an empty list takes them off. False outside a level, on a port without the call, or (ports to SDK 1.14.0) for a mod without the hero's update hook. |
@@ -408,8 +417,15 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool play_notice(const std::string& text) const` | Since 1.9: a line at the top of the game's picture until replaced or cleared (""); false for a port without it. |
 | `bool has_card() const` | Since 1.43: whether the port offers cards (play_card()). |
 | `bool play_card( const std::string& key, const std::string& title, const std::string& text =` | Since 1.43: shows the card `key` at the top of the screen, as the port's own messages, or updates it in place: `title`, a quieter `text` under it, an OPENRAC_CARD_* icon, `seconds` on screen (0: until changed or taken away) and a bar of `progress` (0 to 1; below 0, the time left). An empty title takes it away. False for a port without cards. |
+| `bool has_vendor_rows() const` | Since 1.43: whether the port offers the vendor's list (vendor_paint_color_set(), vendor_row_add()). |
+| `bool vendor_paint_color_set(int paint, std::uint32_t color) const` | Since 1.43, Going Commando: the icon colour (0x00BBGGRR) of ship paint `paint` (0-255) in the Ship Shack's list where the game's table has none; UINT32_MAX clears it. False for a port or game without it, or a paint out of range. |
+| `bool vendor_row_add( std::uint32_t mask, std::uint32_t value, int price, int skill_points, const std::string& name ) const` | Since 1.43, Going Commando: a row of the Ship Shack's list after the game's own: the ship word's bits `mask` set to `value` (a paint: 0x1F0000 and paint << 16), `price` in raritanium, shown from `skill_points`, named `name`. False for a port or game without it, a bad row or a full list. |
 | `bool has_pause_items() const` | Since 1.9: whether the port offers items of the pause menu's Options page (ui_pause_item()). |
 | `void ui_pause_item(const char* label, const UiPage& page)` | Since 1.9: adds an item named `label` to the Options page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
+| `bool has_pause_list() const` | Since 1.43: whether the port lets a mod show the pause menu's list of the mods' items (take_pause_list(), pause_list_items(), open_pause_item()). |
+| `bool take_pause_list(const UiPage& page) const` | Since 1.43: Going Commando: this mod's `page` is shown in place of OpenRAC's own list of the mods' pause items. False when another mod has it, after load, in another game, or for a port without the call. |
+| `std::vector<PauseListItem> pause_list_items() const` | Since 1.43: the items of that list, in order, complete once every mod has loaded; none in another game, or for a port without the call. |
+| `bool open_pause_item(int index) const` | Since 1.43: from the page that shows the list (or one it opened): opens item `index`'s page, which goes back to this mod's. False when refused, or for a port without the call. |
 | `bool has_specials_items() const` | Since 1.43: whether the port offers items of the pause menu's Specials page (ui_specials_item()). |
 | `void ui_specials_item(const char* label, const UiPage& page)` | Since 1.43: adds an item named `label` at the bottom of the Specials page of the pause menu in a level, opening `page`. Throws openrac::Error when refused. Only during load. |
 | `bool has_scenes() const` | Since 1.9: whether the port offers the level's scenes (scene_playing(), play_scene()). |

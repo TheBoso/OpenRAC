@@ -32,6 +32,7 @@
 #include "polaris/gpu/draw.h"
 #include "polaris/gpu/draw_state.h"
 #include "polaris/gpu/framebuffer.h"
+#include "polaris/gpu/sample_counts.h"
 #include "polaris/gpu/slots.h"
 #include "polaris/gpu/submit.h"
 #include "polaris/gpu/target.h"
@@ -246,6 +247,36 @@ void test_depth(const Scene& scene) {
     scene.clear();
     scene.draw(nearest, {.uDepth = 0.2f, .uColour = {0.0f, 1.0f, 0.0f, 1.0f}});
     CHECK(scene.at(2, 2) == kGreenPixel);
+}
+
+// A counted draw tells how many samples it passed; OpenGL ES tells only whether any did.
+void test_sample_counts(const Scene& scene) {
+    const Draw nearest{
+        .depth = Compare::GreaterEqual, .depth_write = true, .scissor = Rect{0, 0, 2, kSize}
+    };
+    const Draw farthest{.channels = 0, .depth = Compare::GreaterEqual};
+    Draw some = farthest;
+    Draw none = farthest;
+
+    some.counted_as = 7;
+    none.counted_as = 8;
+    none.scissor = Rect{0, 0, 2, 2};
+    scene.clear();
+    scene.draw(nearest, {.uDepth = 0.5f});
+    // At the empty depth, in front of nothing and behind the first draw.
+    scene.draw(some, {.uDepth = -1.0f});
+    scene.draw(none, {.uDepth = -1.0f});
+    finish();
+
+    const std::vector<SampleCount> counts = backend().take_sample_counts();
+
+    CHECK(counts.size() == 2);
+    CHECK(counts.at(0).number == 7 && counts.at(1).number == 8);
+    CHECK(
+        counts.at(0).exact ? counts.at(0).samples == (kSize - 2) * kSize : counts.at(0).samples != 0
+    );
+    CHECK(counts.at(1).samples == 0);
+    CHECK(backend().take_sample_counts().empty());
 }
 
 void test_stencil(const Scene& scene) {
@@ -497,6 +528,7 @@ void test_framebuffers(const Scene& scene) {
     attach_depth(scene.target.id(), scene.depth.id());
     test_times(scene);
     test_depth(scene);
+    test_sample_counts(scene);
 
     depth_only.release();
     floats.release();

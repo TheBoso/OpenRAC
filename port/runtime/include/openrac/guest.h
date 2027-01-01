@@ -172,8 +172,15 @@ static inline gaddr openrac_guest_ram_address(gaddr address) {
 }
 
 /* The host pointer for a game address, and an lvalue of type T there. */
+#if defined(OPENRAC_CHECK_GUEST_ACCESS) && OPENRAC_CHECK_GUEST_ACCESS
+/* G only knows the base address. GREF also knows the width of the access. */
+void* openrac_checked_guest(gaddr address, size_t size, const char* file, int line, const char* fn);
+#define G(a) openrac_checked_guest((gaddr)(a), 1, __FILE__, __LINE__, __func__)
+#define GREF(T, a) (*(T*)openrac_checked_guest((gaddr)(a), sizeof(T), __FILE__, __LINE__, __func__))
+#else
 #define G(a) ((void*)(openrac_guest_base + (gaddr)(a)))
 #define GREF(T, a) (*(T*)G(a))
+#endif
 
 /* The game address of a host pointer into game memory. */
 #define GADDR(p) ((gaddr)((const uint8_t*)(p) - openrac_guest_base))
@@ -204,11 +211,23 @@ static inline void openrac_guest_frame_end(gaddr* saved) {
     openrac_guest_sp = *saved;
 }
 
+/* A frame for GFRAME. A game whose locals begin at 0 (hostgen.json "locals_from_zero") gets it
+ * cleared: what an earlier call left there can differ between two computers. */
+static inline gaddr openrac_guest_new_frame(uint32_t size) {
+    const gaddr frame = openrac_guest_frame(size);
+
+#ifdef OPENRAC_LOCALS_FROM_ZERO
+    memset(openrac_guest_base + frame, 0, size);
+#endif
+
+    return frame;
+}
+
 /* Declares `name`, the address of a frame of `size` bytes, given back when the enclosing block
  * ends, by whatever path. */
 #define GFRAME(name, size)                                                                         \
     gaddr name##_saved_sp __attribute__((cleanup(openrac_guest_frame_end))) = openrac_guest_sp;    \
-    const gaddr name = openrac_guest_frame(size)
+    const gaddr name = openrac_guest_new_frame(size)
 
 /* The slot an aggregate local gets in such a frame, as the console's compiler
  * (GCC 2.95 for the R5900) gives it: a local with no machine mode of its own
@@ -274,6 +293,11 @@ int openrac_guest_snapshot_metadata_save(void* out, size_t capacity, size_t* use
 int openrac_guest_snapshot_metadata_load(
     const void* data, size_t size, const openrac_guest_allocation_state* expected
 );
+
+/* Keeps the statics below `end` (an address of the statics region) allocated: after a snapshot of
+ * another run is loaded, the ones this process had taken before it, whose addresses the port's own C
+ * still holds. Returns 0, or -1 when they would reach the static sites. */
+int openrac_guest_reserve_statics(gaddr end);
 
 /* Diagnostic count of guest strings/statics allocated during this process. */
 uint64_t openrac_guest_allocation_generation(void);
@@ -482,7 +506,7 @@ void openrac_guest_set_level_programs(void (*load)(int level));
  * the two disagree. */
 void openrac_guest_set_level_range(gaddr low, gaddr high);
 /* Hands over one piece of level `level`'s program: `size` bytes of `bytes`, loaded at `base`.
- * The runtime keeps a copy. */
+ * The runtime keeps a copy; the same piece handed over again changes nothing. */
 void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes, uint32_t size);
 /* Asks for level `level`'s program once, if it has none yet. Returns 1 when it has the program,
  * 0 when not. */
@@ -553,6 +577,9 @@ extern OPENRAC_GUEST_GLOBAL gaddr openrac_guest_last_entry;
  * its entry when the flag is set, then clears it. */
 extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_args[4];
 extern OPENRAC_GUEST_GLOBAL int openrac_guest_hi_pending;
+/* The upper half of a quadword result ($v0) of a call through a code address, set by the callee's
+ * thunk (hostgen.json "quad_registers"): Deadlocked's C gives and takes vectors by value. */
+extern OPENRAC_GUEST_GLOBAL uint64_t openrac_guest_hi_result;
 /* The host function the last call through a code address went to. */
 extern OPENRAC_GUEST_GLOBAL openrac_host_fn openrac_guest_last_fn;
 

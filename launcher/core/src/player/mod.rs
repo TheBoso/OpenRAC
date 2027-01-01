@@ -1,18 +1,14 @@
-//! Player identities. Only public records cross the game pipe. Recovery material lives
-//! just long enough to certify a device and is never part of the saved device.
+//! Player identities. The game shows the account's screens and the launcher holds its keys: no key
+//! crosses the game's pipe, only the names, codes and passwords its player reads and types.
 
-use bip39::{Language, Mnemonic};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use hmac::{Hmac, KeyInit, Mac};
 use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 mod account;
-pub(crate) mod boot;
-#[cfg(target_os = "android")]
-pub use boot::platform::BOOT;
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-pub use boot::session_process;
+mod code;
+mod desk;
 pub(crate) mod hub;
 mod pipe;
 mod system;
@@ -20,14 +16,25 @@ mod vault;
 #[cfg(target_os = "android")]
 pub use system::platform::VAULT;
 
-pub use account::{Player, Request, View};
+pub use desk::{Desk, ProfileVisibility};
+#[cfg(target_os = "android")]
+pub use pipe::{serve, socket};
 pub use pipe::{GameSigner, REQUEST, SIGNER_ENV};
 
 pub type Result<T> = std::result::Result<T, String>;
 
+/// A profile need not have every companion file.
+pub(crate) fn remove_file(path: impl AsRef<std::path::Path>) -> Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(_) => Err("failed".into()),
+    }
+}
+
 pub(crate) fn random<const N: usize>() -> Result<[u8; N]> {
     let mut bytes = [0; N];
-    getrandom::fill(&mut bytes).map_err(|_| "This device could not make a new key.")?;
+    getrandom::fill(&mut bytes).map_err(|_| "failed")?;
     Ok(bytes)
 }
 
@@ -62,10 +69,11 @@ fn event(key: &SigningKey, root: &str, version: u64, kind: &str, value: &str) ->
     let prefix = format!("openrac-id-v1:{root}:{version}:{kind}:{}:{value}:", public(key));
     let mut work = 0u64;
     if matches!(kind, "start" | "claim" | "migrate") {
+        let required = hub::work_bytes();
         let sha = Sha256::new_with_prefix(prefix.as_bytes());
         loop {
             let hash = sha.clone().chain_update(work.to_string()).finalize();
-            if hash[0] == 0 && hash[1] == 0 && hash[2] == 0 {
+            if hash[..required].iter().all(|byte| *byte == 0) {
                 break;
             }
             work += 1;
@@ -73,67 +81,6 @@ fn event(key: &SigningKey, root: &str, version: u64, kind: &str, value: &str) ->
     }
     let body = format!("{prefix}{work}");
     format!("{body}:{}", signed(key, &body))
-}
-
-pub struct Setup {
-    words: Mnemonic,
-    pub positions: [usize; 3],
-}
-
-impl Setup {
-    pub fn new() -> Result<Self> {
-        let words =
-            Mnemonic::from_entropy(&*Zeroizing::new(random::<32>()?)).map_err(|_| "Could not make recovery words.")?;
-        let mut positions = [0; 3];
-        for i in 0..3 {
-            loop {
-                let [byte] = random()?;
-                let pos = usize::from(byte % 24) + 1;
-                if byte < 240 && !positions[..i].contains(&pos) {
-                    positions[i] = pos;
-                    break;
-                }
-            }
-        }
-        positions.sort();
-        Ok(Self { words, positions })
-    }
-
-    pub fn words(&self) -> Vec<&'static str> {
-        self.words.words().collect()
-    }
-
-    /// The page asks first, so that a slip shows beside the words and not after the passphrase.
-    pub fn check(&self, answers: &[String]) -> Result<()> {
-        let words = self.words();
-        if answers.len() != 3
-            || self.positions.iter().zip(answers).any(|(&p, a)| words[p - 1] != a.trim().to_ascii_lowercase())
-        {
-            return Err("Check the three words against your paper.".into());
-        }
-        Ok(())
-    }
-
-    pub fn confirm(&self, answers: &[String], extra: &str) -> Result<Device> {
-        self.check(answers)?;
-        let root = recovery_key(&self.words, extra);
-        let mut device = Device::new(public(&root))?;
-        device.certificate = event(&root, &device.root, 1, "start", &device.id());
-        Ok(device)
-    }
-}
-
-fn parse_words(text: &str) -> Result<Mnemonic> {
-    let fail = "Check the 24 words and their order.";
-    if text.split_whitespace().count() != 24 {
-        return Err(fail.into());
-    }
-    Mnemonic::parse_in(Language::English, text).map_err(|_| fail.into())
-}
-
-fn recovery_key(words: &Mnemonic, extra: &str) -> SigningKey {
-    let seed = Zeroizing::new(words.to_seed(extra));
-    SigningKey::from_bytes(seed[..32].try_into().unwrap())
 }
 
 #[derive(Clone)]
@@ -184,7 +131,12 @@ impl Device {
             };
             let revision = revision.parse::<u64>().map_err(|_| invalid)?;
             let authorized = match *kind {
-                "start" => i == 0 && revision == 1 && author == root && digest(body).starts_with("000000"),
+                "start" => {
+                    i == 0
+                        && revision == 1
+                        && author == root
+                        && digest(body).starts_with(&"00".repeat(hub::work_bytes()))
+                }
                 "recover" => i == 1 && author == root,
                 "replace" => i == 1 && !hub.is_empty() && *author == hub,
                 "link" => i > 0 && *author == device,
@@ -213,41 +165,16 @@ impl Device {
         signed(&self.key, message)
     }
 
-    pub(crate) fn start_record(&self) -> &str {
-        self.certificate.split('~').next().unwrap_or_default()
-    }
-
-    /// A move never exports the mnemonic or signs an arbitrary request.
-    pub(crate) fn route(
-        &self,
-        words: &str,
-        extra: &str,
-        version: u64,
-        hub: &str,
-        address: &str,
-        register: bool,
-    ) -> Result<(String, String)> {
-        let key = recovery_key(&parse_words(words)?, extra);
-        if public(&key) != self.root {
-            return Err("The recovery words do not match this player.".into());
-        }
-        let body = format!("openrac-route-v1|{}|{version}|{hub}|{}|{address}", self.root, self.id());
-        let start = if register && self.certificate.contains('~') {
-            event(&key, &self.root, 1, "start", &self.id())
-        } else {
-            self.start_record().to_owned()
-        };
-        Ok((format!("{body}|{}", signed(&key, &body)), start))
+    /// Returns the device that let this one in. None for the first of a profile.
+    fn approver(&self) -> Option<&str> {
+        let mut fields = self.certificate.rsplit('~').next()?.split(':').skip(3);
+        (fields.next() == Some("link")).then(|| fields.next())?
     }
 
     pub(crate) fn storage_key(&self) -> Zeroizing<[u8; 32]> {
         let mut mac = Hmac::<Sha256>::new_from_slice(self.key.as_bytes()).expect("HMAC accepts a 32-byte key");
         mac.update(b"openrac-local-social-v1");
         Zeroizing::new(mac.finalize().into_bytes().into())
-    }
-
-    pub fn pair_code(&self) -> String {
-        digest(&format!("openrac-pair-v1:{}", self.id()))[..12].to_owned()
     }
 
     /// A game may ask only for a fresh login, never for a profile or name signature.
@@ -296,26 +223,6 @@ mod tests {
         let reset = event(&paper, root, 5, "recover", &phone.id());
         phone.set_certificate(format!("{start}~{reset}")).unwrap();
         assert!(Device::new(root.into()).unwrap().set_certificate(path).is_err());
-    }
-
-    #[test]
-    fn different_device_keys_and_link_codes() {
-        let a = Device::new(String::new()).unwrap();
-        let b = Device::new(String::new()).unwrap();
-        assert_ne!(a.id(), b.id());
-        assert_ne!(a.pair_code(), b.pair_code());
-        assert_eq!(a.pair_code().len(), 12);
-    }
-
-    #[test]
-    fn checksum_and_extra_passphrase() {
-        let setup = Setup::new().unwrap();
-        let phrase = setup.words().join(" ");
-        assert!(parse_words(&phrase).unwrap() == setup.words);
-        assert_ne!(public(&recovery_key(&setup.words, "")), public(&recovery_key(&setup.words, "phrase")));
-        assert!(parse_words(&vec!["abandon"; 24].join(" ")).is_err());
-        assert!(setup.confirm(&[], "").is_err());
-        assert!(setup.positions.windows(2).all(|p| p[0] < p[1]));
     }
 
     #[test]

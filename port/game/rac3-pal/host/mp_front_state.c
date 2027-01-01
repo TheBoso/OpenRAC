@@ -7,7 +7,11 @@
  * server for anything; mp_front_drive.c does. */
 #include <ctype.h>
 
+#include "../../common/lib/mp_account.h"
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
+#include "mp_bot.h"
 #include "mp_card.h"
 #include "mp_connection.h"
 #include "mp_custom_map.h"
@@ -20,9 +24,8 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
-#include "mp_rules.h"
 #include "mp_servers.h"
-#include "mp_text.h"
+#include "mp_way_in.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -962,6 +965,19 @@ static int friends_in(const listed_game* game) {
     return friends;
 }
 
+void rac3_front_host_text(char* out, size_t size, const char* key, const char* host) {
+    char owner[sizeof lobby.games[0].host];
+
+    /* Only the English texts put a possessive after the name. The tag belongs on the host row. */
+    if (strcmp(openrac_say(key), key) == 0) {
+        mp_text_account(owner, sizeof owner, host);
+        host = owner;
+    }
+
+    openrac_say_with(out, size, key, (const char* const[]){host, NULL});
+}
+
+/* Fills one game row from the advertisement and the rules for joining it. */
 static void fill_game(openrac_front_game* out, const listed_game* game) {
     const mp_listing* policy = &game->policy;
     const char* reason = mp_filter_reason(game->world);
@@ -1024,10 +1040,9 @@ static void fill_game(openrac_front_game* out, const listed_game* game) {
         out->seated = n + 1;
     }
 
+    /* A host can supply a title of their own, including one made by another client. */
     if (out->name[0] == 0) {
-        openrac_say_with(
-            out->name, sizeof out->name, "{0}'s game", (const char* const[]){out->host, NULL}
-        );
+        rac3_front_host_text(out->name, sizeof out->name, "{0}'s game", out->host);
     }
 }
 
@@ -1299,12 +1314,24 @@ static int map_wait(void) {
     return mp_custom_all_ready() ? OPENRAC_FRONT_MAP_HERE : OPENRAC_FRONT_MAP_OTHERS;
 }
 
-/* The eight teams' names, in the order of func_L39_0066C7D8's table. */
+/* Fills the disc names (seen in game code: mp_team_name_get) and the extra colours. */
 static void fill_team_names(openrac_front_match* match) {
     static const int TEXTS[] = {0x0F1A, 0x0F1B, 0x0F1C, 0x0F1D, 0x0F20, 0x0F1F, 0x1644, 0x0F1E};
 
-    for (int team = 0; team < COUNT(match->team_names); team++) {
+    _Static_assert(kRac3MaxTeams <= OPENRAC_FRONT_TEAMS, "team names fit the picker");
+
+    /* Keep the disc's translations for its own colours. */
+    for (int team = 0; team < COUNT(TEXTS); team++) {
         rac3_front_text(match->team_names[team], sizeof match->team_names[team], TEXTS[team]);
+    }
+
+    /* The results screen can outlive the room and its settings. */
+    for (int team = COUNT(TEXTS); team < kRac3MaxTeams; ++team) {
+        rac3_front_copy(
+            match->team_names[team],
+            sizeof match->team_names[team],
+            openrac_say(rac3_team_key(team))
+        );
     }
 }
 
@@ -1325,7 +1352,7 @@ static void fill_room(openrac_front_state* state) {
     match->most = rac3_room_width();
     match->countdown = rac3_room_countdown();
     match->can_start = match->host && match->ready >= match->players && match->countdown < 0
-                       && mp_custom_all_ready();
+                       && mp_custom_all_ready() && !mp_bots_waiting();
     /* The host is always ready: starting is up to them. */
     match->can_ready =
         match->can_ready && !match->host && match->countdown < 0 && mp_custom_ready();
@@ -1450,27 +1477,23 @@ static void fill_results(openrac_front_state* state) {
         const int kills = GREF(int16_t, rac3_mp_wide_results(RESULTS_COMBAT, slot));
         const int deaths = GREF(int16_t, rac3_mp_wide_results(RESULTS_COMBAT, slot) + 2u);
 
-        /* Past the game's eight slots only the kills and deaths are kept. */
         const int first =
-            mode == FRONT_SIEGE ? GREF(uint8_t, RESULTS + RESULTS_NODES + (gaddr)(slot & 7))
-            : mode == FRONT_CTF ? GREF(uint8_t, RESULTS + RESULTS_CAPTURES + (gaddr)(slot & 7))
+            mode == FRONT_SIEGE ? GREF(uint8_t, rac3_mp_wide_results(RESULTS_NODES, slot))
+            : mode == FRONT_CTF ? GREF(uint8_t, rac3_mp_wide_results(RESULTS_CAPTURES, slot))
                                 : suicides;
 
         /* The game counts a suicide against the kills. */
         snprintf(result->cells[0], sizeof result->cells[0], "%d", kills - suicides);
         snprintf(result->cells[1], sizeof result->cells[1], "%d", deaths);
-        result->cells[2][0] = result->cells[3][0] = result->cells[4][0] = 0;
+        snprintf(result->cells[2], sizeof result->cells[2], "%d", first);
+        result->cells[3][0] = result->cells[4][0] = 0;
 
-        if (slot < 8 || mode == FRONT_DEATHMATCH) {
-            snprintf(result->cells[2], sizeof result->cells[2], "%d", first);
-        }
-
-        if (slot < 8 && mode == FRONT_CTF) {
+        if (mode == FRONT_CTF) {
             snprintf(
                 result->cells[3],
                 sizeof result->cells[3],
                 "%d",
-                GREF(uint8_t, RESULTS + RESULTS_RETURNS + (gaddr)slot)
+                GREF(uint8_t, rac3_mp_wide_results(RESULTS_RETURNS, slot))
             );
         }
 
@@ -1936,12 +1959,25 @@ int rac3_front_live(openrac_front_state* state) {
         if (mp_rules_waiting()) {
             fill_rules(state);
         }
+        if (rac3_way_in_covers()) {
+            mp_account_fill(&state->account);
+            state->account.cover = 1;
+            rac3_front_fill_messages(state);
+        }
 
-        return state->rules.id != 0;
+        return state->rules.id != 0 || state->account.cover != 0;
     }
 
     memset(state, 0, sizeof *state);
     state->stage = stage;
+    rac3_way_in_arrived();
+
+    /* A scripted run must not open or acknowledge a saved code after login. */
+    if (!rac3_way_in_scripted()) {
+        mp_account_tick(mp_net_host_ms());
+        mp_account_fill(&state->account);
+    }
+
     fill_rules(state);
     g_profile = openrac_social_read();
 
@@ -1975,7 +2011,7 @@ int rac3_front_live(openrac_front_state* state) {
     fill_map(state);
     rac3_front_fill_create(state);
     rac3_front_fill_records(state);
-    rac3_front_fill_settings(state);
+    openrac_front_fill_settings(state);
     rac3_front_fill_messages(state);
     fill_moderation(state);
 

@@ -13,7 +13,6 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <iterator>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -28,9 +27,6 @@
 
 namespace openrac::frontend {
 namespace {
-
-// The far plane, as the window's (scene_frame.cpp's set_camera).
-constexpr float kFar = 2000.0f;
 
 // A view's rectangle in a target's pixels, from the top left. The world fills the target's width,
 // as a full-screen frame's does on a target wider than the game's picture.
@@ -60,17 +56,21 @@ ViewPixels view_pixels(const std::array<float, 4>& share, int width, int height)
 renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView& v, float aspect) {
     host::GameState state = frame.scene.state;
 
-    // A view the game gave a camera of its own is drawn with that camera.
+    // A view the game gave a camera of its own is drawn with that camera, part way from the last
+    // picture's in a frame between the two.
     if (v.has_camera) {
-        state.camera_position = v.camera.position;
-        state.forward = v.camera.forward;
-        state.left = v.camera.left;
-        state.up = v.camera.up;
+        const renderer::FrameViewCamera eye =
+            frame.scene.split_motion.camera(v, frame.output.alpha);
+
+        state.camera_position = eye.position;
+        state.forward = eye.forward;
+        state.left = eye.left;
+        state.up = eye.up;
 
         // A view with no field of view keeps the tick's.
-        if (v.camera.tan_half_fov_y > 0.0f) {
-            state.tan_half_fov_x = v.camera.tan_half_fov_x;
-            state.tan_half_fov_y = v.camera.tan_half_fov_y;
+        if (eye.tan_half_fov_y > 0.0f) {
+            state.tan_half_fov_x = eye.tan_half_fov_x;
+            state.tan_half_fov_y = eye.tan_half_fov_y;
         }
     }
 
@@ -79,7 +79,8 @@ renderer::Camera view_camera(const SceneFrame& frame, const renderer::FrameView&
     camera.view = state.view();
     camera.position = state.camera_position;
     // The near plane: 0.25 with depth clamping, else 0.05, as scene_frame.cpp's set_camera.
-    camera.projection = state.projection(aspect, frame.input.depth_clamp ? 0.25f : 0.05f, kFar);
+    camera.projection =
+        state.projection(aspect, frame.input.depth_clamp ? 0.25f : 0.05f, state.far_plane());
 
     return camera;
 }
@@ -104,6 +105,14 @@ renderer::FrameInput view_input(
     // The views take turns: no view's visibility is the last view's.
     input.keep_pvs_history = false;
     input.camera = view_camera(frame, v, aspect);
+    // The view's own glow, as wide on its part of the screen as on a whole one.
+    const std::array<float, 4> rect = v.relative_rect();
+
+    input.world_glow.strength = v.world_glow;
+    input.world_glow.share = rect[3] - rect[1];
+    // Its own sun is on its own part of the screen.
+    input.sky.view =
+        {.x = rect[0], .y = rect[1], .width = rect[2] - rect[0], .height = rect[3] - rect[1]};
 
     return input;
 }
@@ -132,28 +141,17 @@ std::vector<std::pair<renderer::BucketRenderer*, bool>> switch_view_buckets(
     return kept;
 }
 
-// Returns the strips of `strips` that view `v` draws: its own and those of no view.
-std::vector<renderer::EffectStrip> strips_of_view(
-    std::span<const renderer::EffectStrip> strips, const renderer::FrameView& v
-) {
-    std::vector<renderer::EffectStrip> own;
-
-    std::ranges::copy_if(strips, std::back_inserter(own), [&v](const renderer::EffectStrip& strip) {
-        return strip.view == 0 || strip.view == v.view + 1;
-    });
-
-    return own;
-}
-
 // Draws the world of view `v` into `picture` (`size` pixels) with its camera.
 void render_view(SceneFrame& frame, const renderer::FrameView& v, renderer::FrameBuffer& picture) {
     SceneRenderState& owner = frame.owner;
     const float aspect = static_cast<float>(picture.width()) / static_cast<float>(picture.height());
     const std::vector<renderer::ScreenEffect>& effects = frame.scene.recording.screen_effects;
     renderer::FrameInput input = view_input(frame, v, aspect);
-    const std::vector<renderer::EffectStrip> strips = strips_of_view(input.strips, v);
+    const std::vector<renderer::EffectStrip> strips = effects_of_view(input.strips, v.view);
+    const std::vector<renderer::EffectQuad> quads = effects_of_view(input.effects, v.view);
 
     input.strips = strips;
+    input.effects = quads;
 
     // The view's effects run after its render: one weighed by distance reads the world's depth.
     input.keep_depth = std::any_of(

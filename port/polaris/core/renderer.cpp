@@ -18,6 +18,8 @@
 #include "polaris/core/frame/colour_graph.h"
 #include "polaris/core/frame/surface_chain.h"
 #include "polaris/features/direct/direct.h"
+#include "polaris/features/effects/screen_effect.h"
+#include "polaris/features/effects/sky_meter.h"
 #include "polaris/gpu/device.h"
 #include "polaris/gpu/draw_state.h"
 #include "polaris/gpu/target.h"
@@ -37,6 +39,7 @@ unsigned readable(const RenderTarget& target) {
     return target.resolve_framebuffer;
 }
 
+Renderer::Renderer() = default;
 Renderer::~Renderer() = default;
 
 bool Renderer::begin_surface_prepass(RenderState& state) {
@@ -500,8 +503,69 @@ void Renderer::start_particles(FrameWalk& walk, std::size_t i) {
     }
 }
 
+void Renderer::draw_world_glow(FrameWalk& walk) {
+    const std::uint32_t strength = walk.input.world_glow.strength;
+
+    // Most frames, and all of most games', have none.
+    if (strength == 0) {
+        return;
+    }
+
+    const stats::Scope timing("World glow", stats::kGpu);
+
+    crash::breadcrumb("world glow");
+
+    // The first frame that glows makes the passes.
+    if (m_world_glow == nullptr) {
+        m_world_glow = std::make_unique<ScreenEffects>();
+    }
+
+    // Without its program nothing is marked: the alpha would stay in the picture.
+    if (!m_world_glow->begin_marks(walk.target)) {
+        return;
+    }
+
+    walk.state.glow_marks = true;
+
+    // The marks go on in the order the world was drawn in.
+    for (const auto& renderer : m_renderers) {
+        // A renderer the frame leaves out marks nothing.
+        if (renderer->enabled) {
+            renderer->mark_glow(walk.input, walk.state);
+        }
+    }
+
+    walk.state.glow_marks = false;
+    m_world_glow->apply(
+        {.kind = ScreenEffectKind::MarkedGlow,
+         .strength = strength,
+         .share = walk.input.world_glow.share},
+        walk.target,
+        readable(walk.target)
+    );
+    gpu::set_target(walk.target);
+}
+
+void Renderer::measure_sky(FrameWalk& walk) {
+    // Most games ask for none.
+    if (m_sky_meter == nullptr && walk.input.sky.areas.empty()) {
+        return;
+    }
+
+    // The first frame asked makes the meter.
+    if (m_sky_meter == nullptr) {
+        m_sky_meter = std::make_unique<SkyMeter>();
+    }
+
+    m_sky_meter->measure(walk.input.sky, walk.target);
+    gpu::set_target(walk.target);
+}
+
 void Renderer::enter_hud(FrameWalk& walk, std::size_t i) {
     const FrameInput& input = walk.input;
+
+    measure_sky(walk);
+    draw_world_glow(walk);
 
     // Temporal reconstruction finishes before any HUD geometry uses display-resolution
     // coordinates.
@@ -641,6 +705,14 @@ void Renderer::release() {
     // Only a registered ambient occlusion has GPU objects to free.
     if (m_ambient_occlusion != nullptr) {
         m_ambient_occlusion->release();
+    }
+
+    m_world_glow.reset();
+
+    // Its program goes with the device.
+    if (m_sky_meter != nullptr) {
+        m_sky_meter->release();
+        m_sky_meter.reset();
     }
 
     // Each renderer frees its GPU objects; the renderers stay registered.

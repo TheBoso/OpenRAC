@@ -1,12 +1,45 @@
 # OpenRAC TCP transport
 
-The hub and game server use the same nonblocking TLS 1.3 client. The game owns the packet
-format, the login and the outgoing queue. No login bytes leave until the connection is trusted.
+The hub and game server use the same nonblocking TLS 1.3 client. The game owns the login
+and the outgoing queue. No login bytes leave until the connection is trusted.
 
 ## Interface
 
 - [transport.h](../include/openrac/transport.h) opens, reads, writes and closes a stream.
+- [net_wire.h](../include/openrac/net_wire.h) names the server's packets, opcodes, refusals and
+  capability bits. They are the same for every game.
+- [net_frame.h](../include/openrac/net_frame.h) reads and writes frames, paces a hub link, keeps the
+  server's clock, and runs the worker that keeps a link alive during a load.
+- [net_state.h](../include/openrac/net_state.h) holds movement over secure UDP: the bundles that
+  repeat it, what came of each member, copies of events, and what a broken link lost. `compact.c` is the
+  short form of those datagrams and `wanted.c` says whose movement matters, both for rooms of 24.
+- [net_playback.h](../include/openrac/net_playback.h) plays a remote player's movement at the pace of
+  its connection ([net_timeline.h](../include/openrac/net_timeline.h)), in any game whose player and
+  packet queue it knows the offsets of.
+- [net_hits.h](../include/openrac/net_hits.h) lets the shooter's console decide about direct hits.
 - [pins.h](../include/openrac/pins.h) connects the C client to the application's data folder.
+- [net_frame.h](../include/openrac/net_frame.h) reads and writes frames, paces a hub link, keeps the
+  server's clock, and runs the worker that keeps a link alive during a load.
+
+A game that several computers play in step, each running the whole game from everybody's pads:
+
+- [coop_step.h](../include/openrac/coop_step.h) is the step: this player's pad goes out some ticks ahead,
+  and a tick runs once everybody's pad for it is here. The delay follows the line.
+- [coop_state.h](../include/openrac/coop_state.h) has checksums of the game's memory by pages, to find out
+  when two games have gone different ways, and a copy of the pages that differ, to put that right. The
+  game names what may differ (`coop_state_leave_out`) and what else belongs to its state
+  (`coop_state_add`). [coop_pack.h](../include/openrac/coop_pack.h) makes the copy small.
+- [coop_pipe.h](../include/openrac/coop_pipe.h) sends such a copy in pieces, at a pace the line takes.
+- [coop_link.h](../include/openrac/coop_link.h) is what carries all of it, as six functions.
+  `coop_link_test.c` is a link between programs of one machine, for tests, which can be slow and lose
+  packets.
+- [match_servers.h](../include/openrac/match_servers.h) finds the game servers behind an address, a hub's
+  or a server's own, for a game with no online play of its own.
+  [coop_link_party.h](../include/openrac/coop_link_party.h) opens or enters a party there on a thread of
+  its own and is the link over it; [match_room.h](../include/openrac/match_room.h) is what the menu's page
+  for it asks of the game.
+- [in_step.h](../include/openrac/in_step.h) is the program's part: sound that moves with the game's ticks,
+  and a wait for another player that leaves no trace in the game.
 
 ## Depends on
 
@@ -45,9 +78,16 @@ one exact private endpoint. Legacy logins expose credentials to anyone on the ne
 
 ## Tests
 
-`ctest -R '^transport$'` runs an isolated loopback server. It checks fragmented reads, writes
+`ctest -R '^coop_'` plays two and more computers over bad lines in one program, packs memory and
+sends it in pieces. `ctest -R '^transport$'` runs an isolated loopback server. It checks fragmented reads, writes
 larger than a record, an unknown CA, first use, session resumption, a changed pin, downgrade
-refusal and explicit legacy TCP.
+refusal and explicit legacy TCP. `net_playback` plays an hour of bad lines on the packet queues of
+two games, and `rac4_mp` runs the bundles and resumes between consoles.
+
+## Copies in rac3
+
+Up Your Arsenal still has its own mp_repeat, mp_replay, mp_timeline and mp_playback, from which these
+were written. It moves to these in a step of its own. Until then a fix of one belongs in both.
 
 ## Further reading
 

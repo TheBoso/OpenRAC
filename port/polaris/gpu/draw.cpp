@@ -11,6 +11,7 @@
 #include "polaris/core/frame/raster_pass.h"
 #include "polaris/core/renderer.h"
 #include "polaris/gpu/backend.h"
+#include "polaris/gpu/sample_counts.h"
 #include "polaris/gpu/stats.h"
 
 namespace openrac::renderer::gpu {
@@ -107,6 +108,10 @@ void clear(
     const RenderTarget& target, const std::array<float, 4>& colour, std::optional<float> depth
 ) {
     backend().clear_whole(target.framebuffer, colour, depth);
+}
+
+std::vector<SampleCount> take_sample_counts() {
+    return backend().take_sample_counts();
 }
 
 }  // namespace openrac::renderer::gpu

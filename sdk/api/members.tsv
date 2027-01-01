@@ -249,6 +249,15 @@ on_mod_settings	settings	1.43	experimental
 menu_view	menus	1.43	experimental
 menu_row	menus	1.43	experimental
 menu_rows_take	menus	1.43	experimental
+sound_play_at	sound	1.43	experimental
+sound_move	sound	1.43	experimental
+sound_effect_set	sound	1.43	experimental
+savestate_format	saves	1.43	experimental
+vendor_paint_color_set	menus	1.43	experimental
+vendor_row_add	menus	1.43	experimental
+ui_pause_list_take	menus	1.43	experimental
+ui_pause_item_info	menus	1.43	experimental
+ui_pause_item_open	menus	1.43	experimental
 moby_spawn_from	world	1.43	experimental
 hero_body_set	world	1.43	experimental
 moby_damage_set	world	1.43	experimental

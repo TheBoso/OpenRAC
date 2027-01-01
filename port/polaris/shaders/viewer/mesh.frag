@@ -55,6 +55,8 @@ uniform int glow_pass;  // mobys: 0 the solid faces, 1 the glow faces (blended)
 // colour only): 1 the texels at or above the reference, with depth; 2 the others, without; 0 all.
 uniform int glow_split;
 uniform int opacity_split;
+// moby_passes.h's kOpaqueAlpha: interpolating an alpha of 1 can round just below it.
+const float kOpaqueAlpha = 0.998;
 const float kWorldAlphaReference = 96.0 / 128.0;
 // Cutout materials in two passes, as the GS draws them (alpha test GEQUAL 0x80, failing pixels
 // written as colour only): 0 the opaque texels, with depth; 1 the translucent ones, blended.
@@ -62,6 +64,7 @@ uniform int translucent_pass;
 // Mobys MobyProc blends (an explosion's flash, a fading pickup, one at its draw distance): every
 // face and texel, its alpha the texel's times the moby's (the tint), blended by the pass. Split by
 // glow_split at the moby's alpha reference (TEST_1 AREF: 0x60, or 0x08 fading), as the glow pass.
+// The translucent pass is split at its layer's (0x60, a shrub's 0x20).
 uniform int effect_pass;
 uniform float effect_reference;
 // The additive ones (mode bit 0x200, Cs * As + Cd): the shader weighs Cs by As itself, as the GS
@@ -981,7 +984,7 @@ void main() {
 #ifndef OPENRAC_COLOUR_SPECIALISED
         // The splits compare the texel's side with the split as ints: AMD's Vulkan driver got
         // the bool form `(c.a >= ref) != (split == 1)` wrong (glow faces vanished).
-        int opacity_side = c.a >= 1.0 ? 1 : -1;
+        int opacity_side = c.a >= kOpaqueAlpha ? 1 : -1;
         if (opacity_split != 0 && opacity_side != opacity_split) {
             discard;
         }
@@ -997,10 +1000,11 @@ void main() {
         } else
 #endif
         {
-#ifndef OPENRAC_COLOUR_SPECIALISED
+#if !defined(OPENRAC_COLOUR_SPECIALISED) || defined(OPENRAC_STATIC_COLOUR)
             // Glow blends every texel at its alpha; the solid pass omits part-transparent texels,
             // which the mobys' translucent pass blends, split at the same reference.
-            int glow_half = c.a >= kWorldAlphaReference ? 1 : 2;
+            float reference = translucent_pass != 0 ? effect_reference : kWorldAlphaReference;
+            int glow_half = c.a >= reference ? 1 : 2;
             if ((glow_pass != 0 || translucent_pass != 0) && glow_split != 0
                 && glow_half != glow_split) {
                 discard;

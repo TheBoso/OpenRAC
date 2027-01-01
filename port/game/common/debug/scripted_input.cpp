@@ -16,6 +16,7 @@
 
 #include "common/log.h"
 #include "debug/overlay.h"
+#include "debug/script_pause.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
@@ -397,11 +398,29 @@ Result<const char*> read_scripted_action(const char* text, ScriptedInput& input)
 void run_script(std::uint64_t frame, int held) {
     refresh_actions();
 
+    // A pause takes the held actions of one script frame, picked at its first picture.
+    if (held <= 1) {
+        s.script_pause = script_pause::frame_of(s.script, frame);
+    }
+
+    // Two seconds into a pause (at 60 pictures a second), say once why the keys stopped.
+    constexpr int kNotePictures = 120;
+
+    if (held == kNotePictures && !s.script_noted
+        && script_pause::waits_for_the_game(s.script, frame, s.script_pause)) {
+        s.script_noted = true;
+        log::info(
+            "OPENRAC_KEYS: the game is held at frame {}, and frames do not count until it goes on; "
+            "a key for a held game is FRAME+PICTURES:KEY",
+            frame
+        );
+    }
+
     // Every action not yet done whose frame and held count are due.
     for (auto& input : s.script) {
         // Rendering can skip a game tick; unheld actions are delivered at the next displayed tick.
         if (input.done || input.frame > frame || input.held != held
-            || (input.held > 0 && input.frame != frame)) {
+            || (input.held > 0 && input.frame != s.script_pause)) {
             continue;
         }
 
@@ -480,6 +499,10 @@ void refresh_scripted_pointer() {
     if (s.script_pointer) {
         ImGui::GetIO().AddMousePosEvent(s.script_pointer->x, s.script_pointer->y);
     }
+}
+
+bool has_keyboard() {
+    return SDL_GetKeyboardFocus() != nullptr || !s.script.empty() || !s.script_file.empty();
 }
 
 void configure_scripted_input(std::string_view text) {

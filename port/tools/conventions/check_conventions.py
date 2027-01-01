@@ -137,6 +137,10 @@ GETENV_EXCEPTIONS = {
 # replaces operator new and delete, which cannot take their memory from the heap they count.
 # Allocation-rejection tests replace those same functions to fail any accidental heap use.
 ALLOCATION_EXCEPTIONS = {
+    "port/tests/taunter/audio_bench.cpp": "replaces operator new and delete to count the heap",
+    "port/tests/taunter/realtime.cpp": "uses malloc and free to see that the mixer thread's guard does",
+    "port/tests/taunter/realtime_guard.cpp": "replaces operator new and delete to catch a mixer thread's heap use",
+    "port/tests/taunter/realtime_guard_linux.cpp": "replaces malloc and free for the same",
     "port/tests/render_bench.cpp": "replaces operator new and delete to count a frame's allocations",
     "port/tests/breadcrumbs_no_alloc_test.cpp": "replaces allocation functions to reject all heap use",
 }

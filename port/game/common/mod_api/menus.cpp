@@ -322,6 +322,36 @@ bool shows_mod(openrac_mod* mod) {
     return g_ui_shown >= 0 && mod_page(mod, g_ui_shown) != nullptr;
 }
 
+// Whether the mods' pause items share the Options page's rows, those that do not fit in a list.
+bool pause_items_share_rows() {
+    return g_host != nullptr && std::string_view(g_host->game) == "rac2";
+}
+
+// Returns item `index` of the list of the mods' pause items, or null past it.
+const UiPauseItem* pause_list_item(int index) {
+    // Another game has no such list.
+    if (!pause_items_share_rows()) {
+        return nullptr;
+    }
+
+    const std::vector<int> list = ui_pause_list();
+
+    return index >= 0 && static_cast<std::size_t>(index) < list.size()
+               ? ui_pause_item(list[static_cast<std::size_t>(index)])
+               : nullptr;
+}
+
+// Whether `mod` may add one more pause item.
+bool pause_item_fits(const openrac_mod* mod) {
+    // Elsewhere each item needs a row.
+    if (!pause_items_share_rows()) {
+        return g_ui_pause.size() < OPENRAC_UI_PAUSE_ITEMS_MAX;
+    }
+
+    // The built-in's row takes none of the list's room.
+    return mod->built_in || ui_pause_list().size() < OPENRAC_UI_PAUSE_LIST_ITEMS_MAX;
+}
+
 // Whether the title's main menu is on the screen and `page` is one of `mod`'s main-menu items'.
 bool main_item_opens(openrac_mod* mod, int page) {
     return g_ui_main_menu && g_ui_shown < 0 && mod_page(mod, page) != nullptr
@@ -369,8 +399,13 @@ int api_ui_page(openrac_mod* mod, uint32_t flags, openrac_ui_fn fn, void* user) 
         return OPENRAC_HOOK_TOO_LATE;
     }
 
-    // A page needs a callback for its events, and the pages have room.
-    if (fn == nullptr || g_ui_pages.size() >= OPENRAC_UI_PAGES_MAX) {
+    const auto made =
+        std::count_if(g_ui_pages.begin(), g_ui_pages.end(), [mod](const UiPageCallback& p) {
+            return p.mod == mod;
+        });
+
+    // A page needs a callback for its events, and the mod's pages have room.
+    if (fn == nullptr || made >= OPENRAC_UI_PAGES_MAX) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
@@ -412,7 +447,7 @@ int api_ui_pause_item(openrac_mod* mod, const char* label, int page) {
 
     // A name, a page of the mod's own, and room on the page.
     if (label == nullptr || label[0] == '\0' || mod_page(mod, page) == nullptr
-        || g_ui_pause.size() >= OPENRAC_UI_PAUSE_ITEMS_MAX) {
+        || !pause_item_fits(mod)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
@@ -490,6 +525,7 @@ int api_ui_open(openrac_mod* mod, int page) {
     }
 
     g_ui_requests.open = true;
+    g_ui_requests.pause_item = -1;
     g_ui_requests.page = page;
 
     return OPENRAC_HOOK_OK;
@@ -598,7 +634,7 @@ void drop_menu_options(const openrac_mod* mod) {
 
 // openrac_api.menu_view. Since 1.43.
 int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out) {
-    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu));
+    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu), mod);
 
     // A menu that is not on the screen, or a struct older than this interface's.
     if (mod == nullptr || shown == nullptr || out == nullptr
@@ -617,7 +653,7 @@ int api_menu_view(openrac_mod* mod, int menu, openrac_menu_view* out) {
 
 // openrac_api.menu_row. Since 1.43.
 int api_menu_row(openrac_mod* mod, int menu, int row, openrac_menu_row* out) {
-    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu));
+    const menu_rows::Shown* shown = menu_rows::shown(static_cast<std::uint32_t>(menu), mod);
 
     // A menu that is not on the screen, a row past its last, or a struct older than this
     // interface's.
@@ -661,6 +697,98 @@ int api_menu_rows_take(openrac_mod* mod, std::uint32_t menus) {
     }
 
     return menu_rows::take(mod, menus);
+}
+
+// openrac_api.vendor_paint_color_set. Since 1.43.
+int api_vendor_paint_color_set(openrac_mod* mod, int paint, std::uint32_t color) {
+    // Only games with a Ship Shack can register vendor data.
+    if (mod == nullptr || g_play == nullptr || g_play->vendor_paint_color_set == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    return g_play->vendor_paint_color_set(paint, color) != 0 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+}
+
+// openrac_api.vendor_row_add. Since 1.43.
+int api_vendor_row_add(
+    openrac_mod* mod,
+    std::uint32_t mask,
+    std::uint32_t value,
+    int price,
+    int skill_points,
+    const char* name
+) {
+    // Only games with a Ship Shack can register vendor data.
+    if (mod == nullptr || name == nullptr || g_play == nullptr
+        || g_play->vendor_row_add == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    return g_play->vendor_row_add(mask, value, price, skill_points, name) != 0 ? OPENRAC_OK
+                                                                               : OPENRAC_E_UNKNOWN;
+}
+
+// openrac_api.ui_pause_list_take. Since 1.43.
+int api_ui_pause_list_take(openrac_mod* mod, int page) {
+    // The list is taken only while its mod loads.
+    if (mod == nullptr || mod != g_loading) {
+        return OPENRAC_E_TOO_LATE;
+    }
+
+    // A page of the mod's own, in a game that has the list.
+    if (!pause_items_share_rows() || mod_page(mod, page) == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    // One mod shows it; that mod may name another of its pages.
+    if (g_ui_pause_list_page >= 0 && mod_page(mod, g_ui_pause_list_page) == nullptr) {
+        return OPENRAC_E_TAKEN;
+    }
+
+    g_ui_pause_list_page = page;
+
+    return OPENRAC_OK;
+}
+
+// openrac_api.ui_pause_item_info. Since 1.43.
+int api_ui_pause_item_info(openrac_mod* mod, int index, openrac_ui_pause_item_info* out) {
+    const UiPauseItem* item = pause_list_item(index);
+
+    // No such item, or a struct older than this interface's.
+    if (mod == nullptr || item == nullptr || out == nullptr
+        || out->size < sizeof(openrac_ui_pause_item_info)) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    const openrac_mod* owner = g_ui_pages[static_cast<std::size_t>(item->page)].mod;
+
+    out->mod = -1;
+    out->label = item->label.c_str();
+
+    // Its place among the loaded mods; a mod still loading is not one yet.
+    for (std::size_t i = 0; i < g_loaded.size(); ++i) {
+        if (g_loaded[i].get() == owner) {
+            out->mod = static_cast<std::int32_t>(i);
+        }
+    }
+
+    return OPENRAC_OK;
+}
+
+// openrac_api.ui_pause_item_open. Since 1.43.
+int api_ui_pause_item_open(openrac_mod* mod, int index) {
+    const UiPauseItem* item = pause_list_item(index);
+
+    // Only the list's mod, from its own page there, and to another page than the one shown.
+    if (item == nullptr || !g_ui_pause_list_up || !shows_mod(mod) || item->page == g_ui_shown) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    // The last ask of a tick counts, a page or an item.
+    g_ui_requests.open = false;
+    g_ui_requests.pause_item = mods::ui_pause_list()[static_cast<std::size_t>(index)];
+
+    return OPENRAC_OK;
 }
 
 }  // namespace openrac::mods::detail

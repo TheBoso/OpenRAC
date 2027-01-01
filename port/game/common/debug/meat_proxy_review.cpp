@@ -5,8 +5,12 @@
 // to each task's level and view, and saves a verdict, feedback and camera back into the queue file.
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <iterator>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "debug/overlay.h"
 #include "debug/review_queue.h"
@@ -123,7 +127,38 @@ bool meat_proxy_review_skips_scenes() {
     return s.meat_proxy_review || g_review.destination.has_value();
 }
 
+// OPENRAC_FREECAM=X,Y,Z,DX,DY,DZ: the freecam stands there, looking that way, in every online match.
+void place_scripted_camera() {
+    // The level the view was last placed in, so that it is placed once a level.
+    static int placed = -1;
+
+    static const auto text = env::value(env::Var::Freecam);
+    scene::Vec3 at{};
+    scene::Vec3 to{};
+
+    // Only in a match, once its level is drawn.
+    if (!text || !openrac_online.active || !openrac_online.match || placed == s.level
+        || (s.draws & kLevelLayers) == 0) {
+        return;
+    }
+
+    // All six numbers, or the view stays the game's.
+    if (std::sscanf(
+            text->data(), "%f,%f,%f,%f,%f,%f", &at[0], &at[1], &at[2], &to[0], &to[1], &to[2]
+        )
+        == 6) {
+        const float size = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+
+        place_review_camera(s.level, at, {to[0] / size, to[1] / size, to[2] / size}, std::nullopt);
+        log::info("scripted freecam placed in level {}", s.level);
+    }
+
+    placed = s.level;
+}
+
 void meat_proxy_review_update() {
+    place_scripted_camera();
+
     // Some games have a separate native skip for their arrival scene.
     const auto* tools = openrac_game_tools_host;
 

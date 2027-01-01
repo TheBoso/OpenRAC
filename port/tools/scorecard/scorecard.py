@@ -222,6 +222,9 @@ def play(case: Case, build: Path, out: Path, caches: Path, settings: dict, visib
         "OPENRAC_VK_SURFACE_SCRATCH_STATS": "1",  # the device local gauge
         "OPENRAC_FOCUSED_PACING": "1",  # a hidden window is paced at 60 otherwise
     })
+    if sys.platform == "win32":
+        # With --no-card the game still checks HOME for old saves to move into LOCALAPPDATA.
+        env["HOME"] = str(caches / "home")
     for name in ("OPENRAC_REACH", "OPENRAC_DRAW_COVERAGE", "OPENRAC_STATE_DUMP"):
         env.pop(name, None)  # their writing would be timed too
     if visible:

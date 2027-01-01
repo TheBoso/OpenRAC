@@ -70,11 +70,14 @@ enum {
     MC_DELETE = 0x0F,
     MC_FORMAT = 0x10,
     MC_UNFORMAT = 0x11,
+    MC_GET_ENT_SPACE = 0x12,
 };
 
 /* Results. */
 #define MC_OK 0
+#define MC_NEW_CARD (-1) /* a formatted card, another than the last time */
 #define MC_NO_CARD (-10)
+#define MC_NOT_DETECTED (-12) /* the same from the card driver itself (openrac_game_mc_strict) */
 #define MC_NOT_FOUND (-4)
 #define MC_EXISTS (-4)
 #define MC_FAILED (-5)
@@ -504,18 +507,35 @@ static int card_present(int port) {
     return stat(path, &st) == 0;
 }
 
+int openrac_lib_card_announced;
+/* Whether each port's card has been answered for since it was put in. */
+static int card_answered[2];
+
 /* sceMcInit */
 int openrac_lib_sceMcInit(void) {
+    card_answered[0] = card_answered[1] = 0;
+
     return 0;
 }
 
-/* sceMcGetInfo(port, slot, type, free, format): a formatted 8 MB card. */
+/* openrac_game_mc_strict: whether it was called. */
+static int strict;
+
+void openrac_game_mc_strict(void) {
+    strict = 1;
+    card_answered[0] = card_answered[1] = 0;
+}
+
+/* sceMcGetInfo(port, slot, type, free, format): a formatted 8 MB card, answered as new the first time
+ * where the game asks for that (openrac_lib_card_announced, openrac_game_mc_strict). */
 int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters, gaddr format) {
     (void)slot;
 
-    /* No card in the port is the library's "no card". */
+    /* No card in the port is the library's "no card", and the next one there is another card. */
     if (!card_present(port)) {
-        return finish(MC_GET_INFO, MC_NO_CARD);
+        card_answered[port & 1] = 0;
+
+        return finish(MC_GET_INFO, strict ? MC_NOT_DETECTED : MC_NO_CARD);
     }
 
     /* The game may leave out the outputs it does not want. */
@@ -533,7 +553,11 @@ int openrac_lib_sceMcGetInfo(int port, int slot, gaddr type, gaddr free_clusters
         GREF(int, format) = 1;
     }
 
-    return finish(MC_GET_INFO, MC_OK);
+    const int new_card = (openrac_lib_card_announced || strict) && !card_answered[port & 1];
+
+    card_answered[port & 1] = 1;
+
+    return finish(MC_GET_INFO, new_card ? MC_NEW_CARD : MC_OK);
 }
 
 /* ---- Files ---- */
@@ -545,6 +569,23 @@ static FILE* files[MAX_FILES];
 /* Each open file's path and whether the game wrote to it, for the save mark below. */
 static char file_paths[MAX_FILES][1024];
 static int file_written[MAX_FILES];
+
+int openrac_mc_busy(void) {
+    /* The game has yet to ask for a command's result (sceMcSync). */
+    if (have_pending) {
+        return 1;
+    }
+
+    /* Any file open is a save being read or written. */
+    for (int i = 0; i < MAX_FILES; ++i) {
+        if (files[i] != NULL) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
 /* What the card filter made of the open (below): 0 as asked. */
 static int file_fate[MAX_FILES];
 /* The bytes the game read from each open file: a save read whole is a save loaded. */
@@ -1744,11 +1785,16 @@ static int listing_count, listing_next;
 /* Writes `t` as local time in the card's 8-byte date form. */
 static void stamp(uint8_t out[8], time_t t) {
     struct tm local;
+
+    /* Computers that play one game in step read one date, of a file too. */
+    if (openrac_lib_clock == NULL || !openrac_lib_clock(&local)) {
 #if defined(_WIN32)
-    localtime_s(&local, &t);
+        localtime_s(&local, &t);
 #else
-    localtime_r(&t, &local);
+        localtime_r(&t, &local);
 #endif
+    }
+
     out[0] = 0;
     out[1] = (uint8_t)local.tm_sec;
     out[2] = (uint8_t)local.tm_min;
@@ -1924,8 +1970,9 @@ static int by_name(const void* a, const void* b) {
     return strcmp((const char*)a, (const char*)b);
 }
 
-/* Fills the listing for `spec` (a folder and a pattern; "/name" from the root) on `port`'s card. */
-static void list(int port, const char* spec) {
+/* Fills the listing for `spec` (a folder and a pattern; "/name" from the root) on `port`'s card.
+ * Returns 0 when there is no such folder. */
+static int list(int port, const char* spec) {
     char dir_part[512], pattern[64], path[1024], root[1024];
     const char* slash = strrchr(spec, '/');
     int foreign = 0;
@@ -1944,24 +1991,23 @@ static void list(int port, const char* spec) {
 
     /* A folder path too long for the buffer lists nothing. */
     if (!card_path_of(port, dir_part, path, sizeof path, &foreign)) {
-        return;
+        return 0;
     }
 
     listing_filter filter = {pattern, 0};
-
-    each_name(path, list_name, &filter);
+    const int found = each_name(path, list_name, &filter);
 
     /* The first card's root also holds the other games' save folders it does not have itself. */
     if (port != 0 || foreign || !card_path(port, "/", root, sizeof root)
         || strcmp(path, root) != 0) {
-        return;
+        return found;
     }
 
     char parent[1024], own[256];
 
     /* No card parent, no other cards to show. */
     if (!card_parent(parent, sizeof parent, own, sizeof own)) {
-        return;
+        return found;
     }
 
     card_names cards;
@@ -1981,6 +2027,13 @@ static void list(int port, const char* spec) {
             each_name(card, list_name, &folders);
         }
     }
+
+    return found;
+}
+
+/* Orders two entries of a listing by name, for qsort: "." and ".." come before a save's files. */
+static int by_entry_name(const void* a, const void* b) {
+    return strcmp(((const mc_entry*)a)->name, ((const mc_entry*)b)->name);
 }
 
 /* sceMcGetDir(port, slot, name, mode, max entries, table): mode 0 starts a
@@ -2003,8 +2056,14 @@ int openrac_lib_sceMcGetDir(
     }
 
     /* Mode 0 starts a new listing; any other mode continues the last one. */
-    if (mode == 0) {
-        list(port, (const char*)G(name));
+    if (mode == 0 && !list(port, (const char*)G(name)) && strict) {
+        return finish(MC_GET_DIR, MC_NOT_FOUND);
+    }
+
+    /* A card lists files as they were made, and a game may know its own by their place. The host's
+     * folder has no such order on every system; the names' is the same everywhere. */
+    if (mode == 0 && strict) {
+        qsort(listing, (size_t)listing_count, sizeof listing[0], by_entry_name);
     }
 
     int n = 0;
@@ -2016,6 +2075,35 @@ int openrac_lib_sceMcGetDir(
     }
 
     return finish(MC_GET_DIR, n);
+}
+
+/* sceMcGetEntSpace(port, slot, folder): how many files or folders can still be made in a folder before it
+ * takes another cluster of the card. A cluster of a folder has two entries, "." and ".." among them. */
+int openrac_lib_sceMcGetEntSpace(int port, int slot, gaddr name) {
+    (void)slot;
+
+    /* A missing name is refused before a command starts, so sceMcSync reports nothing new. */
+    if (no_name(name)) {
+        return MC_NO_NAME;
+    }
+
+    trace((const char*)G(name), port);
+
+    char spec[1024];
+
+    /* No card in the port, or a name too long, is the library's "no card". */
+    if (!card_present(port)
+        || snprintf(spec, sizeof spec, "%s/*", (const char*)G(name)) >= (int)sizeof spec) {
+        return finish(MC_GET_ENT_SPACE, MC_NO_CARD);
+    }
+
+    const int found = list(port, spec);
+    const int free_entries = listing_count % 2;
+
+    /* The listing is sceMcGetDir's: none is under way after this. */
+    listing_count = listing_next = 0;
+
+    return finish(MC_GET_ENT_SPACE, found ? free_entries : MC_NOT_FOUND);
 }
 
 /* sceMcChdir(port, slot, path, old path): enters a folder of the card, from

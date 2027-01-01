@@ -377,6 +377,14 @@ void LevelScene::prepare_shrub_lod_shapes(const LevelData& level) {
     }
 }
 
+float LevelScene::tie_lod_reach(float scale) const {
+    if (m_full_detail) {
+        return kFullDetailReach;
+    }
+
+    return scale > 1.f || scale <= 0.f ? std::max(8.f, scale * 2.f) : 1.f;
+}
+
 bool LevelScene::choose_tie_lods(Scenery& scenery, const renderer::Vec3& eye, float scale) const {
     if (m_tie_lods.empty()) {
         return false;
@@ -431,9 +439,7 @@ bool LevelScene::choose_tie_lods(Scenery& scenery, const renderer::Vec3& eye, fl
                 reached_old_lod |= old == lod.model;
                 const float margin = reached_old_lod && old != lod.model ? 1.1f : .9f;
 
-                const float extended =
-                    scale > 1.f || scale <= 0.f ? std::max(8.f, scale * 2.f) : 1.f;
-                const float distance = lod.distance * extended * margin;
+                const float distance = lod.distance * tie_lod_reach(scale) * margin;
 
                 if (squared_distance >= distance * distance * squared_scale) {
                     model = lod.model;
@@ -462,7 +468,9 @@ void LevelScene::choose_moby_lods(
     std::unordered_map<std::uint64_t, std::uint32_t> next;
 
     next.reserve(m_moby_lod_history.size());
-    const float extended = scale <= 0.f ? 4.f : std::max(1.f, scale);
+    const float extended = m_full_detail  ? kFullDetailReach
+                           : scale <= 0.f ? 4.f
+                                          : std::max(1.f, scale);
     std::size_t selected = 0;
 
     // A moby's model holds from frame to frame, so its last choice widens the range it stays in.

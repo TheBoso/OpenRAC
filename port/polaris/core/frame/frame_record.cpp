@@ -11,6 +11,7 @@
 #include <cmath>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace openrac::renderer {
 namespace {
@@ -38,6 +39,17 @@ Result<void> schedule_view_effect(
 ) {
     const FrameCommand& command = recording.commands[at];
     const std::size_t owner = command.view;
+
+    // Atmosphere is part of the world, independent of the order of the separate 2D stream.
+    // A layout with no submitted world has nothing to filter. Never replay it over the composite.
+    if (command.index < recording.screen_effects.size()
+        && recording.screen_effects[command.index].kind == ScreenEffectKind::Atmosphere) {
+        if (plan.views[owner].has_world) {
+            plan.views[owner].screen_effects.push_back(command.index);
+        }
+        plan.prepared[at] = true;
+        return {};
+    }
 
     // A reachable effect does not prove that an earlier truncated world was submitted.
     if (!plan.views[owner].has_world) {
@@ -105,9 +117,10 @@ Result<void> schedule_view_command(
 
     // These operations remain in the main native 2D stream rather than the isolated world pass.
     if (command.op == FrameOp::UiItem || command.op == FrameOp::UiQuad
-        || command.op == FrameOp::Fill || command.op == FrameOp::Clear
-        || command.op == FrameOp::Picture || command.op == FrameOp::Mobys
-        || command.op == FrameOp::Snapshot || command.op == FrameOp::LastFrame) {
+        || command.op == FrameOp::ScreenStrip || command.op == FrameOp::Fill
+        || command.op == FrameOp::Clear || command.op == FrameOp::Picture
+        || command.op == FrameOp::Mobys || command.op == FrameOp::Snapshot
+        || command.op == FrameOp::LastFrame) {
         plan.colour[owner] = true;
     }
 
@@ -219,6 +232,8 @@ const char* frame_op_name(FrameOp op) {
             return "Picture";
         case FrameOp::Snapshot:
             return "Snapshot";
+        case FrameOp::Previous:
+            return "Previous";
         case FrameOp::TargetBegin:
             return "TargetBegin";
         case FrameOp::TargetEnd:
@@ -227,6 +242,8 @@ const char* frame_op_name(FrameOp op) {
             return "Scissor";
         case FrameOp::Strip:
             return "Strip";
+        case FrameOp::ScreenStrip:
+            return "ScreenStrip";
         case FrameOp::Upload:
             return "Upload";
         case FrameOp::WorldShrubs:
@@ -323,8 +340,13 @@ bool FrameView::valid() const {
 }
 
 Result<void> FrameRecording::validate_view_effect_context(FrameViewContext context) const {
-    const bool effects = std::any_of(views.begin(), views.end(), [](const FrameView& view) {
-        return !view.screen_effects.empty();
+    // World atmosphere belongs before composite colour finishing. Only ordered post effects
+    // require a camera and colour finishing at their original command position.
+    const bool effects = std::any_of(views.begin(), views.end(), [this](const FrameView& view) {
+        return std::any_of(view.screen_effects.begin(), view.screen_effects.end(), [this](auto i) {
+            return i >= screen_effects.size()
+                   || screen_effects[i].kind != ScreenEffectKind::Atmosphere;
+        });
     });
 
     // Ordinary split-screen frames and unscoped/panel effects keep their existing renderer policy.
@@ -381,6 +403,35 @@ bool FrameRecording::anchored() const {
     });
 }
 
+FrameRecording FrameRecording::for_display() const {
+    // The 2D painter reads screen strips directly, even in a list mixed with world strips.
+    if (strips.empty()
+        || std::ranges::find(commands, FrameOp::ScreenStrip, &FrameCommand::op) != commands.end()) {
+        return *this;
+    }
+
+    // Keep every command in place since splices and views refer to their original indices.
+    return {
+        .serial = serial,
+        .list_root = list_root,
+        .list_generation = list_generation,
+        .commands = commands,
+        .ui_quads = ui_quads,
+        .ui_items = ui_items,
+        .uploads = uploads,
+        .images = images,
+        .strips = {},
+        .strip_vertices = {},
+        .strip_previous = {},
+        .picture_slides = {},
+        .water_motions = water_motions,
+        .screen_effects = screen_effects,
+        .views = views,
+        .world_glow = world_glow,
+        .view_error = view_error,
+    };
+}
+
 void FrameRecording::clear() {
     serial = 0;
     list_root = 0;
@@ -392,9 +443,12 @@ void FrameRecording::clear() {
     images.clear();
     strips.clear();
     strip_vertices.clear();
+    strip_previous.clear();
+    picture_slides.clear();
     water_motions.clear();
     screen_effects.clear();
     views.clear();
+    world_glow = 0;
     view_error.clear();
 }
 
@@ -546,6 +600,23 @@ void FrameRecorder::view_end() {
     push(c);
 }
 
+void FrameRecorder::mute(bool on) {
+    if (on == m_muted) {
+        return;
+    }
+
+    view_end();
+    m_muted = on;
+
+    if (on) {
+        m_heard = std::exchange(m_open, FrameRecording{});
+    } else {
+        m_open = std::exchange(m_heard, FrameRecording{});
+    }
+
+    ++m_capture_revision;
+}
+
 void FrameRecorder::push_screen_effect(const ScreenEffect& effect) {
     FrameCommand command;
 
@@ -557,7 +628,15 @@ void FrameRecorder::push_screen_effect(const ScreenEffect& effect) {
     m_open.screen_effects.push_back(effect);
 }
 
+void FrameRecorder::set_world_glow(std::uint32_t strength) {
+    ++m_capture_revision;
+    m_open_dirty = true;
+    (m_view_open && !m_open.views.empty() ? m_open.views.back().world_glow : m_open.world_glow) =
+        strength;
+}
+
 void FrameRecorder::close() {
+    mute(false);
     m_anchor = 0;
 
     // A view still open when the frame closes ends with it.
@@ -610,9 +689,10 @@ void FrameRecorder::close() {
         return;
     }
 
-    *oldest = std::move(m_open);
+    // The retired recording can supply the next tick's command and vertex storage.
+    std::swap(*oldest, m_open);
     oldest->serial = ++m_serial;
-    m_open = {};
+    m_open.clear();
     m_open_dirty = false;
 }
 

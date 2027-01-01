@@ -97,6 +97,7 @@ port/game/common/debug/menu_controls.cpp	port/polaris/features/ui/canvas.cpp	ad3
 port/game/common/debug/menu_controls.cpp	port/polaris/features/ui/fps_counter.cpp	071c9720505f9534927137c6
 port/game/common/debug/menu_controls.cpp	port/polaris/features/ui/fps_counter.cpp	435071c7048383f7ffe14d58
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	4d7e7c8bfef2fb0aa0fa8b87
+port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	67f615078000a13d917d27ec	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	9b3617ef7b9459d7d301c771	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
 port/game/common/debug/menu_items.cpp	port/game/common/debug/menu_items.cpp	cd35cf8c3406bb5fb025e7a6	case labels: each dispatch switch names the entries its parts handle, so a missing case does not compile
 port/game/common/debug/menu_window.cpp	port/game/common/debug/menu_window.cpp	2d828ad1666a7ab329b04d08	the same known copy; the split of its functions changed the hash

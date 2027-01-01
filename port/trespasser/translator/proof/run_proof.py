@@ -18,9 +18,7 @@ right. A function that changes only registers no one compares passes.
 from __future__ import annotations
 
 import argparse
-import json
 import os
-import pickle
 import re
 import struct
 import subprocess
@@ -32,7 +30,8 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from translator.checks.abicheck import read_tables
+from translator.checks.abicheck import read_module_places, read_tables
+from translator.disc.retail import RAM
 from translator.links import addresses, extract
 from translator.mips import asmc
 from translator.proof import link_proof, programs
@@ -51,17 +50,22 @@ NARROW = {"unsigned char": "B", "signed char": "b", "char": "b", "unsigned short
 JR_RA = 0x03E00008
 COP, STORES = (0x10, 0x11, 0x12), (0x1F, 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x3F)
 BRANCHES, BC1 = {4, 5, 6, 7, 20, 21, 22, 23}, 0x11 << 5 | 8
+# Where run_proof.cpp's made-up pointers point: no game has data of its own there.
+ARENA = 0x01800000
+# The sections of an executable that no code writes.
+CONSTANTS = re.compile(r"rodata|rdata")
 # The most integers and floats that run_proof.cpp's call_c passes.
-MOST_WHOLE, MOST_SINGLE = 10, 8
+MOST_WHOLE, MOST_SINGLE = 14, 8
 NOT_THE_GAMES = {"functions.c", "stubs.c", "hooks.c", "libraries.c", "game_info.c"}
 # What the game's C takes from the port's own C, as rac1/host/hand.c has it. Any other of its functions
 # (PORTS) stops the trial.
 HELPERS = {
-    "game_openrac_sqrt": "return __builtin_sqrtf(__builtin_fabsf(a0));",
-    "game_openrac_rsqrt": "float q = a0 / __builtin_sqrtf(__builtin_fabsf(a1)); "
-                          "return __builtin_isfinite(q) ? q : __builtin_copysignf(3.40282347e38f, a0 * __builtin_copysignf(1, a1));",
+    "game_openrac_sqrt": "return openrac_ps2_sqrt(a0);",
+    "game_openrac_rsqrt": "return openrac_ps2_rsqrt(a0, a1);",
     "game_rac1_expanded_ram": "return 0;",
 }
+# Functions of the game that its compiler writes as an instruction where another calls them.
+INSTRUCTIONS = {"game_sqrtf": "return openrac_ps2_sqrt(a0);", "game_fabsf": "return __builtin_fabsf(a0);"}
 PORTS = re.compile(r"^game_(openrac|rac\d)_")
 # The C's floats are the host's in most of rac1 and rac2: this many units in the last place are no finding.
 CLOSE = 64
@@ -149,7 +153,7 @@ def write_stubs(functions: dict[str, Function], twins: dict[str, int], silent: d
                 out: Path) -> dict[str, int]:
     """The stub of every function; returns their numbers. SILENT: `unread` of each. USED: the names in the C."""
     numbers = {name: i for i, name in enumerate(functions)}
-    lines = ['#include <stdlib.h>', '#include <string.h>', '#include "game_protos.h"',
+    lines = ['#include <stdlib.h>', '#include <string.h>', '#include "game_protos.h"', '#include "openrac/ps2float.h"',
              "typedef struct { openrac_host_fn stub; const char *name, *kinds; char result; "
              "int variadic, twin, unread; char narrow; int helper; } ProofStub;",
              "unsigned long long proof_call(int, const unsigned long long *);",
@@ -158,8 +162,9 @@ def write_stubs(functions: dict[str, Function], twins: dict[str, int], silent: d
         i, kinds, result = numbers[f.name], f.kinds, KINDS.get(f.result, "w")
         named = ", ".join(f"{p} a{k}" for k, p in enumerate(f.parameters)) + (", ..." if f.variadic else "")
         given = ", ".join(f"a{k}" for k in range(len(f.parameters)))
-        if PORTS.match(f.name):
-            lines.append(f"{f.result} {f.name}({named or 'void'}) {{ {HELPERS.get(f.name, 'abort();')} }}")
+        if PORTS.match(f.name) or f.name in INSTRUCTIONS:
+            body = {**HELPERS, **INSTRUCTIONS}.get(f.name, "abort();")
+            lines.append(f"{f.result} {f.name}({named or 'void'}) {{ {body} }}")
             continue
         put = " ".join(f"x[{k}] = GUEST_STACK_BOTTOM;" if p == "va_list" else _to_word(kinds[k], k)
                        for k, p in enumerate(f.parameters))
@@ -173,7 +178,7 @@ def write_stubs(functions: dict[str, Function], twins: dict[str, int], silent: d
     lines.append("const ProofStub proof_stubs[] = {")
     lines += [f'    {{(openrac_host_fn){f.name}, "{f.name}", "{f.kinds}", \'{KINDS.get(f.result, "w")}\', {int(f.variadic)}, '
               f"{twins.get(f.name, len(functions) + numbers[f.name])}, {silent.get(f.name, 0)}, "
-              f"'{NARROW.get(f.result, KINDS.get(f.result, 'w'))}', {int(f.name not in used)}}},"
+              f"'{NARROW.get(f.result, KINDS.get(f.result, 'w'))}', {int(f.name not in used or f.name in INSTRUCTIONS)}}},"
               for f in functions.values()]
     lines += ["};", "const int proof_stub_count = sizeof proof_stubs / sizeof proof_stubs[0];", ""]
     out.write_text("\n".join(lines), encoding="utf-8")
@@ -188,10 +193,17 @@ def _run(command: list) -> str:
     return subprocess.run([str(c) for c in command], check=True, capture_output=True, text=True).stdout
 
 
-def build_library(generated: Path, work: Path, jobs: int) -> Path:
-    """Compiles the generated C as one shared library. A file that did not change is not compiled again."""
-    units = [p for p in sorted(generated.rglob("*.c")) if p.relative_to(generated).as_posix() not in NOT_THE_GAMES
-             and not p.relative_to(generated).parts[0].startswith((".", "prep", "check", "first", "host_shared"))]
+def units_of(generated: Path, only: list[str] | None) -> list[Path]:
+    """The files of the game's C: all, or those that have the functions of ONLY."""
+    if only:
+        return sorted({generated / file for file, name in link_proof.read_bodies(generated)
+                       if name.removeprefix("game_") in only})
+    return [p for p in sorted(generated.rglob("*.c")) if p.relative_to(generated).as_posix() not in NOT_THE_GAMES
+            and not p.relative_to(generated).parts[0].startswith((".", "prep", "check", "first", "host_shared", "view"))]
+
+
+def build_library(generated: Path, work: Path, jobs: int, units: list[Path]) -> Path:
+    """Compiles UNITS of the generated C as one shared library. A file that did not change is not compiled again."""
     header = generated / "game_protos.h"
 
     def compile_unit(unit: Path) -> Path:
@@ -204,9 +216,10 @@ def build_library(generated: Path, work: Path, jobs: int) -> Path:
 
     with ThreadPoolExecutor(jobs) as pool:
         objects = list(pool.map(compile_unit, units))
-    library = work / "libgame.so"
-    if not _newer(library, *objects):
-        (work / "objects").write_text("\n".join(map(str, objects)), encoding="utf-8")
+    library, listed = work / "libgame.so", work / "objects"
+    names = "\n".join(map(str, objects))
+    if not _newer(library, *objects) or listed.read_text(encoding="utf-8") != names:
+        listed.write_text(names, encoding="utf-8")
         _run(["clang", "-shared", "-Wl,-z,lazy", f"@{work / 'objects'}", "-o", library])
     return library
 
@@ -225,7 +238,9 @@ def build_program(generated: Path, work: Path, library: Path) -> Path:
     register = re.search(r"\w*openrac_game_register_functions", (generated / "functions.c").read_text(encoding="utf-8"))
     names = [f"-Dopenrac_game_register_functions={register[0]}"] if register else []
     jobs = [(["clang++", "-std=c++20", "-O2", "-ffp-contract=off", "-w", *names], path) for path in cpp]
-    jobs += [(["clang", "-O1", "-w"], path) for path in (generated / "functions.c", work / "stubs.c")]
+    # The program reads the function tables too (proof_register).
+    jobs += [(["clang", "-O1", "-w", "-Dopenrac_guest_register=proof_register"], generated / "functions.c"),
+             (["clang", "-O1", "-w"], work / "stubs.c")]
 
     def compile_one(job) -> Path:
         command, path = job
@@ -283,16 +298,40 @@ def _places(args) -> dict[tuple[int, int], list[str]]:
     return {place: names for place, names in at.items() if place[0] not in skip}
 
 
-def write_tests(args, disc, links, functions: dict[str, Function], numbers: dict[str, int], in_library: set[str],
+def globals_in(text: str, program: int, places: list[int], disc) -> set[int]:
+    """The addresses in a function's C of data that can change, in PROGRAM. PLACES: PROGRAM's row of OPENRAC_PLACE."""
+    out = {a.address for a in addresses.asked_in(text) if a.form == "DATA" and a.address < ARENA
+           and (a.home == program or program < 0)}
+    # A game whose levels are modules: the C has the executable's own addresses as numbers.
+    out |= {int(n, 16) for n in re.findall(r"\b0x([0-9A-F]{8})u\b", text) if disc.high <= int(n, 16) < RAM[1]}
+    out |= {places[int(n)] for n in re.findall(r"\bOPENRAC_PLACE\((\d+)\)", text) if int(n) < len(places)}
+    fixed = [p for p in disc.program(program) if p.code or CONSTANTS.search(p.name)]
+    return {a for a in out if a and not any(p.holds(a) for p in fixed)}
+
+
+def below(reader: link_proof.Reader, program: int, names: list[str]) -> set[str]:
+    """These functions and all that they call: what the disc's code runs in place of an expression of the C."""
+    found: set[str] = set()
+    todo = list(names)
+    while todo:
+        name = todo.pop()
+        place = next((p for p in reader.places.get(name, ()) if p[0] in (program, link_proof.EXE)), None)
+        if name not in found and place is not None:
+            found.add(name)
+            todo += [reader.names(program, to) for _, to in reader.disc_calls(place) or ()]
+    return found
+
+
+def write_tests(args, disc, reader: link_proof.Reader, functions: dict[str, Function], numbers: dict[str, int], in_library: set[str],
                 out: Path) -> int:
     """The tests file (run_proof.cpp's read_tests); returns how many there are."""
-    at = _places(args)
-    bodies: dict[str, str] = {}
-    for (_, name), body in link_proof.read_bodies(args.generated).items():
-        bodies.setdefault(name, body)
-    in_place: dict[tuple[str, tuple[int, int]], list[str]] = defaultdict(list)
-    for d in link_proof.compare(args.generated, links).differences:
-        in_place[d.function, d.place] = [*d.only_c, *d.only_disc]
+    at, modules = _places(args), read_module_places(args.generated / "functions.c")
+    bodies = link_proof.read_bodies(args.generated)
+    files: dict[str, str] = {}
+    for file, name in bodies:
+        files.setdefault(name, file)
+    links = reader.links
+    in_place = {(d.function, d.place): d for d in link_proof.compare(args.generated, links).differences}
     lines, seen = [], set()
     for place, names in sorted(at.items()):
         name = names[0]
@@ -308,18 +347,22 @@ def write_tests(args, disc, links, functions: dict[str, Function], numbers: dict
         size = whole_size(part, links, place, family.size)
         words = struct.unpack_from(f"<{size // 4}I", part.data, place[1] - part.base)
         f = functions[name]
-        text = bodies.get(name, "")
-        used = sorted({a.address & ~3 for a in addresses.asked_in(text) if a.form == "DATA" and a.address < 0x01800000
-                       and (a.home == place[0] or place[0] < 0)})
-        # Inside a function the disc has in place, or the C has: it runs there too.
-        passed = [numbers[n] for n in in_place.get((name, place), ()) if n in numbers and (
-            n in in_library or f"{n}__game" in in_library)]
+        text = link_proof.whole_text(bodies, reader.places, files[name], name) if name in files else ""
+        used = sorted({a & ~3 for a in globals_in(text, place[0], modules.get(place[0], []), disc)})
+        # Inside a function the disc has in place, or the C has: it runs there too. What only the disc calls is no
+        # call on the C's side (its compiler's memset, or a sum of doubles).
+        passed = []
+        if d := in_place.get((name, place)):
+            passed = [numbers[n] for n in d.only_c if n in in_library or f"{n}__game" in in_library]
+            called = {reader.names(place[0], to) for _, to in reader.disc_calls(place) or ()} - set(d.only_disc)
+            passed += [numbers[n] for n in sorted(below(reader, place[0], d.only_disc) - called) if n in numbers]
         lines.append(" ".join((
             str(place[0]), f"{place[1]:x}", str(size), str(numbers[name]), symbol,
             "".join(NARROW.get(p, "-") for p in f.parameters) or "-",
             ",".join(str(int(p == "gaddr")) for p in f.parameters) or "-",
             ",".join(f"{a:x}" for a in used[:64]) or "-", ",".join(f"{c:x}" for c in _constants(words)) or "-",
-            ",".join(map(str, passed)) or "-", str(int(" return 0;" in text)))))
+            ",".join(map(str, passed)) or "-", str(int(" return 0;" in text)),
+            ",".join(r for n, _, r in (r.partition(":") for r in args.range) if n == name.removeprefix("game_")) or "-")))
     out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(lines)
 
@@ -376,20 +419,22 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--work", type=Path, required=True, help="where to build; kept for the next run")
     parser.add_argument("--trials", type=int, default=40)
     parser.add_argument("--jobs", type=int, default=os.cpu_count())
-    parser.add_argument("--only", nargs="+", metavar="NAME", help="these functions")
+    parser.add_argument("--only", nargs="+", metavar="NAME", help="these functions: only their files are compiled")
+    parser.add_argument("--range", nargs="+", metavar="NAME:PARAMETER:LOW:HIGH", default=[],
+                        help="a function's integer parameter (from 0) is tried within these: how many an array of its "
+                             "own has, say")
     parser.add_argument("--every-copy", action="store_true", help="in every program, not only the first")
     parser.add_argument("generated", type=Path, help="the translation")
     args = parser.parse_args(argv)
     args.work.mkdir(parents=True, exist_ok=True)
 
-    game = pickle.loads(args.program.read_bytes())["program"]
-    asm = json.loads(args.game.read_text(encoding="utf-8"))["asm"]
-    asm["retail"] = {**asm.get("retail", {}), "image": str(args.image.resolve())}
+    game, asm = programs.read(args.game, args.program, args.image)
     disc = asmc.retail_source(asm, game, Path())
     links = extract.link_map(game, asm, Path())
     functions = read_prototypes(args.generated / "game_protos.h")
     at = _places(args)
-    reader = link_proof.Reader(links, at)
+    modules = read_module_places(args.generated / "functions.c")
+    reader = link_proof.Reader(links, at, modules)
     classes = {c: i for i, c in enumerate(dict.fromkeys(reader.twin.values()))}
     code = {}
     for place, names in at.items():
@@ -401,12 +446,14 @@ def main(argv: list[str] | None = None) -> int:
                     code[n] = code.get(n, -1) & unread(words, functions[n].kinds)
     # What the C calls by name, or by its place (openrac_link's list has the program in the top byte).
     text = "\n".join(link_proof.read_bodies(args.generated).values())
-    asked = {int(n, 16) & 0xFFFFFF for n in set(re.findall(r"\b0x([0-9A-F]{8})u\b", text))}
-    used = set(re.findall(r"\b\w+(?=\()", text)) | {n for (_, a), names in at.items() if a in asked for n in names}
+    asked = {a for n in set(re.findall(r"\b0x([0-9A-F]{8})u\b", text)) for a in (int(n, 16), int(n, 16) & 0xFFFFFF)}
+    asked_in_modules = {(program, a) for program, row in modules.items() for a in row}
+    used = set(re.findall(r"\b\w+(?=\()", text)) | {n for place, names in at.items()
+                                                    if place[1] in asked or place in asked_in_modules for n in names}
     numbers = write_stubs(functions, {n: classes[c] for n, c in reader.twin.items()}, code, used, args.work / "stubs.c")
-    library = build_library(args.generated, args.work, args.jobs)
+    library = build_library(args.generated, args.work, args.jobs, units_of(args.generated, args.only))
     program = build_program(args.generated, args.work, library)
-    count = write_tests(args, disc, links, functions, numbers, _symbols("-D --defined-only", library),
+    count = write_tests(args, disc, reader, functions, numbers, _symbols("-D --defined-only", library),
                         args.work / "tests")
     (args.work / "programs").write_bytes(
         programs.setup(args.game, disc, links.low, int(asm["gp"], 0)) + programs.programs(disc))

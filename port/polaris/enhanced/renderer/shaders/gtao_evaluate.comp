@@ -2,14 +2,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 // Analytic horizon integration with near-contact sampling, prepass smooth normals (face normals
-// from depth without the prepass)
-// and a fixed spatial pattern without temporal jitter.
-// Compile each quality mode separately so refinement stays a constant-size loop.
-#ifndef GTAO_REFINEMENT_STEPS
-#define GTAO_REFINEMENT_STEPS 7
-#endif
+// from depth without the prepass) and optional temporal rotation of the spatial pattern.
+// Presets compile the three loop bounds as constants. Debug overrides supply them as uniforms.
+uniform int refinement_steps;
 uniform float radius;
 uniform int slice_count;
+uniform float slice_offset;
 uniform int step_count;
 uniform samplerBuffer hi_z_depth;
 uniform int hi_z_levels;
@@ -25,7 +23,7 @@ float primitive(float angle, vec2 n) {
     return float(mp_float(.5)*(projected.x*sine*sine+projected.y*(a-sine*cosine)));
 }
 
-// Decorrelate neighbouring estimates without moving the pattern between frames.
+// Decorrelate neighbouring estimates independently of the frame's rotation.
 // Identical rays at every pixel stamp displaced copies of occluder silhouettes
 // into the result; the spatial filter needs different estimates to combine.
 vec2 sample_phase(ivec2 pixel) {
@@ -79,7 +77,7 @@ vec4 evaluate(ivec2 cell) {
     vec3 centre = position_at(pixel, depth);
     vec3 normal = smooth_normal_at(pixel, -centre);
 #if defined(OPENRAC_SURFACE_NORMALS) && OPENRAC_SURFACE_NORMALS == 0
-    normal = face_normal_at(pixel, centre);
+    normal = face_normal_at(pixel, centre, depth);
 #endif
     if (dot(normal, normal) < 0.1) {
         return vec4(1, float(selected) / 3.0, 0.5, 0.5);
@@ -91,6 +89,7 @@ vec4 evaluate(ivec2 cell) {
         96.0
     );
     vec2 phase = sample_phase(cell);
+    phase.x += slice_offset;
     mp_float visible = mp_float(0), total = mp_float(0);
     for (int slice = 0; slice < slice_count; ++slice) {
         float angle = (float(slice) + phase.x) * pi / float(slice_count);
@@ -138,7 +137,7 @@ vec4 evaluate(ivec2 cell) {
                 // sample deep inside an object as its silhouette.
                 if (step > 3 && !foundSurface[side]) {
                     float lowerDistance = previousDistance, upperDistance = distancePixels;
-                    for (int refine = 0; refine < GTAO_REFINEMENT_STEPS; ++refine) {
+                    for (int refine = 0; refine < refinement_steps; ++refine) {
                         float middle = (lowerDistance + upperDistance) * 0.5;
                         ivec2 candidate =
                             ivec2(round(vec2(pixel) + direction * middle * (side == 0 ? -1.0 : 1.0))

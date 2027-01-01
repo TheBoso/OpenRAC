@@ -8,9 +8,10 @@
  * Owns the table of region names. The list itself lives in `lobby` (mp_lobby.c); the hub's
  * PACKET_SERVERS and PACKET_REGIONS fill it (mp_packets.c). */
 
-#include "mp_known.h"
+#include "../../common/lib/mp_known.h"
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_net_internal.h"
-#include "mp_rules.h"
 #include "mpui/words.h"
 
 /* ---- What the city list shows: the game server's name and its region ---- */
@@ -280,28 +281,12 @@ static const struct {
     // clang-format on
 };
 
-/* Returns nonzero when `a` and `b` are the same text, the case of ASCII letters ignored. */
-static int net_same_text(const char* a, const char* b) {
-    /* The texts are compared a character at a time, letters folded to upper case. */
-    for (; *a != 0 && *b != 0; a++, b++) {
-        const int x = *a >= 'a' && *a <= 'z' ? *a - 32 : *a;
-        const int y = *b >= 'a' && *b <= 'z' ? *b - 32 : *b;
-
-        /* The first different character ends the match. */
-        if (x != y) {
-            return 0;
-        }
-    }
-
-    return *a == *b;
-}
-
 /* Region CODE's row of NET_REGION_NAMES, -1 when it is not listed. */
 static int net_region(const char* code) {
     /* The table is searched in order; it is read only when the city list is built. */
     for (size_t i = 0; i < sizeof NET_REGION_NAMES / sizeof NET_REGION_NAMES[0]; i++) {
         /* Region codes are matched without regard to case. */
-        if (net_same_text(code, NET_REGION_NAMES[i].code)) {
+        if (mp_text_same(code, NET_REGION_NAMES[i].code)) {
             return (int)i;
         }
     }
@@ -352,7 +337,7 @@ const char* mp_net_city_host(const net_city* city) {
 }
 
 const char* mp_net_city_region(const net_city* city) {
-    return net_same_text(city->name, LOCAL_NAME) ? "" : city->name;
+    return mp_text_same(city->name, LOCAL_NAME) ? "" : city->name;
 }
 
 int mp_net_city_own(const net_city* city) {
@@ -366,11 +351,11 @@ void mp_net_address(char out[MP_ADDRESS_BYTES], const char* host, int port) {
 int mp_net_official(const char* host) {
     const size_t length = strlen(host), domain = sizeof OFFICIAL_DOMAIN - 1;
 
-    return length > domain && net_same_text(host + length - domain, OFFICIAL_DOMAIN);
+    return length > domain && mp_text_same(host + length - domain, OFFICIAL_DOMAIN);
 }
 
 void mp_net_server_name(const char* host, int port, const char* name, char out[64]) {
-    if (name[0] && !net_same_text(name, LOCAL_NAME)) {
+    if (name[0] && !mp_text_same(name, LOCAL_NAME)) {
         snprintf(out, 64, "%s", name);
     } else if (mp_net_official(host)) {
         snprintf(out, 64, "%s", openrac_say("OpenRAC server"));
@@ -382,7 +367,7 @@ void mp_net_server_name(const char* host, int port, const char* name, char out[6
 int mp_net_city_at(const char* host, int port) {
     for (int i = 0; i < lobby.regions_count; i++) {
         if (lobby.regions[i].port == port
-            && net_same_text(mp_net_city_host(&lobby.regions[i]), host)) {
+            && mp_text_same(mp_net_city_host(&lobby.regions[i]), host)) {
             return i;
         }
     }

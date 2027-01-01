@@ -4,7 +4,8 @@
 // A game's screen effects as native post passes (openrac_frame_screen_effect,
 // docs/port/SCREEN_EFFECTS.md): the target as drawn so far copied, shrunk to a half, a quarter
 // and an eighth, blurred there and put back over the target, with the game's tint, threshold and
-// strength. Drawn by the 2D renderer where the recording puts the effect.
+// strength. Weather and colour filters instead read the full-size view in one pass. They run
+// before the HUD on each view of a split frame.
 //
 // What it holds on the GPU is made at the first effect and freed by release(), while the graphics
 // device is open.
@@ -13,6 +14,8 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
+#include <string>
 
 #include "polaris/core/frame/frame_record.h"
 #include "polaris/core/framebuffer.h"
@@ -43,6 +46,12 @@ public:
         unsigned readable,
         gpu::AllocationRetry::Clock::time_point now = gpu::AllocationRetry::Clock::now()
     );
+    // Clears `target`'s alpha for the marks a MarkedGlow weighs its pixels by: how far above 0x80
+    // the game's alpha is there. False, and nothing drawn, when apply() could not put it back.
+    bool begin_marks(
+        const RenderTarget& target,
+        gpu::AllocationRetry::Clock::time_point now = gpu::AllocationRetry::Clock::now()
+    );
     // Frees its GPU objects and clears its failure, so the next effect builds them again. The
     // context must be current.
     void release();
@@ -52,6 +61,13 @@ private:
     struct Level {
         std::array<FrameBuffer, 2> buffers;  // The two halves of the ping-pong, the same size.
         std::size_t current = 0;             // Index of the last buffer written, always 0 or 1.
+
+        // Makes both buffers `w` x `h` unless they are; false, with the reason in `error`, when one
+        // cannot be made.
+        bool size(int w, int h, std::string& error);
+
+        // Gives back both buffers.
+        void release();
 
         // Returns the colour texture of the buffer last written.
         [[nodiscard]] unsigned texture() const { return buffers[current].colour_texture(); }
@@ -64,15 +80,30 @@ private:
     };
 
     // Builds the program if needed; false, with the effects off, when it does not build.
-    bool build();
+    bool build(bool atmosphere);
+    // The world's colour and (for weather) depth at full resolution, then one composite draw.
+    bool prepare_atmosphere(
+        const ScreenEffect& effect,
+        const RenderTarget& target,
+        unsigned readable,
+        std::string& error
+    );
+    void draw_atmosphere(const ScreenEffect& effect, const RenderTarget& target);
     // Copies `target` from `readable` and sizes the three levels to it; false, with the reason in
     // `error`, when there is no memory for one of them.
     bool copy_target(const RenderTarget& target, unsigned readable, std::string& error);
-    // Sizes the three levels to a `width` x `height` target; false, with the reason in `error`,
-    // when a buffer cannot be made.
+    // Sizes the three levels, the first `width` x `height` and each half the one before it; false,
+    // with the reason in `error`, when a buffer cannot be made.
     bool size_levels(int width, int height, std::string& error);
     // Frees the frame's copy and the three levels, and keeps the program.
     void release_pictures();
+    // Sizes the halves between a `width` x `height` target and the first level, for a MarkedGlow;
+    // false, with the reason in `error`, when a buffer cannot be made.
+    bool size_halves(int width, int height, std::string& error);
+    // Fills `target`'s alpha with `value`.
+    void fill_alpha(const RenderTarget& target, float value);
+    // Draws a MarkedGlow over `target` from the frame's copy.
+    void draw_marked_glow(const RenderTarget& target);
     // Draws `effect`'s passes from the frame's copy and puts the result back in `target`.
     void draw_effect(const ScreenEffect& effect, const RenderTarget& target);
     // Draws `mode` from `source` (width x height) into `into`'s other buffer, which then holds it.
@@ -87,14 +118,19 @@ private:
     // The copy put back over the target, from the frame's copy and the blurred half.
     void put_back(int mode, const RenderTarget& target);
 
-    gpu::Program m_program;         // The one program of every pass (screen_effect.frag).
+    gpu::Program m_atmosphere;
+    FrameBuffer m_world;
+    gpu::Texture m_veil;
+    std::shared_ptr<const Rgba8Image> m_veil_image;
+    gpu::Program m_program;         // The glow and soften passes (screen_effect.frag).
     gpu::Texture m_frame;           // The target as drawn so far, first row at the bottom.
     std::array<Level, 3> m_levels;  // A half, a quarter and an eighth of the target.
+    std::deque<Level> m_halves;     // A MarkedGlow's steps from the target down to the first level.
     // The effect being applied, kept for the passes it runs.
     ScreenEffect m_effect{};
     gpu::AllocationRetry m_retry;  // When the copies are asked for again after a refusal.
-    // True once the shader failed; the effects stay off until release().
-    bool m_failed = false;
+    // A failed program stays off until release(). Other programs may still draw.
+    bool m_failed = false, m_atmosphere_failed = false;
 };
 
 }  // namespace openrac::renderer

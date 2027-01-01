@@ -122,6 +122,11 @@ unsigned OpenGlBackend::make_buffer() {
 void OpenGlBackend::write_buffer(
     unsigned buffer, const std::byte* bytes, std::size_t size, Usage usage
 ) {
+    if (size == 0) {
+        m_filled_buffers.erase(buffer);
+    } else if (buffer != 0) {
+        m_filled_buffers.insert(buffer);
+    }
     // This place belongs to no vertex array.
     m_gl.BindBuffer(GL_COPY_WRITE_BUFFER, buffer);
     m_gl.BufferData(
@@ -145,6 +150,7 @@ void OpenGlBackend::update_buffer(
 }
 
 void OpenGlBackend::free_buffer(unsigned buffer) {
+    m_filled_buffers.erase(buffer);
     m_gl.DeleteBuffers(1, &buffer);
 
     // The next buffer may get the same name.

@@ -12,7 +12,9 @@ when:
 # The builds must all be there. A check left out of the pipeline (path filters) does not hold it.
 depends_on:
   - dev-build-linux
+  - dev-build-linux-arm64
   - dev-build-android
+  - windows-games
   - dev-build-windows
   - dev-build-macos
   - name: lint-repo

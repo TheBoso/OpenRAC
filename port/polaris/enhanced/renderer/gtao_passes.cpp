@@ -51,12 +51,8 @@ void Gtao::evaluate(const FrameInput& input, const RenderTarget& target, bool hi
     const Mat4& p = input.camera.projection;
     const int scale = options.half_resolution ? 2 : 1;
     const stats::Scope horizons("GTAO horizons", stats::kGpu);
-    const unsigned variant = m_program + (options.hi_z ? kProgramVariants : 0u);
-    const bool low = options.quality == GtaoQuality::Low;
+    const Shader& evaluate = m_evaluate[m_kernel][m_evaluation];
 
-    const Shader& evaluate = options.quality == GtaoQuality::Quality
-                                 ? m_evaluate[variant]
-                                 : m_evaluate_performance[variant];
     evaluate.use();
     m_hi_z.bind(evaluate, hi_z);
     evaluate.set("surface_normals", 2);
@@ -65,12 +61,14 @@ void Gtao::evaluate(const FrameInput& input, const RenderTarget& target, bool hi
     evaluate.set("projection", p);
     evaluate.set("radius", std::clamp(options.radius, 0.05f, 8.0f));
     evaluate.set("evaluation_scale", scale);
-    // Low searches fewer directions with fewer samples, whatever the advanced sliders say.
-    evaluate.set(
-        "slice_count",
-        low ? std::min(options.slices, kGtaoLowSlices) : std::clamp(options.slices, 1, 12)
-    );
-    evaluate.set("step_count", low ? kGtaoLowSteps : std::clamp(options.steps, 4, 24));
+    evaluate.set("slice_offset", input.gtao_slice_offset);
+
+    if (m_kernel == kCustom) {
+        evaluate.set("slice_count", std::clamp(options.slices, 1, 12));
+        evaluate.set("step_count", std::clamp(options.steps, 4, 24));
+        evaluate.set("refinement_steps", options.refinement_steps());
+    }
+
     renderer::gpu::dispatch(unsigned((m_ao_width + 7) / 8), unsigned((m_ao_height + 7) / 8));
 }
 

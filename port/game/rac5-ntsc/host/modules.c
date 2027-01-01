@@ -2,20 +2,23 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * The level modules of Size Matters (NTSC-U): the front end and each level are relocatable files
- * (LVL/FRONTEND.REL, LVL/LEVEL_NN.REL) that the game loads into its heap, one at a time, relocates and
- * runs in a thread. The game's own loader does all of that here too. Three things are left for the port:
+ * (LVL/FRONTEND.REL, LVL/LEVEL_NN.REL) that the game loads into its heap, one at a time, relocates
+ * and runs in a thread. The game's own loader does all of that here too. Three things are left for
+ * the port:
  *
  * - which module is loaded: a code address then means that module's function (overlay_hook);
- * - where it is: the port's C has the addresses of the console's place for each module, so the heap has
- *   to give the same place, which is checked;
+ * - where it is: the port's C has the addresses of the console's place for each module, so the
+ *   heap has to give the same place, which is checked;
  * - its main function: on the console, linking the module writes the address of lib_main into two
  *   instructions of MODULE_LoadModule. Compiled C cannot be changed so; the module's own table of
  *   symbols has the address. */
 #include <string.h>
 
+#include "draw.h"
 #include "game_protos.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "room_page.h"
 
 /* The original (libraries.tsv `wrap`). */
 int game_MODULE_LoadModule__FPCc__game(gaddr path);
@@ -28,7 +31,8 @@ void func_01E67040__game(void);
 /* In an entry: the module's address and its main function. */
 #define MODULE_BASE 4u
 #define MODULE_MAIN 0xCu
-/* In a module: the table of symbols and their number; a symbol is {name, address, ...}, 12 bytes. */
+/* In a module: the table of symbols and their number; a symbol is {name, address, ...}, 12
+ * bytes. */
 #define SYMBOL_TABLE 0xCu
 #define SYMBOL_COUNT 0x10u
 #define SYMBOL_BYTES 12u
@@ -51,6 +55,20 @@ int openrac_game_loaded_overlay(void) {
 void openrac_game_restore_overlay(int overlay) {
     loaded = overlay;
     openrac_guest_set_overlay(overlay);
+}
+
+/* No save-states yet. */
+int openrac_game_snapshot_fits(int overlay) {
+    (void)overlay;
+    return 0;
+}
+
+void openrac_game_snapshot_restored(void) {}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    (void)out;
+    (void)in;
+    return 0;
 }
 
 /* The number of the module in the file `path`: 0 for FRONTEND.REL, NN for LEVEL_NN.REL, else the
@@ -88,6 +106,14 @@ int game_MODULE_LoadModule__FPCc(gaddr path) {
     const int before = loaded;
     const int number = number_of((const char*)G(path));
 
+    /* The levels for one player keep a buffer for the hero's skin at the top of the heap, and the
+     * game gives it back only before one for two players. At the end of the game the console loads
+     * the front end under it; the port's C knows the front end's place at the start only, without
+     * that buffer. The next level asks for the buffer again. */
+    if (number == LEVEL_MENU) {
+        game_HEROSKIN_TermSinglePlayer__Fv();
+    }
+
     /* The module's constructors run before the loader returns. */
     openrac_game_restore_overlay(number);
     const int id = game_MODULE_LoadModule__FPCc__game(path);
@@ -115,16 +141,18 @@ int game_MODULE_LoadModule__FPCc(gaddr path) {
 int game_MODULE_UnloadModule__Fi(int id) {
     const int result = game_MODULE_UnloadModule__Fi__game(id);
 
-    /* Its destructors have run. */
+    /* Its destructors have run, and its memory is the next module's. */
     if (result == 0) {
         openrac_game_restore_overlay(OPENRAC_OVERLAY_EXE);
+        rac5_draw_module_left();
+        rac5_room_page_close();
     }
 
     return result;
 }
 
-/* The start of the flight to a level: its module is loaded meanwhile. With --level N, a new game, which goes to the first
- * level from the menu, goes to level N. */
+/* The start of the flight to a level: its module is loaded meanwhile. With --level N, a new
+ * game, which goes to the first level from the menu, goes to level N. */
 void func_01E67040(void) {
     if (openrac_game_start_level > LEVEL_FIRST && openrac_game_start_level <= LEVEL_LAST
         && GREF(int32_t, LEVEL_NEXT) == LEVEL_FIRST && GREF(int32_t, LEVEL_BEFORE) <= LEVEL_MENU) {

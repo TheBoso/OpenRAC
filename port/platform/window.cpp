@@ -979,21 +979,31 @@ bool Window::set_display_mode(DisplayMode mode, int display) {
 
 namespace {
 
-// The number the graphics take for `interval`: -1 adaptive, 1 vsync, 0 none.
+// The number the graphics take for `interval`: -1 adaptive, 0 none, 1 vsync, 2 mailbox.
 int number_of(SwapInterval interval) {
     // Adaptive is -1.
     if (interval == SwapInterval::Adaptive) {
         return -1;
     }
 
+    // Mailbox is 2.
+    if (interval == SwapInterval::Mailbox) {
+        return 2;
+    }
+
     return interval == SwapInterval::VSync ? 1 : 0;
 }
 
-// The interval that `got` stands for: -1 adaptive, 1 vsync, 0 none.
+// The interval that `got` stands for: -1 adaptive, 0 none, 1 vsync, 2 mailbox.
 SwapInterval swap_interval_of(int got) {
     // Below 0 is adaptive.
     if (got < 0) {
         return SwapInterval::Adaptive;
+    }
+
+    // Above 1 is mailbox.
+    if (got > 1) {
+        return SwapInterval::Mailbox;
     }
 
     return got > 0 ? SwapInterval::VSync : SwapInterval::Immediate;

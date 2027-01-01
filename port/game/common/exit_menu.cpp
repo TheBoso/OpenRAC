@@ -9,9 +9,8 @@
 #include <cstring>
 #include <string>
 
-#include <SDL3/SDL.h>
-
 #include "common/log.h"
+#include "openrac/game_host.h"
 #include "options_menu.h"
 
 namespace openrac::frontend::exit_menu {
@@ -176,11 +175,7 @@ void cue(const openrac_front_end& fe, gaddr widget) {
 // (the frame loop ends the program normally).
 void quit() {
     log::info("exit: chosen in the main menu, closing the game");
-    SDL_Event event;
-
-    SDL_zero(event);
-    event.type = SDL_EVENT_QUIT;
-    SDL_PushEvent(&event);
+    openrac_game_request_quit();
 }
 
 }  // namespace

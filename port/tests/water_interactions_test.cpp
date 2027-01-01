@@ -5,12 +5,18 @@
 // sweeps frontend/water_interactions.h makes from them, and the coarse contact test of
 // polaris/enhanced/renderer/water_impulse_contact.h. The class ids are the profile's own table, from
 // extractor/moby_classes.tsv; the positions and sizes are picked on either side of a contact.
+#include <cstdint>
 #include <limits>
 
 #include "game/common/frontend/water_interactions.h"
 #include "polaris/enhanced/renderer/water_impulse_contact.h"
 #include "tests/check.h"
 using namespace openrac;
+
+// Where the profile's sound_world() finds the level's walls, which is not asked here.
+extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
+    return address;
+}
 
 namespace {
 

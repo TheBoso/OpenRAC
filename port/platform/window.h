@@ -33,7 +33,7 @@ class OpenGlContext;
 enum Subsystem : unsigned {
     kVideo = 1u << 0,    // SDL_INIT_VIDEO
     kGamepad = 1u << 1,  // SDL_INIT_GAMEPAD
-    kAudio = 1u << 2,    // SDL_INIT_AUDIO
+    kAudio = 1u << 2,    // SDL_INIT_AUDIO, for iOS alone: elsewhere SDL plays nothing.
 };
 
 // SDL for the life of the program: SDL_Init in the constructor, SDL_Quit in
@@ -79,6 +79,7 @@ enum class SwapInterval {
     Immediate,  // no wait: the frame is shown at once, and may tear
     VSync,      // each swap waits for a refresh
     Adaptive,   // waits, but a frame that comes late is shown at once (falls back to VSync)
+    Mailbox,    // no wait, no tearing: the latest frame is shown at each refresh
 };
 
 // What the window draws with.

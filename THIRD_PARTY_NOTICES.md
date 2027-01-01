@@ -12,9 +12,9 @@ directory lists its own in its `THIRD_PARTY_NOTICES.md` and source comments:
   ([games/rac2/decomp/docs/build/compiler-notes.md](games/rac2/decomp/docs/build/compiler-notes.md),
   [games/rac3/decomp/docs/wiki/Cross-Repository-Resources.md](games/rac3/decomp/docs/wiki/Cross-Repository-Resources.md)).
 
-`port/audio/sound_player.h` follows the behaviour of OpenGOAL's 989snd
+`port/taunter/sequencer/` and `port/taunter/control/registry.cpp` follow the behaviour of OpenGOAL's 989snd
 (`game/sound/989snd`; ISC License, Copyright (c) 2020-2026 OpenGOAL Team),
-as do the grain type names in `port/assets/sound/sound_bank.h`.
+as do the grain type names in `port/taunter/formats/sound_bank.h`.
 
 The port's design follows how
 [OpenGOAL](https://github.com/open-goal/jak-project) (ISC, Copyright (c)
@@ -102,9 +102,9 @@ and notes:
   the animation evaluator and the collision queries run on, converted to C++
   from `crates/rc-formats/src/tfrag_light.rs` (module `ps2`) and
   `moby_anim.rs` (`ftoi`).
-- `port/assets/sound/`, `port/media/`, `port/audio/`: sound banks, VAG, PSS and
+- `port/taunter/`, `port/assets/sound/`, `port/media/`: sound banks, VAG, PSS and
   ADPCM from `crates/rc-formats`; the MPEG-2 decoder from `crates/rc-video`;
-  the voices, envelope and reverb from `crates/rc-game/src/audio`.
+  the envelope and the pitch from `crates/rc-game/src/audio`.
 - `port/polaris/features/world/`: the world's fog line and GS test values, converted to
   C++ from `crates/rc-engine`.
 - `port/extract/`: `openrac-extractor`'s JSON-lines output, crash-safe writes,
@@ -372,10 +372,25 @@ described by Markku-Juhani O. Saarinen and Jean-Philippe Aumasson in
 The fixed-size keyed implementation in `mp_blake2b.h` is original project
 code under GPL-3.0-or-later.
 
+## SADIE II database
+
+`port/taunter/spatial/hrtf_data.inc`, the filters of the headphones output, is made from the
+[SADIE II database](https://www.york.ac.uk/sadie-project/database.html), version 2-2
+([doi:10.5281/zenodo.12092466](https://doi.org/10.5281/zenodo.12092466)), subject D1:
+Copyright 2018, University of York, Apache License 2.0
+([sadie-LICENSE.txt](port/taunter/spatial/sadie-LICENSE.txt)). `D1.zip` has the SHA-256
+`e5b58f6479d90cbc692a75ac2ccb8ad4385d22544121300733d2ef70bf2339e2`; it is not in this repository and not
+needed to build. [make_hrtf.py](port/tools/hrtf/make_hrtf.py) changes the measurements: it takes sixteen
+directions, makes the two ears each other's mirror image, takes out the colour all directions have in common, and
+shortens each response to 128 samples. The database asks to be referenced as: C. Armstrong, L. Thresh, D. Murphy,
+G. Kearney, "A Perceptual Evaluation of Individual and Non-Individual HRTFs: A Case Study of the SADIE II
+Database", Applied Sciences 8(11), 2029, 2018, [doi:10.3390/app8112029](https://doi.org/10.3390/app8112029).
+
 ## Multiplayer voice
 
 [miniaudio 0.11.26](https://github.com/mackron/miniaudio/tree/877ea4a7c2601c7b0f2a44e83dfac42e6470fea6)
-provides capture, optional dedicated playback and spatialization. Used under MIT-0.
+provides the playback device of the sound engine (port/taunter/output), and for the voice chat capture,
+optional dedicated playback and spatialization. Used under MIT-0.
 
 Copyright 2025 David Reid
 

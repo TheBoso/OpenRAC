@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <span>
 #include <vector>
 
 #include "polaris/core/renderer.h"
@@ -38,6 +39,22 @@ void clip_strip_triangle(
 bool clip_quad_near(
     const std::array<float, 16>& clip,
     const std::array<EffectVertex, 4>& quad,
+    std::vector<EffectVertex>& out
+);
+
+// Checks whether a strip needs cutting at the eye for the view projection `clip`.
+[[nodiscard]] bool strip_crosses_eye(const Mat4& clip, std::span<const EffectVertex> strip);
+
+// Cuts the triangles of `strip` that pass the camera (some corners behind the eye) on the CPU, for a
+// strip the game does not cut itself: water that goes on below and behind a free camera. The GPU's own
+// cut goes wrong there as it does for quads (above), and just in front of the eye it leaves corners
+// millions of pixels off the screen. A triangle that passes the eye is cut a little in front of it, then
+// at the sides of twice the view, which leaves nothing far out; one wholly behind is dropped; one wholly
+// in front is added as it is. `clip` is the camera's view_projection. False, and nothing added, for a
+// strip with every corner in front or every corner behind.
+bool clip_strip_near(
+    const std::array<float, 16>& clip,
+    std::span<const EffectVertex> strip,
     std::vector<EffectVertex>& out
 );
 

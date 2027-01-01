@@ -4,10 +4,10 @@
 
 Size Matters' decompilation has C++ sources among its levels' bodies where the console's compiler needed
 C++ for the same code. Most are C with a little C++: a linkage block, bool, a tag as a type's name, a
-reference parameter, a small template or an object whose constructor is empty. convert() writes such a
-source as C, by its tokens and, for templates and functions that share a name, by what Clang says it
-instantiates. What it does not know raises NotC: such a body stands in hostgen.json's "skip" and is
-translated from the disc. What it writes is read by Clang as every unit is.
+reference, a small template, a default argument, a record with a base or with functions of its own.
+convert() writes such a source as C, by its tokens and, for templates and functions that share a name, by
+what Clang says it instantiates. What it does not know raises NotC: such a body needs C of the port's own
+(hostgen.json "own_units", "libraries"). What it writes is read by Clang as every unit is.
 
 Not run on its own: modules.py imports it.
 """
@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Collection
 from pathlib import Path
 
 from translator.csource import clangast
@@ -204,10 +205,11 @@ def empty_special_members(text: str) -> str:
                 if p < end and tokens[p] == "(":
                     q = close(tokens, p)
                     o = code(tokens, q + 1)
+                    if not tilde and "".join(tokens[p + 1:q]).strip() not in ("", "void"):
+                        k = close(tokens, o) + 1 if tokens[o] == "{" else o   # member_functions
+                        continue
                     if tokens[o] != "{" or "".join(tokens[o + 1:close(tokens, o)]).strip():
                         raise NotC("a constructor or destructor that does something")
-                    if "".join(tokens[p + 1:q]).strip() not in ("", "void"):
-                        raise NotC("a constructor with arguments")
                     last = close(tokens, o)
                     tokens[k:last + 1] = [""] * (last + 1 - k)
                     removed = True
@@ -217,6 +219,262 @@ def empty_special_members(text: str) -> str:
         if t == "class":
             raise NotC("class")
     return "".join(tokens)
+
+
+_CODES = {"int": "i", "float": "f", "char": "c", "short": "s", "long": "l", "bool": "b", "double": "d", "void": "v"}
+
+
+def _mangled_type(words: list[str]) -> str | None:
+    """A parameter's type in a linker name: `const VEC3 *position` is PC4VEC3. None for one this does not know."""
+    constant, unsigned, base, k = "", "", "", 0
+    while k < len(words) and _WORD.match(words[k]) and not base:
+        if words[k] == "const":
+            constant = "C"
+        elif words[k] == "unsigned":
+            unsigned = "U"
+        elif words[k] not in ("struct", "union", "enum"):
+            base = _CODES.get(words[k]) or f"{len(words[k])}{words[k]}"
+        k += 1
+    pointers = "".join({"*": "P", "&": "R"}.get(w, "") for w in words[k:])
+    plain = all(w in "*&" or _WORD.match(w) and w != "const" for w in words[k:])
+    return pointers[::-1] + constant + unsigned + base if base and plain else None
+
+
+def _mangled(name: str, params: list[list[str]]) -> str | None:
+    """A function's name in the program, as GCC 2.95 writes it: its own, then what it takes. A type that is no plain
+    number and was there before is T with its place, or N with how often and its place."""
+    kinds = [_mangled_type(words_of(p)) for p in params] or ["v"]
+    if None in kinds:
+        return None
+    out, k = f"{name}__F", 0
+    while k < len(kinds):
+        first = kinds.index(kinds[k])
+        if first == k or kinds[k].lstrip("U") in _CODES.values():
+            out, k = out + kinds[k], k + 1
+            continue
+        times = 1
+        while k + times < len(kinds) and kinds[k + times] == kinds[k]:
+            times += 1
+        out, k = out + (f"T{first}" if times == 1 else f"N{times}{first}"), k + times
+    return out
+
+
+def linker_names(text: str, symbols: Collection[str]) -> str:
+    """The functions of SYMBOLS, the program's, that the source declares as C++: by their names there. A program can
+    have two of one name that take different things."""
+    tokens = lex(text)
+    found: dict[str, str] = {}
+    for name, start, end, body in functions(tokens):
+        head = _head(tokens, name)
+        if body >= 0 or "static" in head or '"C"' in head or tokens[code(tokens, end + 1)] == "__asm__":
+            continue
+        inside = tokens[start + 1:end]
+        whole = _mangled(tokens[name], split_commas(inside) if words_of(inside) not in ([], ["void"]) else [])
+        if whole in symbols and found.setdefault(tokens[name], whole) != whole:
+            raise NotC("two functions of one name")
+    return "".join(found.get(t, t) if t in found and tokens[code(tokens, i - 1, -1)] not in (".", "->") else t
+                   for i, t in enumerate(tokens))
+
+
+def bases(text: str) -> str:
+    """`struct Vec4 : Vec3 { float w; };`: the fields of the base in front, as a record with no name. Where the
+    game hands on a pointer to such a record as one to its base, C has an address like any other."""
+    tokens = lex(text)
+    bodies: dict[str, str] = {}
+    for i, t in enumerate(tokens):
+        if t != "struct":
+            continue
+        n = code(tokens, i + 1)
+        b = code(tokens, n + 1)
+        if b < len(tokens) and tokens[b] == ":":
+            base = code(tokens, b + 1)
+            brace = code(tokens, base + 1)
+            if tokens[base] not in bodies or tokens[brace] != "{":
+                raise NotC("a base that is not a record above")
+            tokens[brace] = "{ struct {" + bodies[tokens[base]] + "};"
+            tokens[b:brace] = [""] * (brace - b)
+            b = brace
+        if b < len(tokens) and tokens[b].startswith("{") and _WORD.match(tokens[n]):
+            opening = tokens[b]
+            tokens[b] = "{"
+            bodies[tokens[n]] = opening[1:] + "".join(tokens[b + 1:close(tokens, b)])
+            tokens[b] = opening
+    return "".join(tokens)
+
+
+def words_of(param: list[str]) -> list[str]:
+    """The tokens of a parameter that say something."""
+    return [t for t in param if t.strip() and not t.startswith(("/*", "//"))]
+
+
+def arguments(tokens: list[str], at: int) -> tuple[int, list[list[str]]]:
+    """The closing parenthesis of the list that opens at `at`, and what stands between its commas."""
+    end = close(tokens, at)
+    inside = tokens[at + 1:end]
+    return end, split_commas(inside) if "".join(inside).strip() else []
+
+
+def rewrite(text: str, find) -> str:
+    """TEXT with every piece that FIND gives written anew: it looks through the tokens from an index on and gives
+    where a piece starts, where it ends and what to write, or None when there is no more. The text is read again
+    after each, so that a call inside another's arguments is found too."""
+    tokens, at = lex(text), 0
+    while (piece := find(tokens, at)) is not None:
+        at, end, new = piece
+        tokens[at:end] = lex(new)
+        at += 1
+    return "".join(tokens)
+
+
+def default_arguments(text: str) -> str:
+    """`void Play(int animation, float start = 0.0f)`: a call that leaves the argument out gets it."""
+    tokens = lex(text)
+    given: dict[str, list[str | None]] = {}
+    for name, start, end, _body in functions(tokens):
+        params = split_commas(tokens[start + 1:end])
+        if any("=" in p for p in params):
+            given[tokens[name]] = ["".join(p[p.index("=") + 1:]).strip() if "=" in p else None for p in params]
+            kept = ",".join("".join(p[:p.index("=")]).rstrip() if "=" in p else "".join(p) for p in params)
+            tokens[start + 1:end] = [kept] + [""] * (end - start - 2)
+    if not given:
+        return text
+    text = "".join(tokens)
+
+    def short_call(tokens: list[str], at: int):
+        heads = {name for name, *_rest in functions(tokens)}
+        for i in range(at, len(tokens)):
+            p = code(tokens, i + 1)
+            if tokens[i] in given and i not in heads and p < len(tokens) and tokens[p] == "(":
+                end, args = arguments(tokens, p)
+                more = given[tokens[i]][len(args):]
+                if None in more:
+                    raise NotC("a call with too few arguments")
+                if more:
+                    return i, end + 1, f"{''.join(tokens[i:end])}{', ' if args else ''}{', '.join(more)})"
+        return None
+
+    return rewrite(text, short_call)
+
+
+_THIS = "openrac_this"
+
+
+def _members(tokens: list[str], begin: int, end: int) -> tuple[set[str], list[tuple[int, int, int, int]]]:
+    """The fields of the record whose braces are at BEGIN and END, and its functions: where each starts, its name,
+    its open parenthesis and its body."""
+    fields: set[str] = set()
+    found = []
+    k = code(tokens, begin + 1)
+    while k < end:
+        start, name = k, -1
+        while tokens[k] != ";":
+            if tokens[k] == "(" and name < 0:
+                name = code(tokens, k - 1, -1)
+            if tokens[k] == "{" and name >= 0:
+                break
+            fields |= {tokens[k]} if _WORD.match(tokens[k]) and tokens[code(tokens, k + 1)] in (";", ",", "[", ":", ")") else set()
+            k += 1
+        if tokens[k] == "{":
+            found.append((start, name, code(tokens, name + 1), k))
+            k = close(tokens, k)
+        k = code(tokens, k + 1)
+    return fields, found
+
+
+def _as_function(tokens: list[str], record: str, member: tuple[int, int, int, int], names: set[str],
+                 fields: set[str]) -> tuple[str, str]:
+    """A member function of RECORD as a declaration and a definition that take the record first; it is taken out of
+    TOKENS. NAMES: the record's functions."""
+    start, name, p, body = member
+    closed, params = arguments(tokens, p)
+    result = "".join(tokens[start:name]).strip()
+    if tokens[name] == record:
+        result = "void"
+        if tokens[code(tokens, closed + 1)] != "{":
+            raise NotC("a constructor that initializes")
+    own = {words_of(x)[-1] for x in params}
+    last = close(tokens, body)
+    for k in range(body, last):
+        before = tokens[code(tokens, k - 1, -1)]
+        if before in (".", "->") or tokens[k] in own:
+            continue
+        if tokens[k] == "this":
+            tokens[k] = _THIS
+        elif tokens[k] in fields or tokens[k] in names and tokens[code(tokens, k + 1)] == "(":
+            tokens[k] = f"{_THIS}->{tokens[k]}"
+    given = ", ".join([f"{record} *{_THIS}", *("".join(x).strip() for x in params)])
+    head = f"static __inline__ {result} {record}__{tokens[name]}({given})"
+    text = "".join(tokens[body:last + 1])
+    tokens[start:last + 1] = [""] * (last + 1 - start)
+    return head + ";", f"{head} {text}"
+
+
+def member_functions(text: str) -> str:
+    """The functions of a record as functions that take the record first, a constructor with arguments among
+    them; what they call `value` is the record's `value`."""
+    tokens = lex(text)
+    of_record: dict[str, str] = {}           # a member function's name -> its record
+    for i, token in enumerate(tokens):
+        n = code(tokens, i + 1)
+        b = code(tokens, n + 1)
+        # (An opening brace can have a base's fields behind it: bases.)
+        if token != "struct" or b >= len(tokens) or not tokens[b].startswith("{") or not _WORD.match(tokens[n]):
+            continue
+        record, opening, tokens[b] = tokens[n], tokens[b], "{"
+        end = close(tokens, b)
+        fields, found = _members(tokens, b, end)
+        names = {tokens[name] for _start, name, _p, _body in found}
+        if names & of_record.keys():
+            raise NotC("two records with a function of one name")
+        of_record.update(dict.fromkeys(names, record))
+        written = [_as_function(tokens, record, member, names, fields) for member in found]
+        tokens[b] = opening
+        semi = code(tokens, end + 1)
+        if written and tokens[semi] != ";":
+            raise NotC("a record with functions and a variable")
+        if written:
+            tokens[semi] = ";\n" + "\n".join([head for head, _ in written] + [body for _, body in written])
+    return rewrite("".join(tokens), _member_call(of_record)) if of_record else text
+
+
+def _member_call(of_record: dict[str, str]):
+    """For rewrite: the next call of a record's function, `table->At(i)`, or of its constructor,
+    `Range distance(50.0f);`."""
+    def find(tokens: list[str], at: int):
+        for i in range(at, len(tokens)):
+            n = code(tokens, i + 1)
+            p = code(tokens, n + 1)
+            if p >= len(tokens) or tokens[p] != "(":
+                continue
+            if of_record.get(tokens[i]) == tokens[i] and _WORD.match(tokens[n]):
+                return i, p + 1, f"{tokens[i]} {tokens[n]}; {tokens[i]}__{tokens[i]}(&{tokens[n]}, "
+            if tokens[i] in (".", "->") and tokens[n] in of_record:
+                start = _operand(tokens, i)
+                record = ("&" if tokens[i] == "." else "") + "".join(tokens[start:i])
+                comma = ", " if arguments(tokens, p)[1] else ""
+                return start, p + 1, f"{of_record[tokens[n]]}__{tokens[n]}({record}{comma}"
+        return None
+
+    return find
+
+
+def _operand(tokens: list[str], at: int) -> int:
+    """Where the operand of the `.` or `->` at AT starts: `table`, `group->members[i]`, `f(x)->next`."""
+    k = code(tokens, at - 1, -1)
+    while True:
+        while tokens[k] in (")", "]"):
+            closing, opening, depth = tokens[k], {")": "(", "]": "["}[tokens[k]], 1
+            while depth:
+                k -= 1
+                depth += (tokens[k] == closing) - (tokens[k] == opening)
+            before = code(tokens, k - 1, -1)
+            if not _WORD.match(tokens[before]) and tokens[before] not in (")", "]"):
+                return k                     # `(a + b)->next`
+            k = before
+        before = code(tokens, k - 1, -1)
+        if tokens[before] not in (".", "->"):
+            return k
+        k = code(tokens, before - 1, -1)
 
 
 def functions(tokens: list[str]) -> list[tuple[int, int, int, int]]:
@@ -245,9 +503,103 @@ def functions(tokens: list[str]) -> list[tuple[int, int, int, int]]:
 _WRITES = re.compile(r"(?:->\s*\w+(?:\s*\[[^\]]*\])*|\]|\*\s*\w+)\s*(?:[-+*/|&^]?=(?!=)|\+\+|--)")
 
 
-def references(text: str) -> str:
-    """Reference parameters: a pointer, or the value itself for a scalar that is only read."""
+def result_references(text: str) -> str:
+    """`float &TimeStep()`: a pointer, which every call goes through."""
     tokens = lex(text)
+    names = set()
+    for name, _start, _end, body in functions(tokens):
+        k = code(tokens, name - 1, -1)
+        if k < 0 or tokens[k] != "&" or "const" in _head(tokens, k):
+            continue
+        names.add(tokens[name])
+        tokens[k] = "*"
+        for i in range(body, close(tokens, body)) if body >= 0 else ():
+            if tokens[i] == "return":
+                semi = next(j for j in range(i, len(tokens)) if tokens[j] == ";")
+                tokens[i], tokens[semi] = "return &(", ");"
+    if not names:
+        return text
+
+    def call(tokens: list[str], at: int):
+        heads = {name for name, *_rest in functions(tokens)}
+        for i in range(at, len(tokens)):
+            p = code(tokens, i + 1)
+            if tokens[i] in names and i not in heads and p < len(tokens) and tokens[p] == "(" and (
+                    tokens[code(tokens, i - 1, -1)] != "*" or tokens[code(tokens, code(tokens, i - 1, -1) - 1, -1)] != "("):
+                end = close(tokens, p)
+                return i, end + 1, f"(*{''.join(tokens[i:end + 1])})"
+        return None
+
+    return rewrite("".join(tokens), call)
+
+
+def _head(tokens: list[str], at: int) -> list[str]:
+    """What stands before AT in its declaration."""
+    j = at
+    while j >= 0 and tokens[j] not in (";", "}", ")"):
+        j -= 1
+    return tokens[j + 1:at]
+
+
+def local_references(text: str) -> str:
+    """`float &speed = slot->speed;`: a pointer, up to the end of its block."""
+    tokens = lex(text)
+    blocks: list[int] = []
+    for i, t in enumerate(tokens):
+        if t == "{":
+            blocks.append(i)
+        elif t == "}":
+            blocks.pop()
+        if t != "&" or not blocks:
+            continue
+        name = code(tokens, i + 1)
+        equals = code(tokens, name + 1)
+        type_at = code(tokens, i - 1, -1)
+        before = code(tokens, type_at - 1, -1)
+        if tokens[before] == "const":
+            before = code(tokens, before - 1, -1)
+        # (The one before can be a reference too, and end in ");" by now.)
+        starts = tokens[before].endswith((";", "{", "}"))
+        if tokens[equals] != "=" or not starts or not _WORD.match(tokens[type_at]):
+            continue
+        semi = next(k for k in range(equals, len(tokens)) if tokens[k] == ";")
+        for k in range(semi, close(tokens, blocks[-1])):
+            if tokens[k] == tokens[name] and tokens[code(tokens, k - 1, -1)] not in (".", "->"):
+                tokens[k] = f"(*{tokens[k]})"
+        tokens[i], tokens[equals], tokens[semi] = "*", "= &(", ");"
+    return "".join(tokens)
+
+
+def _scalars(tokens: list[str]) -> set[str]:
+    """The names of scalar types: C's own, and those that a typedef makes of them."""
+    out = set(_SCALARS)
+    for i, t in enumerate(tokens):
+        if t == "typedef":
+            words = words_of(tokens[i + 1:next(k for k in range(i, len(tokens)) if tokens[k] in (";", "{"))])
+            if words and all(w in out for w in words[:-1]):
+                out.add(words[-1])
+    return out
+
+
+def _is_value(arg: str) -> bool:
+    """Whether an argument is no place in memory: a number, a sum, what a cast or a call gives."""
+    return bool(not re.search(r"[\w\])]\Z", arg) or re.match(r"[-!~\d]|\(\s*\w+\s*\)\s*[\w(]", arg)
+                or re.search(r"\w\s*\([^()]*\)\Z", arg))
+
+
+def _values_only(tokens: list[str], name: str, param: int) -> bool:
+    """Whether every call of NAME gives a value for a parameter: nothing that the function writes is it."""
+    heads = {n for n, *_rest in functions(tokens)}
+    calls = [arguments(tokens, code(tokens, i + 1))[1] for i, t in enumerate(tokens)
+             if t == name and i not in heads and tokens[code(tokens, i + 1)] == "("]
+    return bool(calls) and all(param < len(args) and _is_value("".join(args[param]).strip()) for args in calls)
+
+
+def references(text: str) -> str:
+    """Reference parameters: a pointer, or the value itself for a scalar that is only read, and for one that every
+    call gives a value for."""
+    tokens = lex(text)
+    scalars, before = _scalars(tokens), list(tokens)
     by_name: dict[str, list] = {}
     for name, start, end, body in functions(tokens):
         params = split_commas(tokens[start + 1:end])
@@ -262,7 +614,8 @@ def references(text: str) -> str:
                 raise NotC("a reference of another form")
             kinds = [w for w in words[:at] if w != "const"]
             text_of_body = "".join(tokens[body:close(tokens, body) + 1]) if body >= 0 else ""
-            value = "const" in words[:at] and all(w in _SCALARS for w in kinds) and body >= 0 and not _WRITES.search(text_of_body)
+            value = "const" in words[:at] and all(w in scalars for w in kinds) and body >= 0 and (
+                not _WRITES.search(text_of_body) or _values_only(before, tokens[name], len(plan)))
             plan.append(("value" if value else "pointer", words[-1] if at == len(words) - 2 else ""))
         previous = by_name.get(tokens[name])
         shape = [p and p[0] for p in plan]
@@ -287,13 +640,7 @@ def references(text: str) -> str:
         # A result by reference to something constant is that value.
         k = code(tokens, name - 1, -1)
         if k >= 0 and tokens[k] == "&":
-            j = k
-            while j >= 0 and tokens[j] not in (";", "}", ")"):
-                j -= 1
-            head = tokens[j + 1:k]
-            if "const" not in head:
-                raise NotC("a result by reference")
-            tokens[k] = " "
+            tokens[k] = " "                  # (result_references took the others)
     shapes = {n: s for n, s in by_name.items() if "pointer" in s}
     if shapes:
         tokens = lex("".join(tokens))
@@ -309,15 +656,11 @@ def references(text: str) -> str:
             for k, kind in enumerate(shapes[tokens[i]]):
                 if kind == "pointer" and k < len(args):
                     arg = "".join(args[k]).strip()
-                    if not re.search(r"[\w\])]\Z", arg) or re.match(r"[-!~\d]|\(\s*\w+\s*\)\s*\w", arg) or re.search(
-                            r"\w\s*\([^()]*\)\Z", arg):
+                    if _is_value(arg):
                         raise NotC("a reference to a value")
                     args[k] = [f"&{arg}" if re.fullmatch(r"[\w.\->\[\]]+", arg) else f"&({arg})"]
             tokens[p + 1:e] = [",".join("".join(a) for a in args)]
     out = "".join(tokens)
-    # A local reference.
-    if re.search(r"[;{]\s*(?:const\s+)?\w+\s*&\s*\w+\s*=", re.sub(r"/\*.*?\*/", "", out, flags=re.S)):
-        raise NotC("a local reference")
     return re.sub(r"&\(\*(\w+)\)(?![\w.\[]|->)", r"\1", out)
 
 
@@ -363,7 +706,7 @@ def tags(text: str) -> str:
         return out
     # Behind the comment that heads the file.
     head = re.match(r"(?:\s*/\*.*?\*/)*", out, re.S).end()
-    return out[:head] + "\n" + "\n".join(lines) + out[head:]
+    return out[:head] + "\n" + "\n".join(lines) + "\n" + out[head:]
 
 
 def simple(text: str) -> str:
@@ -396,9 +739,12 @@ def simple(text: str) -> str:
     return "".join(tokens)
 
 
-def convert(text: str, scratch: Path) -> str:
-    """The C++ TEXT as C; NotC with the reason when it uses more than this knows."""
-    for step in (lambda t: instantiate(linkage(t), scratch), empty_special_members, references, loop_variables, tags, simple):
+def convert(text: str, scratch: Path, symbols: Collection[str] = ()) -> str:
+    """The C++ TEXT as C; NotC with the reason when it uses more than this knows. SYMBOLS: the names of the program it
+    is linked with."""
+    text = linker_names(text, symbols)
+    for step in (lambda t: instantiate(linkage(t), scratch), bases, default_arguments, empty_special_members, member_functions,
+                 result_references, local_references, references, loop_variables, tags, simple):
         text = step(text)
     return text
 

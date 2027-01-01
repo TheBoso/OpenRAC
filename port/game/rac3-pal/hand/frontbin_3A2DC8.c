@@ -5,7 +5,7 @@
 #include "common.h"
 #include "vu0.h"
 
-void func_003A2DC8(PadInput *o, u8 *raw, s32 len) {
+void func_003A2DC8(struct Pad *o, u8 *raw, s32 len) {
     f32 v2[2];
     s32 i, n, j, v, b;
     f32 m, a;
@@ -13,10 +13,10 @@ void func_003A2DC8(PadInput *o, u8 *raw, s32 len) {
     s32 q;
     s32 b2;
 
-    o->btn[o->idx] = ((raw[2] << 8) | raw[3]) ^ 0xFFFF;
-    o->btn2[o->idx] = o->btn[o->idx];
+    o->button_history[o->history_index] = ((raw[2] << 8) | raw[3]) ^ 0xFFFF;
+    o->raw_button_history[o->history_index] = o->button_history[o->history_index];
     for (i = 0; i < 16; i++) {
-        o->an[o->idx][i] = 0.0f;
+        o->analog_history[o->history_index][i] = 0.0f;
     }
     if (len >= 8) {
         for (i = 0; i < 4; i++) {
@@ -25,150 +25,151 @@ void func_003A2DC8(PadInput *o, u8 *raw, s32 len) {
                 v = -v;
             }
             if (v >= 0x30) {
-                o->an[o->idx][i] = (f32)(v - 0x30) / 76.0f;
-                if (o->an[o->idx][i] > 1.0f) {
-                    o->an[o->idx][i] = 1.0f;
+                o->analog_history[o->history_index][i] = (f32)(v - 0x30) / 76.0f;
+                if (o->analog_history[o->history_index][i] > 1.0f) {
+                    o->analog_history[o->history_index][i] = 1.0f;
                 }
                 if (raw[i + 4] < 0x7F) {
-                    o->an[o->idx][i] = -o->an[o->idx][i];
+                    o->analog_history[o->history_index][i] = -o->analog_history[o->history_index][i];
                 }
             }
         }
     }
     if (len >= 0x14) {
         for (i = 4; i < 16; i++) {
-            o->an[o->idx][i] = raw[i + 4] * 0.003921569f;
+            o->analog_history[o->history_index][i] = raw[i + 4] * 0.003921569f;
         }
     }
     if ((&D_001D5470_003A2DC8)[7]) {
-        o->an[o->idx][2] = -o->an[o->idx][2];
-        o->an[o->idx][0] = -o->an[o->idx][0];
-        if (o->btn[o->idx] & 0x8000) {
-            o->btn[o->idx] &= ~0x8000;
-            o->btn[o->idx] |= 0x2000;
-        } else if (o->btn[o->idx] & 0x2000) {
-            o->btn[o->idx] &= ~0x2000;
-            o->btn[o->idx] |= 0x8000;
+        o->analog_history[o->history_index][2] = -o->analog_history[o->history_index][2];
+        o->analog_history[o->history_index][0] = -o->analog_history[o->history_index][0];
+        if (o->button_history[o->history_index] & 0x8000) {
+            o->button_history[o->history_index] &= ~0x8000;
+            o->button_history[o->history_index] |= 0x2000;
+        } else if (o->button_history[o->history_index] & 0x2000) {
+            o->button_history[o->history_index] &= ~0x2000;
+            o->button_history[o->history_index] |= 0x8000;
         }
-        o->btn2[o->idx] = o->btn[o->idx];
+        o->raw_button_history[o->history_index] = o->button_history[o->history_index];
     }
     if (D_001D5B94 == 7) {
-        if (o->an[o->idx][2] < 0.0f) {
-            o->btn[o->idx] |= 0x8000;
+        if (o->analog_history[o->history_index][2] < 0.0f) {
+            o->button_history[o->history_index] |= 0x8000;
         }
-        if (o->an[o->idx][2] > 0.0f) {
-            o->btn[o->idx] |= 0x2000;
+        if (o->analog_history[o->history_index][2] > 0.0f) {
+            o->button_history[o->history_index] |= 0x2000;
         }
-        if (o->an[o->idx][3] < 0.0f) {
-            o->btn[o->idx] |= 0x1000;
+        if (o->analog_history[o->history_index][3] < 0.0f) {
+            o->button_history[o->history_index] |= 0x1000;
         }
-        if (o->an[o->idx][3] > 0.0f) {
-            o->btn[o->idx] |= 0x4000;
+        if (o->analog_history[o->history_index][3] > 0.0f) {
+            o->button_history[o->history_index] |= 0x4000;
         }
     }
-    if (o->count >= o->delay) {
-        j = (o->idx - o->delay + 7) % 7;
-        o->held = o->btn[j];
-        o->raw_held = o->btn2[j];
+    if (o->history_count >= o->input_delay) {
+        f32 *analog = o->analog;
+        j = (o->history_index - o->input_delay + 7) % 7;
+        o->held = o->button_history[j];
+        o->raw_held = o->raw_button_history[j];
         for (i = 0; i < 16; i++) {
-            o->cur[i] = o->an[(o->idx - o->delay + 7) % 7][i];
+            analog[i] = o->analog_history[(o->history_index - o->input_delay + 7) % 7][i];
         }
     } else {
-        o->held = o->prev_held;
-        o->raw_held = o->prev_raw_held;
+        o->held = o->previous_held;
+        o->raw_held = o->previous_raw_held;
     }
-    o->idx = (o->idx + 1) % 7;
-    if (++o->count > o->delay) {
-        o->count = o->delay;
+    o->history_index = (o->history_index + 1) % 7;
+    if (++o->history_count > o->input_delay) {
+        o->history_count = o->input_delay;
     }
     for (i = 0; i < 16; i++) {
-        o->prev[i] = o->cur[i];
+        o->analog_unblocked[i] = o->analog[i];
     }
-    if (o->cur[2] != 0.0f || o->cur[3] != 0.0f) {
-        o->x1D8 = 1;
+    if (o->analog[2] != 0.0f || o->analog[3] != 0.0f) {
+        o->stick_moved = 1;
     } else {
-        o->x1D8 = 0;
+        o->stick_moved = 0;
     }
-    if (o->cur[2] < 0.0f) {
+    if (o->analog[2] < 0.0f) {
         o->held |= 0x8000;
     }
-    if (o->cur[2] > 0.0f) {
+    if (o->analog[2] > 0.0f) {
         o->held |= 0x2000;
     }
-    if (o->cur[3] < 0.0f) {
+    if (o->analog[3] < 0.0f) {
         o->held |= 0x1000;
     }
-    if (o->cur[3] > 0.0f) {
+    if (o->analog[3] > 0.0f) {
         o->held |= 0x4000;
     }
     b = o->held;
-    o->pressed = ~o->prev_held & b;
-    o->x1D4 = (b & 0xF000) == 0;
-    o->x1D0 = b == 0;
-    o->released = ~b & o->prev_held;
-    o->raw_pressed = ~o->prev_held & o->raw_held;
-    o->raw_released = ~b & o->prev_raw_held;
-    o->x1C4 = ~o->prev_held & b;
-    o->x1C8 = ~b & o->prev_held;
-    o->x1C0 = b;
-    o->x348 = b;
+    o->pressed = ~o->previous_held & b;
+    o->hands_off_stick = (b & 0xF000) == 0;
+    o->no_buttons = b == 0;
+    o->released = ~b & o->previous_held;
+    o->raw_pressed = ~o->previous_held & o->raw_held;
+    o->raw_released = ~b & o->previous_raw_held;
+    o->menu_pressed = ~o->previous_held & b;
+    o->menu_released = ~b & o->previous_held;
+    o->menu_held = b;
+    o->latest_held = b;
     if ((&D_001D5470_003A2DC8)[7]) {
-        o->prev[2] = -o->prev[2];
-        o->prev[0] = -o->prev[0];
-        if ((o->x1C0) & 0x8000) {
-            o->x1C0 = ((o->x1C0) & ~0x8000) | 0x2000;
-        } else if ((o->x1C0) & 0x2000) {
-            o->x1C0 = ((o->x1C0) & ~0x2000) | 0x8000;
+        o->analog_unblocked[2] = -o->analog_unblocked[2];
+        o->analog_unblocked[0] = -o->analog_unblocked[0];
+        if ((o->menu_held) & 0x8000) {
+            o->menu_held = ((o->menu_held) & ~0x8000) | 0x2000;
+        } else if ((o->menu_held) & 0x2000) {
+            o->menu_held = ((o->menu_held) & ~0x2000) | 0x8000;
         }
-        if ((o->x1C4) & 0x8000) {
-            o->x1C4 = ((o->x1C4) & ~0x8000) | 0x2000;
-        } else if ((o->x1C4) & 0x2000) {
-            o->x1C4 = ((o->x1C4) & ~0x2000) | 0x8000;
+        if ((o->menu_pressed) & 0x8000) {
+            o->menu_pressed = ((o->menu_pressed) & ~0x8000) | 0x2000;
+        } else if ((o->menu_pressed) & 0x2000) {
+            o->menu_pressed = ((o->menu_pressed) & ~0x2000) | 0x8000;
         }
-        if ((o->x1C8) & 0x8000) {
-            o->x1C8 = ((o->x1C8) & ~0x8000) | 0x2000;
-        } else if ((o->x1C8) & 0x2000) {
-            o->x1C8 = ((o->x1C8) & ~0x2000) | 0x8000;
+        if ((o->menu_released) & 0x8000) {
+            o->menu_released = ((o->menu_released) & ~0x8000) | 0x2000;
+        } else if ((o->menu_released) & 0x2000) {
+            o->menu_released = ((o->menu_released) & ~0x2000) | 0x8000;
         }
     }
-    if (o->suppress_mode == 1) {
+    if (o->input_block == 1) {
         o->held &= ~0x5030;
         o->pressed &= ~0x5030;
         o->released &= ~0x5030;
-        o->cur[0] = 0.0f;
-        o->cur[1] = 0.0f;
-        o->suppress_mode = 0;
+        o->analog[0] = 0.0f;
+        o->analog[1] = 0.0f;
+        o->input_block = 0;
     }
-    if (o->suppress_mode == 2) {
+    if (o->input_block == 2) {
         o->held &= 0x900;
         o->pressed &= 0x900;
         o->released &= 0x900;
         o->raw_held &= 0x900;
-        o->x1D4 = 1;
-        o->cur[2] = 0.0f;
-        o->cur[3] = 0.0f;
-        o->suppress_mode = 0;
+        o->hands_off_stick = 1;
+        o->analog[2] = 0.0f;
+        o->analog[3] = 0.0f;
+        o->input_block = 0;
     }
-    v2[0] = o->cur[2];
-    v2[1] = o->cur[3];
+    v2[0] = o->analog[2];
+    v2[1] = o->analog[3];
     m = func_0038CED8(v2);
     a = func_0038D160(v2[0], v2[1]);
-    o->mag[o->history_pos] = m;
-    o->ang[o->history_pos] = a;
+    o->length_ring[o->ring_index] = m;
+    o->angle_ring[o->ring_index] = a;
     if (m > 0.9f) {
         for (q = 1; q < 4; q++) {
-            j = (o->history_pos - q + 30) % 30;
-            if (o->mag[j] > 0.9f) {
+            j = (o->ring_index - q + 30) % 30;
+            if (o->length_ring[j] > 0.9f) {
                 break;
             }
-            if (o->mag[j] < 0.25f) {
+            if (o->length_ring[j] < 0.25f) {
                 o->pressed |= 0x10000;
                 break;
             }
         }
         if (!(o->pressed & 0x10000)) {
             for (n = 1; n < 5; n++) {
-                if (func_0038DBA0(o->ang[(o->history_pos - n + 30) % 30], a) > 0.959931076f) {
+                if (func_0038DBA0(o->angle_ring[(o->ring_index - n + 30) % 30], a) > 0.959931076f) {
                     o->pressed |= 0x10000;
                     break;
                 }
@@ -176,16 +177,16 @@ void func_003A2DC8(PadInput *o, u8 *raw, s32 len) {
         }
     }
     if (D_001D5B94 != -1) {
-        o->hist[o->history_pos] = o->pressed;
-        o->history_pos = (o->history_pos + 1) % 30;
-        if (++o->history_count > 30) {
-            o->history_count = 30;
+        o->press_ring[o->ring_index] = o->pressed;
+        o->ring_index = (o->ring_index + 1) % 30;
+        if (++o->ring_count > 30) {
+            o->ring_count = 30;
         }
     }
-    r = o->repeat_interval;
+    r = o->repeat_frames;
     if (r) {
         b2 = o->held;
-        if (b2 != 0 && b2 == o->prev_held) {
+        if (b2 != 0 && b2 == o->previous_held) {
             c = --o->repeat_timer;
             if (c == 0 || c == 0xFF) {
                 o->repeat_timer = r;

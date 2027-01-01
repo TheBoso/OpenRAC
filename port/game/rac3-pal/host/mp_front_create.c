@@ -7,6 +7,7 @@
  * ADVANCED OPTIONS pages' (func_L39_0069A630, func_L39_0069AEF0, screens 12 and 13); the PLAYERS
  * page adds the rules the server checks (mp_filters.c). */
 
+#include "../../common/lib/mp_text.h"
 #include "mp_bot.h"
 #include "mp_custom_map.h"
 #include "mp_front.h"
@@ -14,7 +15,6 @@
 #include "mp_front_local.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
-#include "mp_text.h"
 #include "mp_ui_parts.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
@@ -60,7 +60,7 @@ enum {
  * is in the listing alone. */
 #define BLOCK_VEHICLES 0x08u /* four of them, one for each kind */
 #define BLOCK_NODES 0x0Fu
-#define BLOCK_MAP_FLAG 0x10u
+#define BLOCK_BASE_STRUCTURES 0x10u /* Base Lights (seen in game code: mp_node_update). */
 #define BLOCK_BASES 0x14u
 #define BLOCK_STYLE 0x16u
 #define BLOCK_KILLS 0x17u
@@ -187,7 +187,7 @@ static int time_limit(void) {
 
 /* The settings of a new game that are kept for the next, in local play and online alike: the option
  * each is saved as, its first value, the largest it can have and the step between two of them. The
- * name, the password and the number of players here are for one game alone. */
+ * name, the password, the number of players here and the bots are for one game alone. */
 static const struct {
     const char* key;
     int* value;
@@ -200,7 +200,7 @@ static const struct {
     {"game_new_captures", &g_new.captures, 3, CAPTURES_MOST, 1},
     {"game_new_style", &g_new.style, 0, 1, 1},
     {"game_new_teams", &g_new.teams, 0, 1, 1},
-    {"game_new_most", &g_new.most, 8, RAC3_ROOM_MAX, 1},
+    {"game_new_room", &g_new.most, 0, RAC3_ROOM_MAX, 1},
     {"game_new_vehicles", &g_new.vehicles, 1, 1, 1},
     {"game_new_nodes", &g_new.nodes, 1, 1, 1},
     {"game_new_bases", &g_new.bases, 1, 1, 1},
@@ -208,7 +208,6 @@ static const struct {
     {"game_new_armed", &g_new.armed, 0, 1, 1},
     {"game_new_ammo", &g_new.ammo, 0, 1, 1},
     {"game_new_boots", &g_new.boots, 0, 1, 1},
-    {"game_new_bots", &g_new.bots, 0, MP_BOTS_MOST, 1},
     {"game_new_bot_skill", &g_new.bot_skill, MP_BOT_NORMAL, MP_BOT_SKILLS - 1, 1},
 };
 
@@ -219,6 +218,7 @@ static const struct {
 /* Returns the weapons the game has, a bit for each. */
 static int weapon_bits(void) {
     int bits = 0;
+
     for (int n = 0; n < WEAPONS; n++) {
         bits |= g_new.weapons[n] ? 1 << n : 0;
     }
@@ -243,7 +243,7 @@ static void read_kept(void) {
 
     /* A file changed by hand may ask for Siege where there is none, or for one player. */
     g_new.mode = g_new.mode == FRONT_SIEGE && !has_siege(g_new.map) ? FRONT_CTF : g_new.mode;
-    g_new.most = g_new.most < 2 ? 2 : g_new.most;
+    g_new.most = g_new.most == 1 ? 2 : g_new.most;
 }
 
 /* Keeps the settings of the game just made. */
@@ -269,14 +269,18 @@ static void start(void) {
         return;
     }
 
-    /* The name leaves the player key's tag out. */
-    char owner[33];
+    char owner[sizeof net_login.name];
 
     rac3_front_copy(owner, sizeof owner, net_login.name);
-    owner[strcspn(owner, "#")] = 0;
 
-    for (size_t length = strlen(owner); length > 0 && owner[length - 1] == ' '; length--) {
-        owner[length - 1] = 0;
+    /* A named account gets its name without a tag, so any '#' belongs to the name. */
+    if (net_login.account == 0) {
+        owner[strcspn(owner, "#")] = 0;
+
+        /* Leave out the space before the tag too. */
+        for (size_t length = strlen(owner); length > 0 && owner[length - 1] == ' '; length--) {
+            owner[length - 1] = 0;
+        }
     }
 
     char name[64];
@@ -304,14 +308,26 @@ static int most_players(void) {
     return most >= 2 ? most : 8;
 }
 
-/* Returns the most bots that fit into the game beside this console's players, 0 for none here. */
+/* Returns the most players of the new game: those the player set, or as many as there can be. */
+static int most_wanted(void) {
+    const int most = g_new.most == 0 || g_new.most > most_players() ? most_players() : g_new.most;
+
+    return most < g_new.seats ? g_new.seats : most;
+}
+
+/* Returns the bot choices. At full width a single host can also give up their own pad. */
 static int most_bots(void) {
     /* The server has to know them, and the system has to start other copies of the game. */
     if (rac3_front_local() || mp_bots_offered() == 0 || !mp_bots_possible()) {
         return 0;
     }
 
-    const int fit = g_new.most - g_new.seats;
+    const int fit = most_wanted() - g_new.seats;
+
+    /* A game of computers needs the same tickets as one with a single human. */
+    if (fit == MP_BOTS_MOST && mp_bots_offered() >= fit) {
+        return ROOM_MAX;
+    }
 
     return fit < mp_bots_offered() ? fit : mp_bots_offered();
 }
@@ -389,7 +405,27 @@ static void list_bots(void) {
             openrac_say("Bots"),
             openrac_say("Players the computer plays. They leave when a player needs the place."));
 
-    snprintf(option->value, sizeof option->value, "%d", bots_coming());
+    const int count = bots_coming();
+
+    /* Tell the player when the last choice hands over their own controller. */
+    if (count == ROOM_MAX) {
+        rac3_front_copy(
+            option->help,
+            sizeof option->help,
+            openrac_say("Watch the match. The computer plays your seat too.")
+        );
+    }
+
+    /* Show the warning on the row even when its help describes the host seat. */
+    if (mp_bots_heavy(count)) {
+        rac3_front_copy(
+            option->help,
+            sizeof option->help,
+            openrac_say("This many bots may slow the game. At 24 you watch.")
+        );
+    }
+
+    snprintf(option->value, sizeof option->value, "%d", count);
 
     /* Without bots there is no skill to choose. */
     if (bots_coming() == 0) {
@@ -500,7 +536,7 @@ static void list_rules(void) {
             OPENRAC_FRONT_OPTION_TOGGLE,
             PAGE_RULES,
             0x162B,
-            openrac_say("Play in up to eight teams, or everyone alone.")
+            openrac_say("Play in teams or everyone alone.")
         );
         set_switch(option, g_new.teams, 1);
     }
@@ -517,7 +553,7 @@ static void list_room(void) {
             PAGE_RULES,
             openrac_say("Most players"),
             openrac_say("How many players fit in."));
-    snprintf(option->value, sizeof option->value, "%d", g_new.most);
+    snprintf(option->value, sizeof option->value, "%d", most_wanted());
     option =
         add(NEW_SEATS,
             OPENRAC_FRONT_OPTION_CHOICE,
@@ -806,7 +842,9 @@ void rac3_front_create_step(int id, int by) {
             g_new.teams = by;
             break;
         case NEW_MOST:
-            g_new.most = step_round(g_new.most - 2, by, most_players() - 1) + 2;
+            g_new.most = step_round(most_wanted() - 2, by, most_players() - 1) + 2;
+            /* The largest room stays the largest on a server that allows more. */
+            g_new.most = g_new.most == most_players() ? 0 : g_new.most;
             break;
         case NEW_SEATS:
             rac3_front_seats_step();
@@ -866,6 +904,7 @@ void rac3_front_seats_step(void) {
     if (room.in || rac3_front_waits()) {
         return;
     }
+
     /* The second player would not fit on the map chosen so far. */
     if (g_new.seats == 1 && mp_net_map_seats(g_new.map) < 2) {
         /* The player sees the map here, and chooses another. */
@@ -887,6 +926,12 @@ void rac3_front_seats_step(void) {
 
 /* Fills the options the host's match reads, as func_L39_0069AEF0 does. */
 static void write_block(void) {
+    /* The front end skips the disc's mode selector. Restore the Base Lights before applying
+     * the player's choices. Both guns read their team through a light's slot (seen in game
+     * code: net_set_mode_defaults, mp_node_update, turret_team_from_link,
+     * gatling_team_from_light). */
+    mp_func_0019AE90(g_new.mode);
+
     const struct {
         uint32_t offset;
         int value;
@@ -911,8 +956,9 @@ static void write_block(void) {
         GREF(uint8_t, GAME_SETTINGS + VALUES[n].offset) = (uint8_t)VALUES[n].value;
     }
 
+    /* The maps without nodes have no bases either (seen in game code: mp_create_submit). */
     if (g_new.map >= FIRST_MAP_NO_NODES) {
-        GREF(uint8_t, GAME_SETTINGS + BLOCK_MAP_FLAG) = 0;
+        GREF(uint8_t, GAME_SETTINGS + BLOCK_BASE_STRUCTURES) = 0;
     }
 }
 
@@ -921,7 +967,7 @@ static void pack_options(gaddr settings, gaddr listing, int city) {
     const struct {
         int option, value;
     } VALUES[] = {
-        {PACK_MOST, g_new.most},
+        {PACK_MOST, most_wanted()},
         {PACK_MAP, g_new.map + 1},
         {PACK_TIME, time_limit() / 5},
         {PACK_MODE, g_new.mode},
@@ -963,7 +1009,7 @@ static void write_listing(gaddr listing, int city) {
     snprintf(text, LISTING_PASSWORD, "%-18.18s%08X%04X", name, (unsigned)city, 0u);
     snprintf((char*)G(listing + LISTING_PASSWORD), sizeof g_new.password, "%s", g_new.password);
     GREF(int32_t, listing + LISTING_APPLICATION) = mp_func_00183BDC();
-    GREF(int32_t, listing + LISTING_MOST) = g_new.most;
+    GREF(int32_t, listing + LISTING_MOST) = most_wanted();
     GREF(int32_t, listing + LISTING_LEAST) = 1;
 }
 
@@ -1008,8 +1054,12 @@ static void add_second(gaddr game) {
 #define LOCAL_CAPTURES 0x2E0u
 #define LOCAL_NODES 0x2E4u /* a byte */
 
+/* Fills the local create screen before mp_local_create_apply copies the player's choices. */
 void rac3_front_create_local(gaddr screen) {
     start();
+
+    /* Confirming the screen directly skips mp_local_create_update_mode's mode defaults. */
+    mp_func_0019AE90(g_new.mode);
 
     const struct {
         uint32_t offset;
@@ -1059,7 +1109,7 @@ void rac3_front_describe_new(openrac_front_match* match) {
     rac3_front_describe_rules(match->rules, sizeof match->rules, &rules);
 }
 
-int rac3_front_create(void) {
+int rac3_front_create(int with_bots) {
     static gaddr listing, settings;
     const gaddr context = GREF(gaddr, LOBBY_CONTEXT);
 
@@ -1078,8 +1128,6 @@ int rac3_front_create(void) {
     const int city = lobby.city >= FIRST_CITY ? lobby.city : FIRST_CITY;
 
     memset(G(listing), 0, LISTING_BYTES);
-    g_new.most = g_new.most > most_players() ? most_players() : g_new.most;
-    g_new.most = g_new.most < g_new.seats ? g_new.seats : g_new.most;
     GREF(int32_t, NET_BLOCK + 0x17Cu) = 0;
     write_block();
     write_listing(listing, city);
@@ -1089,7 +1137,7 @@ int rac3_front_create(void) {
 
     mp_custom_choose(own != NULL ? own->number : 0);
 
-    mp_bots_want(bots_coming(), (enum mp_bot_skill)g_new.bot_skill);
+    mp_bots_want(with_bots ? bots_coming() : 0, (enum mp_bot_skill)g_new.bot_skill);
 
     /* The server is told how many seats this console fills. */
     mp_net_create_seats(g_new.seats);
@@ -1103,6 +1151,8 @@ int rac3_front_create(void) {
     }
 
     keep();
+    /* Bots come only when the player asks for them, so the next game starts without. */
+    g_new.bots = 0;
 
     if (g_new.seats == 2) {
         add_second(game);

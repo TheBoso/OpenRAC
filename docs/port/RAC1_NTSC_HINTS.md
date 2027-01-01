@@ -48,13 +48,14 @@ Levels are numbered as the discs number them. The ones named here: 0 Veldin,
 - **Where.** The request travels through the game's command batch, which
   `game_FUN_0012dc80` (`func_0012DDC0` in `port/game/rac1/host/hand.c`, the replacement of
   snd_FlushSoundCommands) hands to `openrac_sound_command` and then to
-  `openrac_sound_play` (`port/game/common/lib/sound_engine.cpp`). Set
+  `openrac_sound_play` (`port/game/common/lib/sound_engine.cpp`), which asks the engine
+  (`port/taunter/control/registry.cpp`). Set
   `OPENRAC_SOUND_LOG=1` to see each command and its reply.
 - **Port today.** Handled: `openrac_sound_play` returns 0 for a negative id
-  or an unknown bank, and `SoundPlayer::play` (`port/audio/sound_player.cpp`)
+  or an unknown bank, and `Registry::play` (`port/taunter/control/registry.cpp`)
   checks the id against the bank's size. The game then sets parameters on
   handle 0, which `openrac_sound_set_params` also refuses. Worth keeping a
-  test of "play id -1" in `port/tests/audio/`.
+  test of "play id -1" in `port/tests/taunter/`.
 
 ### 1.2 Kalebo III: a crash in the landing scene with a widened view (level 16)
 
@@ -380,11 +381,9 @@ before its bank has loaded returns handle 0 and the game goes on.
   music goes on while the main one is busy for a long frame. A port whose
   sound is advanced by the game's own frames goes silent when the game
   thread stalls.
-- **Where.** `port/platform/audio.h` (the pull callback model) and
-  `port/game/common/lib/sound_engine.cpp`: `mix_streams` and
-  `SoundPlayer::render` are called from the output's own thread, and disc
-  reads (`openrac_sound_load_bank_from_disc`, the VAG decode) happen outside
-  `g_lock`.
+- **Where.** `port/taunter/output/output.h` and `port/taunter/mix/renderer.h`:
+  the mix has a thread of its own, recordings are read ahead by another
+  (`port/taunter/streams/decode_worker.h`), and neither waits for the game.
 - **Port today.** Handled by structure: the audio thread mixes on the
   device's clock, whatever the game thread is doing. Two things to watch.
   A game held by the debug overlay (F5) may keep its music mixing
@@ -399,7 +398,7 @@ before its bank has loaded returns handle 0 and the game goes on.
 - **Cause.** The pause menu pauses its sounds by group
   (`snd_PauseAllSoundsInGroup`, US row `FUN_0012e3e8` in `libraries.tsv`) and
   the streams by handle (`snd_PauseVAGStream`, `FUN_0012ec70`).
-- **Where.** `openrac_sound_pause_groups` in `sound_engine.cpp` pauses the
+- **Where.** `openrac_sound_pause_groups` (the engine's `pause_groups`) pauses the
   player's groups only; `openrac_stream_pause` pauses one stream by handle;
   a `Stream` has a `group` field the group call does not read.
 - **Port today.** Partly: if the game pauses dialogue by group alone, the

@@ -38,8 +38,8 @@ NTSC = PAL.parent / "rac3-ntsc"
 PAIRS = NTSC / "release/mp_pairs.json"
 
 sys.path.insert(0, str(ROOT / "port/trespasser"))
-from decomp_view import address_paths, address_view  # noqa: E402
-from release_carry_rac3 import MpNames, Names  # noqa: E402
+from translator.csource.decomp_view import address_paths, address_view  # noqa: E402
+from translator.match.release_carry_rac3 import MpNames, Names, mp_twins  # noqa: E402
 
 # The port files that refer to the game by address (each path is under port/game/rac3-pal).
 HOST_GLOBS = ("host/mp_*.c", "host/mp_*.h")
@@ -146,9 +146,9 @@ class Decomp:
         # A shared row can start in frontbin or another level. Use the carry's
         # actual lobby place and its disc pairs for gaps in the decomp's map.
         release = NTSC / "release"
-        names = Names(root, json.loads((release / "release_names.json").read_text()),
-                      json.loads((release / "release.json").read_text()))
-        pairs = MpNames(root, names)
+        hand = json.loads((release / "release.json").read_text())
+        names = Names(root, json.loads((release / "release_names.json").read_text()), hand)
+        pairs = MpNames(root, names, mp_twins(hand))
         for addr in d.l39_starts:
             key = f"func_L39_{addr:08X}"
             twin = pairs.function(key)
@@ -239,7 +239,7 @@ class Port:
         self.pal = pal
         self.rows: dict[str, Row] = {}
         self.tables: list[tuple[str, str, str, str, str]] = []
-        self.programs: dict[int, dict[str, list[str]]] = {}
+        self.programs: dict[str, dict[str, str]] = {}
         self.ntsc_defs: list[tuple[str, str]] = []  # (#define name, NTSC-U address) of an #else branch
         self.mp_set = set(decomp.mp_starts)
         self.l39_set = set(decomp.l39_starts)
@@ -283,7 +283,7 @@ class Port:
     # -- scanning
     def scan_host(self) -> None:
         for path in sorted(p for g in HOST_GLOBS for p in self.pal.glob(g)):
-            rel = str(path.relative_to(self.pal))
+            rel = path.relative_to(self.pal).as_posix()
             ifdef: list[str] = []
             masked = mask_comments(path.read_text(errors="replace"))
             for no, line in enumerate(lines_of(path), 1):
@@ -369,7 +369,7 @@ class Port:
             header = re.match(r'  (?:  )?"(\w+)": [\[{]$', line)
             if header:
                 section = header.group(1)
-            if section not in ("roots", "inner_entries", "ps2_float", "signatures", "c_signatures"):
+            if section not in ("roots", "inner_entries", "signatures", "c_signatures"):
                 continue
             entry = re.match(r'\s*"func_(?:L(\d\d)_)?([0-9A-F]{8})"', line)
             if entry:
@@ -390,13 +390,12 @@ class Port:
 
     def scan_wide(self) -> None:
         text = (self.pal / "host/mp_wide.c").read_text()
-        for m in re.finditer(r"X\((\w+),\s*(\w+),\s*([^,]+),\s*([^)]+)\)\s*(?:/\*\s*(.*?)\s*\*/)?", text):
+        for m in re.finditer(r"X\((\w+),\s*(\w+),\s*(RAC3_LADDR\([^)]+\)|[^,]+),\s*([^)]+)\)\s*"
+                             r"(?:/\*\s*(.*?)\s*\*/)?", text):
             self.tables.append((m.group(1), m.group(2), re.sub(r"RAC3_MADDR\((.*?)\)", r"\1", m.group(3)).strip(),
                                 m.group(4).strip(), m.group(5) or ""))
-        for m in re.finditer(r"\{RAC3_LADDR\((\d+), (0x[0-9A-F]+u)\),\s*RAC3_LADDR\(\d+, (0x[0-9A-F]+u)\),\s*"
-                             r"\{([^}]*)\}\}", text):
-            progs = re.findall(r"0x[0-9A-F]+u", m.group(4))
-            self.programs[int(m.group(1))] = {"players": [m.group(2)], "mode": [m.group(3)], "prog": progs}
+        # wide.py already resolves split-screen offsets and separates NTSC-U's extra programs.
+        self.programs = json.loads((self.pal / "mp/wide.json").read_text())["programs"]
 
     # -- the decomp's side
     def resolve(self, r: Row) -> None:
@@ -685,8 +684,6 @@ def kind_cell(r: Row) -> str:
         return "translated as is (root)"
     if any(u.how == "signature" for u in r.uses):
         return "translated as is (signature)"
-    if any(u.how == "ps2_float" for u in r.uses):
-        return "PS2 float arithmetic"
     return "named in a comment"
 
 
@@ -754,23 +751,22 @@ def render(port: Port, notes, d: Decomp) -> str:
 
 def wide_section(port: Port) -> str:
     lines = ["\n## Per-slot tables widened to 24 players (host/mp_wide.c, mp/wide.json)\n",
-             "The game's per-player tables hold 8 entries; the port moves slots 8 to 23 into its own "
-             "tables. `Where` says how the table is found: `AT` a fixed PAL address, `IN_GS` an offset of "
-             "the settings object's data (`GS_POINTER`, 0x00241640), `IN_MODE` of the program's game-mode "
-             "struct, `IN_PLAYERS` of its players array, `IN_PROG` one of the program's own per-slot "
-             "tables, `IN_REC` of the per-player record the mode struct points to.\n",
+             "Both discs support 24 players. The port extends the game's eight slots or moves a whole "
+             "array (`PROGRAM_ARRAY`). `AT` gives a fixed PAL address, `IN_GS` an offset in the settings, "
+             "`IN_MODE` an offset in the game mode, `IN_PLAYERS` an offset in the players array and "
+             "`IN_PROG` an index into the program tables below.\n",
              "| Table | Where | Base | Stride | What |", "|---|---|---|---|---|"]
     for name, where, base, stride, comment in port.tables:
         lines.append(f"| `{name}` | {where} | `{base}` | {stride} | {comment.replace('|', '/') or '-'} |")
-    lines += ["\nEach program (level 39 and maps 40 to 53) has its own addresses for the program-owned "
-              "tables, in the order `SLOT_A, SLOT_B, SLOT_C, SLOT_D, EFFECT_POOL, ...` of `WIDE_TABLES`'s "
-              "`IN_PROG` entries (PAL addresses; level 39's copy of each is the NTSC-U port's too, which "
-              "has no wide rooms):\n",
+    own = [name for name, where, *_ in port.tables if where == "IN_PROG"]
+    lines += ["\nPAL's program tables follow the `IN_PROG` order of `WIDE_TABLES` ("
+              + ", ".join(f"`{name}`" for name in own) + "). NTSC-U's addresses, including maps 54 and 55, "
+              "are in `rac3-ntsc/mp/wide.json`.\n",
               "| Program | Players array | Game-mode struct | Program tables (IN_PROG order) |", "|---|---|---|---|"]
     for lvl in sorted(port.programs):
         p = port.programs[lvl]
-        lines.append(f"| {lvl} | `{p['players'][0].rstrip('u')}` | `{p['mode'][0].rstrip('u')}` | "
-                     + ", ".join(f"`{x.rstrip('u')}`" for x in p["prog"]) + " |")
+        lines.append(f"| {lvl} | `0x{p['players']}` | `0x{p['mode']}` | "
+                     + ", ".join(f"`0x{p[name]}`" for name in own) + " |")
     return "\n".join(lines)
 
 
@@ -1077,7 +1073,7 @@ def main() -> int:
             print("names.py: docs/MP_NAMES.md is not what names.py writes", file=sys.stderr)
             return 1
         return 0
-    DOC.write_text(text)
+    DOC.write_text(text, encoding="utf-8", newline="\n")
     print(f"wrote {DOC.relative_to(ROOT)}")
     return 0
 

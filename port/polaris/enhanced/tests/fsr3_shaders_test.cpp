@@ -203,8 +203,9 @@ void test_shader_library_pin() {
     }
 
     std::cout << "shader library pin: " << hash.hash() << '\n';
+    // Includes the full-precision normalization of the half history filter.
     // Pin the bytecode and resource bindings for the selected SPIR-V optimization mode.
-    constexpr auto expected = OPENRAC_SHADER_OPTIMIZE ? "b3cf8a09a7a19c91" : "54f3b3825655ba31";
+    constexpr auto expected = OPENRAC_SHADER_OPTIMIZE ? "a8e31eba2b693bb9" : "b0898c0f216a3b7d";
     CHECK(hash.hash() == expected);
 }
 }  // namespace

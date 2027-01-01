@@ -9,7 +9,7 @@
  * gfx_build_screen_sprite_packet (func_00285030) is what both gfx_setup_screen_copy_draw_state
  * (func_00280510, the panels) and gfx_setup_offscreen_target (func_0027B9C0, the cutscene object preview's target)
  * run to point the draw environment at an area of the console's frame memory and clear it; what the
- * game draws after goes there until a draw-list header puts the screen back: gfx_run_screen_effect_setup.
+ * game draws after goes there until a draw-list header puts the screen back: gfx_begin_view.
  * Here the game's own C runs unchanged and the recorder is told where the panel opens and closes, at the
  * list cursor of each: the packets, the 2D quads and the moby markers in between are drawn into a
  * native render target (its id says which block it stood for), and the quad that shows the panel
@@ -58,7 +58,7 @@ void func_00285398(int w, int h) {
 void func_00284EA8__game(void);
 
 /* gfx_append_draw_list_header: the packet that puts the screen's draw environment back (after a
- * panel, gfx_run_screen_effect_setup and gfx_call_sync_helper run it). */
+ * panel, gfx_begin_view and gfx_call_sync_helper run it). */
 void func_00284EA8(void) {
     const gaddr before = GREF(gaddr, RAC2_LIST_CURSOR);
 

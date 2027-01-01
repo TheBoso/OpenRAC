@@ -6,13 +6,22 @@
 // ranges, the fog, the moby view and the walk of the moby table. The memory is made up here; the
 // expected values follow from the offsets the function reads, and the moby counts are measured.
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <utility>
 #include <vector>
 
 #include "game/common/profile.h"
+#include "game/common/sound_slots.h"
 #include "game/rac1/game_state.h"
 #include "tests/check.h"
+
+// Where the profile's sound_world() finds the level's walls, which is not asked here.
+extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
+    return address;
+}
 
 namespace {
 
@@ -142,9 +151,77 @@ void test_moby_table() {
     CHECK(openrac::game::rac1::read_game_state(ram, a).mobys.size() == 3);
 }
 
+// Each disc's table of sounds, by its own address; and what is read of it.
+void test_sounds_have_places() {
+    using openrac::host::HeardSound;
+    using openrac::host::SoundSlots;
+
+    for (const auto& [game, address] :
+         {std::pair{"rac1-pal", 0x0013E6C0u},
+          std::pair{"rac1-ntsc", 0x0013E5C0u},
+          std::pair{"rac1-pal1", 0x0013E5C0u},
+          std::pair{"rac1-jp", 0x0013E6C0u}}) {
+        const SoundSlots slots = openrac::host::game_profile(game).sound_slots(3);
+
+        CHECK(slots.address == address && slots.count == 30 && slots.stride == 0x70);
+    }
+
+    const SoundSlots slots{0x1000, 5, 0x70, 0x05};
+    std::vector<std::uint8_t> ram(0x2000);
+    openrac::host::GameState state;
+    std::vector<HeardSound> sounds(3);
+
+    // The camera looks along x; its left is y.
+    state.camera_position = {100.0f, 50.0f, 10.0f};
+
+    // The first three play: one before the camera, one from the middle, one the library has not answered for. The
+    // fourth is free, and the last one's place is none.
+    for (std::uint32_t n = 0; n < 5; ++n) {
+        const std::uint32_t slot = slots.address + n * slots.stride;
+
+        put(ram, slot, n == 2 ? 0xFFFFFFFFu : n == 3 ? 0u : 0x04000010u + n);
+        put(ram, slot + 0x20, n == 4 ? std::nanf("") : 110.0f);
+        put(ram, slot + 0x24, 45.0f);
+        put(ram, slot + 0x28, 12.0f);
+    }
+
+    ram[slots.address + slots.stride + slots.flags] = 1;
+    openrac::host::read_heard_sounds(ram, slots, state, sounds);
+    CHECK(sounds.size() == 1 && sounds[0].handle == 0x04000010u);
+    CHECK((sounds[0].direction == std::array{5.0f, 2.0f, 10.0f}));
+
+    // A game whose table is not known has none.
+    openrac::host::read_heard_sounds(ram, {}, state, sounds);
+    CHECK(sounds.empty());
+}
+
+// A Thruster-Pack flame (class 167) has scale 0 and no mesh, but gives the place and axes that its
+// draw callback set; another moby of scale 0 is no moby.
+void test_flame_gives_its_axes() {
+    std::vector<std::uint8_t> ram(0x200);
+    constexpr std::uint32_t kMoby = 0x100;
+
+    put(ram, kMoby + 0xA6, std::int16_t{167});
+    vec(ram, kMoby + 0x10, 10.0f, 20.0f, 30.0f);
+    vec(ram, kMoby + 0xC0, 0.0f, 1.0f, 0.0f);
+    vec(ram, kMoby + 0xD0, -1.0f, 0.0f, 0.0f);
+    vec(ram, kMoby + 0xE0, 0.0f, 0.0f, 1.0f);
+
+    const auto flame = openrac::game::rac1::read_live_moby(ram, kMoby);
+    const openrac::renderer::Mat4 placed{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 10, 20, 30, 1};
+
+    CHECK(flame.has_value());
+    CHECK(flame && flame->model_only && flame->matrix == placed);
+
+    put(ram, kMoby + 0xA6, std::int16_t{168});
+    CHECK(!openrac::game::rac1::read_live_moby(ram, kMoby));
+}
+
 }  // namespace
 
 int main() {
+    test_flame_gives_its_axes();
+    test_sounds_have_places();
     test_camera_and_fog();
     test_ranges();
     test_moby_table();

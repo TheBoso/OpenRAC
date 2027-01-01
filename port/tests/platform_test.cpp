@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The platform layer without a window: the DualShock 2 state and its read
-// buffer, the keyboard table, the conversions from SDL's ranges, the frame
-// pacer on a fake clock, and the audio output on SDL's dummy driver.
+// buffer, the keyboard table, the conversions from SDL's ranges, and the
+// frame pacer on a fake clock.
 
 #include <algorithm>
 #include <array>
@@ -18,8 +18,6 @@
 #include <SDL3/SDL.h>
 
 #include "check.h"
-#include "platform/audio.h"
-#include "platform/audio_ring.h"
 #include "platform/clock.h"
 #include "platform/input.h"
 #include "platform/pad.h"
@@ -223,218 +221,6 @@ void pacer() {
     CHECK(ntsc.deadline(1) - ntsc.deadline(0) == 16'683'333ull);
 }
 
-// Pins that the audio output takes queued samples and opens with a pull callback.
-void audio() {
-    // The dummy driver (CTest sets SDL_AUDIO_DRIVER=dummy) plays nothing but
-    // takes the stream like a device.
-    const Platform sdl(kAudio);
-
-    // Without an audio driver the checks cannot run.
-    if (!sdl.ok()) {
-        std::printf("audio skipped: %s\n", sdl.error().c_str());
-        return;
-    }
-
-    std::string error;
-    auto out = AudioOutput::open(error);
-
-    // A driver that opens no device skips the checks too.
-    if (!out) {
-        std::printf("audio skipped: %s\n", error.c_str());
-        return;
-    }
-
-    out->pause(true);
-    std::vector<std::int16_t> samples(std::size_t{960} * 2, 1000);  // 20 ms of stereo
-
-    CHECK(out->queue(samples));
-    CHECK(out->queued_frames() == 960);
-    out->set_gain(0.5f);
-
-    int calls = 0;
-
-    auto pulled = AudioOutput::open(error, [&](std::span<std::int16_t> buffer) {
-        ++calls;
-        CHECK(buffer.size() % 2 == 0);
-    });
-    CHECK(pulled != nullptr);
-}
-
-// Writes three frames of counting samples into `ring`, then reads them back as two and one, the
-// read past the last frame silence; `next` and `expect` carry the count from round to round.
-void audio_ring_round(AudioRing& ring, std::int16_t& next, std::int16_t& expect) {
-    std::vector<std::int16_t> in(std::size_t{3} * 2);
-
-    // The samples count up, so the order they come out in is checked.
-    for (auto& v : in) {
-        v = next++;
-    }
-
-    CHECK(ring.write(in));
-    CHECK(!ring.write(in));  // 3 more do not fit beside 3
-    std::vector<std::int16_t> out(std::size_t{2} * 2, -1);
-
-    CHECK(ring.read(out) == 2);
-
-    // The two frames read come in the order they were written.
-    for (const std::int16_t v : out) {
-        CHECK(v == expect++);
-    }
-
-    out.assign(std::size_t{2} * 2, -1);
-    CHECK(ring.read(out) == 1);
-    const std::int16_t left = expect++;
-    const std::int16_t right = expect++;
-
-    CHECK(out[0] == left && out[1] == right);
-    CHECK(out[2] == 0 && out[3] == 0);
-}
-
-// The frames ahead come out in the order they went in, across the ring's end, and a read past the
-// last one is silence for the rest.
-void audio_ring() {
-    AudioRing ring(5);
-
-    CHECK(ring.capacity() == 5 && ring.ready() == 0 && ring.room() == 5);
-    std::int16_t next = 1;
-    std::int16_t expect = 1;
-
-    // Seven rounds of three frames in and three out carry the ring past its end several times.
-    for (int round = 0; round < 7; ++round) {
-        audio_ring_round(ring, next, expect);
-    }
-
-    CHECK(ring.read_count() == std::uint64_t{7} * 3);
-}
-
-// Mixed ahead: the callback runs on the output's mixer in chunks and keeps frames ready for the
-// device, which the output counts as not heard; closing stops the mixer.
-void audio_ahead() {
-    const Platform sdl(kAudio);
-
-    // Without an audio driver the checks cannot run.
-    if (!sdl.ok()) {
-        std::printf("audio ahead skipped: %s\n", sdl.error().c_str());
-        return;
-    }
-
-    std::string error;
-    std::atomic<int> calls{0};
-    std::atomic<bool> chunks{true};
-
-    auto out = AudioOutput::open(
-        error,
-        [&](std::span<std::int16_t> buffer) {
-            ++calls;
-            chunks = chunks && buffer.size() == std::size_t{AudioOutput::kChunkFrames} * 2;
-        },
-        960
-    );
-
-    // A driver that opens no device skips the checks too.
-    if (!out) {
-        std::printf("audio ahead skipped: %s\n", error.c_str());
-        return;
-    }
-
-    // Ready before the device's first request.
-    CHECK(calls >= 960 / AudioOutput::kChunkFrames);
-    CHECK(out->unheard_frames() >= 960);
-    std::uint32_t requests = 0;
-
-    // Wait up to a second, in steps of 10 ms, for the device's first request.
-    for (int i = 0; i < 100 && requests == 0; ++i) {
-        SDL_Delay(10);
-        requests += out->take_health().requests;
-    }
-
-    CHECK(requests > 0);
-    CHECK(chunks);
-    out.reset();
-}
-
-// A device that stops asking for sound is opened again without holding the caller up, however long
-// closing it takes (here for as long as the callback hangs).
-void audio_stall() {
-    const Platform sdl(kAudio);
-
-    // Without an audio driver the checks cannot run.
-    if (!sdl.ok()) {
-        std::printf("audio stall skipped: %s\n", sdl.error().c_str());
-        return;
-    }
-
-    std::string error;
-    std::atomic<bool> hang{true};
-
-    // The callback runs on the device's thread and hangs there until the test lets it go.
-    auto out = AudioOutput::open(error, [&](std::span<std::int16_t>) {
-        // Hang until the test clears `hang`, in steps of 2 ms.
-        while (hang) {
-            SDL_Delay(2);
-        }
-    });
-
-    // A driver that opens no device skips the checks too.
-    if (!out) {
-        std::printf("audio stall skipped: %s\n", error.c_str());
-        return;
-    }
-
-    std::uint64_t longest = 0;
-    const std::uint64_t from = SDL_GetTicks();
-
-    // Past the first wait: by then the output is opening the device again.
-    while (SDL_GetTicks() - from < AudioOutput::kStallMs + 700) {
-        const std::uint64_t began = SDL_GetTicks();
-
-        CHECK(out->watch(error));
-        longest = std::max(longest, SDL_GetTicks() - began);
-        SDL_Delay(10);
-    }
-
-    CHECK(longest < 100);
-    CHECK(out->take_health().reopens == 0);  // still closing: the callback has not returned
-    hang = false;
-    std::uint32_t reopens = 0;
-
-    // Wait up to two seconds, in steps of 10 ms, for the output to open the device again.
-    for (int i = 0; i < 200 && reopens == 0; ++i) {
-        SDL_Delay(10);
-        CHECK(out->watch(error));
-        reopens += out->take_health().reopens;
-    }
-
-    CHECK(reopens == 1);
-}
-
-// Pins that an output destroyed after SDL quit does not touch SDL's freed state.
-void audio_outlives_sdl() {
-    // An output destroyed after SDL quit (a static or an exit handler outliving the Platform)
-    // must not destroy its stream into SDL's freed state.
-    std::unique_ptr<AudioOutput> out;
-
-    {
-        const Platform sdl(kAudio);
-
-        // Without an audio driver the check cannot run.
-        if (!sdl.ok()) {
-            std::printf("audio teardown skipped: %s\n", sdl.error().c_str());
-            return;
-        }
-
-        std::string error;
-        out = AudioOutput::open(error);
-
-        // A driver that opens no device skips the check too.
-        if (!out) {
-            std::printf("audio teardown skipped: %s\n", error.c_str());
-            return;
-        }
-    }
-    out.reset();
-}
-
 // Returns rac1's dead zone (process_pad_input: |byte - 0x7F| from 0x30, over 0x4C, per axis).
 StickDeadZone rac1_dead_zone() {
     return StickDeadZone{0x30, 0x4C};
@@ -511,6 +297,12 @@ void sticks_past_the_dead_zone() {
     const auto [ox, oy] = game_read(0.495f, 0.495f, StickDeadZone{});
     const auto [nx, ny] = game_read(0.495f, 0.495f, rac1_dead_zone());
     CHECK(std::hypot(ox, oy) < 0.3f && std::hypot(nx, ny) > 0.5f);
+    // A full push up that leans 10 degrees: straight up through no dead zone, as the console's (what
+    // the menus are given), and with its lean through the game's (play).
+    const auto [mx, my] = game_read(0.17f, -0.98f, StickDeadZone{});
+    const auto [px, py] = game_read(0.17f, -0.98f, rac1_dead_zone());
+    CHECK(mx == 0.0f && my < -0.9f);
+    CHECK(px > 0.1f && py < -0.9f);
     // The same bytes as before along an axis, inside the dead zone, and in the corner; left and
     // up a step or two further out, as far as right and down are.
     CHECK(same_bytes(0.8f, 0.0f));
@@ -532,11 +324,6 @@ int main() {
     sticks_past_the_dead_zone();
     keyboard();
     pacer();
-    audio();
-    audio_ring();
-    audio_ahead();
-    audio_stall();
-    audio_outlives_sdl();
 
     return openrac::test::result();
 }

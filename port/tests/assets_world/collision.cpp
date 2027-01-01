@@ -38,7 +38,9 @@ void check_ps2_float() {
     };
     CHECK(cf::add(f(65536.0f), f(0.5f / 128.0f * 1.999f)) == f(65536.0f));
     CHECK(cf::add(f(65536.0f), f(1.0f)) == f(65537.0f));
-    CHECK(cf::mul(f(1.0f), f(0.3f)) == f(0.3f));
+    // The multiplier drops low bits of its partial products, so the order of the factors matters.
+    CHECK(cf::mul(f(0.3f), f(1.0f)) == f(0.3f));
+    CHECK(cf::mul(f(1.0f), f(0.3f)) == 0x3e99'9999);
     CHECK(cf::mul(0x3f80'0003, 0x3fc0'0001) == 0x3fc0'0005);  // truncated; IEEE nearest is ..06
     CHECK(cf::add(f(1.0f), f(-1.0f)) == 0);
     CHECK(cf::add(f(1.0f), f(1e-10f)) == f(1.0f));  // an exponent gap of 25 or more
@@ -47,7 +49,7 @@ void check_ps2_float() {
     CHECK(cf::sqrt(f(4.0f)) == f(2.0f));
     CHECK(cf::sqrt(f(2.0f)) == 0x3fb5'04f3);
     CHECK(cf::div(f(1.0f), f(4.0f)) == f(0.25f));
-    CHECK(cf::div(f(1.0f), f(3.0f)) == 0x3eaa'aaaa);  // IEEE nearest is ..ab
+    CHECK(cf::div(f(1.0f), f(3.0f)) == 0x3eaa'aaab);  // cut it would be ..aa
     CHECK(cf::itof12(0x800) == f(0.5f));
     CHECK(cf::itof12(-4096 * 3) == f(-3.0f));
     CHECK(cf::mul(f(1e30f), f(1e30f)) == cf::kMax);
@@ -589,9 +591,8 @@ void check_line_walk_order(FloatModel model) {
     );
     // Ending on a plane: that crossing is t = 1, which ends the walk...
     CHECK((walk({2, 1, 1}, {4, 1, 1}) == Walk{{0.0f, {0, 0, 0}}}));
-    // ... unless the truncating reciprocal lands just below 1: 1/3072 rounds
-    // toward zero, so (4096 - 1024) * (1/3072) = 0.99999994.
-    CHECK((walk({1, 1, 1}, {4, 1, 1}) == Walk{{0.0f, {0, 0, 0}}, {0.99999994f, {1, 0, 0}}}));
+    // ... unless the reciprocal is a little low: (4096 - 1280) * (1/2816) = 0.99999994.
+    CHECK((walk({1.25f, 1, 1}, {4, 1, 1}) == Walk{{0.0f, {0, 0, 0}}, {0.99999994f, {1, 0, 0}}}));
     CHECK(!collision_line_cells({1, 1, 1}, {-1, 1, 1}, model));
 }
 

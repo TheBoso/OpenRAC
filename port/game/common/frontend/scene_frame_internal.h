@@ -26,9 +26,9 @@ struct SceneFrame {
     bool temporal = false;    // Temporal reconstruction is active for this scene.
     float picture_scale = 1;  // Width of the original picture inside the wider frame.
     bool has_camera = false;  // The world is drawn: the tick has a camera and set_camera kept one.
-    std::vector<renderer::EffectQuad> effects{};  // Effect quads moved between ticks, for input.
     // Attached strip vertices moved from the display list's tick to the displayed parent.
     std::vector<renderer::EffectVertex> strip_vertices{};
+    std::vector<renderer::UiItem> hud_items{};  // Moved split HUD, leaving the recording intact.
     // The moby layer as uploaded when split-screen views draw mobys of their own (Kept::live_views):
     // each view's world takes its own, then this one goes back (split_views.cpp).
     std::optional<std::vector<scene::Instance>> mobys{};
@@ -54,6 +54,10 @@ inline const renderer::Vec3* moby_pace(const Kept& scene, std::uint32_t address)
 inline const renderer::Vec3* camera_pace(const Kept& scene) {
     return scene.camera_pace ? &*scene.camera_pace : nullptr;
 }
+
+// Whether the shot seen in view `view` (a player's number plus one; 0 for the whole screen) goes on
+// from the last picture: what moves in the world may then be drawn part way from there.
+bool shot_goes_on(const Kept& scene, std::uint32_t view);
 
 // Uploads the interpolated transforms and poses used by world and motion rendering.
 void upload_instances(SceneFrame& frame);

@@ -8,7 +8,11 @@
   import { onAndroid } from "$lib/api";
   import { startSnow } from "$lib/snow";
 
-  let { still = false, shift = 0 }: { still?: boolean; shift?: number } = $props();
+  let {
+    still = false,
+    shift = 0,
+    rung,
+  }: { still?: boolean; shift?: number; rung?: () => void } = $props();
 
   let canvas: HTMLCanvasElement;
   // Slow and soft both ways, so the switch never makes the window flash.
@@ -20,7 +24,13 @@
   // depth (user decisions); the snow follows the wheel of discs as the wave does. `shift` is read
   // each frame, so a turn does not restart it.
   $effect(() =>
-    startSnow(canvas, { still, rail: onAndroid, shift: () => untrack(() => shift), deep }),
+    startSnow(canvas, {
+      still,
+      rail: onAndroid,
+      shift: () => untrack(() => shift),
+      deep,
+      rung: () => untrack(() => rung)?.(),
+    }),
   );
 </script>
 

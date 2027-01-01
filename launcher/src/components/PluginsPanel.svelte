@@ -33,6 +33,7 @@
   import { copyText } from "$lib/clipboard";
   import { openChangeSet } from "$lib/deepLink.svelte";
   import { dragSort } from "$lib/dragSort";
+  import { gameNames } from "$lib/labels";
   import { hasRead, keepRead, lastRead } from "$lib/lastRead";
   import { checkIndex } from "$lib/modAutoUpdate.svelte";
   import { modCode } from "$lib/modCodes.svelte";
@@ -431,7 +432,11 @@
     }
   }
 
-  /** On: with the dependencies it needs, said in a line. Off: the mods that need it are asked
+  /** The games a mod reads files of that are not installed, by name. */
+  const needed = (mod: PluginView) => gameNames(app.library, mod.missingGames ?? []);
+
+  /** On: with the dependencies it needs, said in a line, and the games it reads that are not
+   *  installed. Off: the mods that need it are asked
    *  about first, and turned off with it. */
   async function setOn(mod: PluginView, on: boolean) {
     if (on) {
@@ -439,8 +444,14 @@
         const turned = await api.pluginsTurnOn(v.game, v.name, mod.id);
 
         mods = turned.views;
-        said =
-          turned.alsoOn.length > 0 ? { text: T.alsoTurnedOn(turned.alsoOn), failed: false } : null;
+        // The mod's own page has the games in its notice already.
+        const games = page ? [] : needed(mod);
+        const lines = [
+          ...(turned.alsoOn.length > 0 ? [T.alsoTurnedOn(turned.alsoOn)] : []),
+          ...(games.length > 0 ? [T.needsGamesHint(mod.name, games)] : []),
+        ];
+
+        said = lines.length > 0 ? { text: lines.join(" "), failed: games.length > 0 } : null;
       } catch (e) {
         said = { text: typeof e === "string" ? e : String(e), failed: true };
         await load();
@@ -633,6 +644,7 @@
     source={sources[mod.id] ?? null}
     update={updates[mod.id] ?? null}
     {purist}
+    games={needed(mod)}
     {developer}
     updating={updating === mod.id}
     onsave={(key, value) => saveSetting(mod, key, value)}
@@ -708,6 +720,7 @@
               class="switch"
               aria-label={T.useAria(entry.name)}
               checked={entry.enabled}
+              disabled={!entry.enabled && entry.blocked !== ""}
               onchange={(e) => void setEnhanced(e.currentTarget.checked)}
             />
             <button
@@ -720,12 +733,19 @@
             >
               <span class="words">
                 <span class="name">{entry.name}</span>
-                <span class="desc">{entry.description}</span>
+                <span class="desc">
+                  {entry.blocked ? T.cannotSwitchOn(entry.blocked) : entry.description}
+                </span>
               </span>
               <span class={`badge ${badge.tone}`} title={badge.hint}>
                 <span class="dot"></span>{badge.text}
               </span>
-              <span class="go">{T.PANEL.settings}<Icon name="next" size={16} /></span>
+              <span class="go">
+                {hasSettings(entry) ? T.PANEL.settings : T.PANEL.details}<Icon
+                  name="next"
+                  size={16}
+                />
+              </span>
             </button>
           </li>
         </ul>
@@ -758,7 +778,7 @@
                 {const update = $derived(
                   sources[mod.id]?.pin ? null : (updates[mod.id]?.available ?? null),
                 )}
-                {const badge = $derived(modBadge(mod, update, purist))}
+                {const badge = $derived(modBadge(mod, update, purist, needed(mod)))}
                 <li class={["mod", { off: !mod.enabled && mod.kind !== "tool" }]}>
                   {#if group.id === "gameplay" && movable() && group.rows.length > 1}
                     <span class="grip" data-grip title={T.VIEW.grip(mod.name)} aria-hidden="true">

@@ -12,6 +12,8 @@
  * sides. What overlaps moves as one element; one across the middle stays, and so does the
  * top middle panel (func_0034AD10).
  */
+#include "hud.h"
+
 #include <stdint.h>
 #include <string.h>
 
@@ -158,16 +160,83 @@ void func_L00_003A09F8(gaddr actor) {
     openrac_frame_wide(0);
 }
 
-/* DrawLensFlare: the sun's 16 flare discs, 2D quads on the line from the sun through the middle of
- * the game's screen (seen in game code: DrawLensFlare). A ghost on the far side can land past the
- * game's 4:3 picture. Unclipped, each disc keeps its place in the picture and is cut at the
- * target's sides, not at the picture's, whatever the HUD setting. */
+/* The same for Smolg, whose program has its own copy of the tiles' draw. */
+void func_L17_003A4740(gaddr actor) {
+    rac2_anchor();
+    openrac_frame_wide(1);
+    func_L17_003A4740__game(actor);
+    rac2_anchor();
+    openrac_frame_wide(0);
+}
+
+/* Opens (`on` 1) or ends the part of the list where an arena's opening door is drawn. The game draws
+ * a fill below a black one and, over the edge between them, a glow: one texture across its 4:3
+ * screen (seen in game code: gfx_draw_screen_wipe). The fills already cover a wider picture. With
+ * fix_wide_arena_glow on the glow does too; off, it ends at the 4:3 sides. */
+static void arena_door_wide(int on) {
+    static const unsigned char* wide_fix;
+
+    /* The setting is looked up once and read each tick. */
+    if (!wide_fix) {
+        wide_fix = openrac_game_fix("fix_wide_arena_glow");
+    }
+
+    /* Off, the glow keeps the console's shape. */
+    if (*wide_fix) {
+        rac2_anchor();
+        openrac_frame_wide(on);
+    }
+}
+
+/* gfx_draw_screen_wipe: the door that opens Maktar's arena. */
+void func_L02_004002E0(gaddr actor) {
+    arena_door_wide(1);
+    func_L02_004002E0__game(actor);
+    arena_door_wide(0);
+}
+
+/* The same for Joba's arena. */
+void func_L11_00445B30(gaddr actor) {
+    arena_door_wide(1);
+    func_L11_00445B30__game(actor);
+    arena_door_wide(0);
+}
+
+/* Opens (`on` 1) or ends the part of the list where the sun's lens flare is drawn: 2D discs on the
+ * line from the sun through the middle of the game's screen (seen in game code: DrawLensFlare). A
+ * disc on the far side can land past the game's 4:3 picture. Unclipped, each keeps its place in the
+ * picture and is cut at the target's sides, not at the picture's, whatever the HUD setting. */
+static void flare_unclipped(int on) {
+    rac2_anchor();
+    openrac_frame_unclipped(on);
+}
+
+/* DrawLensFlare: the executable's flare, for the levels without a routine of their own. */
 void func_002725E0(void) {
-    rac2_anchor();
-    openrac_frame_unclipped(1);
+    flare_unclipped(1);
     func_002725E0__game();
-    rac2_anchor();
-    openrac_frame_unclipped(0);
+    flare_unclipped(0);
+}
+
+/* DrawLevelLensFlare: the sun's flare of Aranos, Siberius and the Aranos prison. */
+void func_L00_00382F28(gaddr sun) {
+    flare_unclipped(1);
+    func_L00_00382F28__game(sun);
+    flare_unclipped(0);
+}
+
+/* The same for Barlow's sun. */
+void func_L04_00422DA8(gaddr sun) {
+    flare_unclipped(1);
+    func_L04_00422DA8__game(sun);
+    flare_unclipped(0);
+}
+
+/* The same for Tabora's sun. */
+void func_L08_003F7A48(gaddr sun) {
+    flare_unclipped(1);
+    func_L08_003F7A48__game(sun);
+    flare_unclipped(0);
 }
 
 /* Draws the HUD's widget tree `object` with what lies off the middle sent to its side, then the
@@ -209,27 +278,98 @@ void func_0034AD10(gaddr panel) {
  * The ship levels draw a HUD of their own from a callback (func_0029B758), which is not the widgets
  * above: Feltzin, Hrugis and Gorn. The same sides move it.
  */
+/* The side a ship level's HUD, or one like it, is stretched out to; 0 outside it. */
+static int stretched_side;
+/* Whether that HUD is a ship level's, with a panel of its own in the top middle (the time left). */
+static int ship_panel;
+
+/* The game's screen is 512 wide: a ship level's middle panel is on its middle, and the panel's line
+ * of text starts in the quarter left of it. */
+#define SCREEN_MIDDLE 256
+#define PANEL_TEXT_LEFT 128
+
+/* Ends the stretch for what stays in the middle. */
+void rac2_hud_leave_stretch(void) {
+    /* There is none outside such a HUD, or with "HUD: Edges" off. */
+    if (stretched_side != 0) {
+        hud_side(0, 0);
+    }
+}
+
+/* Starts the stretch again after rac2_hud_leave_stretch. */
+void rac2_hud_resume_stretch(void) {
+    /* Only when there was one. */
+    if (stretched_side != 0) {
+        hud_side(stretched_side, OPENRAC_HUD_STRETCH);
+    }
+}
+
+/* Whether text printed at `x` is the line in a ship level's middle panel. */
+int rac2_hud_panel_text(int x) {
+    return ship_panel && x >= PANEL_TEXT_LEFT && x < SCREEN_MIDDLE;
+}
+
+/*
+ * A sprite scaled on each axis. The ship levels' timed challenges draw a panel in the top middle with
+ * it, which touches the bars beside it: all of them became one element, and were torn apart. It is
+ * kept out of the stretch.
+ */
+void func_00300A00(
+    gaddr sprite, int colour, float x, float y, float width, float height, float turn
+) {
+    const int middle = ship_panel && x > SCREEN_MIDDLE - 16 && x < SCREEN_MIDDLE + 16;
+
+    /* Only the middle panel leaves the stretch. */
+    if (middle) {
+        rac2_hud_leave_stretch();
+    }
+
+    func_00300A00__game(sprite, colour, x, y, width, height, turn);
+
+    /* The rest of the HUD goes on in it. */
+    if (middle) {
+        rac2_hud_resume_stretch();
+    }
+}
+
+/* The message box ("Got Raritanium!"), drawn inside such a HUD: its back is one wide quad, which was
+ * stretched out past its frame. The box stays in the middle, whole. */
+void func_00338F58(gaddr box) {
+    const int side = stretched_side;
+
+    rac2_hud_leave_stretch();
+    /* Nothing the box draws starts the stretch again. */
+    stretched_side = 0;
+    func_00338F58__game(box);
+    stretched_side = side;
+    rac2_hud_resume_stretch();
+}
+
 /* The name is expanded first, so that a release's table (rac2_version.h) renames it before ## pastes. */
-#define SHIP_HUD(name) SHIP_HUD_(name)
-#define SHIP_HUD_(name)                                                                            \
+#define SHIP_HUD(name, panel) SHIP_HUD_(name, panel)
+#define SHIP_HUD_(name, panel)                                                                     \
     int name(void) {                                                                               \
         const int side = openrac_game_hud_side();                                                  \
         if (side != 0) {                                                                           \
             hud_side(side, OPENRAC_HUD_STRETCH);                                                   \
         }                                                                                          \
+        stretched_side = side;                                                                     \
+        ship_panel = (panel);                                                                      \
         const int result = name##__game();                                                         \
+        stretched_side = 0;                                                                        \
+        ship_panel = 0;                                                                            \
         if (side != 0) {                                                                           \
             hud_side(0, 0);                                                                        \
         }                                                                                          \
         return result;                                                                             \
     }
 
-SHIP_HUD(func_L05_0041DF58)
-SHIP_HUD(func_L10_00421790)
-SHIP_HUD(func_L15_0042E1B0)
+SHIP_HUD(func_L05_0041DF58, 1)
+SHIP_HUD(func_L10_00421790, 1)
+SHIP_HUD(func_L15_0042E1B0, 1)
 /* Giant Clank's fights draw theirs the same way: his panel and the enemy's go to the sides. */
-SHIP_HUD(func_L22_003A5018)
-SHIP_HUD(func_L23_0041DA48)
+SHIP_HUD(func_L22_003A5018, 0)
+SHIP_HUD(func_L23_0041DA48, 0)
 
 /*
  * The hoverbike races (Barlow, Joba): before the start, during the race and at the end; and the
@@ -294,8 +434,8 @@ int func_L08_0041D808(void) {
 }
 
 /* The meter Tabora and Grelbin draw at the bottom, from a callback: its parts go out to their side. */
-SHIP_HUD(func_L08_003DB518)
+SHIP_HUD(func_L08_003DB518, 0)
 
 /* The meter func_00290010 shows for a while (the Thermanator's, on what it freezes or thaws), a
  * callback of func_0029B7C0: drawn right of the middle, it goes out to that side. */
-SHIP_HUD(func_002900B8)
+SHIP_HUD(func_002900B8, 0)

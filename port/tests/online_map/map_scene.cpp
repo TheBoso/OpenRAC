@@ -168,6 +168,19 @@ void writes_the_buildings(const fs::path& level, const fs::path& out) {
     CHECK(!write_scene(map, level, out).has_value());
 }
 
+// The renderer gets the list of the types a map borrows.
+void writes_the_borrowed_types(const fs::path& level, const fs::path& out) {
+    MapFile map;
+
+    CHECK(!has_scene(map));
+    map.borrowed = Borrowed{{{44, 4292}, {47, 5682}}, {}};
+    CHECK(has_scene(map) && write_scene(map, level, out).has_value());
+
+    const std::vector<u8> made = read_file(out / "classes.tsv");
+
+    CHECK(std::string(made.begin(), made.end()) == "4292\t44\n5682\t47\n");
+}
+
 }  // namespace
 
 int main() {
@@ -179,6 +192,7 @@ int main() {
     writes_the_ground(level, root / "ground");
     refuses_wrong_grounds(level, root / "refused");
     writes_the_buildings(level, root / "buildings");
+    writes_the_borrowed_types(level, root / "borrowed");
     fs::remove_all(root);
 
     return openrac::test::result();

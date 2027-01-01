@@ -74,6 +74,7 @@ builds after the latest `launcher-v` tag.
    building the games and the copy of OpenRAC the installer carries, then the installer:
    - **Windows** (a Hyper-V VM): NSIS (`.exe`) and MSI.
    - **Linux x86_64** (Ubuntu 22.04 in Docker, glibc 2.35): `.deb`, `.rpm` and `.AppImage`.
+   - **Linux arm64**: the same, cross-built on x86_64 and started in QEMU.
    - **macOS** (a Tart VM or a Mac): a universal `.dmg` and `.app.tar.gz`.
    - **Android**: the port with the NDK (`tools/build_android.py --no-apk`), then the APK,
      signed with the launcher's Android key (secrets `android_keystore`,
@@ -87,6 +88,7 @@ builds after the latest `launcher-v` tag.
    updates with the kind it was installed from:
    - `windows-x86_64-nsis`, `windows-x86_64-msi`
    - `linux-x86_64-appimage`, `linux-x86_64-deb`, `linux-x86_64-rpm`
+   - `linux-aarch64-appimage`, `linux-aarch64-deb`, `linux-aarch64-rpm`
    - `darwin-x86_64-app`, `darwin-aarch64-app`
    - `android-aarch64` (read by the Android launcher's own updater, `launcher/core/src/update.rs`)
 

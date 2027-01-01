@@ -19,11 +19,20 @@ typedef void (*mp_bot_link_take)(const uint8_t* sample, size_t length);
 
 /* ---- In the bot's own game ---- */
 
+/* Tells the host which session joined, before movement starts. */
+void mp_bot_link_join(void);
+
+/* Tells the host that the server takes no more connections from this machine. */
+void mp_bot_link_refuse(void);
+
 /* Hands the bot's own sample to its player's game. */
 void mp_bot_link_tell(const uint8_t* sample, size_t length);
 
 /* Gives `take` every sample the player's game sent. */
 void mp_bot_link_hear(mp_bot_link_take take);
+
+/* Returns this bot's position among the team's bots and writes their number to the caller. */
+int mp_bot_link_role(int* count);
 
 /* ---- In its player's game ---- */
 
@@ -39,6 +48,15 @@ void mp_bot_link_frame(mp_bot_link_take take);
 
 /* The server has this bot's sample and all before it. */
 void mp_bot_link_confirm(int32_t bot, uint32_t generation, uint32_t sequence);
+
+/* Shares only the team's seating order, over the local pipes. */
+void mp_bot_link_assign(int32_t session, int rank, int count);
+
+/* Returns the session on a copy's pipe, or 0 before it joins. */
+int32_t mp_bot_link_session(int number);
+
+/* Forgets the session when a copy stops, before its number can be reused. */
+void mp_bot_link_closed(int number);
 
 /* Returns 1 when `session` is a bot of this game. */
 int mp_bot_link_owns(int32_t session);

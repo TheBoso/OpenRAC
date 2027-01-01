@@ -4,9 +4,9 @@
  * passes as a pointer. The same C with the pointer, and the number of the 60 Hz patch (tables/pal60.tsv). */
 #include "common.h"
 
-void func_L13_0044DB78(u128_t *pos, s32 kind, V4_0044DB78 *vec, f32 scale) {
+void func_L13_0044DB78(vu0_q *pos, s32 kind, vu0_v4 *vec, f32 scale) {
     /* The console copies the vector before it asks for the particle. */
-    V4_0044DB78 speed = *vec;
+    vu0_v4 speed = *vec;
     u8 *p = func_L01_004618E0(0x49);
     f32 f;
     s32 c;
@@ -34,8 +34,8 @@ void func_L13_0044DB78(u128_t *pos, s32 kind, V4_0044DB78 *vec, f32 scale) {
         p[2] = D_L13_0021F038[1][kind];
         *(f32 *)(p + 0xC) = f * 210000.0f;
         p[8] = (s32)func_003824E0(0.0f, 360.0f);
-        *(u128_t *)(p + 0x10) = *pos;
-        *(V4_0044DB78 *)(p + 0x20) = speed;
+        *(vu0_q *)(p + 0x10) = *pos;
+        *(vu0_v4 *)(p + 0x20) = speed;
         *(f32 *)(p + 0x2C) = scale;
     }
 }

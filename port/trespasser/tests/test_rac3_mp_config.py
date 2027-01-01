@@ -89,6 +89,8 @@ class Rac3WideSites(unittest.TestCase):
             self.assertIn("test+0x4", errors[0])
 
     def test_leave_profile_and_release_pairings(self):
+        edits = (GAMES / "rac3-pal/mp/wide_c.tsv").read_text().splitlines()
+        self.assertIn("func_L39_006683F8\tvalue OWNER_NEXT\tnext_client + 1", edits)
         core = self.sites["core"]
         self.assertEqual(core["0019908C"], "bound")
         self.assertEqual(core["00199094"], "span")
@@ -124,7 +126,15 @@ class Rac3WideSites(unittest.TestCase):
                     for (home, _), ops in parsed.items() if home == level
                     for op in ops if "table" in op
                 )
-                for key in ("OWNER_NEXT", "EVENT_LOCAL", "EVENT_SENDER", "EVENT_RECEIVE",
+                # The departing driver's vehicle and the network object must
+                # choose the same next live client, including slots past seven.
+                rows = self.sites[str(level)]
+                owners = [int(pc, 16) for pc, site in rows.items() if site == "value OWNER_NEXT r5"]
+                self.assertEqual(len(owners), 1)
+                self.assertEqual(rows[f"{owners[0] + 8:08X}"], "bound")
+                self.assertEqual(list(rows.values()).count("value OWNER_NEXT r16"), 1)
+                self.assertEqual(counts["OWNER_NEXT"], 2)
+                for key in ("EVENT_LOCAL", "EVENT_SENDER", "EVENT_RECEIVE",
                             "EVENT_DISPATCH", "DEPARTURE_COUNT", "HUD_GROUPS", "HUD_MEMBERS"):
                     self.assertEqual(counts[key], 1, key)
                 self.assertEqual(counts["SYNC_START"], int(level != 39))
@@ -167,10 +177,28 @@ def game_copies(region: str) -> list[list[str]]:
 
 
 class Rac3MultiplayerBuildConfig(unittest.TestCase):
+    def test_live_boards_use_the_flag_ranking_on_both_discs(self):
+        # The map builder and the HUD must agree on which eight players are visible.
+        source = (GAMES / "rac3-pal/host/mp_live_scores.c").read_text(encoding="utf-8")
+        self.assertRegex(source, r"mpui_live_board\([^()]*,\s*ctf\s*\)")
+        builders = re.findall(r"^LIVE_BOARD\((mp_func_L(\d+)_\w+),", source, re.MULTILINE)
+        for region, last in (("pal", 53), ("ntsc", 55)):
+            with self.subTest(region=region):
+                folder = GAMES / f"rac3-{region}"
+                names = {}
+                if region == "ntsc":
+                    rows = (folder / "host/rac3_names.tsv").read_text(encoding="utf-8").splitlines()
+                    names = dict(row.split("\t") for row in rows if row and not row.startswith("#"))
+                hooks = (folder / "mp/libraries.tsv").read_text(encoding="utf-8")
+                expected = {level: names.get(name, name)[3:] for name, level in builders if int(level) <= last}
+                actual = re.findall(r"^(\w+)\thud\trac3LiveScoresMap(\d+)\thost\t", hooks, re.MULTILINE)
+                self.assertEqual(set(expected), {str(n) for n in range(39, last + 1)})
+                self.assertEqual({level: name for name, level in actual}, expected)
+
     def test_protocol_password_error_keeps_its_wire_value_without_a_windows_name(self):
         # winsock2.h defines ERROR_WRONG_PASSWORD as 1323, but the server sends reason 9.
-        source = (GAMES / "rac3-pal/host/mp_protocol.h").read_text(encoding="utf-8")
-        block = re.search(r"enum rac3_mp_error\s*\{\s*(ERROR_PARTY_NOT_FOUND.*?)\};", source, re.DOTALL)
+        source = (GAMES / "common/include/openrac/net_wire.h").read_text(encoding="utf-8")
+        block = re.search(r"enum openrac_net_error\s*\{\s*(ERROR_PARTY_NOT_FOUND.*?)\};", source, re.DOTALL)
         names = [name.strip() for name in block[1].split(",") if name.strip()]
         self.assertEqual(names[9], "HUB_ERROR_WRONG_PASSWORD")
         self.assertNotIn("ERROR_WRONG_PASSWORD", names)
@@ -287,7 +315,7 @@ class Rac3MultiplayerBuildConfig(unittest.TestCase):
                     config = hostgen.load_config(folder / "hostgen.json")
                     compiled = program.Program()
                     compiled.wrap = hostgen.wrapped(folder, config)
-                    compiled.ps2_float = set(config.get("ps2_float", []))
+                    compiled.ps2_float = set()
                     compiled.spilled_locals = config.get("spilled_locals", {})
                     hostgen.settle_signatures(compiled, config, Path(temp), {})
                     self.assertTrue(compiled.wrap)
@@ -391,6 +419,25 @@ class TranslatedContracts(unittest.TestCase):
         self.assertEqual(self.pal.wide_functions, set())
         self.assertLessEqual(set(self.pal.rooms.hand), set(needs))
 
+    def test_ntsc_has_the_wide_rooms_of_the_core_and_every_level(self):
+        if not self.pal_c:
+            self.skipTest("rac3-decomp is not checked out")
+        game, cfg = GAMES / "rac3-ntsc/mp/hostgen.json", hostgen.load_config(GAMES / "rac3-ntsc/mp/hostgen.json")
+        own = program.Program()
+        with mock.patch.object(hostgen, "RELEASE", hostgen.release.configured(DECOMP, game.parent, cfg)):
+            hostgen.configure_program(own, SimpleNamespace(game=game, links_out=None, ps2_floats=False), cfg, DECOMP)
+        for name in ("func_00197588", "func_L39_006C0588", "func_L40_00433F50"):
+            self.assertIn(name, own.rooms.needs)
+        self.assertLessEqual(set(own.rooms.hand), set(own.rooms.needs))
+
+    def test_a_site_in_no_function_stops_the_build(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "core.tsv").write_text("mp_core\t.text\t00100000\t16\tfunction\n")
+            cfg = {"asm": {"wide": {"sites": {"core": {"00100004": "ea SCORES", "00100010": "ea SCORES"}}},
+                           "wide_core": {"functions": "core.tsv", "program": "mp_core"}}}
+            with self.assertRaisesRegex(ValueError, "1 sites are in no function: core:00100010"):
+                hostgen.wide_functions(SimpleNamespace(places={"x": []}, sizes={}), cfg, Path(tmp))
+
     def test_shared_callers_reach_the_running_maps_wrappers(self):
         if not self.pal_c:
             self.skipTest("rac3-decomp is not checked out")
@@ -476,67 +523,10 @@ class TranslatedContracts(unittest.TestCase):
                 for level, place in places.items():
                     self.check_signature(region, f"func_L{level}_{place:08X}", "float", *params)
 
-    OVERLAYS = {"pal": range(39, 54), "ntsc": range(39, 56)}
-
-    def map_rows(self):
-        """Each PAL name's NTSC-U name (config/us/map.tsv), by program and name."""
-        for line in (DECOMP / "config/us/map.tsv").read_text().splitlines():
-            cols = line.split("\t")
-            if len(cols) >= 3 and cols[2] != "-":
-                yield cols[1], cols[0], cols[2]
-
-    def overlay_floats(self, region):
-        """The "ps2_float" functions listed in every overlay, each at its own place there. One under its C's name
-        alone (a function with 60 Hz numbers) serves every level."""
-        names = set(self.configs[region]["ps2_float"])
-        table = catalogue(DECOMP / ("config" if region == "pal" else "config/us") / "levels/functions.tsv")
-        copies = [{f"func_L{level}_{place:08X}" for level, place in places.items() if level >= 39}
-                  for _, places in table.values()]
-        return set().union(*(c for c in copies if len(c) == len(self.OVERLAYS[region]) and c <= names))
-
-    def test_ps2_float_has_68_distinct_functions_per_overlay(self):
-        for region, overlays in self.OVERLAYS.items():
-            names = self.configs[region]["ps2_float"]
-            self.assertEqual(len(names), len(set(names)))
-            count = Counter(name.split("_")[1] for name in names if name.startswith("func_L"))
-            for level in overlays:
-                self.assertGreaterEqual(count[f"L{level}"], 68)
-        if not (DECOMP / "config/us/levels/functions.tsv").is_file():
-            self.skipTest("rac3-decomp is not checked out")
-        for region, overlays in self.OVERLAYS.items():
-            self.assertEqual(Counter(name.split("_")[1] for name in self.overlay_floats(region)),
-                             {f"L{level}": 68 for level in overlays})
-
-    def test_ps2_float_of_the_executable_is_hand_c_or_has_60_hz_numbers(self):
-        lines = (GAMES / "rac3-pal/mp/pal60_c.tsv").read_text().splitlines()
-        sixty = {"pal": {line.split("\t")[0] for line in lines}}
-        if (DECOMP / "config/us/map.tsv").is_file():
-            sixty["ntsc"] = {us for _, pal, us in self.map_rows() if pal in sixty["pal"]}
-        for region, numbers in sixty.items():
-            tables = [GAMES / f"rac3-{region}/mp/hand/{name}.tsv" for name in ("hand", "units")]
-            hand = {line.split("\t")[0] for table in tables if table.is_file() for line in table.read_text().splitlines()}
-            own = {name for name in self.configs[region]["ps2_float"] if not name.startswith("func_L")}
-            self.assertLessEqual(own, hand | numbers)
-
-    def test_ps2_float_follows_the_catalogue_and_reviewed_twins(self):
-        if not (DECOMP / "config/us/map.tsv").is_file():
-            self.skipTest("rac3-decomp is not checked out")
-        pal = catalogue(DECOMP / "config/levels/functions.tsv")
-        us = catalogue(DECOMP / "config/us/levels/functions.tsv")
-        menu = self.overlay_floats("pal")
-        rows = {name for name, (_, places) in pal.items()
-                if 39 in places and f"func_L39_{places[39]:08X}" in menu}
-        self.assertEqual(len(rows), 68)
-        pairs = {name: us_name for program_name, name, us_name in self.map_rows()
-                 if program_name in ("frontbin", "levels")}
-        hand = json.loads((GAMES / "rac3-ntsc/release/release.json").read_text())
-        for name in rows - pairs.keys():
-            pairs[name] = hand["twins"][name]["is"]
-        # Every map, including 54 and 55, needs its own copy of each selected row.
-        for region, table, names in (("pal", pal, rows), ("ntsc", us, [pairs[name] for name in rows])):
-            expected = {f"func_L{level}_{place:08X}" for name in names
-                        for level, place in table[name][1].items() if level >= 39}
-            self.assertSetEqual(self.overlay_floats(region), expected)
+    def test_every_function_computes_with_the_ees_floats(self):
+        for region in ("pal", "ntsc"):
+            with self.subTest(region=region):
+                self.assertEqual(self.configs[region]["ps2_float"], "every")
 
 
 class MapReferenceRoots(unittest.TestCase):

@@ -594,13 +594,27 @@ void Input::text_input(const SDL_Event& event) {
     }
 }
 
+namespace {
+
+// Starts SDL's text input without the system's on-screen keyboard: each menu that types here draws
+// keys of its own, which the system's would cover on Android and the Steam Deck.
+bool start_text(SDL_Window* window) {
+    SDL_SetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD, "0");
+    const bool started = SDL_StartTextInput(window);
+    SDL_ResetHint(SDL_HINT_ENABLE_SCREEN_KEYBOARD);
+
+    return started;
+}
+
+}  // namespace
+
 void Input::set_typing(bool on) {
     SDL_Window* window = SDL_GetKeyboardFocus();
 
     // On: SDL's text input in the window with the keyboard (again, if something else turned it
     // off since). With no window focused it waits for the next call.
     if (on) {
-        if (window != nullptr && !SDL_TextInputActive(window) && SDL_StartTextInput(window)) {
+        if (window != nullptr && !SDL_TextInputActive(window) && start_text(window)) {
             m_started_text = true;
         }
 
@@ -896,7 +910,7 @@ bool Input::plays_first(std::uint32_t which) const {
 }
 
 bool Input::second_has_keyboard() const {
-    return m_local_players > 1 && m_assignment.keyboard == 1;
+    return m_local_players > 1 && m_assignment.keyboard > 0;
 }
 
 bool Input::keyboard_there() const {
@@ -912,7 +926,7 @@ PlayerInput Input::player_input(int port) const {
     }
 
     // The mouse and keys are player 1's too, beside a controller, unless player 2 has them.
-    if (port == 0 && m_assignment.keyboard != 1
+    if (port == 0 && m_assignment.keyboard < 1
         && m_switch.active() == ActiveDevice::KeyboardMouse) {
         return PlayerInput::Keyboard;
     }
@@ -948,8 +962,21 @@ void Input::set_players(const Players& players) {
     }
 }
 
+void Input::set_ports(int count) {
+    const int ports = std::clamp(count, 1, kPadPorts);
+
+    // The same ports again: nothing to assign.
+    if (ports == m_ports) {
+        return;
+    }
+
+    m_ports = ports;
+    m_local_players = std::min(m_local_players, ports);
+    assign_players();
+}
+
 void Input::set_local_players(int count) {
-    const int players = std::clamp(count, 1, kPadPorts);
+    const int players = std::clamp(count, 1, m_ports);
 
     // Every frame but the one it changes on.
     if (players == m_local_players) {
@@ -1256,9 +1283,11 @@ void Input::assign_players() {
     const std::vector<std::string> ids = controller_ids();
     const Assignment was = m_assignment;
 
-    // Two players keep what they play with; one is given what is there.
+    const Players players = held_to(m_players, m_ports);
+
+    // Two players or more keep what they play with; one is given what is there.
     m_assignment =
-        m_local_players > 1 ? m_seats.assign(m_players, {ids, m_used}) : assign(m_players, ids);
+        m_local_players > 1 ? m_seats.assign(players, {ids, m_used}) : assign(players, ids);
 
     // The keyboard moved (a controller came or went, and the keyboard was a fallback): what is held
     // on it waits for its release, so a key held for one player does not press for the other, or
@@ -1273,7 +1302,7 @@ void Input::assign_players() {
 
         // Player 1 has no keyboard or mouse any more: the game shows them a controller's buttons.
         if (second_has_keyboard()) {
-            m_switch.gamepad(SDL_GetTicksNS());
+            m_switch.keyboard_gone();
         }
     }
 
@@ -1295,7 +1324,7 @@ void Input::assign_players() {
     // Log who has what, when it changed.
     if (!(was == m_assignment)) {
         // One line for each player.
-        for (int p = 0; p < kPlayers; ++p) {
+        for (int p = 0; p < m_ports; ++p) {
             const int index = m_assignment.pad[static_cast<std::size_t>(p)];
 
             log::info(
@@ -1689,13 +1718,13 @@ void Input::take_port(int port, SDL_Gamepad* g) {
 
 void Input::follow_touch() {
     // One player plays, or player 2 has a keyboard to play on.
-    if (m_local_players < 2 || (m_assignment.keyboard == 1 && keyboard_there())) {
+    if (m_local_players < 2 || (m_assignment.keyboard > 0 && keyboard_there())) {
         return;
     }
 
     Pad fingers;
 
-    m_touch.apply(fingers, m_dead_zone);
+    m_touch.apply(fingers, m_dead_zones);
 
     // Only a finger that plays counts, not one on the options button.
     if (fingers == Pad{}) {
@@ -1734,7 +1763,7 @@ void Input::read_port_gamepad(int port, SDL_Gamepad* g, Pad& pad) {
         m_bindings[static_cast<std::size_t>(port)].tuning.trigger_threshold,
         m_latch[static_cast<std::size_t>(port)]
     );
-    apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zone);
+    apply_pad(m_bindings[static_cast<std::size_t>(port)], inputs, gates, pad, m_dead_zones);
 }
 
 void Input::refresh_pads() {
@@ -1780,13 +1809,15 @@ void Input::refresh_pads() {
 
         // A mod that took the keyboard presses pad 0 only: as player 2 the keys keep the table.
         // While the game types (set_typing()) the keys type, and press no button.
-        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing && !m_typing) {
+        // Nor where an online room takes no keyboard.
+        if (keyboard_here && (m_keyboard_table || port != 0) && !m_capturing && !m_typing
+            && !m_keyboard_refused) {
             apply_keys(m_bindings[static_cast<std::size_t>(port)], keys, pad);
         }
 
         // The on-screen pad plays as player 1.
         if (port == 0) {
-            m_touch.apply(pad, m_dead_zone);
+            m_touch.apply(pad, m_dead_zones);
         }
 
         // Start and Select pressed together go to the menu, not to the game.

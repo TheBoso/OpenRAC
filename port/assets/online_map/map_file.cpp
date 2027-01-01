@@ -48,6 +48,8 @@ constexpr std::size_t kPaletteBytes = 1024;
 
 // Bytes of one record in the file.
 constexpr std::size_t kObjectBytes = 56;
+constexpr std::size_t kBorrowedTypeBytes = 4;
+constexpr std::size_t kBorrowedObjectBytes = 48;
 constexpr std::size_t kAreaBytes = 52;
 constexpr std::size_t kInstanceBytes = 52;
 constexpr std::size_t kStepBytes = 4;
@@ -217,20 +219,14 @@ void check_changed(
     }
 }
 
-// Reads one object of a map with `count` of them.
-Object read_object(Reader& in, std::size_t count) {
+// Reads what an object of OBJS and one of BORW both have into `out`: its place to its colour.
+void read_values(Reader& in, Object& out) {
     // The largest scale and distance (the game's own are far smaller).
     constexpr f32 kLargestScale = 1000.0f;
     constexpr s32 kLargestDistance = 100'000;
     // The largest angle: a few turns, so a sine stays exact.
     constexpr f32 kLargestTurn = 100.0f;
 
-    Object out;
-
-    out.number = in.next<u16>();
-    out.source = in.next<u16>();
-    out.group = in.next<s16>();
-    in.zeros(sizeof(u16));
     in.numbers(out.place);
     in.numbers(out.turn, kLargestTurn);
     out.scale = in.number(kLargestScale);
@@ -238,15 +234,27 @@ Object read_object(Reader& in, std::size_t count) {
     out.update_distance = in.next<s32>();
     out.light = in.next<s32>();
     in.bytes(out.colour);
-    in.zeros(sizeof(u8) + sizeof(u32));
-    in.need(out.number < count && out.source < count, "an object that takes after nothing");
-    in.need(out.group >= -1, "a group below -1");
+    in.zeros(sizeof(u8));
     in.need(out.scale > 0.0f, "an object with no size");
     in.need(
         out.draw_distance >= -1 && out.draw_distance <= kLargestDistance
             && out.update_distance >= -1 && out.update_distance <= kLargestDistance,
         "a distance out of range"
     );
+}
+
+// Reads one object of a map with `count` of them.
+Object read_object(Reader& in, std::size_t count) {
+    Object out;
+
+    out.number = in.next<u16>();
+    out.source = in.next<u16>();
+    out.group = in.next<s16>();
+    in.zeros(sizeof(u16));
+    read_values(in, out);
+    in.zeros(sizeof(u32));
+    in.need(out.number < count && out.source < count, "an object that takes after nothing");
+    in.need(out.group >= -1, "a group below -1");
 
     return out;
 }
@@ -274,6 +282,68 @@ Objects read_objects(Reader& in) {
     }
 
     check_changed(in, out.changed, out.deleted, out.base_count);
+
+    return out;
+}
+
+// Returns whether an object of type `class_id` works on a map that is not its own (OpenRAC Editor's
+// foreign_maps.py has the same lists).
+bool can_be_borrowed(u16 class_id) {
+    // Shared with the other players: ammo packs, turrets and bolt cranks.
+    constexpr std::array<u16, 9> kShared{6300, 6301, 6302, 6303, 6695, 6914, 6915, 6916, 6917};
+    // Tied to the scenery or to another object of its map.
+    constexpr std::array<u16, 3> kTied{6575, 7712, 7745};
+    // Runs its own map with nothing to see: its sea, its paths, its nodes.
+    constexpr std::array<u16, 7> kHidden{2366, 2871, 4294, 5800, 5803, 6622, 6807};
+    // The game's table of types has this many places.
+    constexpr u16 kTypes = 0x2000;
+
+    const auto has = [class_id](const auto& list) {
+        return std::find(list.begin(), list.end(), class_id) != list.end();
+    };
+
+    return class_id < kTypes && !has(kShared) && !has(kTied) && !has(kHidden);
+}
+
+// Reads the BORW block of a map on `base`.
+Borrowed read_borrowed(Reader& in, int base) {
+    Borrowed out;
+    const std::size_t types = in.next<u16>();
+    const std::size_t objects = in.next<u16>();
+    std::vector<bool> used(types);
+
+    in.need(types > 0 && types <= kMostBorrowedTypes, "no types or too many");
+    in.need(objects <= kMostObjects, "too many objects");
+    in.room(types, kBorrowedTypeBytes);
+
+    for (std::size_t n = 0; n < types; ++n) {
+        const BorrowedType type{in.next<u16>(), in.next<u16>()};
+
+        in.need(
+            type.map >= kFirstBase && type.map <= kLastBase && type.map != base,
+            "a type that is not from another online map"
+        );
+        in.need(
+            out.types.empty() || out.types.back().class_id < type.class_id, "types that do not rise"
+        );
+        in.need(can_be_borrowed(type.class_id), "a type that works only on its own map");
+        out.types.push_back(type);
+    }
+
+    in.room(objects, kBorrowedObjectBytes);
+
+    for (std::size_t n = 0; n < objects; ++n) {
+        BorrowedObject object;
+
+        object.type = in.next<u16>();
+        in.zeros(sizeof(u16));
+        in.need(object.type < types, "an object of no type");
+        used[object.type] = true;
+        read_values(in, object.values);
+        out.objects.push_back(object);
+    }
+
+    in.need(std::find(used.begin(), used.end(), false) == used.end(), "a type without an object");
 
     return out;
 }
@@ -585,6 +655,8 @@ bool read_block(std::string_view tag, Reader& in, MapFile& out) {
     // One branch for each tag of the format.
     if (tag == "OBJS") {
         out.objects = read_objects(in);
+    } else if (tag == "BORW") {
+        out.borrowed = read_borrowed(in, out.base);
     } else if (tag == "AREA") {
         out.areas = read_areas(in);
     } else if (tag == "SPWN") {

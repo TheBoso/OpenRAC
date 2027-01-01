@@ -23,6 +23,7 @@
 
 #include "common/c_boundary.h"
 #include "common/log.h"
+#include "common/system_info.h"
 #include "openrac/sound_engine.h"
 #include "program/program.h"
 
@@ -293,12 +294,13 @@ SDL_Process* start_process(const char* const* variables) {
     }
 
     const std::string card = utf8(card_folder);
-    const std::array<const char*, 8> arguments =
+    const std::array<const char*, 9> arguments =
         {program.c_str(),
          "--data",
          data.c_str(),
          "--cards",
          card.c_str(),
+         "--game-copy",
          "--no-mods",
          "--skip-movies",
          nullptr};
@@ -354,6 +356,19 @@ int openrac_game_copy_possible(void) {
 #else
     return 0;
 #endif
+}
+
+unsigned openrac_game_copy_threads(void) {
+    return std::thread::hardware_concurrency();
+}
+
+uint64_t openrac_game_copy_available(void) {
+    // Reading the system's memory counters can allocate a string.
+    return openrac::c_boundary::call(
+        "openrac_game_copy_available",
+        std::uint64_t{0},
+        openrac::system_info::available_memory_bytes
+    );
 }
 
 openrac_game_copy* openrac_game_copy_start(const char* const* variables) {

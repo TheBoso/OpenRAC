@@ -79,6 +79,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_00234B48_data gaddr
 #define RAC1_TYPE_func_002017C8_z int
 #define RAC1_TYPE_func_001F5988_u64 unsigned long long
+/* sbrk's result, an address or -1 (c_heap.c). */
+#define RAC1_TYPE_func_00119110_result int
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result gaddr
 /* The sprite's TEX0 (func_00200CA0). */
@@ -130,6 +132,7 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 /* Addresses: games/rac1's, this version's (RAC1_LADDR: in level NN's program). */
 #define RAC1_ADDR(a) RAC1_ADDR_##a
 #define RAC1_LADDR(n, a) RAC1_ADDR_L##n##_##a
+#define RAC1_ADDR_0x0012FCF4u 0x0012FBF4u
 #define RAC1_ADDR_0x00137C80u 0x00137B80u
 #define RAC1_ADDR_0x0013CA40u 0x0013C940u
 #define RAC1_ADDR_0x0013CC04u 0x0013CB04u

@@ -76,9 +76,15 @@ constexpr std::array<std::string_view, kGameplaySectionCount> kSectionNames{
 // at 0x84 run from the bank's end to the cameras' start (word 0x08) as Going Commando's.
 constexpr std::size_t kRac2HeaderWords = 40;
 
-// Whether `game` keeps Going Commando's header.
+// Deadlocked's header: 36 offsets, in the order its loader (func_L00_005D41D8) places them. It has
+// no environment transitions (its light bank is in the art file) and its records are of other
+// sizes, so no section a reader here takes is placed; only its mobys' light is read
+// (read_placed_moby_lights).
+constexpr std::size_t kRac4HeaderWords = 36;
+
+// Whether `game` has one of the later games' headers, which are placed section by section.
 bool later_header(Game game) {
-    return game == Game::Rac2 || game == Game::Rac3;
+    return game == Game::Rac2 || game == Game::Rac3 || game == Game::Rac4;
 }
 
 // The byte position of a section's offset in `game`'s header, or none when it is not placed.
@@ -86,6 +92,11 @@ std::optional<std::size_t> pointer_of(Game game, GameplaySection section) {
     // Ratchet & Clank's header is one word per section, in GameplaySection's order.
     if (!later_header(game)) {
         return 4 * static_cast<std::size_t>(section);
+    }
+
+    // No section a reader here takes is where another game has it.
+    if (game == Game::Rac4) {
+        return std::nullopt;
     }
 
     // Up Your Arsenal keeps the background and fog at the first offset on both discs.
@@ -108,6 +119,10 @@ std::optional<std::size_t> pointer_of(Game game, GameplaySection section) {
 
 // How many offsets `game`'s header holds.
 std::size_t header_words(Game game) {
+    if (game == Game::Rac4) {
+        return kRac4HeaderWords;
+    }
+
     return later_header(game) ? kRac2HeaderWords : kGameplaySectionCount;
 }
 
@@ -168,9 +183,23 @@ MobyInstance read_moby_instance(ByteView g, std::size_t r, std::size_t i) {
 constexpr std::size_t kGcMobyPointer = 0x4c;
 constexpr std::size_t kGcMobySize = 0x88;
 
+// Where a later game's moby list keeps what lights a moby.
+struct MobyLightLayout {
+    std::size_t pointer;      // the list's offset in the header
+    std::size_t record_size;  // one moby
+    std::size_t position;     // three floats
+    std::size_t colour;       // three s32, 0 to 255
+    std::size_t light;        // s32: the light set in its low byte
+};
+
+constexpr MobyLightLayout kGcMobyLight{kGcMobyPointer, kGcMobySize, 0x40, 0x74, 0x80};
+// Deadlocked's records (func_L00_005D2BE8 reads them).
+constexpr MobyLightLayout kRac4MobyLight{0x30, 0x70, 0x28, 0x5C, 0x68};
+
 // Going Commando stores the count before a 16-byte aligned array of fixed-size records.
 ByteView gc_placements(ByteView gameplay, std::size_t pointer, std::size_t record_size) {
     const auto offset = gameplay.u32_at(pointer);
+
     if (offset == 0) {
         return {};
     }
@@ -178,6 +207,7 @@ ByteView gc_placements(ByteView gameplay, std::size_t pointer, std::size_t recor
     const auto section = gameplay.tail(offset);
     const auto records = section.tail(16);
     const auto count = index_of(section.s32_at(0), "placement count");
+
     if (count > records.size() / record_size) {
         fail("gameplay: {} placement records do not fit at {:#x}", count, offset);
     }
@@ -190,6 +220,7 @@ std::vector<std::vector<u16>> gc_scenery_groups(
     ByteView gameplay, std::size_t pointer, std::size_t placement_count
 ) {
     const auto offset = gameplay.u32_at(pointer);
+
     if (offset == 0) {
         return {};
     }
@@ -197,6 +228,7 @@ std::vector<std::vector<u16>> gc_scenery_groups(
     const auto section = gameplay.tail(offset);
     const auto table = section.tail(16);
     const auto count = index_of(section.s32_at(0), "scenery group count");
+
     if (count > table.size() / sizeof(s32)) {
         fail("gameplay: {} scenery group offsets do not fit at {:#x}", count, offset);
     }
@@ -208,6 +240,7 @@ std::vector<std::vector<u16>> gc_scenery_groups(
 
     for (std::size_t index = 0; index < groups.size(); ++index) {
         const auto start = offsets.s32_at(index * sizeof(s32));
+
         if (start == -1) {
             continue;
         }
@@ -215,11 +248,13 @@ std::vector<std::vector<u16>> gc_scenery_groups(
         for (auto at = index_of(start, "scenery group offset");; at += sizeof(u16)) {
             const auto entry = members.u16_at(at);
             const auto placement = static_cast<u16>(entry & 0x7fff);
+
             if (placement >= placement_count) {
                 fail("scenery group {} references missing placement {}", index, placement);
             }
 
             groups[index].push_back(placement);
+
             if ((entry & 0x8000) != 0) {
                 break;
             }
@@ -255,6 +290,7 @@ std::optional<std::size_t> nearest_gc_tie_group(
     }
 
     constexpr float kMaximumDistanceSquared = 4.0f;
+
     return closest <= kMaximumDistanceSquared ? std::optional{match} : std::nullopt;
 }
 
@@ -267,6 +303,7 @@ DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
     const auto ties = gc_placements(gameplay, 0x34, kTieSize);
     const auto shrubs = gc_placements(gameplay, 0x40, kShrubSize);
     const auto mobys = gc_placements(gameplay, kGcMobyPointer, kGcMobySize);
+
     DobboBuildingScenery scenery{
         std::vector<bool>(ties.size() / kTieSize), std::vector<bool>(shrubs.size() / kShrubSize)
     };
@@ -282,6 +319,7 @@ DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
         const auto match = nearest_gc_tie_group(
             ties, tie_groups, kTieSize, mobys.f32_at(at + 0x40), mobys.f32_at(at + 0x44)
         );
+
         if (!match) {
             continue;
         }
@@ -300,20 +338,27 @@ DobboBuildingScenery read_dobbo_building_scenery(ByteView gameplay) {
     return scenery;
 }
 
-std::vector<PlacedMobyLight> read_placed_moby_lights(ByteView gameplay) {
-    const auto mobys = gc_placements(gameplay, kGcMobyPointer, kGcMobySize);
-    std::vector<PlacedMobyLight> lights(mobys.size() / kGcMobySize);
+std::vector<PlacedMobyLight> read_placed_moby_lights(Game game, ByteView gameplay) {
+    // Deadlocked's light word holds the moby's two light sets, their cross-fade and another byte.
+    constexpr s32 kFirstLightSet = 0xFF;
+    const auto& layout = game == Game::Rac4 ? kRac4MobyLight : kGcMobyLight;
+    const auto mobys = gc_placements(gameplay, layout.pointer, layout.record_size);
+    std::vector<PlacedMobyLight> lights(mobys.size() / layout.record_size);
 
     for (std::size_t index = 0; index < lights.size(); ++index) {
-        const auto record = index * kGcMobySize;
+        const auto record = index * layout.record_size;
         auto& light = lights[index];
 
         for (std::size_t axis = 0; axis < light.position.size(); ++axis) {
-            light.position[axis] = mobys.f32_at(record + 0x40 + 4 * axis);
-            light.colour[axis] = mobys.s32_at(record + 0x74 + 4 * axis);
+            light.position[axis] = mobys.f32_at(record + layout.position + 4 * axis);
+            light.colour[axis] = mobys.s32_at(record + layout.colour + 4 * axis);
         }
 
-        light.light = mobys.s32_at(record + 0x80);
+        light.light = mobys.s32_at(record + layout.light);
+
+        if (game == Game::Rac4) {
+            light.light &= kFirstLightSet;
+        }
     }
 
     return lights;
@@ -326,7 +371,7 @@ std::string_view gameplay_section_name(GameplaySection section) {
 
 // Borrows the bytes; the caller keeps them alive. Fails when the header does not fit.
 GameplayFile::GameplayFile(Game game, ByteView bytes) : m_game(game), m_bytes(bytes) {
-    // Going Commando's header (and Up Your Arsenal's) is known for the sections pointer_of()
+    // The later games' headers are known for the sections pointer_of()
     // places, so only the other games' layouts are checked.
     if (!later_header(game)) {
         require_world_layout(game, "gameplay file");
@@ -834,28 +879,36 @@ EnvTransitionView closest_env_transition(
 ) {
     EnvTransitionView closest;
     float best = std::numeric_limits<float>::infinity();
+
     for (const auto& volume : transitions) {
         std::array<float, 3> local{};
         float distance_squared = 0;
+
         for (std::size_t axis = 0; axis < local.size(); ++axis) {
             const auto& inv = volume.inverse;
             const float x = inv[0][axis], y = inv[1][axis], z = inv[2][axis];
             const float norm_squared = x * x + y * y + z * z;
+
             local[axis] = position[0] * x + position[1] * y + position[2] * z + inv[3][axis];
+
             if (!(norm_squared > 0) || !std::isfinite(norm_squared)
                 || !std::isfinite(local[axis])) {
                 distance_squared = std::numeric_limits<float>::infinity();
                 break;
             }
+
             // Convert the gap on each orthogonal cuboid axis back to world units.
             const float excess = local[axis] - std::clamp(local[axis], -1.f, 1.f);
+
             distance_squared += excess * excess / norm_squared;
         }
+
         if (distance_squared < best && (volume.lerps_fog() || volume.lerps_hero_light())) {
             best = distance_squared;
             closest = {&volume, std::clamp((local[0] + 1.f) * .5f, 0.f, 1.f)};
         }
     }
+
     return closest;
 }
 

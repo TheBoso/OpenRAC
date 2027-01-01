@@ -103,6 +103,14 @@ class Level:
     # Up Your Arsenal: the moby classes its scenes load (scene_classes): class number to (class
     # blob, the texture numbers of its slots).
     scene_classes: dict[int, tuple[bytes, list[int]]] = field(default_factory=dict)
+    # Deadlocked: the classes the game loads for the hero, the texture slots of each set of ready-made
+    # pictures (1 to 3) and every choice of the first, and the online skins (deadlocked.read).
+    hero_packs: list[bytes] = field(default_factory=list)
+    ready_made: dict[int, list[int]] = field(default_factory=dict)
+    paints: list[list[int]] = field(default_factory=list)
+    skins: dict[int, tuple[bytes, list[int]]] = field(default_factory=dict)
+    # Deadlocked: its missions (missions.Mission), whose moby classes are in scene_classes.
+    missions: list = field(default_factory=list)
     cutscene_cameras: list[tuple[float, float, float]] = field(default_factory=list)
     # The sky's core block where the index cannot name it: Up Your Arsenal's loading screen keeps
     # its sky at the data base itself (offset 0, which the index's +0x10 reads as no sky).
@@ -211,11 +219,12 @@ def textures(level: Level, gs: bytes) -> dict[tuple[str, int], Texture]:
             if palette * 256 not in clut32:
                 raise FormatError(f"{group} texture {i} uses an unknown palette")
             if group == "moby" and i in stashed:
+                # In row order in Deadlocked too: they go to the GS as 8-bit pictures (func_00462A78).
                 data = span(gs, stash + pixels, width * height)
             else:
                 data = span(level.core, base + pixels, width * height)
-            if fmt.swizzled_textures:
-                data = unswizzle(data, width)
+                if fmt.swizzled_textures:
+                    data = unswizzle(data, width)
             result[(group, i)] = Texture(width, height, data, span(gs, palette * 256, 1024))
     # Ratchet & Clank and Going Commando shrub billboards: a shrub class entry's last 16 bytes are its billboard's
     # width, height, mip count and the GS RAM blocks (256 bytes each) of its CLUT and pixels, keyed
@@ -365,6 +374,12 @@ def load_wad_level(source, entry: dict) -> Level:
     level.textures = textures(level, sections["gs_ram"])
     if version.hero_packs:
         hero_files(level, source)
+    if version.missions:
+        import deadlocked  # here: they import this module
+        import missions
+
+        deadlocked.read(level, source)
+        missions.read(level, source.mission_files(entry))
     if version.scene_classes:
         scene_classes(level, source.scene_class_lumps(entry))
     scene = entry.get(wads.SCENE)
@@ -383,16 +398,18 @@ PIF_SIZE, PIF_CLUT, PIF_PIXELS = 0x08, 0x20, 0x420
 
 
 def scene_classes(level: Level, lumps: list[bytes]) -> None:
-    """Up Your Arsenal's scenes play with moby classes of their own, which the scene loads into
+    """Up Your Arsenal's and Deadlocked's scenes play with moby classes of their own, which the scene loads into
     free class slots while it plays (Veldin's first: Clank as class 10, slot 153, and the gun the
     Ranger hands over, 7322, slot 154). Each lump (wads.WadDisc.scene_class_lumps) opens with
     16-byte entries up to a word -1: the class number, the offset of its pictures (0 for none),
     the offset of its blob, 0. The pictures are a count and each one's offset from there (PIF).
     A class without pictures is Clank's, class 10 in every scene: its GS blocks were seen holding
     his picture's TEX0 (0x001D4BA8), as class 601's do. Each class is taken once, from the first
-    scene that loads it, and only where the level has no class of that number of its own."""
+    scene that loads it, and only where the level, or a mission of Deadlocked's, has no class of that
+    number of its own."""
     own = {unpack("<i", entry, 4)[0] for entry in level.table(0x18, 32)}
-    place = SCENE_TEXTURES
+    # Past the pictures of Deadlocked's missions, which come first.
+    place = max((n + 1 for kind, n in level.textures if kind == "moby" and n >= SCENE_TEXTURES), default=SCENE_TEXTURES)
     for raw in lumps:
         try:
             lump = decoded(raw)
@@ -415,27 +432,38 @@ def scene_classes(level: Level, lumps: list[bytes]) -> None:
             if class_id in own or class_id in level.scene_classes:
                 continue
             blob = lump[start:bounds[bounds.index(start) + 1]]
+            if not pictures and level.game == "rac4":
+                level.scene_classes[class_id] = (blob, [255] * 16)  # none (func_004640A0)
+                continue
             if not pictures:
                 if ("moby", CLANK_TEXTURE) not in level.textures:
                     continue
                 level.scene_classes[class_id] = (blob, [CLANK_TEXTURE] * 16)
                 continue
-            count, = unpack("<i", lump, pictures)
-            keys = []
-            for offset in unpack(f"<{count}i", lump, pictures + 4) if 0 < count <= 16 else ():
-                pif = pictures + offset
-                width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
-                if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
-                    break
-                level.textures[("moby", place)] = Texture(width, height,
-                                                          span(lump, pif + PIF_PIXELS, width * height),
-                                                          span(lump, pif + PIF_CLUT, 1024))
-                keys.append(place)
-                place += 1
+            keys = class_pictures(level, lump, pictures, place)
+            place += len(keys)
             if not keys:
                 level.problems.append(f"scene class {class_id}: pictures not read")
                 continue
             level.scene_classes[class_id] = (blob, keys + [keys[-1]] * (16 - len(keys)))
+
+
+def class_pictures(level: Level, lump: bytes, pictures: int, place: int) -> list[int]:
+    """The pictures a class loaded at run time brings (a count and each one's offset from there,
+    PIF), put among the level's moby textures from PLACE on: their texture numbers, up to the
+    first that is not one."""
+    count, = unpack("<i", lump, pictures)
+    keys = []
+    for offset in unpack(f"<{count}i", lump, pictures + 4) if 0 < count <= 16 else ():
+        pif = pictures + offset
+        width, height, fmt = unpack("<3i", lump, pif + PIF_SIZE)
+        if lump[pif:pif + 4] != b"2FIP" or fmt != 0x13:
+            break
+        level.textures[("moby", place + len(keys))] = Texture(width, height,
+                                                              span(lump, pif + PIF_PIXELS, width * height),
+                                                              span(lump, pif + PIF_CLUT, 1024))
+        keys.append(place + len(keys))
+    return keys
 
 
 # The title world: the space flight behind the title and the main menu (the boot program's
@@ -560,12 +588,13 @@ def hero_files(level: Level, source) -> None:
 # (0x003BD3E8) picks one by the trip, and 0x003BBDC0 reads the pack its number names, five of them
 # before the ship's. Exported as levels 92 to 96. Level 27's, under water, has a terrain (bit 1): word 6
 # its block at the data base, 7 and 8 its textures.
+# Deadlocked's have the same header, read by 0x004F2728, and are levels 95 to 97 (wads.RAC4_NTSC).
 LOADING_ID = 97
-LOADING_SCENES = 6  # the ship's is the last
 
 
-def load_wad_loading(source, scene: int = LOADING_SCENES - 1) -> Level:
-    before_ship = LOADING_SCENES - 1 - scene
+def load_wad_loading(source, scene: int | None = None) -> Level:
+    last = source.version.loading_scenes - 1
+    before_ship = last - (last if scene is None else scene)
     lump = decoded(source.loading_pack(source.version.loading_ship_pack - before_ship))
 
     def h(i: int) -> int:

@@ -64,6 +64,7 @@ constexpr std::initializer_list<std::string_view> PAGE_ACTIONS =
      "friends",
      "clan",
      "stats",
+     "profile",
      "servers",
      "settings",
      "ready",

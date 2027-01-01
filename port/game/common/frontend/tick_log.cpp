@@ -23,6 +23,7 @@
 #include "game/common/frontend/frame_internal.h"
 #include "game/common/frontend/ram_words.h"
 #include "game/common/frontend/state.h"
+#include "game/common/frontend/weather.h"
 #include "openrac/game_host.h"
 #include "polaris/core/renderer.h"
 
@@ -42,7 +43,12 @@ std::optional<FrameRange> env_frames(env::Var var) {
     FrameRange range;
 
     range.first = std::strtoull(text->c_str(), &end, 10);
-    range.last = *end == '-' ? std::strtoull(end + 1, nullptr, 10) : range.first;
+    range.last = *end == '-' ? std::strtoull(end + 1, &end, 10) : range.first;
+
+    // N-M/STEP: every STEP-th frame, counted from frame 0.
+    if (*end == '/') {
+        range.step = std::max<std::uint64_t>(1, std::strtoull(end + 1, nullptr, 10));
+    }
 
     return range;
 }
@@ -424,37 +430,43 @@ void log_tick_state(
     // OPENRAC_FX_DUMP=FRAME: each effect quad, for the 100 ticks from that frame.
     if (fx_dump && g->index >= *fx_dump && g->index < *fx_dump + 100) {
         // One line for each quad.
-        for (const renderer::EffectQuad& e : g->effects) {
-            log::info(
-                "    quad {:.1f} {:.1f} {:.1f} {:.2f} | {:.1f} {:.1f} {:.1f} | "
-                "{:.1f} {:.1f} {:.1f} | {:.1f} {:.1f} {:.1f} rgba {:#x} "
-                "st {:.2f},{:.2f} {:.2f},{:.2f} {}",
-                e.corner[0][0],
-                e.corner[0][1],
-                e.corner[0][2],
-                e.corner[0][3],
-                e.corner[1][0],
-                e.corner[1][1],
-                e.corner[1][2],
-                e.corner[2][0],
-                e.corner[2][1],
-                e.corner[2][2],
-                e.corner[3][0],
-                e.corner[3][1],
-                e.corner[3][2],
-                e.rgba[0],
-                e.st[0][0],
-                e.st[0][1],
-                e.st[3][0],
-                e.st[3][1],
-                effects_dump::look(e)
-            );
+        for (const auto& draw : g->effects) {
+            // Fields expand only while the dump is enabled.
+            for (std::size_t n = 0; n < quad_count(draw); ++n) {
+                // The capture log shows the endpoint before interpolation.
+                const renderer::EffectQuad e = draw.weather ? weather_quad(draw, n, 1.0f) : draw;
+
+                log::info(
+                    "    quad {:.1f} {:.1f} {:.1f} {:.2f} | {:.1f} {:.1f} {:.1f} | "
+                    "{:.1f} {:.1f} {:.1f} | {:.1f} {:.1f} {:.1f} rgba {:#x} "
+                    "st {:.2f},{:.2f} {:.2f},{:.2f} {}",
+                    e.corner[0][0],
+                    e.corner[0][1],
+                    e.corner[0][2],
+                    e.corner[0][3],
+                    e.corner[1][0],
+                    e.corner[1][1],
+                    e.corner[1][2],
+                    e.corner[2][0],
+                    e.corner[2][1],
+                    e.corner[2][2],
+                    e.corner[3][0],
+                    e.corner[3][1],
+                    e.corner[3][2],
+                    e.rgba[0],
+                    e.st[0][0],
+                    e.st[0][1],
+                    e.st[3][0],
+                    e.st[3][1],
+                    effects_dump::look(e)
+                );
+            }
         }
     }
 
     // The first sky sprite: its record's colour at +4, size at +0x1C and alpha at +3 (assumed).
     if (!g->sky_sprites.empty()) {
-        const auto& [r, tex0] = g->sky_sprites.front();
+        const auto& [r, tex0, view] = g->sky_sprites.front();
         float size = 0.0f;
 
         std::memcpy(&size, r.data() + 0x1C, 4);
@@ -494,7 +506,7 @@ void log_tick_state(
         log::info(
             "  {} effect quads; the first at {:.1f} {:.1f} {:.1f}, "
             "{}, RGBA {:#x}",
-            g->effects.size(),
+            effect_count(g->effects),
             e.corner[0][0],
             e.corner[0][1],
             e.corner[0][2],

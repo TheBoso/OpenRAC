@@ -26,8 +26,9 @@ Custom maps are for one player on each console. Two players on a split screen ca
 only: the game has another copy of each map for them, which the file does not change.
 
 A map always stands on one of the disc's maps 40 to 49, its **base map**. It runs that map's
-program and can use only the kinds of objects that map has. The same file works for the European
-and the USA disc: the data it changes is the same on both.
+program and can use the kinds of objects that map has, and most kinds from the disc's other online
+maps ([BORW](#borw-objects-from-other-maps)). The same file works for the European and the USA disc:
+the data it changes is the same on both.
 
 ## What keeps it safe
 
@@ -66,7 +67,7 @@ Names use the characters from space to `~`. They do not start or end with a spac
 Blocks stand one after another in the table's order. The first starts where the table ends. Each
 starts at a multiple of 16, with zeros between, and the last one ends the file. A tag appears once.
 An unknown tag refuses the file with "This map needs a newer OpenRAC". Every block is optional, but a
-file needs at least one of `OBJS`, `AREA`, `SPWN`, `SETT`, `COLL`, `TERR`, `TIES`, `SHRB`.
+file needs at least one of `OBJS`, `BORW`, `AREA`, `SPWN`, `SETT`, `COLL`, `TERR`, `TIES`, `SHRB`.
 
 ## The blocks
 
@@ -105,6 +106,46 @@ copied or change their class. At most 1,351 objects.
 - A light is a number below the base map's count of light sets, or one its own objects have.
 - An object that another one links to cannot be deleted.
 - All changes together add at most 512 KiB to the base map's gameplay data.
+
+### BORW: objects from other maps
+
+Objects of the disc's other online maps, such as a jump pad on a map that has none. The file only
+names them. Each player's game takes the object's settings, model and animations from their own disc,
+and runs it with the code of the map it is from.
+
+| Type | What |
+| --- | --- |
+| u16 | Types, 1 to 32 |
+| u16 | Objects |
+| 4 bytes each | The types, by rising class: u16 map (40 to 49, not the base map), u16 class |
+| 48 bytes each | The objects |
+
+| At | Type | An object |
+| --- | --- | --- |
+| 0 | u16 | Its place in the list of types |
+| 2 | u16 | zero |
+| 4 | 3 f32 | Place |
+| 16 | 3 f32 | Turn, in radians |
+| 28 | f32 | Scale, above 0 |
+| 32 | s32 | Draw distance |
+| 36 | s32 | Update distance |
+| 40 | s32 | Light set of the base map |
+| 44 | 3 u8 | Colour |
+| 47 | u8 | zero |
+
+- Each type has at least one object. An object takes the rest from the first one of its type on its
+  own map, and is in no group.
+- The objects come after the added ones of `OBJS` and get their spawn ids the same way.
+- Some types name areas of their map, such as where a jump pad throws a player. These areas come by
+  themselves, beside the object as on its own map. They get the numbers after the map's own boxes.
+- These work only on their own map, so the file is refused: what the players share (classes 6300 to
+  6303, 6695, 6914 to 6917), what is tied to scenery (6575, 7712, 7745), and what runs its map (2366,
+  2871, 4294, 5800, 5803, 6622, 6807).
+- The game also refuses a type that the base map has itself, one whose settings name other objects,
+  and more types than the game has room for (240 with the base map's own).
+
+A game or server from before this block says that the map needs a newer version. Maps without it work
+as before.
 
 ### AREA: areas
 
@@ -201,6 +242,8 @@ At most 4,096 of each kind on a map.
 - `port/assets/online_map/` reads and checks the file and makes the changed data. It uses no game code,
   so it has its own tests, also with damaged files.
 - `port/game/rac3-pal/mp_map_store.cpp` downloads the file on its own thread and keeps it.
+- `port/game/rac3-pal/mp_map_borrowed.cpp` reads what the map borrows from the player's disc, and
+  `host/mp_foreign_class.c` registers the types and runs them in their own map's program.
 - The gameplay data and the collision change in memory, right after the game unpacks its own
   (`host/mp_custom_map.c`). Nothing on the disc or in the disc's sector lists changes, so the next
   stock map is the disc's. The new collision lies outside the console's 32 MB, which the largest maps

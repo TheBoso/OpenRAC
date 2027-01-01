@@ -11,6 +11,8 @@ use std::time::Duration;
 mod android;
 mod mod_tool;
 mod play_window;
+#[cfg(target_os = "android")]
+mod player_service;
 mod title_bar;
 
 use openrac_launcher_core::actions::{Platform, Scope};
@@ -27,6 +29,7 @@ use openrac_launcher_core::mod_error::{ModError, ModErrorKind};
 use openrac_launcher_core::modset;
 use openrac_launcher_core::overrides::{self, PackView};
 use openrac_launcher_core::places;
+use openrac_launcher_core::player::ProfileVisibility;
 use openrac_launcher_core::plugins::{self, Installed, PluginView};
 use openrac_launcher_core::profile;
 use openrac_launcher_core::remote;
@@ -42,10 +45,10 @@ pub(crate) struct AppState {
     config: Mutex<Config>,
     config_file: Option<PathBuf>,
     jobs: Jobs,
-    player: Arc<Mutex<openrac_launcher_core::player::Player>>,
+    player: Arc<openrac_launcher_core::player::Desk>,
     /// Discord's presence (core discord.rs), shared by the commands that change it.
     discord: openrac_launcher_core::discord::Presence,
-    visible: AtomicBool,
+    visibility: Mutex<ProfileVisibility>,
     /// The copy of OpenRAC this launcher carries, if it was built with one (detect::bundled_root).
     bundled: Option<PathBuf>,
     /// A mod code's link that came before the page could listen (modset_take_link).
@@ -365,11 +368,18 @@ fn save_config(state: State<'_, AppState>, mut config: Config) -> Result<Config,
     // Nor the images the set-ups were made from, which the launcher records (disc_choice.rs) and
     // a page holding the settings from before would forget.
     config.disc_images = state.config.lock().unwrap().disc_images.clone();
+    // Nor an unlocked game: it is never locked again.
+    for game in state.config.lock().unwrap().games_unlocked.iter() {
+        if !config.games_unlocked.contains(game) {
+            config.games_unlocked.push(game.clone());
+        }
+    }
     config::save(file, &config)?;
     saves::set_card_root(config.save_dir.clone());
-    *state.config.lock().unwrap() = config.clone();
-
-    state.discord.settings(config.share_activity(state.visible.load(Ordering::Relaxed)), discord_client_id(&config));
+    // Keep saves and the desk's privacy updates in the same order on the Discord worker.
+    let mut saved = state.config.lock().unwrap();
+    *saved = config.clone();
+    state.discord.settings(&config, *state.visibility.lock().unwrap());
 
     Ok(config)
 }
@@ -521,37 +531,27 @@ async fn run_action(
     if let Some(id) = &session {
         plan.env.extend(openrac_launcher_core::session::env(id, std::process::id()));
     }
-    let signer = if is_play && matches!(&scope, Scope::Version(key) if key.starts_with("rac3/")) {
-        let handle = app.clone();
-        state
-            .player
-            .lock()
-            .unwrap()
-            .signer(&config.multiplayer_key)
-            .map(|signer| signer.with_visibility(move |on| social_visibility(&handle.state::<AppState>(), on)))
-    } else {
-        None
+    let online = match &scope {
+        Scope::Version(key) if is_play => openrac_launcher_core::online::OnlineGame::find(key),
+        _ => None,
     };
-    // Android runs the game in a separate app process.
+    // Android runs the game in a separate app process, which starts its signer (LauncherLink.java).
+    #[cfg(target_os = "android")]
+    if let Some(game) = online {
+        let file = state.config_file.as_deref().ok_or("No launcher folder.")?;
+        let socket = openrac_launcher_core::player::socket(file, game).to_string_lossy().into_owned();
+        plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), socket));
+    }
     if is_play && Platform::current() == Platform::Android {
-        #[cfg(target_os = "android")]
-        if let Some(signer) = signer {
-            let path = state.config_file.as_deref().ok_or("No launcher folder.")?;
-            let signer = android::game_prompt(app.clone(), signer);
-            plan.env.push((openrac_launcher_core::player::SIGNER_ENV.into(), signer.listen(path)?));
-        }
         launcher_log::line(&format!("play: {}", openrac_launcher_core::jobs::command_line(&plan)));
         return android::launch(&app, &plan);
     }
-    let signer = signer.map(|signer| {
-        use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
-        let window = app.clone();
-        signer.with_prompt(move |server, reply| {
-            window.dialog().message(format!(
-                "You're already playing on server {server}. Close that game? If you choose Yes, join the same server again within a minute."
-            )).title("Online play").buttons(MessageDialogButtons::YesNo).show(reply);
-        })
-    });
+    #[cfg(not(desktop))]
+    let signer = None;
+    #[cfg(desktop)]
+    let signer = online.map(|game| game_signer(&app, game));
+    #[cfg(desktop)]
+    let needs_launcher = Mutex::new(online.map(|_| play_window::Online::new(&app)));
     let app_handle = app.clone();
     let title = plan.title.clone();
     launcher_log::line(&format!("run: {}", openrac_launcher_core::jobs::command_line(&plan)));
@@ -585,6 +585,9 @@ async fn run_action(
                         code.map_or("stopped by a signal (no exit code)".to_string(), |c| format!("exit code {c}"))
                     }
                 ));
+                // A launcher closed during the game quits here.
+                #[cfg(desktop)]
+                drop(needs_launcher.lock().unwrap().take());
                 if is_play {
                     // A game that crashed wrote no "leaving": its end brings the window back.
                     play_window.come_back(&app_handle);
@@ -2004,18 +2007,26 @@ async fn write_save_rac2(
     .map_err(|e| e.to_string())?
 }
 
+/// The editors do their file work off the UI thread, including the live card check on writes.
+async fn edit_card<T: Send + 'static>(
+    serial: String,
+    edit: impl FnOnce(&Path, &str) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let card = openrac_launcher_core::saves::get_memcard_dir(&serial);
+        edit(&card, &serial)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 /// One Up Your Arsenal save slot for its save editor (core/src/save_edit_rac3.rs).
 #[tauri::command]
 async fn read_save_rac3(
     serial: String,
     slot: usize,
 ) -> Result<openrac_launcher_core::save_edit_rac3::Rac3SaveView, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        let card = openrac_launcher_core::saves::get_memcard_dir(&serial);
-        openrac_launcher_core::save_edit_rac3::read_save(&card, &serial, slot)
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    edit_card(serial, move |card, disc| openrac_launcher_core::save_edit_rac3::read_save(card, disc, slot)).await
 }
 
 /// Writes the Up Your Arsenal save editor's fields into a slot, with write_save_rac2's guards.
@@ -2028,14 +2039,60 @@ async fn write_save_rac3(
     fields: openrac_launcher_core::save_edit_rac3::Rac3SaveFields,
 ) -> Result<openrac_launcher_core::save_edit_rac3::Rac3WriteResult, String> {
     let in_use = card_check(&app).await?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let card = openrac_launcher_core::saves::get_memcard_dir(&serial);
-        openrac_launcher_core::save_edit_rac3::write_save(&card, &serial, slot, &fingerprint, &fields, || {
-            in_use(&card, &serial)
+    edit_card(serial, move |card, disc| {
+        openrac_launcher_core::save_edit_rac3::write_save(card, disc, slot, &fingerprint, &fields, || {
+            in_use(card, disc)
         })
     })
     .await
-    .map_err(|e| e.to_string())?
+}
+
+/// A Deadlocked campaign slot on this card, personal or redirected to the party folder.
+#[tauri::command]
+async fn read_save_rac4(
+    serial: String,
+    slot: usize,
+    party: bool,
+) -> Result<openrac_launcher_core::save_edit_rac4::Rac4SaveView, String> {
+    edit_card(serial, move |card, disc| openrac_launcher_core::save_edit_rac4::read_save(card, disc, slot, party)).await
+}
+
+/// Back up and edit one checked Deadlocked slot.
+#[tauri::command]
+async fn write_save_rac4(
+    app: AppHandle,
+    serial: String,
+    slot: usize,
+    party: bool,
+    fingerprint: String,
+    fields: openrac_launcher_core::save_edit_rac4::Rac4SaveFields,
+) -> Result<openrac_launcher_core::save_edit_rac4::Rac4WriteResult, String> {
+    let in_use = card_check(&app).await?;
+    edit_card(serial, move |card, disc| {
+        openrac_launcher_core::save_edit_rac4::write_save(card, disc, slot, party, &fingerprint, &fields, || {
+            in_use(card, disc)
+        })
+    })
+    .await
+}
+
+/// Restore the same file, leaving all other slots and party notes alone.
+#[tauri::command]
+async fn undo_save_rac4(
+    app: AppHandle,
+    serial: String,
+    slot: usize,
+    party: bool,
+    fingerprint: String,
+    backup: String,
+) -> Result<(), String> {
+    let in_use = card_check(&app).await?;
+    edit_card(serial, move |card, disc| {
+        openrac_launcher_core::save_edit_rac4::undo_save(card, disc, slot, party, &fingerprint, &backup, || {
+            in_use(card, disc)
+        })
+    })
+    .await
 }
 
 /// What the mods that are on keep beside a Going Commando save (core/src/mod_save_data.rs): their
@@ -2356,67 +2413,71 @@ async fn multiplayer_server_test(host: String, port: u32) -> Result<(), String> 
     .map_err(|e| e.to_string())?
 }
 
-/// Private launcher dialog only. Do not log the request, reply or parsing details.
+/// Returns the same privacy setting that Discord follows, without waiting for the hub.
 #[tauri::command]
-async fn player_account(
-    state: State<'_, AppState>,
-    request: openrac_launcher_core::player::Request,
-) -> Result<openrac_launcher_core::player::View, String> {
-    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
-    let config = state.config.lock().unwrap().clone();
-    let player = state.player.clone();
-    let (view, visibility) = tauri::async_runtime::spawn_blocking(move || {
-        let mut player = player.lock().map_err(|_| "Restart the launcher to unlock your player key.")?;
-        let host = config.multiplayer_server_host.trim();
-        let port = config.multiplayer_server_port;
-        let poll = request.refresh_social();
-        let view = player.run(&file, host, port, request)?;
-        let visibility = if !player.unlocked() {
-            Some(!file.exists())
-        } else if poll {
-            // Older or unavailable homes must not prevent a local unlock.
-            let result = player.social(&file, host, port, openrac_launcher_core::social::Request::poll());
-            Some(result.is_ok_and(|view| view.visible()))
-        } else {
-            None
-        };
-        Ok::<_, String>((view, visibility))
+fn profile_visibility(state: State<'_, AppState>) -> ProfileVisibility {
+    *state.visibility.lock().unwrap()
+}
+
+/// Asks the hub to show this profile to friends only when the player clicks Appear online.
+#[tauri::command]
+async fn appear_online(state: State<'_, AppState>) -> Result<(), String> {
+    let desk = state.player.clone();
+    tauri::async_runtime::spawn_blocking(move || desk.appear_online()).await.map_err(|e| e.to_string())?
+}
+
+/// Answers the online game that starts about the player's profile, and asks the player in a dialog
+/// when they left a game open on another server.
+#[cfg(desktop)]
+fn game_signer<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    game: openrac_launcher_core::online::OnlineGame,
+) -> openrac_launcher_core::player::GameSigner {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let state = app.state::<AppState>();
+    open_profile(&state);
+    let key = state.config.lock().unwrap().multiplayer_key.clone();
+    let window = app.clone();
+    let signer = openrac_launcher_core::player::GameSigner::new(state.player.clone(), &key);
+    signer.with_game(game).with_prompt(move |server, reply| {
+        window.dialog().message(format!(
+            "You're already playing on server {server}. Close that game? If you choose Yes, join the same server again within a minute."
+        )).title("Online play").buttons(MessageDialogButtons::YesNo).show(reply);
     })
-    .await
-    .map_err(|_| "Unable to open the player key.".to_owned())??;
-    if let Some(visible) = visibility {
-        social_visibility(&state, visible);
+}
+
+/// Opens the player's profile for the online game that starts. The game shows it and changes it.
+#[cfg(desktop)]
+fn open_profile(state: &AppState) {
+    let Some(config_file) = &state.config_file else { return };
+    let config = state.config.lock().unwrap().clone();
+    let file = config_file.with_file_name("player.key");
+    state.player.show_new_profiles(config.appear_online);
+    state.player.open(&file, config.multiplayer_server_host.trim(), config.multiplayer_server_port);
+}
+
+/// A player who hides from friends hides from Discord too, so a kept profile is read at the start.
+#[cfg(desktop)]
+fn follow_visibility(app: &tauri::AppHandle) {
+    let handle = app.clone();
+    let state = app.state::<AppState>();
+    state.player.on_visibility(move |visibility| {
+        let state = handle.state::<AppState>();
+        {
+            let config = state.config.lock().unwrap();
+            let mut current = state.visibility.lock().unwrap();
+            if *current == visibility {
+                return;
+            }
+            *current = visibility;
+            state.discord.settings(&config, visibility);
+        }
+        let _ = handle.emit("profile-visibility", visibility);
+    });
+
+    if *state.visibility.lock().unwrap() == ProfileVisibility::Checking {
+        open_profile(&state);
     }
-    Ok(view)
-}
-
-fn social_visibility(state: &AppState, visible: bool) {
-    state.visible.store(visible, Ordering::Relaxed);
-    let config = state.config.lock().unwrap();
-    state.discord.settings(config.share_activity(visible), discord_client_id(&config));
-}
-
-/// Neither a backup password nor an invitation belongs in a launcher or game log.
-#[tauri::command]
-async fn player_social(
-    state: State<'_, AppState>,
-    request: openrac_launcher_core::social::Request,
-) -> Result<openrac_launcher_core::social::View, String> {
-    let file = state.config_file.as_deref().ok_or("No launcher folder.")?.with_file_name("player.key");
-    let config = state.config.lock().unwrap().clone();
-    let player = state.player.clone();
-    let view = tauri::async_runtime::spawn_blocking(move || {
-        player.lock().map_err(|_| "Restart the launcher.")?.social(
-            &file,
-            config.multiplayer_server_host.trim(),
-            config.multiplayer_server_port,
-            request,
-        )
-    })
-    .await
-    .map_err(|_| "Could not open social data.".to_owned())?;
-    social_visibility(&state, view.as_ref().is_ok_and(|v| v.visible()));
-    view
 }
 
 /// The launcher's Multiplayer name, for the mod settings that default to it (empty when invalid).
@@ -2602,11 +2663,7 @@ async fn modset_share(
         let config = state.config.lock().unwrap();
         (config.multiplayer_name.clone(), config.install_dir.clone())
     };
-    let name = if openrac_launcher_core::multiplayer::is_valid(&player) {
-        format!("{player}'s mods")
-    } else {
-        "Shared mods".to_string()
-    };
+    let name = modset::share_name(&player);
     let packs_dir = install.map(|i| overrides::dir(&i, &game));
     let g = game.clone();
     on_plugins(state, &game, move |dir| {
@@ -2842,6 +2899,7 @@ fn game_pictures(id: &str) -> Option<openrac_launcher_core::steam::Art<'static>>
         "rac2" => Some(pictures!("rac2")),
         "rac3" => Some(pictures!("rac3")),
         "rac4" => Some(pictures!("rac4")),
+        "rac5" => Some(pictures!("rac5")),
         _ => None,
     }
 }
@@ -2964,14 +3022,34 @@ fn play_from_shortcut<R: tauri::Runtime>(
     // The game opens with the logo here too; nobody reads its lines, so the window stays as it is.
     plan.env.extend(openrac_launcher_core::session::env(&openrac_launcher_core::session::new_id(), std::process::id()));
     launcher_log::line(&format!("play: {}", jobs::command_line(&plan)));
-    let mut child = jobs::spawn_detached(&plan, Some(&root)).map_err(shown)?;
-    let app = app.clone();
-    std::thread::spawn(move || {
-        let _ = child.wait();
+    let handle = app.clone();
+    let over = move || {
         SHORTCUT_PLAYS.fetch_sub(1, Ordering::SeqCst);
         if exit_after {
-            app.exit(0);
+            play_window::quit(&handle);
         }
+    };
+    // An online game needs the player's profile, as from the Play button.
+    if let Some(game) = openrac_launcher_core::online::OnlineGame::find(&key) {
+        let needs_launcher = play_window::Online::new(app);
+        let ended = Mutex::new(Some((over, needs_launcher)));
+        let sink = move |event| {
+            // Its output is only read, so that the game never waits for a full pipe.
+            if !matches!(event, Event::Exit { .. }) {
+                return;
+            }
+            if let Some((over, needs_launcher)) = ended.lock().unwrap().take() {
+                drop(needs_launcher);
+                over();
+            }
+        };
+        let signer = Some(game_signer(app, game));
+        return state.jobs.start_with_signer(&plan, Some(&root), signer, sink).map(drop).map_err(shown);
+    }
+    let mut child = jobs::spawn_detached(&plan, Some(&root)).map_err(shown)?;
+    std::thread::spawn(move || {
+        let _ = child.wait();
+        over();
     });
     Ok(())
 }
@@ -3088,7 +3166,6 @@ fn hold_text(hold: Option<&openrac_launcher_core::mod_updates::Hold>) -> String 
 /// ends with the game); otherwise the launcher was open already.
 #[cfg(desktop)]
 fn handle_play_request<R: tauri::Runtime>(app: &AppHandle<R>, arg: &str, own: bool) {
-    let window = app.get_webview_window("main");
     match play_from_shortcut(app, arg, own) {
         Ok(()) => {
             if own {
@@ -3105,11 +3182,7 @@ fn handle_play_request<R: tauri::Runtime>(app: &AppHandle<R>, arg: &str, own: bo
                 *PENDING_GAME.lock().unwrap() = Some(key.clone());
                 let _ = app.emit("open-game", key);
             }
-            if let Some(window) = window {
-                let _ = window.unminimize();
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
+            play_window::open(app);
         }
     }
 }
@@ -3674,11 +3747,13 @@ fn settle_safe_rendering() -> bool {
 /// NVIDIA's own driver, and its
 /// accelerated compositing mode there and on a Steam Deck, where the window opens empty
 /// unless the launcher is started with WEBKIT_DISABLE_COMPOSITING_MODE=1, and wherever Safe
-/// rendering is on. A
+/// rendering is on. From WebKitGTK 2.54 on the DMA-BUF renderer goes off with that mode. A
 /// value the player set is left as it is (core/src/webkit.rs).
 #[cfg(target_os = "linux")]
 fn tune_webkit(safe: bool) {
-    for (name, value) in openrac_launcher_core::webkit::webkit_env(safe) {
+    // SAFETY: both only return a number, and need neither GTK nor WebKit started.
+    let version = unsafe { (webkit2gtk_sys::webkit_get_major_version(), webkit2gtk_sys::webkit_get_minor_version()) };
+    for (name, value) in openrac_launcher_core::webkit::webkit_env(safe, version) {
         if std::env::var_os(name).is_none() {
             std::env::set_var(name, value);
         }
@@ -3826,6 +3901,8 @@ pub fn run() {
             sync_progress_from_web,
             apply_progress_json,
             set_discord_status,
+            profile_visibility,
+            appear_online,
             inspect_saves,
             backup_saves,
             restore_backup,
@@ -3843,6 +3920,9 @@ pub fn run() {
             write_save_rac2,
             read_save_rac3,
             write_save_rac3,
+            read_save_rac4,
+            write_save_rac4,
+            undo_save_rac4,
             read_save_rac2_extra,
             read_mod_save_data_rac2,
             write_mod_save_data_rac2,
@@ -3858,9 +3938,6 @@ pub fn run() {
             reset_apply,
             plugins_list,
             player_name_used,
-            player_account,
-            android::player_keyboard,
-            player_social,
             multiplayer_server_test,
             enhanced_view,
             enhanced_set_enabled,
@@ -3964,7 +4041,7 @@ pub fn run() {
         .build(tauri::generate_context!())
         .expect("the launcher failed to start")
         .run(|_app, event| {
-            // macOS: the Dock's icon brings back a window hidden for a game.
+            // macOS: the Dock's icon brings back a window minimised for a game.
             #[cfg(target_os = "macos")]
             if let tauri::RunEvent::Reopen { .. } = event {
                 play_window::reopen(_app);
@@ -4010,16 +4087,22 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
             return;
         }
         forward_link(app, &args);
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        play_window::open(app);
     }));
     // A mod's own page (mod_tool.rs), served from its folder under an address of its own.
     let builder = builder.register_asynchronous_uri_scheme_protocol(mod_tool::SCHEME, |ctx, request, responder| {
         let app = ctx.app_handle().clone();
         tauri::async_runtime::spawn_blocking(move || responder.respond(mod_tool::serve(&app, &request)));
+    });
+    // An online game keeps the launcher running behind it.
+    #[cfg(desktop)]
+    let builder = builder.on_window_event(|window, event| {
+        if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+            if play_window::closing(window) {
+                launcher_log::line("the window closed; the launcher quits with the online game");
+                api.prevent_close();
+            }
+        }
     });
     let builder = builder
         .plugin(tauri_plugin_deep_link::init())
@@ -4043,7 +4126,7 @@ fn with_plugins(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wr
 
 /// What the launcher sets up once the app exists, before the page asks for anything, in this
 /// order: the desktop's entries and the window, launcher.json, the install folder, the copy of
-/// OpenRAC it carries, the folder and Python it works with, Discord, its log; then the state every
+/// OpenRAC it carries, the folder and Python it works with, its log, Discord; then the state every
 /// command shares ([`AppState`]).
 fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     let config_file = app.path().app_config_dir().ok().map(|dir| dir.join("launcher.json"));
@@ -4079,10 +4162,13 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
     }
     let bundled = bundled_copy(app, &mut config);
     settle_root(&mut config, bundled.as_deref());
-    let visible = !config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file());
-    let discord =
-        openrac_launcher_core::discord::Presence::start(config.share_activity(visible), discord_client_id(&config));
+    let visibility = if config_file.as_ref().is_some_and(|file| file.with_file_name("player.key").is_file()) {
+        ProfileVisibility::Checking
+    } else {
+        ProfileVisibility::Guest
+    };
     start_log(app, config_file.as_deref());
+    let discord = openrac_launcher_core::discord::Presence::start(&config, visibility);
     migrate_install_saves(&config);
     tidy_set_ups(&config);
     let modset_link = Arc::new(Mutex::new(None));
@@ -4092,13 +4178,16 @@ fn setup(app: &mut tauri::App) -> Result<(), Box<dyn std::error::Error>> {
         config_file,
         jobs: Jobs::default(),
         player: Arc::default(),
-        visible: AtomicBool::new(visible),
+        visibility: Mutex::new(visibility),
         discord,
         bundled,
         modset_link,
         mod_index: Mutex::new(None),
     });
     set_up_deep_links(app);
+    // Only a desktop has Discord. On Android another process keeps the profile (player_service.rs).
+    #[cfg(desktop)]
+    follow_visibility(app.handle());
     #[cfg(desktop)]
     if let Some(game) = play {
         start_from_shortcut(app.handle(), game, true, update_mods);
@@ -4122,11 +4211,7 @@ fn listen_for_links(app: &tauri::App, pending: &Arc<Mutex<Option<String>>>) {
         *pending.lock().unwrap() = Some(link);
         let _ = handle.emit("modset-link", ());
         #[cfg(desktop)]
-        if let Some(window) = handle.get_webview_window("main") {
-            let _ = window.unminimize();
-            let _ = window.show();
-            let _ = window.set_focus();
-        }
+        play_window::open(&handle);
     });
 }
 
@@ -4271,11 +4356,6 @@ fn settle_root(config: &mut Config, bundled: Option<&Path>) {
     }
 }
 
-/// The Discord application the presence is shown as: the settings' own, or OpenRAC's.
-fn discord_client_id(config: &Config) -> String {
-    config.discord_client_id.clone().unwrap_or_else(|| openrac_launcher_core::discord::DEFAULT_CLIENT_ID.to_string())
-}
-
 /// Memory cards and settings that some development builds kept in the install folder go to the
 /// data folder's migrated/ (core saves.rs). Android never kept them there.
 fn migrate_install_saves(config: &Config) {
@@ -4316,5 +4396,10 @@ fn start_log(app: &tauri::App, config_file: Option<&Path>) {
             app.package_info().version,
             Platform::current()
         ));
+        // Android can end the launcher behind a game, and only the next start can say why.
+        #[cfg(target_os = "android")]
+        if let Ok(exit) = std::env::var("OPENRAC_LAST_EXIT") {
+            launcher_log::line(&format!("its last process ended: {}", exit.replace('\n', " ")));
+        }
     }
 }

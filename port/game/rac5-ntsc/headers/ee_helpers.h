@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The port's ee_helpers.h (hostgen.trial.json "headers": found before the decompilation's own). The
+ * The port's ee_helpers.h (hostgen.json "headers": found before the decompilation's own). The
  * decompilation's header writes these helpers as inline assembly for the console's compiler; here
  * each has the same name and parameters and does in C what its instructions do. */
 #ifndef EE_HELPERS_H

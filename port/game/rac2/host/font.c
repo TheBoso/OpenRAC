@@ -17,6 +17,8 @@
 #include <string.h>
 
 #include "gui_texts.h"
+#include "hud.h"
+#include "map_labels.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
 #include "rac2.h"
@@ -60,7 +62,19 @@ void func_0027F538(int x, int y, int style, gaddr text, int length) {
     record_print(
         x, y, (uint32_t)style, text, length, func_0027F178(text, length), OPENRAC_DATA(FONT_LARGE)
     );
+    const int panel = rac2_hud_panel_text(x);
+
+    /* The line in a ship level's middle panel stays with the panel (hud.c). */
+    if (panel) {
+        rac2_hud_leave_stretch();
+    }
+
     func_0027F2A8(x, y, style, (int)text, length, func_0027C878(1), (int)OPENRAC_DATA(FONT_LARGE));
+
+    /* What the HUD draws after it is stretched again. */
+    if (panel) {
+        rac2_hud_resume_stretch();
+    }
 }
 
 gaddr rac2_save_score_text(gaddr text); /* save_marks.c */
@@ -198,10 +212,12 @@ void func_00280190(int x, int y, gaddr text, int length) {
     openrac_rac2_box_text_end();
 }
 
-/* Box text in the small font, as func_00280190. */
+/* Box text in the small font, as func_00280190. The map's labels are printed with it (map_labels.c). */
 void func_00280200(int x, int y, gaddr text, int length) {
     openrac_rac2_box_text_begin(OPENRAC_DATA(FONT_SMALL));
+    rac2_map_label(1);
     func_0027FC70(x, y, (int)text, length, func_0027C878(2), (int)OPENRAC_DATA(FONT_SMALL));
+    rac2_map_label(0);
     openrac_rac2_box_text_end();
 }
 

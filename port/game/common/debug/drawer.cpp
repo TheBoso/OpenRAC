@@ -232,7 +232,7 @@ float pad_glyph(ImDrawList* list, ImVec2 at, const std::string& name, bool prima
     const float middle = at.y;
     ImFont* font = menu_fonts.strong;
     const float size = std::round(menu_fonts.body->FontSize * 0.8f);
-    const float h = std::round(dp(22.0f));
+    const float h = key_cap_height();
     const float text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, name.c_str()).x;
     const float w = name.size() > 1 ? std::round(std::max(h, text + dp(12.0f))) : h;
 
@@ -251,7 +251,7 @@ float pad_glyph(ImDrawList* list, ImVec2 at, const std::string& name, bool prima
         name.size() > 1 ? dp(6.0f) : h * 0.5f
     );
     const ImVec2 text_at =
-        centred_text(font, size, name, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f));
+        centred_key(font, size, name, ImVec2((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f));
     list->AddText(
         font,
         size,

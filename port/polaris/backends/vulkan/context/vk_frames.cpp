@@ -15,6 +15,16 @@ namespace openrac::vk::detail {
 
 namespace {
 
+// Makes frame `f`'s pool of sample counts. False when it cannot be made.
+bool make_sample_counts(Frame& f) {
+    VkQueryPoolCreateInfo counts{VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
+
+    counts.queryType = VK_QUERY_TYPE_OCCLUSION;
+    counts.queryCount = kSampleCounts;
+
+    return check(vkCreateQueryPool(g->device, &counts, nullptr, &f.sample_counts), "sample counts");
+}
+
 // Makes frame `f`'s query pools: GPU timers where the queue keeps timestamp bits, and the timed
 // passes' fragment counts where the device has pipeline statistics too. False when a pool cannot
 // be made.
@@ -146,7 +156,8 @@ bool make_frames() {
     // Make each frame's upload ring, query pools, command pool and command buffers.
     for (Frame& f : g->frames) {
         // The frame's upload ring, its query pools or its commands could not be made.
-        if (!reserve_upload_ring(f) || !make_frame_queries(f) || !make_frame_commands(f)) {
+        if (!reserve_upload_ring(f) || !make_frame_queries(f) || !make_sample_counts(f)
+            || !make_frame_commands(f)) {
             return false;
         }
     }

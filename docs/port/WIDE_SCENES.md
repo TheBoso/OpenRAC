@@ -7,6 +7,7 @@ runs the same either way.
 |---|---|---|
 | Ratchet & Clank | 4:3, bars at the sides | the whole picture |
 | Going Commando, Up Your Arsenal | 16:9 with no letterbox bars; wider pictures get bars at the sides | the whole picture, with the game's letterbox bars |
+| Size Matters | the whole picture; its films, which are 16:9, get bars where the picture has another shape | the same |
 
 - Why: past the frame a scene was made for, actors stand still or are missing.
 - The first game's cutscenes fill the whole 4:3 frame. The later games cover the top and bottom, so

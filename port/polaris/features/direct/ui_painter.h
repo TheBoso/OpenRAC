@@ -41,7 +41,11 @@ public:
     explicit UiPainter(TexturePool& textures, DirectConfig config = {});
 
     // Runs the commands `splices` names, in order. A panel left open goes on in the next call.
-    void run(const FrameRecording& recording, std::span<const FrameSplice> splices);
+    void run(
+        const FrameRecording& recording,
+        std::span<const FrameSplice> splices,
+        std::span<const UiItem> items = {}
+    );
 
     // Puts the images the commands name in the texture pool and draws nothing: a frame that is not
     // shown still keeps what later frames draw with.
@@ -130,7 +134,9 @@ private:
     using FrameBox = std::array<std::int64_t, 4>;
 
     // Draws one recorded command, after what is drawn so far.
-    void run_command(const FrameRecording& recording, const FrameCommand& command);
+    void run_command(
+        const FrameRecording& recording, const FrameCommand& command, std::span<const UiItem> items
+    );
     // Puts an image in the texture pool, where the quads after it name it by its place.
     void run_upload(const ImageUpload& image);
     // Fills a rectangle, or clears a target.
@@ -140,6 +146,8 @@ private:
     void run_picture(const FrameRecording& recording, const FrameCommand& command);
     // Keeps the target as drawn so far as the snapshot `id`.
     void push_snapshot(std::uint32_t id);
+    // From here on picture `command.index` is the frame before (FrameOp::Previous).
+    void push_previous(const FrameRecording& recording, const FrameCommand& command);
     // A screen effect over the target as drawn so far.
     void push_screen_effect(const FrameRecording& recording, const FrameCommand& command);
     // Opens a panel: what follows goes into it.
@@ -203,13 +211,18 @@ private:
     void paint_item(const UiItem& item, std::span<const UiImage> images);
     DirectState item_state(const UiItem& item, const UiImage* image);
     [[nodiscard]] PixelRect item_scissor(const UiItem& item) const;
-    // Cuts an upright item to its own box where the box would not follow it. Returns false when
-    // nothing is left of it.
+    // Cuts an upright item to its own box where the box would not follow it, and moves a slanted one's
+    // box along. Returns false when nothing is left of it.
     bool cut_item(const UiItem& item, DirectState& state, DirectVertex (&corners)[4]) const;
     // Returns how the items of `item`'s placement move out.
     [[nodiscard]] static HudItemsMove item_move(const UiItem& item);
     void append_item(const UiItem& item, const DirectVertex (&corners)[4]);
     void item_corners(const UiItem& item, const UiImage* image, DirectVertex (&corners)[4]) const;
+
+    // Draws a strip of the 2D layer (FrameOp::ScreenStrip).
+    void paint_screen_strip(const FrameRecording& recording, const FrameCommand& command);
+    // Returns the state it is drawn with; `image` null for a snapshot, or without a texture.
+    DirectState screen_strip_state(const StripRecord& strip, const UiImage* image);
 
     // Draws a fill, a clear or a picture over `command`'s rectangle.
     void paint_area(const FrameCommand& command, const DirectState& state, float depth);

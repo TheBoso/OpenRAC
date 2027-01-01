@@ -32,6 +32,9 @@ struct Limits {
 // Returns the limits of the open device.
 [[nodiscard]] Limits limits();
 
+// Whether an immediate draw can read the named buffer.
+[[nodiscard]] bool buffer_filled(unsigned name);
+
 // Makes limits() give `limits`, so that a test can try a smaller device; without any, the device's
 // again.
 void set_test_limits(const std::optional<Limits>& limits);
@@ -56,6 +59,19 @@ struct DeviceInfo {
 // Returns how many samples a pixel a framebuffer gets when `wanted` are asked for: that many, or
 // the nearest lower number that the device has.
 [[nodiscard]] int samples_for(int wanted);
+
+// The device's own memory.
+struct Memory {
+    std::uint64_t budget = 0;  // The bytes this program can take; 0 when the device does not say.
+    std::uint64_t used = 0;    // The bytes it has taken.
+};
+
+// Returns the memory of the open device; nothing without one.
+[[nodiscard]] Memory memory();
+
+// Makes memory() give `memory`, so that a test can try a full device; without any, the device's
+// again.
+void set_test_memory(const std::optional<Memory>& memory);
 
 // Sends what was recorded and waits until the device has done it.
 void finish();

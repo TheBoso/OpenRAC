@@ -10,12 +10,27 @@
 #pragma once
 
 #include <chrono>
+#include <cstdint>
 
 namespace openrac::frontend {
 
 // The frames between ticks show the game half a tick late, so that the next tick is ready before
 // the refresh that needs it.
 constexpr double kLagTicks = 0.5;
+
+// Whether pacing can omit a tick's own frame after `skipped` omissions in a row.
+// Recording every tick needs its picture even when drawing takes longer than a tick.
+[[nodiscard]] constexpr bool may_skip_late_frame(
+    std::chrono::duration<double> late,
+    std::chrono::duration<double> period,
+    int skipped,
+    bool recording
+) {
+    // Bound consecutive omitted pictures so a heavily loaded game still presents regularly.
+    constexpr int kMostSkipped = 3;
+
+    return !recording && late > period && skipped < kMostSkipped;
+}
 
 // When a frame started at `now` is shown: once it is drawn, `cost` seconds later. A present does
 // not say which refresh showed the frame, so there is no refresh to count from.
@@ -53,6 +68,105 @@ float tick_alpha(
     std::chrono::duration<double> period,
     double lag = kLagTicks
 );
+
+// How long the kept picture lasts, for a game that may show one for several ticks (30 pictures a
+// second at 60 ticks): the frames drawn until the next one then move over all of them.
+//
+// The game's clock still wakes once a tick; the ticks after a picture's first bring none. That is
+// known only once it has happened, so a picture is taken to last as long as the one before it did.
+// Only the window's thread uses it. SplitClock is for a game whose split screens alone may last a
+// second tick: theirs move from when each was due.
+class PictureClock {
+public:
+    // The most ticks that a picture lasts. After more the game waited, and the next picture does not
+    // go on from this one.
+    static constexpr int kMostTicks = 4;
+
+    // Starts a picture and returns whether the one before it is where its motion starts. `spans`:
+    // the game may show this kind of picture for several ticks. `gap`: how many of the run's frames
+    // ago the last picture was kept; the ticks it was held for count as frames or do not. `due`:
+    // when its tick was due, `period`: how long a tick is, `shown`: how long after `due` the first
+    // frame of the picture is seen.
+    bool capture(
+        bool spans,
+        std::uint64_t gap,
+        std::chrono::steady_clock::time_point due,
+        std::chrono::duration<double> period,
+        std::chrono::duration<double> shown
+    );
+
+    // Takes a tick that brought no picture, and returns whether the kept one goes on moving in it.
+    bool hold();
+
+    // Whether the kept picture is of the kind that may last several ticks.
+    [[nodiscard]] bool active() const { return m_spans; }
+
+    // Whether the kept picture is taken to last several ticks.
+    [[nodiscard]] bool several_ticks() const { return m_ticks > 1; }
+
+    // Whether the kept picture is past its first tick, and still moves. One of several ticks is
+    // seen late (m_lag), and may move in the tick after its last too.
+    [[nodiscard]] bool continuing() const {
+        return m_held > 0 && m_held < m_ticks + (several_ticks() ? 1 : 0);
+    }
+
+    // Whether the kept picture has moved for as long as it was taken to last, and stands.
+    [[nodiscard]] bool stands() const { return m_held > 0 && !continuing(); }
+
+    // Returns how long the kept picture is taken to last.
+    [[nodiscard]] std::chrono::duration<double> span() const { return m_span; }
+
+    // Returns how far the scene is from the last picture's to the kept one's at the refresh
+    // `display`, from 0 to 1.
+    [[nodiscard]] float alpha(std::chrono::steady_clock::time_point display) const;
+
+private:
+    bool m_spans = false;                             // See active().
+    int m_held = 0;                                   // How many ticks without a picture followed.
+    int m_ticks = 1;                                  // How many ticks it is taken to last.
+    std::chrono::steady_clock::time_point m_start{};  // When its motion starts.
+    std::chrono::duration<double> m_span{};           // See span().
+    // How long after its tick was due a picture is seen, as a rule. A game that needs more than a
+    // tick for a picture that lasts two brings each one late, and is on time all the same: counted
+    // from when it was due, the motion would be over before anybody saw it.
+    std::chrono::duration<double> m_lag{};
+};
+
+// The game clock still wakes once a tick. A split picture may cover a second tick without
+// another capture. Measure that gap only across an actual unsent blank, never a skipped capture.
+class SplitClock {
+public:
+    // Starts a picture and returns whether the previous one is its interpolation source.
+    // `gap` counts blanks since the last capture, `tick` and `late` are set_tick's.
+    bool capture(
+        bool split,
+        std::uint64_t gap,
+        std::chrono::steady_clock::time_point tick,
+        std::chrono::duration<double> period,
+        std::chrono::duration<double> late
+    );
+
+    // The first blank without a send confirms the gap for the next capture. Returns whether
+    // this picture already has a second half to draw. Longer waits leave the picture standing.
+    bool hold();
+
+    [[nodiscard]] bool active() const { return m_split; }
+
+    [[nodiscard]] bool two_ticks() const { return m_ticks == 2; }
+
+    [[nodiscard]] std::chrono::duration<double> span() const { return m_span; }
+
+    [[nodiscard]] bool continuing() const { return m_held && two_ticks(); }
+
+    [[nodiscard]] float alpha(std::chrono::steady_clock::time_point display) const;
+
+private:
+    bool m_split = false;
+    bool m_held = false;
+    int m_ticks = 1;
+    std::chrono::steady_clock::time_point m_start{};
+    std::chrono::duration<double> m_span{};
+};
 
 // Whether the frame cap lets a frame start at `now` (within a millisecond: a sleep wakes that
 // coarsely). `cap`: the frames a second it allows, 0 or less for none. `due`: when the cap lets the

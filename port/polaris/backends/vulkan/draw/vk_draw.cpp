@@ -1449,8 +1449,9 @@ void draw_call(DrawCall call) {
 
     prepare_frame();
 
-    // The usual draw: only its model, material or texture differs from the last one's.
-    if (draw_from_kept(*p, call, stages)) {
+    // The usual draw: only its model, material or texture differs from the last one's. A counted
+    // draw needs its query around it.
+    if (g->counted_as == 0 && draw_from_kept(*p, call, stages)) {
         return;
     }
 
@@ -1491,7 +1492,14 @@ void draw_call(DrawCall call) {
     }
 
     ensure_rendering(c.t);
+    const bool counted = g->counted_as != 0 && begin_sample_count();
+
     record_draw(c, call, rec);
+
+    // The count ends in the pass it began in.
+    if (counted) {
+        end_sample_count();
+    }
 
     // The next draw may start from this one's state.
     if (!error_state && keeps_state(*p, call)) {

@@ -3,7 +3,8 @@
 # Copyright (c) 2026 the OpenRAC contributors
 """Gameplay regression runs of the native port (docs/port/REGRESSION.md).
 
-    regress.py run --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp|rac2-ntsc|rac3-pal [--set wide|rac2-tour|rac3-tour]
+    regress.py run --game rac1-pal|rac1-ntsc|rac1-pal1|rac1-jp|rac2-ntsc|rac3-pal|rac5-ntsc
+                   [--set wide|rac2-tour|rac3-tour|rac5-tour]
                    [--levels 0-18] [--only KEY,...] [--build DIR] [--jobs N] [--oracle EVERY[:FROM]]
     regress.py compare A B [--fields cam,fw] [--tol position=0.1]
     regress.py baseline save NAME [RUN ...] [--set wide]   (the latest run of each version by default)

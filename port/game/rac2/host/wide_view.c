@@ -8,6 +8,7 @@
  * func_00283DB8 reads the clip constants at the view block's +0x2C0. The game keeps five draw callback
  * lists, one more than Ratchet & Clank, each run by its own routine. The lists' runs are opened, and
  * of the levels' own updates that test what the player sees, the nanotech cluster's (rac1's orbs).
+ * The rippling pools' update is opened too (rac1's water grids).
  * Ratchet & Clank's other two have no pair here: its air traffic is Kerwan's, and its smoke and fire
  * emitter pairs with nothing above 0.09 (RAC1_MAP); 85 functions call the sphere test, not all read.
  */
@@ -55,10 +56,21 @@ static gaddr hand_moby(void) {
     return GREF(gaddr, RAC2_g_heroPos - 0x80u + 0x1220u);
 }
 
+/* How many times wider the view of the draw callbacks opens, and in `taller` how many times taller: as
+ * the picture, and by a tick's turn of the camera; 1 and 1 with fix_wide_liquids off. */
+static float opened_for_lists(float* taller) {
+    const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", taller);
+    const float turn = *g_fix_liquids ? WIDE_TURN : 1.0f;
+
+    *taller *= turn;
+
+    return wider * turn;
+}
+
 /* Runs one list's callbacks with the view opened to the picture, when fix_wide_liquids is on. */
 static void run_list(void (*run)(void)) {
     float taller;
-    const float wider = wide_wider_for(&g_fix_liquids, "fix_wide_liquids", &taller);
+    const float wider = opened_for_lists(&taller);
 
     wide_run_list(run, wider, taller);
 }
@@ -72,7 +84,9 @@ uint32_t rac2_draw_list;
  * argument. */
 static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr arguments) {
     const gaddr outer = rac2_draw_owner;
+    const rac2_strip_anchor outer_anchor = rac2_draw_anchor;
     const uint32_t outer_list = rac2_draw_list;
+    const uint32_t outer_id = rac2_effect_quad_id;
 
     rac2_draw_list = list;
     const gaddr hero = hero_moby(), hand = hand_moby();
@@ -83,7 +97,12 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
         const gaddr argument = GREF(gaddr, arguments + (gaddr)index * 4u);
 
         rac2_draw_owner = argument;
+        /* The hero's glows (the light on Clank's antenna among them) count their ids up from his
+         * moby, 0x100 bytes long, so a frame between ticks moves them as it does his body. */
+        rac2_effect_quad_id = argument != 0 && argument == hero ? argument + 1 : 0;
         const rac2_strip_anchor anchor = rac2_strip_anchor_of(argument, hero, hand);
+
+        rac2_draw_anchor = anchor;
 
         /* The sent list is one tick behind the native mobys (measured: frontend quad generations). */
         if (anchor.moby != 0) {
@@ -99,7 +118,9 @@ static void run_callbacks(uint32_t list, gaddr count_at, gaddr functions, gaddr 
     }
 
     rac2_draw_owner = outer;
+    rac2_draw_anchor = outer_anchor;
     rac2_draw_list = outer_list;
+    rac2_effect_quad_id = outer_id;
 }
 
 /* Runs draw callback list 1 (its count, functions and arguments). */
@@ -198,7 +219,7 @@ void func_003136D0(gaddr moby) {
     g_effects--;
 }
 
-/* Barlow's and Grelbin's particle emitter (class 760, particle_l04_emitter_update): it spawns its
+/* Barlow's and Grelbin's particle emitter (class 760, particle_emitter_update_l04): it spawns its
  * fire and sends its draw callback only while its sphere test finds it in view, so a fire near the
  * side of a wide picture went out. Its test runs against the picture's sides, as the game fix
  * fix_wide_moby_effects does for the mobys' own effects. */
@@ -209,5 +230,19 @@ void func_L04_003C3BA0(gaddr moby) {
     }
 
     func_L04_003C3BA0__game(moby);
+    g_effects--;
+}
+
+/* The rippling pools' update (water_update_ripple_patches: Barlow, Notak, Tabora, Damosel and
+ * Yeedil's ice): each tick it tests each pool's sphere, and shows none of its tiles while out of view,
+ * so a whole pool near the side of a wide picture went out. The test only sets which tiles are drawn,
+ * and so whose ripples step. */
+void func_L04_003A1FE0(gaddr pools) {
+    /* The first of nested updates sets the widening; the ones inside it keep it. */
+    if (g_effects++ == 0) {
+        g_effect_wider = opened_for_lists(&g_effect_taller);
+    }
+
+    func_L04_003A1FE0__game(pools);
     g_effects--;
 }

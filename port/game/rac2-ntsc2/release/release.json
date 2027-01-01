@@ -74,7 +74,7 @@
   },
   "func_0033ED88": {
    "is": "func_0033FDD8",
-   "why": "The GH planet-specific statistics draw in src/us2/game/ui/display/info_panel_draw_counters.c; the original three global counters became a per-planet collected/total row. Host wrapper leaves GH unchanged."
+   "why": "The GH planet-specific statistics draw in src/us2/game/ui/display/planet_screen_draw_counters.c; the original three global counters became a per-planet collected/total row. Host wrapper leaves GH unchanged."
   }
  },
  "constants": {
@@ -97,7 +97,7 @@
   },
   "PLANET_INFO_COUNT_BUFFER": {
    "value": "0x6C0",
-   "why": "func_US2_0033FDD8 formats the collected/total pair into self+0x6C0 (src/us2/game/ui/display/info_panel_draw_counters.c)."
+   "why": "func_US2_0033FDD8 formats the collected/total pair into self+0x6C0 (src/us2/game/ui/display/planet_screen_draw_counters.c)."
   },
   "PLANET_INFO_COUNT_LABEL": {
    "value": "0x2C51",
@@ -118,6 +118,10 @@
   "PICTURE_TOP": {
    "value": "0",
    "why": "the lines the 416-line picture sits below the top of the 2D screen (NTSC: none)"
+  },
+  "SHOWN_ROWS": {
+   "value": "448",
+   "why": "v2.00 as v1.01: SetPalMode sets a shown buffer of 0x1C0 rows on NTSC"
   }
  },
  "hand_names": {
@@ -141,8 +145,7 @@
  },
  "overrides": {
   "about": "The port's own C for the release's own matched functions: name, file in hand/, each file says why.",
-  "func_003446B8": "func_003446B8.c",
-  "func_L20_00311A60": "func_L20_00311A60.c"
+  "func_003446B8": "func_003446B8.c"
  },
  "extra": {
   "about": "The release's own additions to the carried hostgen.json (release_carry.py merges them): each with why.",

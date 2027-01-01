@@ -12,7 +12,7 @@
 #include <array>
 #include <cstring>
 
-#include "assets/sound/adpcm.h"
+#include "taunter/formats/adpcm.h"
 
 namespace openrac::assets {
 

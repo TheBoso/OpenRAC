@@ -6,8 +6,8 @@
   // gameplay mods, PluginsPanel; the packs, PacksPanel, the player's own texture pack first; with
   // many, ModsToolbar finds, filters by kind and sorts), Level editor (open a level in OpenRAC Editor, pack
   // the changes), Models and textures (AssetsPanel, and the texture pack's steps) and, for a game whose sound can be changed, Audio (AudioPanel). A game the editor cannot open but that plays has My mods alone; one the editor
-  // cannot open yet says so, and where to follow it. A game it reads in early access (Going
-  // Commando, Up Your Arsenal, Deadlocked: no pack or play action of theirs yet) says so in a line.
+  // cannot open yet says so, and where to follow it. A game it reads in early access
+  // (Deadlocked: no pack or play action yet) says so in a line.
   // Making happens on the tabs (Level editor, Models and textures, Audio); what the game loads is
   // all on My mods. Without tabs (Android, no level editor) the texture pack's steps are a fold
   // under the lists. The words are lib/modsText.ts's. The disc image is never changed.
@@ -382,7 +382,7 @@
               <strong>{PAGE.earlyTitle}</strong><span class="muted">{PAGE.earlyLine}</span>
             </p>
           {:else if early(v)}
-            <!-- A game that plays, whose level edits are not packed back yet (Going Commando): what works. -->
+            <!-- A game that plays, whose level edits are not packed back yet: what works. -->
             <p class="muted">{PAGE.packLaterLine}</p>
           {/if}
 

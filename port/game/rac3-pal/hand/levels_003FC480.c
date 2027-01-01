@@ -22,6 +22,9 @@ typedef union {
     s32 i;
 } Bits;
 
+/* A nearer touch has to be this much nearer. VU0 makes it as 1 * 0x3F7FDF3B, which loses the last bit. */
+#define SHRINK (1.0f * float_of(0x3F7FDF3Bu))
+
 /* The bits of a float as a signed word (the routines test signs this way). */
 static s32 bits(f32 f) {
     Bits b;
@@ -321,7 +324,7 @@ static void faces(Capsule *s, Mesh *m, u8 *cell, u8 *obj) {
             v0 = vadd(v0, m->origin);
             s->obj = obj;
             s->kind = type + 0x1000;
-            s->best2 = d2 * float_of(0x3F7FDF3Bu);
+            s->best2 = d2 * SHRINK;
             s->n = vadd(n, vzero());
             s->hit = vadd(foot, v0);
             s->a = vadd(vzero(), v0);
@@ -915,7 +918,7 @@ s32 func_L01_003FC480(f32 *pos, u32 flags, u8 *ignore, f32 radius, f32 height) {
     }
     lo = vscale(lo, 1024.0f);
     hi = vscale(hi, 1024.0f);
-    s.best2 = s.r * s.r * float_of(0x3F7FDF3Bu);
+    s.best2 = s.r * s.r * SHRINK;
     if (!(flags & 1)) {
         world(&s, lo, hi, ilo, ihi);
     }

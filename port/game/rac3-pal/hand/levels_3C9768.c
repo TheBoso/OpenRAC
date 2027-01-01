@@ -49,7 +49,7 @@ extern s32 func_L16_003E7280(void*, f32*, void*, s32);
 extern s32 func_L16_003E7300(void*, f32, f32*, void*);
 extern s32 func_L16_003E8580(void*, f32*, f32*, void*, f32, f32);
 
-extern KerwanBossHeroPos D_001A4BE0;
+extern struct Hero D_001A4BE0;
 extern s32 D_001A7430[];
 extern s32 D_001A73E8[];
 extern s16 D_001A4DBC[];

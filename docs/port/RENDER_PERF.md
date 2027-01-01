@@ -112,6 +112,7 @@ select Normal. `set()` in the tests switches a registry entry on at any detail.
 | `vk-pass-tape` | on, Adreno before 650 | none (exact) | A deferred pass's commands are kept on the CPU and recorded into the frame's own buffer at the pass's end, not into a secondary buffer. Adreno before 650 turns its low-resolution Z off for a pass run from a secondary buffer ([vk-pass-tape](#vk-pass-tape-lrz-on-older-adreno)). |
 | `texture-identity-cache` | on | none (exact) | A level's picture identities (the SHA-256 the material rules match) are kept in the cache folder between runs and found by a cheap XXH3 key, so a load hashes only new pictures ([texture-identity-cache](#texture-identity-cache-picture-identities-kept)). |
 | `pipeline-seed` | on | none (exact) | Vulkan, with `pipeline-prewarm`: the pipeline keys of the project's own runs are built in, so a first run (or a run after a driver change) makes them ahead too ([pipeline-seed](#pipeline-seed-pipeline-keys-built-in)). |
+| `pipeline-stand-in` | on | none (exact) but for effects a few frames late | Vulkan, with `pipeline-prewarm`: in play no draw waits for a pipeline. A general one stands in, or an effect is left out until a worker made its own ([pipeline-stand-in](#pipeline-stand-in-no-draw-in-play-waits-for-a-pipeline)). |
 | `vk-material-textures-kept` | on | none (exact) | The native material pages keep their texture slots for their frame slot's next frame, so a frame writes only the descriptors of textures new to it ([vk-material-textures-kept](#vk-material-textures-kept-material-textures-kept-across-frames)). |
 | `vk-draw-state-kept` | on | none (exact) | A draw starts from the target, pipeline, samplers and buffers the draw before it worked out, while nothing they come from changed ([vk-draw-state-kept](#vk-draw-state-kept-a-draw-from-the-last-ones-state)). |
 | `vk-settled-textures` | on | none (exact) | A pass declares no read of a texture that no pass writes and whose upload is complete ([vk-settled-textures](#vk-settled-textures-no-reads-declared-for-plain-textures)). |
@@ -447,7 +448,7 @@ path on a mappable device too, wherever the device has device-only memory (Molte
   format (`kManifestFormat`, which R-11 raises) and its key size, so another build's manifest is
   dropped whole. Each key carries the runs since one made or used it; a key unused for eight runs
   (a program no longer built) leaves the manifest, unless the build's seed has it too. The manifest
-  holds at most 4,096 keys. Another build's
+  holds at most 16,384 keys. Another build's
   manifest is removed with its cache.
 - **The worker.** When a program links, the manifest's keys of its identity are queued for a
   worker thread (`PipelinePrewarm`, a `JoiningThread` the backend stops and joins first at close).
@@ -954,33 +955,68 @@ a texture is settled (`image_settled`, `graph/graph_states.cpp`) and needs no de
 ## pipeline-seed: pipeline keys built in
 
 `pipeline-prewarm` makes ahead only the keys this machine saved on an earlier run, so a first run
-still compiles pipelines as it draws. The seed is a manifest made from the project's own runs
-(`port/tools/pipeline_seed`), built into the program from
-`polaris/backends/vulkan/pipelines/pipeline_seed.manifest` (no file: no seed). At start the backend adds
-its keys after the local ones, with the depth and stencil formats this device chose, leaving out a
-key whose fixed-state mode or colour format is not this device's. A seed key joins this machine's
+still compiles pipelines as it draws. The seed is a list made from the project's own runs
+(`port/tools/pipeline_seed`), kept in `polaris/backends/vulkan/pipelines/pipeline_seed.jsonl`. It
+names each program and its modes as the shader compiler does. The build turns the names into the
+identities of its own shaders and puts the result, a manifest, into the shader library. So a change
+of a shader does not cost the seed its keys. A program that is renamed or gone fails the
+`pipeline_seed_programs` test.
+
+At start the backend adds its keys after the local ones, with the depth and stencil formats this
+device chose, leaving out a key whose fixed-state mode or colour format is not this device's. The
+seed has both modes: the fixed state dynamic, for drivers that link pipelines fast, and baked in, for
+Android, macOS, iOS and older drivers. The keys of a multisampled target take the player's
+anti-aliasing before a level loads, and with HDR those of the world's target become the half-float
+frame's (`vk::expect_frame`). The build gives each key to the program's twin without material pages
+too, and in Classic to every choice of its recipe. A seed key joins this machine's
 own keys at its first draw. One made but never drawn is only marked in the manifest: the driver's cache holds it, so later runs do not
 make it again and spend no memory on it. The first run lets it go too, 1,800 frames after it was
 made (`release_undrawn_seed`). A key whose program is not in this build (another shader
 source) never matches a link, so it costs nothing.
 
-With Enhanced graphics the first start makes all of it, before the first level
+The games' data choose how the effects, the 2D and the world's surfaces are mixed with the picture.
+The PS2's chip has only so many ways to do it, so no run has to meet them first: `seed.py` adds them
+all (`ways_of`), for every game. `effect_rules` checks that its list has every way of the chip.
+
+The first start makes all of it, for the renderer in use: the plain one or the Enhanced one
 (`polaris/enhanced/renderer/programs_ahead.h`). The recipes that fill the shader package name every
-program there is; the backend links those the seed has keys of and lets the others go. The programs
-then wait for the levels that draw with them (`vk-program-keep`). So the player waits once, behind
-the shader screen, and not at each new level. A change of the driver empties its cache, so the next
-start does it again. Later loads only read the driver's cache, behind the load's own picture; the
-screen comes back only for a wait of over 3 seconds, as after new settings.
+program there is; the backend links those the seed has keys of and lets the others go. The driver's
+workers make their pipelines. First come the ones a draw cannot do without: those of any modes, and
+those of programs without modes. OpenRAC's logo at the start stays for these only, with a bar under
+it, and a press goes on without them. A run without the intro, or a wait of over 3 seconds at a later
+load, shows the same logo and bar there. The rest is made behind the game (`pipeline-stand-in`). Its
+programs then wait for the levels that draw with them (`vk-program-keep`). A change of the
+driver, or an update of the game that changes the backend or a shader, empties the cache, so the next
+start does it again. OpenGL builds the effects' programs at each start, as it knows none before; its
+driver keeps them.
 
 The log says `vulkan: N pipeline keys from the build's seed`.
 
 Measured (RTX PC, empty game and driver caches, the longest frame of the level): Novalis Enhanced
 15,734 to 127 ms, Blarg Enhanced 24,093 to 133 ms, Oozla Enhanced 15,927 to 185 ms. The first start
-holds 48 to 243 MB more memory at its peak, as more pipelines are made at once. The seed has rac1's
-and rac2's scorecard routes from one PC; make it again after a shader change.
+holds 48 to 243 MB more memory at its peak, as more pipelines are made at once. The seed has
+rac1's Classic levels with every weapon, Enhanced on Novalis, and rac1's and rac2's scorecard routes.
+rac3 has no run of its own in it yet.
 
 **Equivalence.** It only changes when a pipeline is made, not which one: `pipeline_cache_file`
 reads a manifest from its bytes as from a file.
+
+## pipeline-stand-in: no draw in play waits for a pipeline
+
+No list of keys can name every state a game may draw in. So once a level has loaded, a draw whose
+pipeline is not there does not make it. A worker does, and until then (`draw_meanwhile`):
+
+- A program with modes draws with a pipeline of any modes, which reads them from the uniforms. The
+  level's load makes one for each way the program's keys put it into a target (`queue_stand_ins`).
+- A draw marked `may_wait` is left out for those few frames: effects, blended surfaces, shadows and
+  blended 2D. Each is drawn anew every frame.
+- With `vk-pipeline-library` a draw is linked at once from parts, as before, if they are made.
+
+A solid surface in a state no key has, or one drawn before the load ends, still waits. So does the
+world after a change of the anti-aliasing or of HDR in play. `regress.py` turns the entry off, so
+that two runs show the same pictures.
+
+**Equivalence.** `vulkan_prewarm` draws with a stand-in and with the exact pipeline, byte for byte.
 
 ## vk-pipeline-library: pipelines linked from parts
 
@@ -1018,9 +1054,8 @@ are made it runs more: all threads but two, up to 16. A level load ends with
 pipelines are linked from parts it waits for the parts, and for the whole pipelines a quarter of a
 second at most: a first run with the seed's keys no longer stops for them. Enhanced waits for all of
 it, then draws the level's first picture unseen, so that every pass has its programs and pipelines
-before the player sees one (`frontend/prepare_draws.cpp`). When that takes over half a second, a
-screen in the game's style shows how far it is. Classic never shows it: the programs only
-Enhanced draws with (`gpu::ProgramUse`) are not made ahead until it is turned on. So the
+before the player sees one (`frontend/prepare_draws.cpp`). A first start makes the whole game's
+behind the logo and the game (pipeline-seed, above). So the
 pipelines from earlier runs are built during the loading screen, not in the first frames. The
 manifest and pipeline cache are saved on a background thread at each load and every two minutes,
 so a crash or a kill from the launcher no longer loses them.

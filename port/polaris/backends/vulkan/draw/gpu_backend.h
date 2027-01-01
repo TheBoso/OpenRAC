@@ -17,6 +17,7 @@ public:
     [[nodiscard]] Limits limits() const override;
     [[nodiscard]] bool takes(Format format) const override;
     [[nodiscard]] int samples_for(int wanted) const override;
+    [[nodiscard]] Memory memory() const override;
     void finish() override;
     [[nodiscard]] unsigned make_program(const ProgramSource& source, std::string& log) override;
     void free_program(unsigned program) override;
@@ -85,10 +86,12 @@ public:
     void dispatch(unsigned x, unsigned y, unsigned z) override;
     void finish_writes() override;
     float prepare_draws(double seconds, Prepare wanted) override;
-    [[nodiscard]] bool wants_programs() const override;
-    void programs_made() override;
+    [[nodiscard]] bool wants_programs(bool enhanced) const override;
+    void programs_made(bool enhanced) override;
     void prepare_enhanced(bool on) override;
+    void expect_frame(int samples, bool float_colour) override;
     void record_draws(unsigned framebuffer, const Rect& area, std::span<const Draw> draws) override;
+    [[nodiscard]] std::vector<SampleCount> take_sample_counts() override;
     void clear_stencil(unsigned framebuffer, const Rect& area) override;
     void clear_whole(
         unsigned framebuffer, const std::array<float, 4>& colour, std::optional<float> depth

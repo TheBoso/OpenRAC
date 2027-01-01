@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Bots: players the computer plays. Each is a copy of the game with no window
+ * Bots: players the computer plays. Each guest is a copy of the game with no window
  * (openrac/game_copy.h) that logs in with a ticket the server gave the player who asked for it, and
  * joins that player's room. For everybody else it is a client like any other, so the match's rules
  * are the same for it.
@@ -18,8 +18,8 @@
 #include "openrac/game_copy.h"
 #include "openrac/guest.h"
 
-/* The most bots of one player: a room of sixteen, PAL's largest, with its host. */
-#define MP_BOTS_MOST 15
+/* The host always holds one seat. In a bot-only game the computer drives that pad too. */
+#define MP_BOTS_MOST (ROOM_MAX - 1)
 
 /* How well a bot plays. */
 enum mp_bot_skill {
@@ -46,6 +46,9 @@ int mp_bot_number(void);
 /* Gives the pads to the bot, before the game reads the first. Does nothing in a player's game. */
 void mp_bot_install(void);
 
+/* The server takes no more connections from this machine: tells the player's game and ends soon. */
+void mp_bot_refused(void);
+
 /* What the front end does for the bot in one update. */
 enum mp_bot_wish {
     MP_BOT_WAIT,
@@ -58,8 +61,12 @@ enum mp_bot_wish mp_bot_wishes(void);
 
 /* ---- How it plays (mp_bot_brain.c) ---- */
 
-/* Plays one tick of a match: the buttons (active low) and the sticks of the first pad. */
+/* Plays one tick on the first pad. Leaves the caller's released buttons (active low) and centred
+ * sticks untouched outside play. */
 void mp_bot_play(int map, uint16_t* buttons, uint8_t analog[4]);
+
+/* Releases the camera and seat and forgets the pad before the next match. */
+void mp_bot_rest(void);
 
 /* Turns the bot's view, whose state is at `body`, before the game builds it. Returns 1 when this
  * game is a bot. */
@@ -69,6 +76,21 @@ int mp_bot_steer(gaddr body);
 
 /* Sets how many bots this player wants in their room and how well they play. */
 void mp_bots_want(int count, enum mp_bot_skill skill);
+
+/* Returns 1 while the host is still filling seats before START. */
+int mp_bots_waiting(void);
+
+/* Returns 1 if the host offered its only pad to the computer. */
+int mp_bots_watch(void);
+
+/* Returns 1 when this many copies could leave the player short of processor time. */
+int mp_bots_heavy(int count);
+
+/* Gives the host pad to the computer only on the map of a bot-only match. */
+void mp_bot_drive_host(int enabled, enum mp_bot_skill skill);
+
+/* Returns 1 when the computer turns this game's camera, including the host in a bot-only match. */
+int mp_bot_driving(void);
 
 /* Returns 1 when this machine can run bots. */
 int mp_bots_possible(void);
@@ -87,6 +109,9 @@ void mp_bots_limit(int most);
 
 /* The server's answer to a request: a ticket, or "" when no place is free. */
 void mp_bots_ticket(const char* ticket);
+
+/* The server refused a bot because this machine has too many connections: no more are started. */
+void mp_bots_refused(void);
 
 /* Returns 1 while this game has a bot. */
 int mp_bots_run(void);

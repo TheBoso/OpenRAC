@@ -15,6 +15,8 @@
 #include "common/log.h"
 #include "frontend.h"
 #include "game/common/frontend/moby_reader.h"
+#include "game/common/moby_point_light.h"
+#include "polaris/features/scene/moby_passes.h"
 #include "polaris/features/scene/moby_pose.h"
 
 namespace openrac::frontend {
@@ -66,144 +68,16 @@ void apply_mod_material(scene::Instance& instance, const mods::MobyMaterial& mat
     }
 }
 
-// The point lights' sum for one moby (moby_point_light): their colours, their weighted directions,
-// the direction of the last light counted, and how many reach the moby.
-struct PointLightSum {
-    std::array<float, 3> colour{};     // The lights' colours, each times its weight.
-    std::array<float, 3> direction{};  // The unit directions, each times its weight.
-    std::array<float, 3> single{};     // The last light's unit direction.
-    int count = 0;                     // The lights that reach the moby.
-};
-
-// Sums the eight point lights at `points` (0x20 bytes each) that reach a moby whose sphere centre
-// is `centre`, as moby_point_light describes, weighting the directions by `rules`.
-PointLightSum sum_point_lights(
-    const std::uint8_t* points, const std::array<float, 4>& centre, scene::PointLightRules rules
-) {
-    PointLightSum sum;
-
-    // Each of the eight point lights, 0x20 bytes each.
-    for (std::uint32_t i = 0; i < 8; ++i) {
-        std::array<float, 8> light{};
-
-        std::memcpy(light.data(), points + static_cast<std::size_t>(i) * 0x20, sizeof(light));
-        std::uint64_t xy = 0;
-
-        std::memcpy(&xy, points + static_cast<std::size_t>(i) * 0x20 + 0x10, sizeof(xy));
-
-        // A light whose x and y are both 0 is left out.
-        if (xy == 0) {
-            continue;
-        }
-
-        const float reach = light[7] * 1024.0f;
-        std::array<float, 3> away{};
-        float squared = 0.0f;
-
-        // The vector from the light to the moby, in the moby's units (x 1024).
-        for (int c = 0; c < 3; ++c) {
-            away[c] = centre[c] - light[4 + c] * 1024.0f;
-            squared += away[c] * away[c];
-        }
-
-        // A light out of reach, or at the moby's centre, gives nothing.
-        if (!(squared - reach * reach <= 0.0f) || squared <= 0.0f) {
-            continue;
-        }
-
-        const float distance = std::sqrt(squared);
-        const float weight = 1.0f - distance * (1.0f / 1024.0f / light[7]);
-
-        // Going Commando weights a direction by its colour's (r + g + b) x 0.332, Ratchet & Clank
-        // by the light's 1 - distance / reach (boot 0x2122A8, vmaddaw by the weight in w).
-        const float pull =
-            rules == scene::PointLightRules::ByLuminance
-                ? (light[0] * weight + light[1] * weight + light[2] * weight) * 0.33203125f
-                : weight;
-
-        // The colour and the pull toward each light, over the three components.
-        for (int c = 0; c < 3; ++c) {
-            sum.colour[c] += light[c] * weight;
-            sum.single[c] = away[c] / distance;
-            sum.direction[c] += sum.single[c] * pull;
-        }
-
-        ++sum.count;
-    }
-
-    return sum;
-}
-
-// Returns the third light the moby program gives a moby from the point lights (Going Commando's
-// MobyProc; Ratchet & Clank's at boot 0x211808 is the same but for the weights): the eight after
-// the light bank's 16 sets, {colour, falloff, position, reach}, a light whose x and y are both 0
-// left out (0x2A51C8). Each light within reach of the moby's sphere centre (+0x00, units of
-// 1/1024) gives its colour times 1 - distance / reach, from it towards the moby (0x2A5810). One is
-// the light as it is, its colour at least 0; several are summed, the directions weighted as
-// `rules` says (sum_point_lights) and normalised (0x2A5960). Returns the colour (w 0) and world
-// direction (w 0), or nothing when no light reaches the moby.
-std::optional<std::array<float, 8>> moby_point_light(
-    std::span<const std::uint8_t> ram, gaddr bank, std::uint32_t moby, scene::PointLightRules rules
-) {
-    constexpr std::uint32_t kPoints = 16 * 0x40;
-
-    // The eight point lights after the 16 sets, and the moby's sphere, must be in memory.
-    if (bank == 0 || bank + kPoints + 8 * 0x20 > ram.size() || moby + 0x10 > ram.size()) {
-        return std::nullopt;
-    }
-
-    std::array<float, 4> centre{};
-
-    std::memcpy(centre.data(), ram.data() + moby, sizeof(centre));
-    const PointLightSum sum = sum_point_lights(ram.data() + bank + kPoints, centre, rules);
-    const std::array<float, 3>& colour = sum.colour;
-    std::array<float, 3> direction = sum.direction;
-    const std::array<float, 3>& single = sum.single;
-    const int count = sum.count;
-
-    // No light reaches the moby.
-    if (count == 0) {
-        return std::nullopt;
-    }
-
-    // One light alone gives its own direction, unweighted.
-    if (count == 1) {
-        direction = single;
-    }
-
-    std::array<float, 8> out{};
-
-    // The colour is never negative.
-    for (int c = 0; c < 3; ++c) {
-        out[c] = std::max(colour[c], 0.0f);
-    }
-
-    const float length = std::sqrt(
-        direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]
-    );
-
-    // Lights that cancel out leave no direction to light from.
-    if (!(length > 0.0f) || !std::isfinite(length)) {
-        return std::nullopt;
-    }
-
-    // The direction made unit, after the colour.
-    for (int c = 0; c < 3; ++c) {
-        out[4 + c] = direction[c] / length;
-    }
-
-    return out;
-}
-
 // The mobys whose point lights are drawn: as many as the shader's moby_point_lights holds
 // (mesh.vert).
-constexpr std::size_t kPointLitMobys = 32;
+constexpr std::size_t kPointLitMobys = 64;
 
 }  // namespace
 
 // How MobyProc blends it (ReRAC's MobyBlend, from the game's moby draw). Its vertex alpha is
 // its alpha byte (+0x23) times its distance fade (GameProfile::moby_distance_fade: the last 16
-// units of its draw distance) >> 7. Mode bit 0x200 (+0x34) adds it; the fade below 0x80 or
+// units of its draw distance) >> 7. Mode bit 0x200 (+0x34) adds it; Deadlocked's
+// 0x2000 draws its depth, then its colour (GameProfile::moby_whole_mode); the fade below 0x80 or
 // mode bit 8 blends it with the fading alpha test (blend 3: Z written from As 0x08, so a
 // far moby comes in gradually instead of at once); else a vertex alpha below 0x80 blends it
 // at that alpha (the explosions' flashes start at 0x20..0x40 and fade out; a fireball can
@@ -223,18 +97,31 @@ void MobyReader::blend(DrawnMoby& d) const {
 
     // Its shine distance (+0x73, 0x18 for a class with metal packets, 32 for the Gadgetron
     // logo) for the metal pass, in the tie-only `lights` slot as -1 - distance (mesh.vert).
-    if (b[0x73] != 0) {
-        d.instance.lights = -1 - static_cast<int>(b[0x73]);
+    if (const std::uint8_t shine = b[g->render.profile->moby_shine()]; shine != 0) {
+        d.instance.lights = -1 - static_cast<int>(shine);
     }
 
     // Mode bit 0x200 adds it.
     if ((mode & 0x200) != 0) {
         d.instance.blend = 2;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    } else if ((mode & g->render.profile->moby_whole_mode()) != 0) {
+        // Its nearest faces alone blend, at its alpha and its texture's, however full the alpha.
+        d.instance.blend = 1;
+        d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+        d.instance.fades_whole = alpha > 0;
     } else if (fade < 0x80 || (mode & 8) != 0) {
         // A distance fade or mode bit 8 blends it with the fading alpha test.
         d.instance.blend = 3;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    } else if (d.own_camera && g->render.profile->menu_glass(d.moby.class_id)) {
+        // A menu's glass: its byte ends at 0x40, half full, where the parts around it are whole. It
+        // fades in as fast as they do and stops at that half. The game colours its nearest faces
+        // twice (menu_glass), so what is behind shows through both layers: a quarter of it.
+        const float clear = 1.0f - static_cast<float>(std::min(alpha * 2, kMenuFadeEnd)) / 128.0f;
+
+        d.instance.blend = scene::kBlendDepthFirst;
+        d.instance.tint[3] = 1.0f - clear * clear;
     } else if (d.own_camera && alpha < kMenuFadeEnd) {
         // A menu's model (the vendor's item) fades in as one piece, in half the game's
         // time (render only: the game ramps the byte by 3 a tick, 43 ticks (measured), and
@@ -246,6 +133,16 @@ void MobyReader::blend(DrawnMoby& d) const {
         // A world moby below full alpha, blended at it.
         d.instance.blend = 1;
         d.instance.tint[3] = static_cast<float>(alpha) / 128.0f;
+    } else if (g->render.profile->moby_covers_soft_texels(d.moby.class_id)) {
+        // Its own later faces paint its soft texels over.
+        d.instance.blend = scene::kBlendCovered;
+    }
+
+    // In the mode that lays its own depth first, at any alpha: a pane of glass at full alpha hides
+    // the moby's own parts behind it.
+    if ((mode & g->render.profile->moby_depth_first_mode()) != 0 && !d.own_camera
+        && d.instance.blend != 2) {
+        d.instance.blend = scene::kBlendDepthFirst;
     }
 }
 
@@ -276,8 +173,9 @@ void MobyReader::light(DrawnMoby& d) {
         // Up to kPointLitMobys mobys near a point light take it.
         if (m_point_bank != 0 && m_point_lit.size() < kPointLitMobys) {
             // A moby with no point light near it takes none.
-            if (const auto light =
-                    moby_point_light(m_ram, m_point_bank, d.moby.address, m_point_rules)) {
+            if (const auto light = host::moby_point_light(
+                    m_ram, m_point_bank, m_fixed_lights, d.moby.address, m_point_rules
+                )) {
                 m_point_lit.push_back(*light);
                 d.instance.moby_light[0] += 256.0f * static_cast<float>(m_point_lit.size());
             }
@@ -332,6 +230,46 @@ void MobyReader::mark_casters(DrawnMoby& d) const {
     d.instance.hero = owned_by_hero || d.instance.hero_shadow_anchor;
 }
 
+scene::MobyShadowState MobyReader::shadow_state(
+    const DrawnMoby& d, std::uint32_t directions
+) const {
+    const host::GameProfile& profile = *g->render.profile;
+
+    // The shadow as the game's MobyProc casts it with the camera of `seen`.
+    const auto cast_from = [&](const host::GameState& seen) {
+        return profile.shadow_slab_on_up_axis()
+                   ? scene::moby_shadow_state_on_axis(
+                         m_ram, d.moby.address, directions, seen.view(), profile.moby_shadow_slab()
+                     )
+                   : scene::moby_shadow_state(m_ram, d.moby.address, directions, seen.view());
+    };
+
+    // One view.
+    if (!m_per_view) {
+        return cast_from(m_state);
+    }
+
+    scene::MobyShadowState strongest;
+
+    // Split screen drawn in one capture: at the strongest fade of its views, as the moby
+    // (fade_by_distance).
+    for (std::uint32_t n = 0; n < renderer::kFrameViews; ++n) {
+        // A view that does not draw the moby casts no shadow of it.
+        if (((m_tested_views & d.drawn_views) >> n & 1u) == 0) {
+            continue;
+        }
+
+        const auto cast = cast_from(*m_view_states[n]);
+
+        // The first view with a shadow, or a view closer to it.
+        if (cast.enabled && cast.scale > strongest.scale) {
+            strongest = cast;
+        }
+    }
+
+    return strongest;
+}
+
 void MobyReader::cast_shadow(const DrawnMoby& d) {
     // Each lit level moby casts its own shadow (moby_light w over 1.5 is UI); the hero's goes
     // here too only where the profile says so, else on its own below.
@@ -340,12 +278,7 @@ void MobyReader::cast_shadow(const DrawnMoby& d) {
         && m_animate && !d.extra && d.instance.moby_light[3] < 1.5f && d.instance.tint[3] > 0.0f) {
         const auto directions = OPENRAC_DATA(g->render.profile->shadow_directions());
 
-        const auto cast =
-            g->render.profile->shadow_slab_on_up_axis()
-                ? scene::moby_shadow_state_on_axis(
-                      m_ram, d.moby.address, directions, m_state.view()
-                  )
-                : scene::moby_shadow_state(m_ram, d.moby.address, directions, m_state.view());
+        const auto cast = shadow_state(d, directions);
 
         // A moby whose shadow is off this tick casts none.
         if (cast.enabled) {

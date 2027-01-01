@@ -6,6 +6,7 @@
   "source": "games/rac1/ntsc-decomp",
   "frame_rate": 60,
   "entry": "FUN_0012d9d8",
+  "ps2_float": "every",
   "sources": [
     "src"
   ],

@@ -16,6 +16,11 @@
 #include "game/rac1/host/collision_notes.h"
 #include "tests/check.h"
 
+// Where the profile's sound_world() finds the level's walls, which is not asked here.
+extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
+    return address;
+}
+
 namespace {
 
 // Where the relocated world update time is read; above the moby table.

@@ -28,7 +28,9 @@
 #include "game/common/frontend/mouse_turn.h"
 #include "game/common/key_prompts.h"
 #include "game/common/keyboard_mouse/kbm.hpp"
+#include "game/common/menu_mouse_rows.h"
 #include "game/rac1/host/prompt_spots.h"
+#include "game/rac1/keyboard_mouse/menus.hpp"
 #include "key_prompts_fonts.h"
 #include "keyboard_mouse.h"
 #include "openrac/openrac_mod.h"
@@ -220,6 +222,7 @@ void game_look_along(openrac_gaddr direction, float, float) {
 // The menu widgets' updates (a widget's +0): an item grid's, a text list's, and a label's, at code
 // addresses of the test's own.
 constexpr std::uint32_t kGridCode = 0x00200000u, kListCode = 0x00200100u, kLabelCode = 0x00200200u;
+constexpr std::uint32_t kChoiceCode = 0x00200300u;
 // The map's handler (DrawMapScreen) at two places: the executable's and a level's copy.
 constexpr std::uint32_t kMapCode = 0x00200400u, kMapCopyCode = 0x00270400u;
 
@@ -230,6 +233,10 @@ int game_grid_update(std::uint32_t) {
 }
 
 // Stands for a text list's update.
+int game_choice_update(std::uint32_t) {
+    return 0;
+}
+
 int game_list_update(std::uint32_t) {
     return 2;
 }
@@ -242,6 +249,111 @@ int game_label_update(std::uint32_t) {
 // Stands for the map's handler.
 int game_map_screen(std::uint32_t) {
     return 4;
+}
+
+// The other menu widgets of discs.h, each at a code address of its own.
+constexpr std::uint32_t kExtraCode = 0x00210000u;
+
+int game_extra_0(std::uint32_t) {
+    return 100;
+}
+
+int game_extra_1(std::uint32_t) {
+    return 101;
+}
+
+int game_extra_2(std::uint32_t) {
+    return 102;
+}
+
+int game_extra_3(std::uint32_t) {
+    return 103;
+}
+
+int game_extra_4(std::uint32_t) {
+    return 104;
+}
+
+int game_extra_5(std::uint32_t) {
+    return 105;
+}
+
+int game_extra_6(std::uint32_t) {
+    return 106;
+}
+
+int game_extra_7(std::uint32_t) {
+    return 107;
+}
+
+int game_extra_8(std::uint32_t) {
+    return 108;
+}
+
+int game_extra_9(std::uint32_t) {
+    return 109;
+}
+
+int game_extra_10(std::uint32_t) {
+    return 110;
+}
+
+int game_extra_11(std::uint32_t) {
+    return 111;
+}
+
+int game_extra_12(std::uint32_t) {
+    return 112;
+}
+
+int game_extra_13(std::uint32_t) {
+    return 113;
+}
+
+// Returns the stand-in for the other menu widget number n.
+void* extra_function(int n) {
+    switch (n) {
+        case 0:
+            return reinterpret_cast<void*>(&game_extra_0);
+        case 1:
+            return reinterpret_cast<void*>(&game_extra_1);
+        case 2:
+            return reinterpret_cast<void*>(&game_extra_2);
+        case 3:
+            return reinterpret_cast<void*>(&game_extra_3);
+        case 4:
+            return reinterpret_cast<void*>(&game_extra_4);
+        case 5:
+            return reinterpret_cast<void*>(&game_extra_5);
+        case 6:
+            return reinterpret_cast<void*>(&game_extra_6);
+        case 7:
+            return reinterpret_cast<void*>(&game_extra_7);
+        case 8:
+            return reinterpret_cast<void*>(&game_extra_8);
+        case 9:
+            return reinterpret_cast<void*>(&game_extra_9);
+        case 10:
+            return reinterpret_cast<void*>(&game_extra_10);
+        case 11:
+            return reinterpret_cast<void*>(&game_extra_11);
+        case 12:
+            return reinterpret_cast<void*>(&game_extra_12);
+        case 13:
+            return reinterpret_cast<void*>(&game_extra_13);
+        default:
+            return nullptr;
+    }
+}
+
+// The table of the other menu widgets of a disc.
+const KbmMenuFunctions& menu_disc(const std::string& version) {
+    for (const KbmMenuFunctions& m : k_kbm_menu_functions) {
+        if (version == m.version) {
+            return m;
+        }
+    }
+    return k_kbm_menu_functions[0];
 }
 
 // Prints the mod's log lines, so a failed run shows them.
@@ -421,9 +533,21 @@ void* host_function(const char* name) {
         return reinterpret_cast<void*>(&game_list_update);
     }
 
+    // The choice list's update, told apart by its address too.
+    if (std::strcmp(name, d.choice_update) == 0) {
+        return reinterpret_cast<void*>(&game_choice_update);
+    }
+
     // The map screen's handler.
     if (std::strcmp(name, d.map_screen) == 0) {
         return reinterpret_cast<void*>(&game_map_screen);
+    }
+
+    // The other menu widgets.
+    for (int i = 0; i < OPENRAC_KBM_FN_COUNT; ++i) {
+        if (std::strcmp(name, menu_disc(g_host->version).names[i]) == 0) {
+            return extra_function(i);
+        }
     }
 
     return nullptr;
@@ -431,6 +555,12 @@ void* host_function(const char* name) {
 
 // Returns the stand-in for the widget update or map handler at a code address, or null.
 void* host_function_at(openrac_gaddr address) {
+    // The other menu widgets.
+    if (address >= kExtraCode && address < kExtraCode + 0x100u * OPENRAC_KBM_FN_COUNT
+        && (address - kExtraCode) % 0x100u == 0) {
+        return extra_function(static_cast<int>((address - kExtraCode) / 0x100u));
+    }
+
     // Each widget kind's code address gives its stand-in; the map's handler has two.
     switch (address) {
         case kGridCode:
@@ -439,6 +569,8 @@ void* host_function_at(openrac_gaddr address) {
             return reinterpret_cast<void*>(&game_list_update);
         case kLabelCode:
             return reinterpret_cast<void*>(&game_label_update);
+        case kChoiceCode:
+            return reinterpret_cast<void*>(&game_choice_update);
         case kMapCode:
         case kMapCopyCode:
             return reinterpret_cast<void*>(&game_map_screen);
@@ -1227,11 +1359,21 @@ void test_loads_on_each_disc() {
         CHECK(g_host->failed.empty());
         CHECK(g_host->taken == (OPENRAC_INPUT_KEYBOARD | OPENRAC_INPUT_MOUSE));
         CHECK(g_host->pad != nullptr && g_host->camera_hook != nullptr);
-        CHECK(g_host->functions.size() == 6 && g_host->functions[2] == disc().camera_look_along);
+        CHECK(
+            g_host->functions.size() == 7 + OPENRAC_KBM_FN_COUNT
+            && g_host->functions[2] == disc().camera_look_along
+        );
         CHECK(
             g_host->functions[3] == disc().grid_update && g_host->functions[4] == disc().list_update
         );
-        CHECK(g_host->functions[5] == disc().map_screen);
+        CHECK(g_host->functions[5] == disc().choice_update);
+        CHECK(g_host->functions[6] == disc().map_screen);
+
+        for (int i = 0; i < OPENRAC_KBM_FN_COUNT; ++i) {
+            CHECK(
+                g_host->functions[static_cast<std::size_t>(7 + i)] == menu_disc(version).names[i]
+            );
+        }
     }
 }
 
@@ -1487,6 +1629,10 @@ void set_up_pause_page() {
     for (int i = 0; i < 3; ++i) {
         at<std::int16_t>(kPauseItems + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<std::uint32_t>(i)) =
             static_cast<std::int16_t>(10 + i);
+        // Each one does something, so the d-pad can move down onto it.
+        at<std::int16_t>(
+            kPauseItems + OPENRAC_KBM_LIST_ITEM_SIZE * static_cast<std::uint32_t>(i) + 2u
+        ) = 1;
     }
 }
 
@@ -1762,6 +1908,553 @@ void test_item_grid_steps_to_the_cell() {
     read_pad();
 }
 
+// The choice list in the test's memory: its page, the list and its rows.
+constexpr std::uint32_t kChoicePage = 0x001B0000u;
+constexpr std::uint32_t kChoice = 0x001B1000u;
+constexpr std::uint32_t kChoiceRows = 0x001B2000u;
+
+// Puts a focused choice list of five rows in the test's memory, as the Camera page's and the pause
+// Video page's: a 200 by 180 rectangle at (100, 100), so the rows are 30 apart, row i at y 130 +
+// 30 i. The selection starts on `selected`.
+void set_up_choice_list(std::int32_t selected) {
+    const KbmDisc& d = disc();
+
+    at<std::uint32_t>(d.page_menu + 4u) = kChoicePage;
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_FOCUS) = kChoice;
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_WIDGETS) = kChoice;
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_PENDING) = 0;
+    at<std::uint32_t>(kChoice) = kChoiceCode;
+    const std::int32_t rect[4] = {100, 100, 200, 180};
+
+    std::memcpy(g_host->memory.data() + kChoice + OPENRAC_KBM_WIDGET_RECT, rect, 16);
+    at<std::uint32_t>(kChoice + OPENRAC_KBM_LIST_ITEMS) = kChoiceRows;
+    at<std::int32_t>(kChoice + OPENRAC_KBM_CHOICE_SELECTED) = selected;
+
+    // Five rows, each with a label, and the zero that ends them.
+    for (int i = 0; i < 5; ++i) {
+        at<std::int32_t>(
+            kChoiceRows + OPENRAC_KBM_CHOICE_ITEM_SIZE * static_cast<std::uint32_t>(i)
+        ) = 10 + i;
+    }
+
+    at<std::int32_t>(kChoiceRows + OPENRAC_KBM_CHOICE_ITEM_SIZE * 5u) = 0;
+}
+
+// The presses of the next `ticks` ticks over the choice list, with the mouse at (`gx`, `gy`); it
+// moves by (`dx`, `dy`) on every tick when `moving`, else on the first only, and clicks on the
+// first when `click`. The game's part: Up and Down move the selection a row, as the choice list's
+// update does.
+std::vector<std::uint16_t> choice_presses(
+    float gx, float gy, float dx, float dy, bool moving, bool click, int ticks
+) {
+    std::vector<std::uint16_t> seen;
+
+    // The later ticks show what the mod does after the first.
+    for (int i = 0; i < ticks; ++i) {
+        const bool moves = moving || i == 0;
+
+        tick();
+        g_host->input.captured = 0;
+        g_host->input.pointer_inside = 1;
+        g_host->input.pointer_x = gx / kbm::kScreenWidth;
+        g_host->input.pointer_y = gy / kbm::kScreenHeight;
+        g_host->input.mouse_dx = moves ? dx : 0.0f;
+        g_host->input.mouse_dy = moves ? dy : 0.0f;
+        g_host->input.mouse_held = click ? OPENRAC_MOUSE_LEFT : 0;
+        g_host->input.mouse_pressed = i == 0 && click ? OPENRAC_MOUSE_LEFT : 0;
+        const Report r = read_pad();
+        std::int32_t& selected = at<std::int32_t>(kChoice + OPENRAC_KBM_CHOICE_SELECTED);
+
+        // Each d-pad button and Cross held this tick is noted.
+        for (const std::uint16_t b : {kbm::kUp, kbm::kDown, kbm::kLeft, kbm::kRight, kbm::kCross}) {
+            // Only held buttons are noted.
+            if (r.held(b)) {
+                seen.push_back(b);
+            }
+        }
+
+        // The game moves the selection on the press.
+        if (r.held(kbm::kDown) && selected < 4) {
+            ++selected;
+        } else if (r.held(kbm::kUp) && selected > 0) {
+            --selected;
+        }
+    }
+
+    return seen;
+}
+
+// A choice list under the mouse (the Camera page, the pause Video page): moving the mouse onto a
+// row steps the selection to it; a click on a row not yet selected steps there first, then
+// confirms, so it changes that row; the mouse's motion during a click steps nothing sideways.
+void test_choice_list_under_the_mouse() {
+    // Moving once onto the fourth row (y 220) from the first: three steps down, also after the
+    // mouse stops.
+    set_up_choice_list(0);
+    std::vector<std::uint16_t> want = {kbm::kDown, kbm::kDown, kbm::kDown};
+
+    CHECK(choice_presses(150.0f, 220.0f, 0.0f, 1.0f, false, false, 10) == want);
+    CHECK(at<std::int32_t>(kChoice + OPENRAC_KBM_CHOICE_SELECTED) == 3);
+    // On it: nothing more.
+    CHECK(choice_presses(150.0f, 222.0f, 0.0f, 1.0f, true, false, 4).empty());
+    // Moving up onto the second row (y 160): two steps up.
+    want = {kbm::kUp, kbm::kUp};
+    CHECK(choice_presses(150.0f, 160.0f, 0.0f, -1.0f, true, false, 8) == want);
+    CHECK(at<std::int32_t>(kChoice + OPENRAC_KBM_CHOICE_SELECTED) == 1);
+    // A click on the fifth row (y 250) from the second, moving far sideways as it clicks: three
+    // steps down, then Cross, and no Left or Right from the motion.
+    want = {kbm::kDown, kbm::kDown, kbm::kDown, kbm::kCross};
+    CHECK(choice_presses(150.0f, 250.0f, 120.0f, 0.0f, false, true, 16) == want);
+    CHECK(at<std::int32_t>(kChoice + OPENRAC_KBM_CHOICE_SELECTED) == 4);
+    // The button let go for a few ticks.
+    CHECK(choice_presses(150.0f, 250.0f, 0.0f, 0.0f, false, false, 3).empty());
+    // A click on the row already selected: Cross on the first tick only.
+    CHECK(
+        choice_presses(150.0f, 250.0f, 0.0f, 0.0f, false, true, 1)
+        == std::vector<std::uint16_t>{kbm::kCross}
+    );
+    at<std::uint32_t>(disc().page_menu + 4u) = 0;
+    tick();
+    read_pad();
+}
+
+// A pause menu widget of another kind in the choice list's place (-1: a choice list; -2: a text
+// list), cleared first, with the selection at the offset given.
+void set_up_menu_widget(int kind, int height, std::uint32_t selected_at, int selected) {
+    const KbmDisc& d = disc();
+
+    std::memset(g_host->memory.data() + kChoicePage, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoice, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoiceRows, 0, 0x1000);
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_FOCUS) = kChoice;
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_WIDGETS) = kChoice;
+
+    std::uint32_t code = kChoiceCode;
+
+    if (kind == -2) {
+        code = kListCode;
+    } else if (kind >= 0) {
+        code = kExtraCode + 0x100u * static_cast<std::uint32_t>(kind);
+    }
+
+    at<std::uint32_t>(kChoice) = code;
+    const std::int32_t rect[4] = {100, 20, 200, height};
+
+    std::memcpy(g_host->memory.data() + kChoice + OPENRAC_KBM_WIDGET_RECT, rect, 16);
+    at<std::uint32_t>(kChoice + OPENRAC_KBM_LIST_ITEMS) = kChoiceRows;
+    at<std::int32_t>(kChoice + selected_at) = selected;
+
+    for (int i = 0; i < 4; ++i) {
+        tick();
+        g_host->input.captured = 0;
+        read_pad();
+    }
+
+    at<std::uint32_t>(d.page_menu + 4u) = kChoicePage;
+}
+
+// What the game does with a press: where its selection is and how many rows it has.
+struct SimList {
+    std::uint32_t selected_at = 0;
+    int count = 0;
+};
+
+// The presses of the next ticks, the mouse moving sideways on the first tick (or every tick) and
+// clicking on the first; the game moves the selection, and each Cross must come on expected.
+std::vector<std::uint16_t> menu_presses(
+    const SimList& sim,
+    float gx,
+    float gy,
+    bool move,
+    bool click,
+    int ticks = 14,
+    int expected = -1,
+    float dx = 120.0f,
+    bool every = false
+) {
+    std::vector<std::uint16_t> seen;
+
+    for (int i = 0; i < ticks; ++i) {
+        tick();
+        g_host->input.captured = 0;
+        g_host->input.pointer_inside = 1;
+        g_host->input.pointer_x = gx / kbm::kScreenWidth;
+        g_host->input.pointer_y = gy / kbm::kScreenHeight;
+        g_host->input.mouse_dx = move && (every || i == 0) ? dx : 0.0f;
+        g_host->input.mouse_held = click ? OPENRAC_MOUSE_LEFT : 0;
+        g_host->input.mouse_pressed = i == 0 && click ? OPENRAC_MOUSE_LEFT : 0;
+        const Report r = read_pad();
+        std::int32_t& sel = at<std::int32_t>(kChoice + sim.selected_at);
+
+        for (const std::uint16_t b :
+             {kbm::kUp,
+              kbm::kDown,
+              kbm::kLeft,
+              kbm::kRight,
+              kbm::kL1,
+              kbm::kR1,
+              kbm::kTriangle,
+              kbm::kCircle,
+              kbm::kCross}) {
+            if (r.held(b)) {
+                seen.push_back(b);
+            }
+        }
+
+        if (expected >= 0 && r.held(kbm::kCross)) {
+            CHECK(sel == expected);
+        }
+
+        if (r.held(kbm::kDown) && sel + 1 < sim.count) {
+            ++sel;
+        } else if (r.held(kbm::kUp) && sel > 0) {
+            --sel;
+        }
+    }
+
+    return seen;
+}
+
+// Lets the mouse's button go.
+void release_menu_mouse(const SimList& sim, float gx, float gy) {
+    CHECK(menu_presses(sim, gx, gy, false, false, 4).empty());
+}
+
+// Every kind of list of the pause menus: hover moves to the row under the mouse and stops there,
+// and a click on another row selects it before Cross. Moving the mouse sends nothing else.
+void test_all_pause_menu_lists_under_the_mouse() {
+    using V = std::vector<std::uint16_t>;
+    const KbmDisc& d = disc();
+
+    struct Case {
+        int kind;
+        int height;
+        std::uint32_t selected_at;
+        int count;
+        int hovered;
+        float hover_y;
+        int clicked;
+        float click_y;
+    };
+
+    const float slot = g_host->version == "pal" ? 84.0f : 75.0f;
+    const Case cases[] = {
+        // Sound effects, Music, stereo or mono: four steps of 50 in 200.
+        {OPENRAC_KBM_FN_SOUND, 200, 0x40u, 3, 1, 20.0f + 100.0f, 2, 20.0f + 150.0f},
+        // HelpDesk, Subtitles, Vibration and Cheats.
+        {OPENRAC_KBM_FN_OPTIONS, 120, 0x38u, 3, 2, 20.0f + 90.0f, 1, 20.0f + 60.0f},
+        // The pause menu's other lists.
+        {-2, 120, 0x40u, 5, 3, 20.0f + 80.0f, 1, 20.0f + 40.0f},
+        // Help's icons, 38 apart from 10, the list scrolled by 38.
+        {OPENRAC_KBM_FN_ICONS,
+         200,
+         0x3Cu,
+         7,
+         3,
+         20.0f + 10.0f - 38.0f + 3 * 38 + 16,
+         5,
+         20.0f + 10.0f - 38.0f + 5 * 38 + 16},
+        {OPENRAC_KBM_FN_SAVE,
+         396,
+         0x40u,
+         5,
+         2,
+         20.0f + 2.5f * slot,
+         4,
+         20.0f + std::min(4.5f * slot, 390.0f)},
+        {OPENRAC_KBM_FN_LOAD, 396, 0x40u, 5, 1, 20.0f + 1.5f * slot, 3, 20.0f + 3.5f * slot},
+        {OPENRAC_KBM_FN_SAVE2, 396, 0x40u, 5, 3, 20.0f + 3.5f * slot, 2, 20.0f + 2.5f * slot},
+        // Missions: from 24 down, 16 each.
+        {OPENRAC_KBM_FN_MISSIONS,
+         160,
+         0x30u + 4u * 3u,
+         5,
+         2,
+         20.0f + 24 + 32 + 8,
+         4,
+         20.0f + 24 + 64 + 8},
+    };
+
+    for (const Case& c : cases) {
+        set_up_menu_widget(c.kind, c.height, c.selected_at, 0);
+        const SimList sim{c.selected_at, c.count};
+
+        if (c.kind == OPENRAC_KBM_FN_OPTIONS || c.kind == -2) {
+            for (int i = 0; i < c.count; ++i) {
+                if (c.kind == -2) {
+                    const std::uint32_t item = kChoiceRows + 12u * static_cast<std::uint32_t>(i);
+
+                    at<std::int16_t>(item) = static_cast<std::int16_t>(10 + i);
+                    at<std::int16_t>(item + 2u) = 1;
+                } else {
+                    at<std::int32_t>(kChoiceRows + 0x14u * static_cast<std::uint32_t>(i)) = 10 + i;
+                }
+            }
+        } else if (c.kind == OPENRAC_KBM_FN_ICONS) {
+            at<std::int32_t>(kChoice + 0x40u) = c.count;
+            at<std::int32_t>(kChoice + 0x5Cu) = (10 - 38) * 16;
+        } else if (c.kind == OPENRAC_KBM_FN_MISSIONS) {
+            at<std::int32_t>(d.map_state + 0x224u) = 3;
+            at<std::int32_t>(kChoice + 0x7Cu) = c.count;
+        }
+
+        V want(static_cast<std::size_t>(c.hovered), kbm::kDown);
+
+        CHECK(menu_presses(sim, 150.0f, c.hover_y, true, false) == want);
+        CHECK(at<std::int32_t>(kChoice + c.selected_at) == c.hovered);
+
+        want =
+            V(static_cast<std::size_t>(std::abs(c.clicked - c.hovered)),
+              c.clicked > c.hovered ? kbm::kDown : kbm::kUp);
+        want.push_back(kbm::kCross);
+        CHECK(menu_presses(sim, 150.0f, c.click_y, true, true, 16, c.clicked) == want);
+        CHECK(at<std::int32_t>(kChoice + c.selected_at) == c.clicked);
+        release_menu_mouse(sim, 150.0f, c.click_y);
+    }
+
+    // The text list drawn from the top: with flag 0x10 its first row is at 12 + 3, each next one
+    // 22 below, less the scroll.
+    set_up_menu_widget(-2, 200, 0x40u, 0);
+    at<std::uint32_t>(kChoice + OPENRAC_KBM_WIDGET_DRAW) =
+        kExtraCode + 0x100u * static_cast<std::uint32_t>(OPENRAC_KBM_FN_TEXT_DRAW);
+    at<std::uint32_t>(kChoice + OPENRAC_KBM_LIST_FLAGS) = 0x10u;
+
+    for (int i = 0; i < 5; ++i) {
+        const std::uint32_t item = kChoiceRows + 12u * static_cast<std::uint32_t>(i);
+
+        at<std::int16_t>(item) = static_cast<std::int16_t>(10 + i);
+        at<std::int16_t>(item + 2u) = 1;
+    }
+
+    const SimList text{0x40u, 5};
+
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 3 * 22.0f, true, false) == V(3, kbm::kDown));
+    at<std::int32_t>(kChoice + 0x44u) = 22;
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 2 * 22.0f, true, false).empty());
+    // A subtext line under the first row moves the rows after it down.
+    at<std::int16_t>(kChoiceRows + 8u) = 1;
+    at<std::int32_t>(kChoice + 0x44u) = 22 + 12 + 2 + 15;
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 2 * 22.0f, true, false).empty());
+    // Scrolled so that the same point is the row before.
+    at<std::int16_t>(kChoiceRows + 8u) = 0;
+    at<std::int32_t>(kChoice + 0x44u) = 0;
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 2 * 22.0f, true, false) == V{kbm::kUp});
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 2);
+
+    // A row with no action: the mouse does not move down onto it, and a click there or below it
+    // confirms nothing.
+    at<std::int16_t>(kChoiceRows + 12u * 3u + 2u) = 0;
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 4 * 22.0f, true, false).empty());
+    CHECK(menu_presses(text, 150.0f, 20.0f + 15.0f + 4 * 22.0f, false, true).empty());
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 2);
+    release_menu_mouse(text, 150.0f, 20.0f + 15.0f + 4 * 22.0f);
+
+    // Quit Game: the two answers press their own buttons; elsewhere the click presses nothing.
+    set_up_menu_widget(-1, 200, 0x38u, 0);
+    at<std::uint32_t>(kChoice) = kLabelCode;
+    at<std::uint32_t>(kChoice + OPENRAC_KBM_WIDGET_DRAW) =
+        kExtraCode + 0x100u * static_cast<std::uint32_t>(OPENRAC_KBM_FN_QUIT);
+    const SimList none{0x80u, 1};
+
+    CHECK(menu_presses(none, 150.0f, 20.0f + 170.0f, true, false).empty());
+    CHECK(menu_presses(none, 150.0f, 20.0f + 168.0f, false, true) == V{kbm::kTriangle});
+    release_menu_mouse(none, 150.0f, 20.0f + 168.0f);
+    CHECK(menu_presses(none, 150.0f, 20.0f + 188.0f, false, true) == V{kbm::kCircle});
+    release_menu_mouse(none, 150.0f, 20.0f + 188.0f);
+    CHECK(menu_presses(none, 150.0f, 20.0f + 60.0f, false, true).empty());
+    release_menu_mouse(none, 150.0f, 20.0f + 60.0f);
+
+    // The epilogue turns its pages by the half clicked.
+    set_up_menu_widget(OPENRAC_KBM_FN_EPILOGUE, 200, 0x80u, 0);
+    CHECK(menu_presses(none, 280.0f, 100.0f, false, true) == V{kbm::kRight});
+    release_menu_mouse(none, 280.0f, 100.0f);
+    CHECK(menu_presses(none, 120.0f, 100.0f, false, true) == V{kbm::kLeft});
+    release_menu_mouse(none, 120.0f, 100.0f);
+
+    // The Quick Select ring moves with R1 and L1 and never takes the focus from the focused item.
+    set_up_menu_widget(-1, 40, 0x38u, 0);
+    at<std::uint32_t>(kChoice) = kLabelCode;
+    constexpr std::uint32_t kRing = 0x001B1800u;
+
+    std::memset(g_host->memory.data() + kRing, 0, 0x100);
+    at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_WIDGETS + 4u) = kRing;
+    at<std::uint32_t>(kRing) =
+        kExtraCode + 0x100u * static_cast<std::uint32_t>(OPENRAC_KBM_FN_RING);
+    const std::int32_t ring_rect[4] = {156, 100, 240, 240};
+
+    std::memcpy(g_host->memory.data() + kRing + OPENRAC_KBM_WIDGET_RECT, ring_rect, 16);
+    V ring_seen;
+
+    for (int i = 0; i < 10; ++i) {
+        tick();
+        g_host->input.captured = 0;
+        g_host->input.pointer_inside = 1;
+        // The leftmost slot: two before the top one, the shorter way with L1.
+        g_host->input.pointer_x = (276.0f - 80.0f) / kbm::kScreenWidth;
+        g_host->input.pointer_y = 220.0f / kbm::kScreenHeight;
+        g_host->input.mouse_dy = i == 0 ? 100.0f : 0.0f;
+        const Report r = read_pad();
+
+        if (r.held(kbm::kL1)) {
+            ring_seen.push_back(kbm::kL1);
+            at<std::int32_t>(kRing + 0x50u) = (at<std::int32_t>(kRing + 0x50u) + 7) % 8;
+        }
+
+        CHECK(!r.held(kbm::kR1) && !r.held(kbm::kDown) && !r.held(kbm::kUp));
+    }
+
+    CHECK(ring_seen == V(2, kbm::kL1));
+    CHECK(at<std::int32_t>(kRing + 0x50u) == 6);
+    CHECK(at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_FOCUS) == kChoice);
+    CHECK(at<std::uint32_t>(kChoicePage + OPENRAC_KBM_PAGE_PENDING) == 0);
+
+    at<std::uint32_t>(d.page_menu + 4u) = 0;
+    std::memset(g_host->memory.data() + kChoicePage, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoice, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoiceRows, 0, 0x1000);
+    std::memset(g_host->memory.data() + kRing, 0, 0x100);
+    tick();
+    read_pad();
+}
+
+// The highlight stays on the row under the pointer: rows where the game draws them, small moves
+// over an edge keep the row, the port's windowed Video list selects the row at once, and motion
+// does not nudge it.
+void test_stable_rows_under_the_mouse() {
+    using V = std::vector<std::uint16_t>;
+    const KbmDisc& d = disc();
+
+    // Height 179 with five rows: the game steps 179 / 6 = 29, so the middles are 29, 58, 87, 116,
+    // 145. The edge between the fourth and the fifth is at 130.5.
+    const kbm::Rect r{100, 20, 200, 179};
+    const kbm::RowCentres c = kbm::spread_rows(r, 5);
+
+    CHECK(c.count == 5 && c.at[0] == 29.0f && c.at[4] == 145.0f);
+    CHECK(kbm::nearest_row(r, c, 20.0f + 130.0f) == 3);
+    CHECK(kbm::nearest_row(r, c, 20.0f + 131.0f) == 4);
+    CHECK(kbm::nearest_row(r, c, 19.0f) == -1);
+    CHECK(kbm::nearest_row(r, c, 199.0f) == -1);
+
+    const auto hit = [&](float y) {
+        return kbm::nearest_row(r, c, y);
+    };
+
+    CHECK(kbm::stable_row(3, 20.0f + 132.0f, 3.0f, false, hit) == 3);
+    CHECK(kbm::stable_row(3, 20.0f + 132.0f, 3.0f, true, hit) == 4);
+    CHECK(kbm::stable_row(3, 20.0f + 134.0f, 3.0f, false, hit) == 4);
+    CHECK(kbm::stable_row(4, 20.0f + 129.0f, 3.0f, false, hit) == 4);
+    CHECK(kbm::stable_row(-1, 20.0f + 132.0f, 3.0f, false, hit) == 4);
+    CHECK(kbm::row_margin(c, 2) == 3.0f);
+
+    auto& window = openrac::menu_mouse_rows::state;
+
+    window = {};
+    set_up_menu_widget(-1, 179, 0x38u, 1);
+
+    for (int i = 0; i < 5; ++i) {
+        at<std::int32_t>(
+            kChoiceRows + OPENRAC_KBM_CHOICE_ITEM_SIZE * static_cast<std::uint32_t>(i)
+        ) = 10 + i;
+    }
+
+    window.lists[0] = kChoice;
+    const SimList sim{0x38u, 5};
+    std::int32_t& sel = at<std::int32_t>(kChoice + 0x38u);
+
+    // Selected on the first tick, with no d-pad press, the first and the last row too.
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 145.0f, true, false, 1).empty());
+    CHECK(sel == 4);
+    CHECK(window.keeps(kChoice, 4, 0));
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 29.0f, true, false, 1).empty());
+    CHECK(sel == 0);
+    CHECK(window.keeps(kChoice, 0, 0));
+
+    // Back and forth over the edge between rows 0 and 1 (43.5): the highlight stays.
+    for (int i = 0; i < 6; ++i) {
+        const float y = 20.0f + (i % 2 == 0 ? 45.0f : 42.0f);
+
+        CHECK(menu_presses(sim, 150.0f, y, true, false, 1).empty());
+        CHECK(sel == 0);
+    }
+
+    // Clearly into the next row: that one.
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 48.0f, true, false, 1).empty());
+    CHECK(sel == 1);
+    // Just back over the edge: still the second.
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 42.0f, true, false, 1).empty());
+    CHECK(sel == 1);
+
+    // A still mouse leaves the keyboard's selection alone.
+    sel = 2;
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 42.0f, false, false, 3).empty());
+    CHECK(sel == 2);
+    // The window follows the cursor again once something else changed it.
+    CHECK(!window.keeps(kChoice, 2, 0));
+
+    // A click just over an edge takes the row it is on and presses Cross only.
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 87.0f, true, false, 2).empty());
+    CHECK(sel == 2);
+    CHECK(menu_presses(sim, 150.0f, 20.0f + 102.5f, true, true, 1, 3) == V{kbm::kCross});
+    CHECK(sel == 3);
+    release_menu_mouse(sim, 150.0f, 20.0f + 102.5f);
+
+    // Up or Down, from a key, a gamepad or the wheel, lets the window scroll again.
+    CHECK(window.keeps(kChoice, 3, 0x0040u));  // Cross
+    CHECK(!window.knows(0) && !window.keeps(kChoice + 4u, 3, 0));
+    CHECK(!window.keeps(kChoice, 3, 0x4000u));  // Down
+
+    // Leaving the list beside it changes nothing.
+    CHECK(menu_presses(sim, 400.0f, 300.0f, true, false, 4, -1, 200.0f, true).empty());
+    CHECK(sel == 3);
+    window = {};
+
+    // A list the game steps: wobbling over an edge does not flip it either.
+    set_up_menu_widget(OPENRAC_KBM_FN_SOUND, 200, 0x40u, 0);
+    const SimList sound{0x40u, 3};
+
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 50.0f, true, false).empty());
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 77.0f, true, false).empty());
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 0);
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 80.0f, true, false) == V{kbm::kDown});
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 73.0f, true, false).empty());
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 1);
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 70.0f, true, false) == V{kbm::kUp});
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 0);
+
+    // Motion in a dialog adds up to d-pad steps; coming from there onto a list, that motion moves
+    // nothing by itself.
+    at<std::uint32_t>(d.page_menu + 4u) = 0;
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 50.0f, true, false, 1, -1, 30.0f).empty());
+    at<std::uint32_t>(d.page_menu + 4u) = kChoicePage;
+    CHECK(menu_presses(sound, 150.0f, 20.0f + 50.0f, true, false, 4, -1, 100.0f).empty());
+    CHECK(at<std::int32_t>(kChoice + 0x40u) == 0);
+
+    // Presses left from the mouse's motion are dropped; the others keep their order.
+    kbm::Pulser p;
+
+    p.push_motion(kbm::kDown);
+    p.push(kbm::kCross);
+    p.push_motion(kbm::kUp);
+    p.push(kbm::kLeft);
+    p.drop_motion();
+    CHECK(p.count == 2);
+    CHECK(p.step() == kbm::kCross);
+    CHECK(p.step() == 0);
+    CHECK(p.step() == kbm::kLeft);
+    p.push_motion(kbm::kDown);
+    p.clear();
+    p.push(kbm::kUp);
+    p.drop_motion();
+    CHECK(p.count == 1 && p.step() == kbm::kUp);
+
+    at<std::uint32_t>(d.page_menu + 4u) = 0;
+    std::memset(g_host->memory.data() + kChoicePage, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoice, 0, 0x100);
+    std::memset(g_host->memory.data() + kChoiceRows, 0, 0x1000);
+    tick();
+    read_pad();
+}
+
 // Checks that Space, Enter and Escape each act as Start in the level mode `mode`.
 void check_start_keys(int mode) {
     at<std::int32_t>(disc().level_mode) = mode;
@@ -1922,6 +2615,9 @@ void run() {
     test_quick_select_page_focus();
     set_up_item_grid();
     test_item_grid_steps_to_the_cell();
+    test_choice_list_under_the_mouse();
+    test_all_pause_menu_lists_under_the_mouse();
+    test_stable_rows_under_the_mouse();
     test_screens_keys();
     test_title_and_overlay_keys();
     test_camera_reset();

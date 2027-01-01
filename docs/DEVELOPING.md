@@ -11,7 +11,10 @@ git clone https://git.openrac.dev/OpenRAC/OpenRAC.git && cd OpenRAC
 python3 tools/sources.py init      # each game's decomp at its pinned commit, with OpenRAC's patches
 ```
 
-Run `python3 tools/sources.py init` again after every pull. The decomps are git submodules under
+Run `python3 tools/sources.py init` again after every pull. A build (`tools/build_port.py`, the
+launcher's Build) also does it for the games it builds: it puts their decomps back at the pin and
+applies the patches, unless there is work of yours in them. `--keep-decomps` builds them as they
+are. The decomps are git submodules under
 `games/`; what they are, how to change one and how to move a pin: [SOURCES.md](SOURCES.md).
 
 Put images of your own discs in `baserom/` ([baserom/README.md](../baserom/README.md)
@@ -82,7 +85,7 @@ The checks run on merge queue batches (`queue/develop`) and on pushes to
 
 The level editor is [OpenRAC Editor](https://git.openrac.dev/OpenRAC/openrac-editor), a program of its own.
 It edits levels of all four Ratchet & Clank discs (Europe v2.00 and v1.00, USA,
-Japan); the later games open in early access.
+Japan), and of Going Commando and Up Your Arsenal. Deadlocked levels open to look at only.
 The launcher's **Mods** tab does all of this for you. By hand, with `<editor>` the
 editor's folder (the Europe disc here; name your own disc and folder):
 

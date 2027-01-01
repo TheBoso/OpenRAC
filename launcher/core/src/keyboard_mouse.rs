@@ -97,6 +97,7 @@ pub fn view(data_home: &Path, game: &str, version: &str) -> PluginView {
         kind: "always-on".into(),
         path: String::new(),
         missing: Vec::new(),
+        missing_games: Vec::new(),
         tool: None,
     }
 }
@@ -142,7 +143,10 @@ mod tests {
         }
         assert!(supported("rac3", "pal"));
         assert!(supported("rac3", "ntsc"));
-        assert!(!supported("rac4", "ntsc"));
+        assert!(supported("rac4", "ntsc"));
+        assert!(supported("rac5", "ntsc"));
+        assert!(supported("rac5", "pal"));
+        assert!(!supported("rac6", "ntsc"));
     }
 
     #[test]

@@ -11,65 +11,65 @@
 
 extern void func_L01_003303B8(u8 *, s32, s32, s32, s32, s32, s32, s32, f32, f32, f32, f32,
                           s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32, s32);
-extern void func_L01_00409598(Mo *, u8 *, u8 *, s32, s32, s32, s32, s32, s32, s32);
-extern s32 func_L20_003FDFE8(Mo *);
-extern void fe_func_003C2880(Mo *);
-extern s32 func_L01_004AAC98(s32, s32, Mo *, s32);
-extern void func_L20_003FE9C0(Mo *, s32);
-extern s32 func_L01_004561E0(Mo *);
-extern s32 func_L01_004561B8(Mo *);
+extern void func_L01_00409598(SoldierBotL20UpdateView *, u8 *, u8 *, s32, s32, s32, s32, s32, s32, s32);
+extern s32 func_L20_003FDFE8(SoldierBotL20UpdateView *);
+extern void fe_func_003C2880(SoldierBotL20UpdateView *);
+extern s32 func_L01_004AAC98(s32, s32, SoldierBotL20UpdateView *, s32);
+extern void func_L20_003FE9C0(SoldierBotL20UpdateView *, s32);
+extern s32 func_L01_004561E0(SoldierBotL20UpdateView *);
+extern s32 func_L01_004561B8(SoldierBotL20UpdateView *);
 extern s32 fe_func_00382498(s32, s32);
 extern s32 fe_func_00382468(s32);
 extern f32 fe_func_003824E0(f32, f32);
-extern void func_L01_004AA7E8(Mo *, s32);
+extern void func_L01_004AA7E8(SoldierBotL20UpdateView *, s32);
 extern s32 fe_func_0038CB00(u8 *);
-extern void func_L01_004450F0(Mo *, s32, s32);
+extern void func_L01_004450F0(SoldierBotL20UpdateView *, s32, s32);
 extern void func_L05_0035AA68(void *, s32, s32, s32);
 extern void func_L01_00445BE0(s32, s32);
-extern s32 fe_func_003A52A0(s32, s32, Mo *);
-extern s32 func_L01_00454370(Mo *, u8 *);
+extern s32 fe_func_003A52A0(s32, s32, SoldierBotL20UpdateView *);
+extern s32 func_L01_00454370(SoldierBotL20UpdateView *, u8 *);
 extern s32 func_L20_003FB3B0(void *);
-extern f32 func_L05_00355D60(Mo *, Mo *);
-extern void func_L01_0045BD78(Mo *, f32, f32, f32, f32);
-extern f32 func_L05_00355D00(Mo *, u128_t *);
-extern f32 func_L05_00355C98(Mo *, u128_t *, u128_t *);
-extern s32 func_L05_00355DD8(Mo *, u128_t *);
-extern void func_L01_0045C150(Mo *, Path *, s32, s32);
-extern void fe_func_003C3A10(Mo *, s32, s32, s32);
-extern s32 func_L03_00449C30(Mo *, s32);
-extern s32 func_L01_0045BDE8(Mo *, s32);
-extern u8 *fe_func_00382348(Mo *);
+extern f32 func_L05_00355D60(SoldierBotL20UpdateView *, SoldierBotL20UpdateView *);
+extern void func_L01_0045BD78(SoldierBotL20UpdateView *, f32, f32, f32, f32);
+extern f32 func_L05_00355D00(SoldierBotL20UpdateView *, vu0_q *);
+extern f32 func_L05_00355C98(SoldierBotL20UpdateView *, vu0_q *, vu0_q *);
+extern s32 func_L05_00355DD8(SoldierBotL20UpdateView *, vu0_q *);
+extern void func_L01_0045C150(SoldierBotL20UpdateView *, struct MapPathTable *, s32, s32);
+extern void fe_func_003C3A10(SoldierBotL20UpdateView *, s32, s32, s32);
+extern s32 func_L03_00449C30(SoldierBotL20UpdateView *, s32);
+extern s32 func_L01_0045BDE8(SoldierBotL20UpdateView *, s32);
+extern u8 *fe_func_00382348(SoldierBotL20UpdateView *);
 extern s32 fe_func_0038CAD0(u8 *);
 extern s32 func_L01_00445AD0(s32, s32, s32);
-extern s32 func_L01_0045C2A0(Mo *, f32, f32, f32);
-extern void func_L01_0045A9F0(Mo *);
+extern s32 func_L01_0045C2A0(SoldierBotL20UpdateView *, f32, f32, f32);
+extern void func_L01_0045A9F0(SoldierBotL20UpdateView *);
 extern f32 fe_func_0038CF38(void *, void *);
 extern f32 fe_func_0038CF00(void *, void *);
-extern void func_L01_0045A748(Mo *, u8 *);
-extern void func_L01_0045A898(Mo *, u8 *, f32);
+extern void func_L01_0045A748(SoldierBotL20UpdateView *, u8 *);
+extern void func_L01_0045A898(SoldierBotL20UpdateView *, u8 *, f32);
 extern f32 fe_func_0038DBA0(f32, f32);
 extern f32 fe_func_0038D160(f32, f32);
-extern void func_L01_0045BD10(Mo *, f32);
-extern void func_L20_003FEDF0(Mo *);
+extern void func_L01_0045BD10(SoldierBotL20UpdateView *, f32);
+extern void func_L20_003FEDF0(SoldierBotL20UpdateView *);
 extern void func_L20_003FB630(void *);
-extern void func_L01_00459188(Mo *, Mo *, u8 *);
-extern void func_L01_00458F78(Mo *, u8 *, s32, s32);
-extern void func_L01_0045A7A8(Mo *, u8 *, f32);
-extern s32 func_L20_003FEF08(Mo *);
-extern s32 func_L05_00355C70(Mo *);
-extern s32 func_L05_00355C48(Mo *);
-extern s32 func_L05_00355AE8(Mo *);
-extern s32 func_L20_003FF170(Mo *);
-extern void func_L01_0045D218(Mo *, u8 *);
-extern void func_L01_004591B8(Mo *, u128_t *, u8 *);
-extern void func_L20_003FF358(Mo *);
-extern void func_L20_003FF1F8(Mo *);
-extern s32 func_L20_003FB570(Mo *);
-extern f32 func_L01_004395E0(Mo *);
-extern void fe_func_003C2F58(Mo *, s32, u128_t *);
-extern void func_L01_00446630(u128_t *, u128_t *, u128_t *, u8 *);
-extern s32 func_L01_00446780(Mo *, f32, u128_t *, s32, f32, f32, s32, s32, s32);
-extern void func_L20_003FEBA8(Mo *);
+extern void func_L01_00459188(SoldierBotL20UpdateView *, SoldierBotL20UpdateView *, u8 *);
+extern void func_L01_00458F78(SoldierBotL20UpdateView *, u8 *, s32, s32);
+extern void func_L01_0045A7A8(SoldierBotL20UpdateView *, u8 *, f32);
+extern s32 func_L20_003FEF08(SoldierBotL20UpdateView *);
+extern s32 func_L05_00355C70(SoldierBotL20UpdateView *);
+extern s32 func_L05_00355C48(SoldierBotL20UpdateView *);
+extern s32 func_L05_00355AE8(SoldierBotL20UpdateView *);
+extern s32 func_L20_003FF170(SoldierBotL20UpdateView *);
+extern void func_L01_0045D218(SoldierBotL20UpdateView *, u8 *);
+extern void func_L01_004591B8(SoldierBotL20UpdateView *, vu0_q *, u8 *);
+extern void func_L20_003FF358(SoldierBotL20UpdateView *);
+extern void func_L20_003FF1F8(SoldierBotL20UpdateView *);
+extern s32 func_L20_003FB570(SoldierBotL20UpdateView *);
+extern f32 func_L01_004395E0(SoldierBotL20UpdateView *);
+extern void fe_func_003C2F58(SoldierBotL20UpdateView *, s32, vu0_q *);
+extern void func_L01_00446630(vu0_q *, vu0_q *, vu0_q *, u8 *);
+extern s32 func_L01_00446780(SoldierBotL20UpdateView *, f32, vu0_q *, s32, f32, f32, s32, s32, s32);
+extern void func_L20_003FEBA8(SoldierBotL20UpdateView *);
 
 extern s32 D_L20_001DEBEC;
 extern s32 D_L20_001DEBF0;
@@ -107,23 +107,23 @@ extern s32 D_L20_001DF668;
 extern s32 D_L20_001DF66C;
 extern s32 D_L20_001DFD40;
 extern u8 *D_L20_001DFE4C;
-extern Spot *D_L20_001E0380;
-extern Mo *D_L20_001E029C;
-extern Mo *D_L20_001E029C_d;
+extern struct CuboidTable *D_L20_001E0380;
+extern SoldierBotL20UpdateView *D_L20_001E029C;
+extern SoldierBotL20UpdateView *D_L20_001E029C_d;
 extern s32 D_L20_001E02D8;
 extern s32 D_L20_001E02D8_d;
 extern s16 *D_L20_0021CFE0[];
-extern Path *D_L20_0021E880[];
+extern struct MapPathTable *D_L20_0021E880[];
 
 
-void func_L20_003FB6A8(Mo *m) {
-    Pv *pv;
-    u128_t sp90[1];
-    u128_t spA0;
-    u128_t spB0;
-    u128_t spC0;
-    u128_t spD0;
-    u128_t spE0;
+void func_L20_003FB6A8(SoldierBotL20UpdateView *m) {
+    SoldierBotL20AlertGroupView *pv;
+    vu0_q sp90[1];
+    vu0_q spA0;
+    vu0_q spB0;
+    vu0_q spC0;
+    vu0_q spD0;
+    vu0_q spE0;
 
     pv = m->pv[0x68/4];
     if ((pv->i[0x3C8/4] != 0) && (m->b[0x20] == 7)) {
@@ -244,19 +244,19 @@ void func_L20_003FB6A8(Mo *m) {
             func_L01_0045BD78(m, D_L20_001DF5D4 * 0.00027777778f, D_L20_001DF5D0 * 0.016666668f,
                               D_L20_001DF5DC * 0.017453292f * 0.00027777778f, D_L20_001DF5D8 * 0.017453292f * 0.016666668f);
             if (pv->i[0x390/4] != -1) {
-                Path *p;
+                struct MapPathTable *p;
                 f32 d;
                 u8 c;
                 func_L05_0035AA68(m, 4, 0, 10);
                 p = D_L20_0021E880[pv->i[0x390/4]];
-                sp90[0] = p->pt[0];
+                sp90[0] = *(vu0_q *)&p->pts[0];
                 d = func_L05_00355D00(m, sp90);
-                spA0 = *(u128_t *)((u8 *)p + p->n * 16);
+                spA0 = *(vu0_q *)((u8 *)p + p->count * 16);
                 c = f_lt(func_L05_00355D00(m, &spA0), d);
                 if (c) {
-                    func_L01_0045C150(m, p, 0, p->n - 1);
+                    func_L01_0045C150(m, p, 0, p->count - 1);
                 } else {
-                    func_L01_0045C150(m, p, p->n - 1, 0);
+                    func_L01_0045C150(m, p, p->count - 1, 0);
                 }
             } else if (pv->i[0x3FC/4] != 0) {
                 fe_func_003C3A10(m, 0x13, 0, 0);
@@ -302,7 +302,7 @@ void func_L20_003FB6A8(Mo *m) {
         break;
     case 3:
         if (D_L20_001DFD40 >= 3) {
-            Mo *t = &D_L20_001E029C[pv->i[0x3A4/4]];
+            SoldierBotL20UpdateView *t = &D_L20_001E029C[pv->i[0x3A4/4]];
             f32 *hp = (f32 *)fe_func_00382348(t);
             if ((t == 0) || (t->b[0x20] == 0xFE) || (t->b[0x20] == 0xFD) || ((hp != 0) && (*hp <= 0.0f))) {
                 pv->q[0x350/16] = D_L20_001E029C_d[pv->i[0x3A4/4]].q[1];
@@ -371,8 +371,8 @@ void func_L20_003FB6A8(Mo *m) {
             if (pv->f[0x3B0/4] > 1.0f) {
                 pv->f[0x3B0/4] = 1.0f;
             }
-            m->f[0x2C/4] = ((Mo *)m->p[0x24/4])->f[0x24/4] * pv->f[0x3B0/4];
-            pv->mp[0x3EC/4]->f[0x2C/4] = ((Mo *)pv->mp[0x3EC/4]->p[0x24/4])->f[0x24/4] * pv->f[0x3B0/4];
+            m->f[0x2C/4] = ((SoldierBotL20UpdateView *)m->p[0x24/4])->f[0x24/4] * pv->f[0x3B0/4];
+            pv->mp[0x3EC/4]->f[0x2C/4] = ((SoldierBotL20UpdateView *)pv->mp[0x3EC/4]->p[0x24/4])->f[0x24/4] * pv->f[0x3B0/4];
         }
         if (pv->mp[0x3F0/4] != 0) {
             pv->mp[0x3F0/4]->i[0x98/4] = 0;
@@ -394,7 +394,7 @@ void func_L20_003FB6A8(Mo *m) {
             pv->mp[0x3EC/4]->f[0x48/4] = m->f[0x48/4];
         }
         if (pv->mp[0x3F0/4] != 0) {
-            pv->mp[0x3F0/4]->i[0x98/4] = ((Mo *)pv->mp[0x3F0/4]->p[0x24/4])->i[0x10/4];
+            pv->mp[0x3F0/4]->i[0x98/4] = ((SoldierBotL20UpdateView *)pv->mp[0x3F0/4]->p[0x24/4])->i[0x10/4];
         }
         break;
     case 9:
@@ -536,20 +536,20 @@ void func_L20_003FB6A8(Mo *m) {
             break;
         case 3:
             if (func_L01_004561B8(m) != 0) {
-                Path *p;
+                struct MapPathTable *p;
                 func_L20_003FB630(m);
                 p = D_L20_0021E880[pv->i[0x380/4]];
                 if (pv->h[0x3F6/2] != 0) {
                     f32 d;
                     u8 c;
-                    sp90[0] = p->pt[0];
+                    sp90[0] = *(vu0_q *)&p->pts[0];
                     d = func_L05_00355D00(m, sp90);
-                    spA0 = *(u128_t *)((u8 *)p + p->n * 16);
+                    spA0 = *(vu0_q *)((u8 *)p + p->count * 16);
                     c = f_lt(func_L05_00355D00(m, &spA0), d);
                     if (c) {
-                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x380/4]], 0, p->n - 1);
+                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x380/4]], 0, p->count - 1);
                     } else {
-                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x380/4]], p->n - 1, 0);
+                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x380/4]], p->count - 1, 0);
                     }
                     pv->h[0x3F6/2] = 0;
                 }
@@ -578,7 +578,7 @@ void func_L20_003FB6A8(Mo *m) {
             break;
         case 2:
             if (func_L01_004561B8(m) != 0) {
-                Path *p;
+                struct MapPathTable *p;
                 if (pv->i[0x3F8/4] != 0) {
                     if ((func_L20_003FB3B0(m) == 0) && (pv->i[0x3FC/4] == 0)) {
                         func_L01_004450F0(m, 0x11, -1);
@@ -594,14 +594,14 @@ void func_L20_003FB6A8(Mo *m) {
                 if (pv->h[0x3F6/2] != 0) {
                     f32 d;
                     u8 c;
-                    sp90[0] = p->pt[0];
+                    sp90[0] = *(vu0_q *)&p->pts[0];
                     d = func_L05_00355D00(m, sp90);
-                    spA0 = *(u128_t *)((u8 *)p + p->n * 16);
+                    spA0 = *(vu0_q *)((u8 *)p + p->count * 16);
                     c = f_lt(func_L05_00355D00(m, &spA0), d);
                     if (c) {
-                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x384/4]], 0, p->n - 1);
+                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x384/4]], 0, p->count - 1);
                     } else {
-                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x384/4]], p->n - 1, 0);
+                        func_L01_0045C150(m, D_L20_0021E880[pv->i[0x384/4]], p->count - 1, 0);
                     }
                     pv->h[0x3F6/2] = 0;
                 }
@@ -630,19 +630,19 @@ void func_L20_003FB6A8(Mo *m) {
             if (ok != 0) {
                 func_L20_003FB630(m);
                 if (pv->i[0x38C/4] != -1) {
-                    if ((((ShapeGroupTable *)D_L20_001DFE4C)->e[pv->i[0x38C/4]].cnt != 0) && (pv->h[0x3F6/2] != 0)) {
+                    if ((((SoldierBotL20UpdateShapeGroupTable *)D_L20_001DFE4C)->e[pv->i[0x38C/4]].cnt != 0) && (pv->h[0x3F6/2] != 0)) {
                         s32 k;
                         pv->h[0x3F6/2] = 0;
-                        *(u128_t *)(pv->b + 0x350) = *(u128_t *)((u8 *)D_L20_001E0380 + (**(s32 **)(D_L20_001DFE4C + pv->i[0x38C/4] * 0x30 + 0x40) << 7) + 0x30);
-                        for (k = 0; k < ((ShapeGroupTable *)D_L20_001DFE4C)->e[pv->i[0x38C/4]].cnt; k++) {
-                            Spot *s = &D_L20_001E0380[(*(s32 **)(D_L20_001DFE4C + pv->i[0x38C/4] * 0x30 + 0x40))[k]];
+                        *(vu0_q *)(pv->b + 0x350) = *(vu0_q *)((u8 *)D_L20_001E0380 + (**(s32 **)(D_L20_001DFE4C + pv->i[0x38C/4] * 0x30 + 0x40) << 7) + 0x30);
+                        for (k = 0; k < ((SoldierBotL20UpdateShapeGroupTable *)D_L20_001DFE4C)->e[pv->i[0x38C/4]].cnt; k++) {
+                            struct CuboidTable *s = &D_L20_001E0380[(*(s32 **)(D_L20_001DFE4C + pv->i[0x38C/4] * 0x30 + 0x40))[k]];
                             f32 d;
                             u8 c;
                             sp90[0] = s->pos;
                             spA0 = pv->q[0x220/16];
                             d = func_L05_00355C98(m, sp90, &spA0);
                             spB0 = pv->q[0x350/16];
-                            spC0 = *(u128_t *)(pv->b + 0x220);
+                            spC0 = *(vu0_q *)(pv->b + 0x220);
                             {
                             s32 r = (func_L05_00355C98(m, &spB0, &spC0) < d) || (spD0 = pv->q[0x350/16], func_L05_00355D00(m, &spD0) < 2.0f);
                             c = r;

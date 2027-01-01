@@ -13,15 +13,18 @@ refuses the whole file.
 |---|---|
 | `map_file.h` | `read_map()`: the file's bytes to a `MapFile`, or why it is refused |
 | `map_gameplay.h` | `apply_gameplay()`: objects, areas, spawn points, sky and fog put into the gameplay data |
+| | `read_donor()`: what an object borrowed from another map takes from that map's gameplay data |
+| `map_classes.h` | `read_class()`: a borrowed type's model and animations, out of its own map's level data |
 | `map_collision.h` | `rebuild_collision()` and `check_collision()`: the solid ground |
-| `map_scene.h` | `write_scene()`: the ground, buildings and plants players see, as a level folder |
+| `map_scene.h` | `write_scene()`: the ground, buildings and plants players see and the list of borrowed types, as a level folder |
 | `terrain_file.h` | the extracted `terrain.glb`, read and written |
 | `png_file.h` | a map's own picture as a PNG |
 
 ## Depends on
 
 `assets` (the byte reader), `assets/disc` (SHA-256) and `common` (JSON, results). No game code: the
-game calls it from [mp_map_store.cpp](../../game/rac3-pal/mp_map_store.cpp).
+game calls it from [mp_map_store.cpp](../../game/rac3-pal/mp_map_store.cpp) and
+[mp_map_borrowed.cpp](../../game/rac3-pal/mp_map_borrowed.cpp).
 
 ## State and threads
 

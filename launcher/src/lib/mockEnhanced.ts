@@ -45,23 +45,19 @@ export const mockEnhanced: EnhancedView = {
           "Soft blurs shadow edges with a wide filter. Fast costs less and leaves them harder.",
       },
       {
-        key: "gtao",
-        name: "Ambient occlusion",
-        type: "bool",
-        default: true,
-        value: true,
-        description: "Soft shade in corners and under objects.",
-      },
-      {
         key: "gtao_quality",
-        name: "Occlusion quality",
+        name: "Ambient occlusion",
         type: "choice",
-        default: "performance",
-        value: "performance",
+        default: "very-high",
+        value: "very-high",
+        description:
+          "Soft shade in corners and under objects. Very High defaults to eight directions and twelve steps per side.",
         choices: [
+          { value: "off", name: "Off" },
           { value: "low", name: "Low" },
-          { value: "performance", name: "Performance" },
-          { value: "quality", name: "Quality" },
+          { value: "medium", name: "Medium" },
+          { value: "high", name: "High" },
+          { value: "very-high", name: "Very High" },
         ],
       },
       {
@@ -187,4 +183,10 @@ export const mockEnhanced: EnhancedView = {
     failed: 0,
     partial: 2,
   },
+};
+
+/** Up Your Arsenal's: greyed, as the core's `not_ready` gives it. */
+export const mockEnhancedNotReady: EnhancedView = {
+  mod: { ...mockEnhanced.mod, blocked: "it is not ready for Up Your Arsenal yet", settings: [] },
+  bake: { ...mockEnhanced.bake, available: false, levels: 0, ready: 0, partial: 0 },
 };

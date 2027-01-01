@@ -365,7 +365,7 @@ static unsigned int sif_rpc_calls;
 /* Opaque snapshot payload for the state this replacement library keeps outside guest RAM. */
 typedef struct {
     uint8_t magic[8]; /* "ORACXTRA" */
-    uint32_t version; /* 1; a payload of another version is refused */
+    uint32_t version; /* 2; a payload of another version is refused */
     /* The rest is the state of this file under the same names, then the sound engine's. */
     handler intc[MAX_HANDLERS];
     handler dmac[MAX_HANDLERS];
@@ -375,16 +375,21 @@ typedef struct {
     unsigned int rpc_server[RPC_CLIENTS];
     unsigned int sif_bind_calls;
     unsigned int sif_rpc_calls;
+    int semas[MAX_SEMAS];
+    int sema_limits[MAX_SEMAS][2];
+    int sema_used[MAX_SEMAS];
     uint8_t sound[OPENRAC_SOUND_SNAPSHOT_SIZE];
 } openrac_game_snapshot_extra;
 
+/* The payload is that, then the sound requests (snd.c), then the game's own host state. */
 size_t openrac_game_snapshot_extra_size(void) {
-    return sizeof(openrac_game_snapshot_extra);
+    return sizeof(openrac_game_snapshot_extra) + openrac_snd_snapshot(NULL, NULL)
+           + openrac_game_snapshot_state(NULL, NULL);
 }
 
 int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
     /* The caller's buffer must be exactly one payload. */
-    if (out == NULL || capacity != sizeof(openrac_game_snapshot_extra)) {
+    if (out == NULL || capacity != openrac_game_snapshot_extra_size()) {
         return -1;
     }
 
@@ -396,7 +401,7 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
     }
 
     memcpy(state->magic, "ORACXTRA", 8);
-    state->version = 1;
+    state->version = 2;
     memcpy(state->intc, intc, sizeof(intc));
     memcpy(state->dmac, dmac, sizeof(dmac));
     state->vsync_callback = vsync_callback;
@@ -405,6 +410,9 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
     memcpy(state->rpc_server, rpc_server, sizeof(rpc_server));
     state->sif_bind_calls = sif_bind_calls;
     state->sif_rpc_calls = sif_rpc_calls;
+    memcpy(state->semas, semas, sizeof(semas));
+    memcpy(state->sema_limits, sema_limits, sizeof(sema_limits));
+    memcpy(state->sema_used, sema_used, sizeof(sema_used));
 
     /* The sound engine cannot save its state, so the payload would be incomplete. */
     if (openrac_sound_snapshot_save(state->sound, sizeof(state->sound)) != 0) {
@@ -412,15 +420,28 @@ int openrac_game_snapshot_extra_save(void* out, size_t capacity) {
         return -1;
     }
 
-    memcpy(out, state, sizeof(*state));
+    uint8_t* at = out;
+
+    memcpy(at, state, sizeof(*state));
+    at += sizeof(*state);
     free(state);
+    at += openrac_snd_snapshot(at, NULL);
+    openrac_game_snapshot_state(at, NULL);
 
     return 0;
 }
 
 int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     /* Only a payload of exactly this build's size is read. */
-    if (in == NULL || size != sizeof(openrac_game_snapshot_extra)) {
+    if (in == NULL || size != openrac_game_snapshot_extra_size()) {
+        return -1;
+    }
+
+    const uint8_t* at = (const uint8_t*)in + sizeof(openrac_game_snapshot_extra);
+
+    /* Check the requests before the sound engine installs its banks. */
+    if (!openrac_snd_snapshot_valid(at)) {
+        openrac_game_warn("savestate: invalid sound request count, group or flag");
         return -1;
     }
 
@@ -434,7 +455,7 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     memcpy(state, in, sizeof(*state));
 
     /* A payload of another kind or version is refused before anything changes. */
-    if (memcmp(state->magic, "ORACXTRA", 8) != 0 || state->version != 1) {
+    if (memcmp(state->magic, "ORACXTRA", 8) != 0 || state->version != 2) {
         free(state);
         return -1;
     }
@@ -453,7 +474,13 @@ int openrac_game_snapshot_extra_load(const void* in, size_t size) {
     memcpy(rpc_server, state->rpc_server, sizeof(rpc_server));
     sif_bind_calls = state->sif_bind_calls;
     sif_rpc_calls = state->sif_rpc_calls;
+    memcpy(semas, state->semas, sizeof(semas));
+    memcpy(sema_limits, state->sema_limits, sizeof(sema_limits));
+    memcpy(sema_used, state->sema_used, sizeof(sema_used));
     free(state);
+
+    at += openrac_snd_snapshot(NULL, at);
+    openrac_game_snapshot_state(NULL, at);
 
     return 0;
 }

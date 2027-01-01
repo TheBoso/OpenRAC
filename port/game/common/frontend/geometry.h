@@ -40,13 +40,12 @@ struct CameraPose {
 // setting, settings.h), which shows more of the world to the sides.
 Box frame_box(int window_width, int window_height, float aspect = kTvAspect);
 
-// The movies the games draw themselves are 16:9 pictures squeezed into the 4:3 frame (seen in game
+// Going Commando and Up Your Arsenal squeeze 16:9 pictures into the 4:3 frame (seen in game
 // code: BuildAspectBlitStrips).
 constexpr float kMovieAspect = 16.0f / 9.0f;
 
-// The shape a movie's frame is shown in for a player's picture of shape `aspect`: 16:9, which
-// stretches the squeezed frame back, or 4:3 where the game draws its own letterbox into the frame.
-float movie_aspect(float aspect);
+// A squeezed movie stretches back to 16:9 on a wider screen. A 4:3 movie stays 4:3.
+float movie_aspect(float aspect, bool anamorphic = true);
 
 // The largest box of shape `aspect` inside the player's picture `picture`, centred in it, in the
 // window's pixels.
@@ -150,6 +149,12 @@ constexpr float kFarthestEye = 1.0e6f;
 // within about 2.5 degrees of parallel (a cosine of 0.999), so that look_along has a side axis.
 // The left axis is not read: the view is built from forward and up only.
 bool usable_camera(const CameraPose& pose);
+
+// Opens `cut`, the matrix a game cuts its strips with (by columns), `wider` times to the sides and
+// `taller` times up and down, as the draw callbacks' view tests are (common/lib/wide_view_lists.h).
+// The strip program drops a triangle wholly past the sides of the 4:3 view, a third of the matrix's
+// own, which a wider picture shows. A number that is not above 1 changes nothing.
+void open_strip_cut(std::array<float, 16>& cut, float wider, float taller);
 
 // Whether a view and a projection can draw a frame: every entry finite, the view's rotation a
 // rotation (its determinant near 1, not squashed flat or flipped), and the projection's two

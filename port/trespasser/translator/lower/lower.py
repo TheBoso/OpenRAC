@@ -36,23 +36,31 @@ Not run on its own: hostgen.py lowers each C file with it.
 from __future__ import annotations
 
 import hashlib
+import math
 import re
 import struct
 
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
+from translator.csource import bitfields
 from translator.csource import ctype
 from translator.csource import patched_c
 from translator.csource import wide_c
 from translator.links import addresses, binder
+from translator.lower import ee_products
 from translator.catalogue.program import level_unit as program_level_unit  # noqa: E402
-from translator.catalogue.program import BUILTINS, IN_REGISTER, RESULT, SDA_VIEW, UNIT_LEVEL, Program, call_copy as program_call_copy, call_copy_expr, canon, cname, foreign_level, has_body, is_varying, prototype, record_sizes, register_of, symbol_of
+from translator.catalogue.program import BUILTINS, IN_REGISTER, QUADS, RESULT, SDA_VIEW, UNIT_LEVEL, Program, call_copy as program_call_copy, call_copy_by_registers, call_copy_expr, canon, cname, foreign_level, has_body, is_varying, prototype, record_sizes, register_of, register_records, symbol_of
 
 VA_NAMES = {"va_list", "__builtin_va_list", "__gnuc_va_list"}
 # The EE's float operations in software (openrac/ps2float.h), by C operator: the functions
 # hostgen.json "ps2_float" names (Unit._ps2).
+PS2_DOUBLES = {"+": "openrac_ps2_dadd", "-": "openrac_ps2_dsub", "*": "openrac_ps2_dmul", "/": "openrac_ps2_ddiv"}
 PS2_ARITH = {"+": "openrac_ps2_add", "-": "openrac_ps2_sub", "*": "openrac_ps2_mul", "/": "openrac_ps2_div"}
+# A double's operations in software, as libgcc did them on the console (openrac/ps2double.h): with hostgen.json
+# "ps2_double", in every function (Unit._ps2_doubles).
+PS2_SOFT_DOUBLES = {"+": "openrac_soft_dadd", "-": "openrac_soft_dsub", "*": "openrac_soft_dmul", "/": "openrac_soft_ddiv"}
+NUMBER = re.compile(r"\(*(-?\d[\d.]*(?:[eE][+-]?\d+)?)f?\)*")
 FLOAT_LITERAL = re.compile(r"\(*(-?\d[\d.]*(?:[eE][+-]?\d+)?)f\)*")
 
 
@@ -62,27 +70,31 @@ _IN_ITS_REGISTER = "_Static_assert(sizeof {} <= sizeof {}, \"a record that the E
 
 def folded_float(op: str, x: str, y: str) -> str | None:
     """The literal of a float operator between two literals, as the game's compiler wrote it into the code: worked
-    out when it compiled, to the nearest float (1.0f / 60.0f is 0x3C888889), where the EE's own divide cuts
-    (0x3C888888). None: not two literals, or no ordinary number (the EE's arithmetic says what it is)."""
+    out when it compiled, to the nearest float (1.0f / 11.0f is 0x3DBA2E8C, where the EE's own divide gives
+    0x3DBA2E8B). None: not two literals, or no ordinary number (the EE's arithmetic says what it is)."""
     a, b = (FLOAT_LITERAL.fullmatch(text) for text in (x, y))
 
-    if a is None or b is None or (op == "/" and float(b[1]) == 0):
+    if a is None or b is None:
         return None
 
-    m, n = (struct.unpack("<f", struct.pack("<f", float(v[1])))[0] for v in (a, b))
-    # A double holds the exact sum, difference or product of two floats, and a quotient near enough.
-    value = {"+": m + n, "-": m - n, "*": m * n}[op] if op != "/" else m / n
+    return float_literal(ee_products.worked_out(op, *(ee_products.nearest(float(v[1])) for v in (a, b))))
 
-    if value == 0 or not 2.0**-126 <= abs(value) < 2.0**127:
+
+def float_literal(value: float | None) -> str | None:
+    """VALUE as a literal of the C; None for None."""
+    if value is None:
         return None
 
-    text = f"{struct.unpack('<f', struct.pack('<f', value))[0]:.9g}"
+    text = f"{value:.9g}"
     return f"({text if any(ch in text for ch in '.e') else text + '.0'}f)"
+
+
 HW_RANGES = [(0x10000000, 0x12002000)]  # EE registers, VU memory, GS registers
 # Level programs' addresses (rac1: 0x15F000 up, with their data): what a shared level function's
 # globals are relocated in (_shared_level).
 LEVEL_RELOCATE = (0x0015F000, 0x00400000)
 # A level function's name, with its level: rac1/pal's func_L05_..., the NTSC decomp's FUN_L05_....
+DATUM_NAME = re.compile(r"D_(?:L\d\d_)?([0-9A-Fa-f]{8})")
 LEVEL_NAME = re.compile(r"(?:func|FUN)_L(\d\d)_")
 # A function name with a suffix after its address: a per-caller alias of that function (rac3).
 CALLER_ALIAS = re.compile(r"(func_[0-9A-Fa-f]{8})_\w+$")
@@ -126,6 +138,8 @@ HOST_TYPES = {
     "size_t", "ssize_t", "ptrdiff_t", "wchar_t", "max_align_t", "off_t", "time_t", "FILE",
     "int8_t", "int16_t", "int32_t", "int64_t", "uint8_t", "uint16_t", "uint32_t", "uint64_t",
     "intptr_t", "uintptr_t", "intmax_t", "uintmax_t",
+    # A type named after the function it calls through a cast (Deadlocked's 003FB200.c).
+    "memset", "memcpy", "memmove", "memcmp",
 }
 
 # The call hostgen puts where Clang could not read inline assembly (clangast.py).
@@ -143,6 +157,33 @@ HOST_MATH = {
     "pow", "fmodf", "fmod", "expf", "exp", "logf", "log", "abs", "labs",
 }
 
+
+
+def folded_row(program, caller: str | None, callee: str, k: int):
+    """folded_calls.tsv's row for CALLER's K-th call to CALLEE. The compiler can make one jal of two calls the C has
+    (func_L01_004DABD0 has three calls to func_L00_0061E5D0 and two jals): past the last row it is the last one's, if
+    every jal has a row and all of them say the same."""
+    rows = program.folded_rows
+    if (row := rows.get((caller, callee, k))) is not None:
+        return row
+    listed = []
+    while (row := rows.get((caller, callee, len(listed)))) is not None:
+        listed.append(row)
+    return listed[-1] if len(set(listed)) == 1 and k >= len(listed) == program.folded_jals.get((caller, callee)) else None
+
+
+def _vu0_register(n: dict) -> int | None:
+    """N of `openrac_vu0_register(N)`, prep.py's spelling of a variable the C pins to $vfN (hostgen.json
+    "vu0_state"): that register of the program's vector unit, as a quadword."""
+    n = _strip_parens(n)
+    if n.get("kind") != "CallExpr":
+        return None
+    kids = [_strip_parens(k) for k in _inner(n)]
+    while kids and kids[0].get("kind") == "ImplicitCastExpr":
+        kids[0] = _strip_parens(_inner(kids[0])[0])
+    if (kids[0].get("referencedDecl") or {}).get("name") != "openrac_vu0_register":
+        return None
+    return int(kids[1]["value"])
 
 
 def _spr_register(addr: str) -> int | None:
@@ -189,6 +230,10 @@ class FnReport:
     status: str                  # "translated", "stub"
     reason: str = ""
     passthrough: list = field(default_factory=list)  # arguments passed through from the caller's registers
+    # The same by call: "CALLEE i1", the callee's second integer register (f0: its first float one).
+    handed_on: list = field(default_factory=list)
+    # The callees misnamed_calls.tsv corrected in it (hostgen.json "misnamed_guard").
+    misnamed: set = field(default_factory=set)
     zero_args: list = field(default_factory=list)  # calls short of arguments the caller had none for
     # Computed gotos through a table hostgen.json "jump_tables" does not name yet (jumptables.py reads them):
     # {"table", "labels": [[label, what follows it first], ...]} in the function's source order.
@@ -240,6 +285,7 @@ class _Fn:
     frame: list = field(default_factory=list)        # (field, type)
     report: FnReport | None = None
     tail_id: str | None = None                       # the last statement, a call whose result is returned
+    early_ids: frozenset[str] = frozenset()          # the same call before a bare `return;`: its result too
     void_call: str | None = None                     # the last direct call to a function without a result
     fallen_id: str | None = None                     # the call a closing `if` tests, whose result is returned
     labels: dict = field(default_factory=dict)       # label decl id -> name
@@ -254,10 +300,12 @@ class _Fn:
     # A static helper's copy for one call site (Unit._inline_copy): the function whose code its calls
     # sit in, as the console's compiler inlined it there.
     home: str | None = None
+    constants: dict = field(default_factory=dict)    # parameters that this copy has as a literal (Unit._constants_given)
     static: bool = False                             # a static definition (Unit._ps2)
     arg_area: str | None = None                      # the frame field holding the EE's argument save area
     named_functions: set | None = None               # Unit._named_functions
     link_calls: dict = field(default_factory=dict)   # function -> how many calls of it were written (Unit._link)
+    products: ee_products.Products | None = None     # how the game's compiler orders its float products
     spr_used: set | None = None                      # the scratchpad DMA channels whose registers it writes (_spr_store)
 
     @property
@@ -284,6 +332,29 @@ def _strip_parens(n: dict) -> dict:
     while n.get("kind") == "ParenExpr":
         n = _inner(n)[0]
     return n
+
+
+def _called_name(n: dict) -> str | None:
+    """The function a call statement names, or None."""
+    if n.get("kind") != "CallExpr":
+        return None
+    ref = _strip_casts(_inner(n)[0])
+    return ref.get("referencedDecl", {}).get("name") if ref.get("kind") == "DeclRefExpr" else None
+
+
+def _early_calls(n: dict, name: str | None) -> list[str]:
+    """The calls of `name` that a bare `return;` follows at once: the register still has what they gave,
+    as after the function's last call (func_0054D5E0, a map's name by its level)."""
+    kids = [s for s in _inner(n) if s.get("kind")]
+    found = [i for s in kids for i in _early_calls(s, name)]
+    for one, after in zip(kids, kids[1:]):
+        # `case 1: call(); return;`: the call hangs under the label.
+        while one.get("kind") in ("CaseStmt", "DefaultStmt", "LabelStmt"):
+            one = [s for s in _inner(one) if s.get("kind")][-1]
+        if (name and after.get("kind") == "ReturnStmt" and not _inner(after)
+                and _called_name(one) == name):
+            found.append(one.get("id"))
+    return found
 
 
 def _fallen_call(body: dict) -> tuple[dict | None, bool]:
@@ -358,14 +429,18 @@ def _offset(d: int) -> str:
 
 class Unit:
     """Lowers one C file's AST to the port's C."""
-    def __init__(self, program: Program, unit: str, ast: dict, report: UnitReport):
+    def __init__(self, program: Program, unit: str, ast: dict, report: UnitReport, unmatched_from: float = math.inf):
+        """UNMATCHED_FROM: the line the unit's C stops being matched C at (prep.first_unmatched_line)."""
         self.program = program
         self.unit = unit
+        self.unmatched_from = unmatched_from
         self._least_sizes = None  # record_sizes, when a call asks (_records_as_defined)
+        self._register_type = None  # register_records, when a call asks (_value_register)
         self._ps2_statics_cache: set[str] | None = None  # _ps2_statics
         self.ast = ast
         self.report = report
         self.decls: dict[str, dict] = {}
+        self.layout: wide_c.Layout | None = None  # made for the first record with bit-fields
         self.tag_of: dict[str, str] = {}          # anonymous record/enum id -> typedef name
         self.typedefs: dict[str, ctype.Type] = {}  # sugared
         self.fn: _Fn | None = None
@@ -387,6 +462,7 @@ class Unit:
         # for each call being lowered, whether it is that one.
         self._discarded_id = None
         self._discarded_calls: list[bool] = []
+        self._inlines: dict[str, dict] | None = None    # the unit's static inline functions (_constants_given)
         self._helpers: dict[str, dict] | None = None
         # asm.wide's edits of this unit's functions (wide_c.py), by the expression's node; emit sets them.
         self.wide_at: dict[int, list[tuple]] = {}
@@ -617,6 +693,34 @@ class Unit:
 
     # ---- Emission of the unit ----
 
+    def _statics_used(self) -> set[str]:
+        """The static functions this file's own functions reach. rac4-decomp's vector headers define some
+        450 helpers, and a file that includes them runs a few."""
+        refs: dict[str, set[str]] = {}
+        todo: list[str] = []
+
+        def names(node: dict, into: set[str]) -> None:
+            if node.get("kind") == "DeclRefExpr" and (node.get("referencedDecl") or {}).get("kind") == "FunctionDecl":
+                into.add(node["referencedDecl"].get("name", ""))
+            for child in _inner(node):
+                names(child, into)
+
+        for decl in _inner(self.ast):
+            if decl.get("kind") == "FunctionDecl" and has_body(decl):
+                found: set[str] = set()
+                names(decl, found)
+                if decl.get("storageClass") == "static":
+                    refs[decl.get("name", "")] = found
+                else:
+                    todo += found
+        used: set[str] = set()
+        while todo:
+            name = todo.pop()
+            if name in refs and name not in used:
+                used.add(name)
+                todo += refs[name]
+        return used
+
     def emit(self) -> str:
         out = [
             f"/* Generated by port/trespasser from {self.unit}. Do not edit: change the",
@@ -634,10 +738,14 @@ class Unit:
             self.wide_at, self.wide_left = marks.at, marks.left
             self.report.wide = marks.found
             self.report.wide_left = marks.left
+        used = self._statics_used() if getattr(self.program, "vu0_shared", False) else None
         for decl in _inner(self.ast):
             kind = decl.get("kind")
             if decl.get("isImplicit"):
                 continue  # Clang's own builtin declarations
+            if (used is not None and kind == "FunctionDecl" and has_body(decl)
+                    and decl.get("storageClass") == "static" and decl.get("name") not in used):
+                continue
             if kind == "RecordDecl":
                 out.extend(self.record(decl))
             elif kind == "EnumDecl":
@@ -649,7 +757,8 @@ class Unit:
             elif kind == "FunctionDecl" and has_body(decl):
                 patched = self._patched_symbol(decl)
                 if decl.get("_file") == self.unit and patched in getattr(self.program, "patched_c_probe", ()):
-                    uses = patched_c.literal_uses(next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt"))
+                    body = next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt")
+                    uses = self._patch_uses(body, patched)
                     self.report.patched_c_uses[patched] = (
                         patched_c.fingerprint(uses), patched_c.serial(uses))
                 if not self._mine(decl):
@@ -670,6 +779,8 @@ class Unit:
                 lead = asmc.PS2_LEAD
             at = out.index("#include \"openrac/guest.h\"") + 1
             out[at:at] = lead
+        if getattr(self, "uses_ps2_doubles", False):
+            out.insert(out.index("#include \"openrac/guest.h\"") + 1, "#include \"openrac/ps2double.h\"")
         if getattr(self, "uses_ee", False):
             # VU0 inline assembly written as C (vu0asm.py): the EE's float helpers and openrac_vu0_state.
             out.insert(out.index("#include \"openrac/guest.h\"") + 1, "#include \"openrac/ee.h\"")
@@ -705,12 +816,16 @@ class Unit:
             return self._renamed(f"openrac_td_{self.tag_of[decl['id']]}")
         return None
 
+    @staticmethod
+    def _unnamed_tag(decl: dict) -> str:
+        return ctype.anon_tag(f"{decl.get('_file', '')}:{decl.get('_line', 0)}:{decl.get('_col', 0)}")
+
     def record(self, decl: dict, indent: str = "", member: bool = False,
                hoist: list[str] | None = None) -> list[str]:
         tag_word = decl.get("tagUsed", "struct")
         tag = self.record_tag(decl)
         if tag is None and not member:
-            tag = ctype.anon_tag(f"{decl.get('_file', '')}:{decl.get('_line', 0)}:{decl.get('_col', 0)}")
+            tag = self._unnamed_tag(decl)
         if not decl.get("completeDefinition"):
             return [f"{indent}{tag_word} {tag};"] if tag else []
         if tag:
@@ -723,6 +838,7 @@ class Unit:
         attrs = []
         lines = [f"{indent}{tag_word}{(' ' + tag) if tag else ''} {{"]
         children = _inner(decl)
+        units = self.bit_units(decl)
         i = 0
         while i < len(children):
             c = children[i]
@@ -746,8 +862,10 @@ class Unit:
                 # are the enclosing scope's in C, so it is written before the record too.
                 before.extend(self.enum(c))
             elif k == "FieldDecl":
-                lines.append(indent + "    " + self.field(c) + ";")
+                lines.append(indent + "    " + self.field(c, units.get(c["id"])) + ";")
             i += 1
+        if units:
+            attrs.append(f"aligned({self.layout.record(decl)[1]})")  # what the types it had gave the record
         attr = f" __attribute__(({', '.join(attrs)}))" if attrs else ""
         lines.append(f"{indent}}}{attr};")
         return lines if hoist is not None else before + lines
@@ -758,8 +876,23 @@ class Unit:
                 return c["value"]
         return "16"
 
-    def field(self, f: dict) -> str:
+    def bit_units(self, decl: dict) -> dict[str, int]:
+        """The bit-fields of a record that are written with another type, and its size (bitfields.py)."""
+        if not any(c.get("isBitfield") for c in _inner(decl)):
+            return {}
+        if self.layout is None:
+            self.layout = wide_c.Layout(self)
+        placed = self.layout.bit_units(decl)
+        if placed.wrong:
+            self.report.problems.append(f"{self.record_tag(decl) or 'a record'}: no units place its bit-fields "
+                                        "on Windows where the console has them")
+        return placed.types
+
+    def field(self, f: dict, unit: int | None = None) -> str:
         t = self.ty(f)
+        if unit is not None:
+            sign = "unsigned" if self.resolve(t).name.startswith("unsigned") else "signed"
+            t = ctype.Base(f"{sign} {bitfields.UNITS[unit]}")
         text = self.declare(t, f.get("name", ""))
         attrs = []
         width = None
@@ -861,6 +994,10 @@ class Unit:
             return sym
         return self.program.grouped(self.unit, sym)
 
+    def _patch_uses(self, body: dict, name: str) -> list[dict]:
+        """The places of NAME's numbers in the C, including those an earlier proof names."""
+        return patched_c.literal_uses(body, getattr(self.program, "proved_literals", {}).get(name))
+
     def _patched_symbol(self, decl: dict) -> str:
         """The function whose "retail_patches" words a definition's literals can have, "" for none. A level's copy of a
         front-end function with a type of its own is a call of that C (front_L01_004050C0, hostgen.py
@@ -873,9 +1010,11 @@ class Unit:
             return ""
         return self._defined_symbol(decl)
 
-    def function(self, decl: dict, inline: tuple[str, _Fn] | None = None) -> tuple[str, str]:
+    def function(self, decl: dict, inline: tuple[str, _Fn] | None = None,
+                 constants: dict[str, str] | None = None) -> tuple[str, str]:
         """The host C of a definition: its prototype and its text. INLINE, for a static helper's copy for
-        one call site (_inline_copy): the copy's name and the function being translated that calls it."""
+        one call site (_inline_copy): the copy's name and the function being translated that calls it.
+        CONSTANTS: the literal it has in each parameter's place, by the parameter's id."""
         sym = self._defined_symbol(decl)
         static = decl.get("storageClass") == "static"
         try:
@@ -908,6 +1047,13 @@ class Unit:
             # points at in the frame, as the console's function takes one before anything else (_function_body).
             sig_t = ctype.Func(sig_t.ret, tuple(ctype.Ptr(ctype.Base("void")) if i in addressed else t
                                                for i, t in enumerate(sig_t.params)), sig_t.variadic, sig_t.prototyped)
+        registered = getattr(known, "by_value", frozenset()) if known is not None and not static and inline is None else ()
+        if registered:
+            # Records its callers pass in the argument register (program.py by_value): the integer it holds
+            # here, and the record from it in the frame.
+            first = getattr(known, "record_result", "") == "place"
+            sig_t = ctype.Func(sig_t.ret, tuple(known.sig.params[i + first] if i in registered else t
+                                               for i, t in enumerate(sig_t.params)), sig_t.variadic, sig_t.prototyped)
         registers = getattr(known, "in_register", frozenset()) if known is not None and not static and inline is None else ()
         bits = [f"{n}_bits_" if i in registers else n for i, n in enumerate(names)]
         record_t = sig_t.ret if RESULT in registers else None
@@ -926,10 +1072,17 @@ class Unit:
             sig_t = ctype.Func(known.sig.ret, sig_t.params, sig_t.variadic, sig_t.prototyped)
         own = inline[0] if inline is not None else sym
         copies_before = len(self.inline_copies)
-        proto = self.signature(own, sig_t, bits, static)
+        gives = getattr(known, "record_result", "") if known is not None and not static and inline is None else ""
+        if gives:
+            # A record given back in the register, or in the caller's place (program.py record_result).
+            place = (known.sig.params[0],) if gives == "place" else ()
+            sig_t = ctype.Func(known.sig.ret, place + tuple(sig_t.params), sig_t.variadic, sig_t.prototyped)
+        proto = self.signature(own, sig_t, ["result_"] * (gives == "place") + bits, static)
         report = FnReport(own, "translated")
         self.fn = _Fn(own, sig_t, params, report=report, static=static)
         self.fn.by_address = {names[i] for i in addressed}
+        self.fn.by_value = {names[i] for i in registered}
+        self.fn.record_result = gives
         self.fn.in_register = {names[i] for i in registers if i != RESULT}
         self.fn.record_t = record_t
         self.fn.extra_params = [(t_, n) for t_, n in zip(extra, names[len(params):])]
@@ -938,11 +1091,13 @@ class Unit:
             # function (shared: the copy's calls are the caller's next ones, as the jals in its code are).
             caller = inline[1]
             self.fn.home = caller.code
+            report.misnamed = caller.report.misnamed
             for counts in ("folded_calls", "family_calls", "hook_calls", "folded_addresses"):
                 if getattr(caller, counts, None) is None:
                     setattr(caller, counts, {})
                 setattr(self.fn, counts, getattr(caller, counts))
             self.fn.link_calls = caller.link_calls
+            self.fn.constants = constants or {}
         self.fn.wide_params = {params[i].get("id") for i in widened if i < len(params)}
         self.fn.wide_result = wide_result
         body = next(c for c in _inner(decl) if c.get("kind") == "CompoundStmt")
@@ -951,7 +1106,7 @@ class Unit:
                 and not body.get("_patched_c")):
             # hostgen.json "retail_patches" words in this C's literals (patched_c.py)
             fp, change = self.program.patched_c[patched]
-            uses = patched_c.literal_uses(body)
+            uses = self._patch_uses(body, patched)
             if fp and patched_c.fingerprint(uses) != fp:
                 raise SystemExit(f"{self.unit}: {sym}: its C is not the one the retail_patches \"c\" table "
                                  f"was written from: write the table again with the disc (hostgen.py "
@@ -960,12 +1115,14 @@ class Unit:
             body["_patched_c"] = True
         if inline is None and not static and sym in self.program.literals_apart:
             # --literals-apart: discdiff.py --search tries other numbers in their places
-            for k, use in enumerate(patched_c.literal_uses(body)):
+            for k, use in enumerate(self._patch_uses(body, patched)):
                 use["node"]["_apart"] = k
         self.fn.body_node = body
         self.fn.sibling_named = self._sibling_named(body)
         if inherits:
-            self.fn.tail_id = [s for s in _inner(body) if s.get("kind")][-1].get("id")
+            tail = [s for s in _inner(body) if s.get("kind")][-1]
+            self.fn.tail_id = tail.get("id")
+            self.fn.early_ids = frozenset(_early_calls(body, _called_name(tail)))
         elif getattr(self.program, "fallen_results", False) and self.cls(sig_t.ret) in ("int", "ptr"):
             # hostgen.json "fallen_results": a function with a result that ends without a return leaves its
             # callers the last call's, as the register does (func_L39_004FAA68, a certificate's field read:
@@ -984,12 +1141,15 @@ class Unit:
                 self.local_names[d["name"]] = f"{cname(own)}__{d['name']}"
                 self.local_names[f"openrac_td_{d['name']}"] = f"openrac_td_{cname(own)}__{d['name']}"
         consts_before = dict(self.enum_consts)
+        tags_before = set(self.emitted_tags)
         try:
             if inline is None and sym in self.wide_left:
                 raise Unsupported(f"{wide_c.NO_PLACE}{self.wide_left[sym]}")
             hoisted = []
             for d in local_types:
                 k = d.get("kind")
+                if k == "RecordDecl" and not d.get("name") and self._unnamed_tag(d) in self.emitted_tags:
+                    continue  # the helper this is a copy of wrote it
                 hoisted += self.record(d) if k == "RecordDecl" else self.enum(d) if k == "EnumDecl" else self.typedef(d)
             hoisted_text = "\n".join(hoisted) + "\n" if hoisted else ""
             frame, text = self._function_body(decl, body, params, names)
@@ -1006,6 +1166,7 @@ class Unit:
             # Its hoisted enumerators go with it too: another function's `enum { X = 0 }` that was
             # left to share this one's X must write its own.
             self.enum_consts = consts_before
+            self.emitted_tags = tags_before
             unused = " ".join(f"(void){n};" for n in names)
             ret_canon = self.canon(sig_t.ret)
             ret = "" if self.cls(sig_t.ret) == "void" else (
@@ -1034,14 +1195,40 @@ class Unit:
             stack.extend(reversed(_inner(n)))
         return out
 
+    def _returns_own_local(self, body: dict) -> bool:
+        """Whether a return gives the address of one of the function's own locals in its frame. The
+        console's compiler inlined such a helper, so the local lay in its caller's frame, untouched when
+        the caller read it (Deadlocked's target_of, which gives a thrown turret or bomb its aim)."""
+        stack = [body]
+        while stack:
+            n = stack.pop()
+            stack.extend(_inner(n))
+            if n.get("kind") != "ReturnStmt" or not _inner(n):
+                continue
+            e, address = _inner(n)[0], False
+            # Down through the casts, one &, and the members and elements of the object itself.
+            while e.get("kind") != "DeclRefExpr" and _inner(e):
+                kind = e.get("kind")
+                if (kind == "UnaryOperator" and e.get("opcode") == "&") or e.get("castKind") == "ArrayToPointerDecay":
+                    address = True
+                elif e.get("castKind") == "LValueToRValue" or kind not in (
+                        "ImplicitCastExpr", "CStyleCastExpr", "ParenExpr", "MemberExpr", "ArraySubscriptExpr") or e.get("isArrow"):
+                    break
+                e = _inner(e)[0]
+            if address and e.get("kind") == "DeclRefExpr" and self.fn.memory.get(e.get("referencedDecl", {}).get("id")):
+                return True
+        return False
+
     def _function_body(self, decl: dict, body: dict, params: list, names: list[str]) -> str:
         fn = self.fn
         memory_ids = self._memory_resident(body, params)
+        if getattr(fn, "record_result", "") == "place":
+            fn.int_params.append("result_")
         for p, n in zip(params, names):
-            fn.host[p["id"]] = n
+            fn.host[p["id"]] = fn.constants.get(p["id"], n)
             c = self.cls(self.ty(p))
             (fn.float_params if c == "float" else fn.int_params).append(n)
-            if c == "rec" and n not in getattr(fn, "by_address", ()):
+            if c == "rec" and n not in getattr(fn, "by_address", ()) and n not in getattr(fn, "by_value", ()):
                 fn.record_params.add(n)
         for t_, n in getattr(fn, "extra_params", ()):
             (fn.float_params if self.cls(t_) == "float" else fn.int_params).append(n)
@@ -1083,6 +1270,12 @@ class Unit:
                 else:
                     fn.memory[vid] = self._frame_field(d, d.get("name", "v"))
         fn.wide = self._wide_locals(body)
+        # C that no compiler made the game's code from is written in the order of the game's instructions.
+        if self._from_the_game(decl) and not (
+                decl.get("_line", 0) >= self.unmatched_from and decl.get("_file", "").endswith(self.unit)):
+            fn.products = ee_products.Products(
+                body, lambda vid: vid in fn.host and vid not in fn.memory and vid not in fn.statics,
+                {k: float(NUMBER.fullmatch(v)[1]) for k, v in fn.constants.items()})
         lines = self.compound(body, 1)
         if fn.fallen_id is not None:
             prologue.append(f"    {self.host(ctype.strip_quals(fn.sig.ret))} fallen_ = 0;")
@@ -1096,17 +1289,24 @@ class Unit:
         if fn.frame:
             fields = "\n".join(self._frame_slot(t, f) for f, t in fn.frame)
             frame_decl = [f"struct openrac_frame_{fn.name} {{\n{fields}\n}};"]
-            prologue.append(f"    GFRAME(frame_, sizeof(struct openrac_frame_{fn.name}));")
+            size = f"sizeof(struct openrac_frame_{fn.name})"
+            if self._returns_own_local(body):
+                # The caller reads the local after the return: the frame stays until the caller's own ends.
+                prologue.append(f"    const gaddr frame_ = openrac_guest_frame({size});")
+            else:
+                prologue.append(f"    GFRAME(frame_, {size});")
             for p, n in zip(params, names):
                 if p["id"] in fn.memory and n in getattr(fn, "by_address", ()):
                     prologue.append(f"    memcpy(G({self._mem_addr(p['id'])}), G({n}), sizeof({self.host(self.ty(p))}));")
+                elif p["id"] in fn.memory and n in getattr(fn, "by_value", ()):
+                    prologue.append(f"    memcpy(G({self._mem_addr(p['id'])}), &{n}, sizeof({self.host(self.ty(p))}));")
                 elif p["id"] in fn.memory:
                     prologue.append(f"    {self._mem_text(p['id'])} = {n};")
             if fn.arg_area is not None:
                 # The EE's argument save area (_next_arg): the doublewords its callers pass (_area_args).
                 if not names:
                     raise Unsupported("__builtin_next_arg with no named parameter")
-                slots = self._area_slots(fn.sig)
+                slots = self._area_slots(fn.sig) + self.program.stack_arguments.get(fn.name, 0)
                 area = f"(frame_ + (gaddr)offsetof(struct openrac_frame_{fn.name}, {fn.arg_area}))"
                 prologue.append(
                     f"    {{ __builtin_va_list ap_; __builtin_va_start(ap_, {names[-1]}); "
@@ -1115,8 +1315,11 @@ class Unit:
                     f"__builtin_va_end(ap_); }}")
         for vid, var in fn.statics.items():
             d = self.decls[vid]
-            loc = d.get("loc", {})
-            site_key = f"{self.unit}\0{fn.name}\0{fn.home}\0{loc.get('offset', 0)}\0{var}"
+            # Its place in the source stays out of it: a savestate of an older build finds its static
+            # after an edit above it. `var` tells the function's own statics apart. A file's static is
+            # one variable for all its functions.
+            owner = "\0" if var.endswith("_of_file_") else f"{fn.name}\0{fn.home}"
+            site_key = f"{self.unit}\0{owner}\0{var}"
             site = int.from_bytes(hashlib.blake2b(site_key.encode(), digest_size=8).digest(), "little")
             generation = f"{var}cache_generation_"
             fresh = f"{var}fresh_"
@@ -1422,7 +1625,8 @@ class Unit:
             for d in _inner(n):
                 out.extend(self.local_decl(d, depth))
             return out
-        if self.fn is not None and self.fn.tail_id is not None and n.get("id") == self.fn.tail_id:
+        if self.fn is not None and self.fn.tail_id is not None and (
+                n.get("id") == self.fn.tail_id or n.get("id") in self.fn.early_ids):
             ret = self.host(ctype.strip_quals(self.fn.sig.ret))
             call = self.rv(n)
             if call.startswith("GFN(void (*)"):
@@ -1463,6 +1667,11 @@ class Unit:
                 return [pad + "return;"]
             if self.cls(self.fn.sig.ret) == "void":
                 return [pad + f"{self._discarded_rv(kids[0])};", pad + "return;"]
+            if gives := getattr(self.fn, "record_result", ""):
+                if gives == "register":
+                    return [pad + f"return {self._value_bits(kids[0], self.fn.sig.ret.name)};"]
+                return [pad + f"{{ {self.declare(self.ty(kids[0]), 'rec_')} = {self.rv(kids[0])}; "
+                              "memcpy(G(result_), &rec_, sizeof rec_); return result_; }"]
             if getattr(self.fn, "record_t", None) is not None:
                 return [pad + f"return {self._record_bits(self.rv(kids[0]), self.fn.record_t, self.fn.sig.ret)};"]
             value = (self._wide_value(kids[0], self.fn.sig.ret) if self.fn.wide_result
@@ -1579,6 +1788,10 @@ class Unit:
             if (dst < len(outs) and "m" in cons["out"][dst] and len(outs) <= src < len(outs) + len(ins)
                     and cons["in"][src - len(outs)].strip() == "r"):
                 stored = f"({self.lv(outs[dst]).text} = {self.convert(ins[src - len(outs)], self.ty(outs[dst]))});"
+                if self.canon(self.ty(ins[src - len(outs)])) in ("__int128", "unsigned __int128"):
+                    # A quadword's low word as it is (vu0.h's vu0_store_x, of a vector), not its number as a float.
+                    stored = (f"{{ const openrac_ti w_ = (openrac_ti)({self.rv(ins[src - len(outs)])}); "
+                              f"memcpy(&({self.lv(outs[dst]).text}), &w_, 4); }}")
                 return " ".join(["GBARRIER();", stored, *self._asm_tied(cons, outs, ins, skip=dst)])
         call = self._asm_call(text, cons, _inner(n))
         if call is not None:
@@ -1609,7 +1822,8 @@ class Unit:
         function a stub, as when Clang refused it."""
         from translator.lower import vu0asm
 
-        if not vu0asm.is_vu0(text):
+        shared = getattr(self.program, "vu0_shared", False)
+        if not vu0asm.is_vu0(text) and not (shared and vu0asm.is_plain(text)):
             return None
         kids = _inner(n)
         outs, ins = list(cons.get("out") or ()), list(cons.get("in") or ())
@@ -1639,6 +1853,8 @@ class Unit:
                     return give_up(f"output {k} is no lvalue")
             if not output and self.cls(t) not in ("rec", "arr"):
                 o.value = self.rv(kid)
+            if shared and not output and o.value is not None and "m" not in c:
+                o.lv_text = o.lv_addr = None  # read once, as a value
             operands.append(o)
         body = fn.body_node or {}
         first = next(iter(_inner(body)), None)
@@ -1662,17 +1878,22 @@ class Unit:
         if states is None:
             states = fn.vu0_states = {}
         if region not in states:
-            states[region] = vu0asm.FunctionState()
+            states[region] = vu0asm.FunctionState.whole() if shared else vu0asm.FunctionState()
         state = states[region]
+        if shared:
+            fn.vu0_serial = getattr(fn, "vu0_serial", 0) + 1
         try:
             c_text = vu0asm.lower_statement(text, operands, state, vu_flush=getattr(self.program, "vu_flush", False),
                                             arg_register=arg_register, float_arg_register=float_arg_register,
-                                            symbol_address=self._global_symbol_address, ps2=self._ps2())
+                                            symbol_address=self._global_symbol_address, ps2=self._ps2(),
+                                            **({"shared": True, "vu": "OPENRAC_VU0", "serial": fn.vu0_serial,
+                                                "programs": getattr(self.program, "vu0_programs", {})}
+                                               if shared else {}))
         except vu0asm.Vu0Unsupported as e:
             return give_up(str(e))
         except vu0asm.NotVu0:
             return None
-        if state.used:
+        if state.used and not shared:
             fn.uses_vu0 = True
         self.uses_ee = True
         return c_text
@@ -1764,7 +1985,9 @@ class Unit:
                 return None
             if k not in values:
                 kind = "float" if float_value else "uint64_t"
-                values[k] = f"const {kind} openrac_asm_in{k}_ = ({kind})({self.rv(kids[k])});"
+                bits = not float_value and self.cls(self.ty(kids[k])) == "float"
+                value = self._moved(kids[k], ctype.Base("unsigned long long")) if bits else self.rv(kids[k])
+                values[k] = f"const {kind} openrac_asm_in{k}_ = ({kind})({value});"
             return f"openrac_asm_in{k}_"
 
         def gpr(token: str) -> str | None:
@@ -1815,7 +2038,7 @@ class Unit:
                     return None
                 if not len(outs) <= src < len(kids) or ins[src - len(outs)].strip() not in ("r", "d"):
                     return None
-                body.append(f"({self.lv(kids[dst]).text} = {self.convert(kids[src], self.ty(kids[dst]))});")
+                body.append(f"({self.lv(kids[dst]).text} = {self._moved(kids[src], self.ty(kids[dst]))});")
             elif load:
                 dst = int(load.group(1))
                 if dst >= len(outs) or not outs[dst].strip().startswith("=") or "r" not in outs[dst]:
@@ -1825,18 +2048,33 @@ class Unit:
                 return None
         return " ".join(["GBARRIER(); {", *values.values(), *body, "} GBARRIER();"])
 
+    def _moved(self, a: dict, t: ctype.Type) -> str:
+        """The value A as an asm statement's integer register hands it to a variable of type T: a float and an
+        integer keep their bits across (GCC moves a float to the register with mfc1). Deadlocked's vu0_float_x,
+        `move %0, %1` from a float to a vector, starts every product of a vector and a number."""
+        classes = self.cls(self.ty(a)), self.cls(t)
+        if classes[0] == "float" and classes[1] in ("int", "ptr"):
+            return (f"({{ const float from_ = {self.rv(a)}; int32_t bits_; memcpy(&bits_, &from_, 4); "
+                    f"({self.host(ctype.strip_quals(t))})(int64_t)bits_; }})")
+        if classes[1] == "float" and classes[0] in ("int", "ptr"):
+            return f"({{ const uint32_t from_ = (uint32_t)({self.rv(a)}); float bits_; memcpy(&bits_, &from_, 4); bits_; }})"
+        return self.convert(a, t)
+
     def _asm_tied(self, cons: dict, outs: list, ins: list, skip: int = -1) -> list[str]:
         """Each register output of an asm statement (but SKIP) takes the input tied to it; one tied to
-        none keeps whatever it held, and is reported."""
+        none keeps whatever it held, and is reported. Of alternatives ("0,F") the first is the one the matching C
+        means: func_00534D70 of Deadlocked hides a 0.0f from the compiler that way."""
         stmts = []
         for k, (c, o) in enumerate(zip(cons["out"], outs)):
             if k == skip or c.startswith("+"):
                 continue
-            tied = [i for i, ic in enumerate(cons["in"]) if ic.strip() == str(k)]
+            tied = [i for i, ic in enumerate(cons["in"]) if ic.split(",")[0].strip() == str(k)]
+            if not ins:
+                continue  # `__asm__("" : "=l"(acc))`: a place in the compiler's order, whose output holds nothing
             if not tied or tied[0] >= len(ins):
                 self._asm_skipped([f"(output {k} without an input)"])
                 continue
-            stmts.append(f"({self.lv(o).text} = {self.convert(ins[tied[0]], self.ty(o))});")
+            stmts.append(f"({self.lv(o).text} = {self._moved(ins[tied[0]], self.ty(o))});")
         return stmts
 
     def _asm_skipped(self, what: list[str]) -> None:
@@ -2189,11 +2427,11 @@ class Unit:
             if kind == "scratch":
                 addr = self._room_call("scratch", addr, index)
                 continue
-            # table[row][slot], of words and eight slots a row: the offset is worked out from both
+            # table[row][slot], of words and as many slots a row as the game has players: the offset is worked out from both
             cell = _strip_casts(array)
             table_of_rows, row = _inner(cell)
             addr = (f"((gaddr)({self.rv(table_of_rows)}) + "
-                    + self._room_call("rowoff", f"{index} * 4u", f"(uint32_t)({self.rv(row)}) * 32u") + ")")
+                    + self._room_call("rowoff", f"{index} * 4u", f"(uint32_t)({self.rv(row)}) * {4 * self.program.rooms.players}u") + ")")
         return LV(self.gref(self.ty(n), addr), addr, lv.rec)
 
     def _rv(self, n: dict) -> str:
@@ -2262,6 +2500,9 @@ class Unit:
                 # (DrawFramedText's `(s32)color >> 24`, a sra).
                 return f"(({self.host(ctype.strip_quals(self.ty(child)))})({wide}))"
             lv = self.lv(child)
+            if self._wide_bitfield(child):
+                # It may be written with a smaller type (bit_units), and is read as its own.
+                return f"(({self.host(ctype.strip_quals(self.ty(child)))})({lv.text}))"
             if (lv.addr is not None and getattr(self.program, "spr_copies", False) and self._volatile_word(self.ty(child))
                     and (spr := _spr_register(lv.addr)) is not None):
                 # A scratchpad DMA channel's register read by C (_spr_store): a copy is over when its
@@ -2314,6 +2555,12 @@ class Unit:
                 and self._ps2_int_source(t) and self._ps2()):
             # cvt.w.s: saturating by the sign, also for an exponent of 255 (a NaN to the host).
             return f"(({self.host(ctype.strip_quals(t))})openrac_ps2_ftoi({v}))"
+        if kind == "FloatingCast" and tc == "float" and self.cls(self.ty(child)) == "double" and self._ps2_doubles():
+            number = _strip_parens(child)
+            if number.get("kind") == "UnaryOperator" and number.get("opcode") == "-":
+                number = _strip_parens(_inner(number)[0])
+            if number.get("kind") != "FloatingLiteral":  # a constant is rounded to the nearest when it compiles
+                return f"openrac_soft_dtof({v})"
         if kind == "FloatingToIntegral" and tc == "int":
             # The EE's own conversion (guest.h): C leaves a value out of the target's range
             # undefined, and the hosts differ there (x86 wraps a negative float into an unsigned
@@ -2327,6 +2574,8 @@ class Unit:
             if name.startswith("unsigned") and "char" not in name and "short" not in name:
                 return f"(({host})openrac_f2u({v}))"
             return f"(({host})openrac_f2i({v}))"
+        if kind == "FloatingCast" and tc == "float" and self.cls(self.ty(child)) == "double" and self._ps2():
+            return f"openrac_ps2_dtof({v})"
         if kind in ("IntegralCast", "FloatingCast", "IntegralToFloating", "FloatingToIntegral", "BitCast"):
             if tc in ("rec", "arr"):
                 raise Unsupported(f"cast {kind} to an aggregate")
@@ -2387,6 +2636,13 @@ class Unit:
             # formation of any place put 0x26B2B8 in entry 5.
             sibling = self.fn is not None and sym in self.fn.sibling_named
             places = self._folded_places(sym) if named == sym and self.fn is not None and not sibling else []
+            # Deadlocked splits wrappers even with just one place per level. The caller's
+            # own instructions then identify the callback unambiguously. Searching by
+            # family first can find a different argument: in level 4 func_L00_00622CE0
+            # forms 0058C7D8 for a1 where level 0's a2 family happens to have its place.
+            if (places and self.program.split_addresses_by_copy and len({o for o, _ in places}) == len(places)
+                    and self._copy_places() is not None):
+                return address
             own_size = getattr(self.program, "sizes", {}).get(self.fn.code) or 0 if places else 0
             if places and own_size:
                 # A name the catalogue folded, whose places in one program are other functions (each
@@ -2426,8 +2682,25 @@ class Unit:
             reached = getattr(self.program, "by_place", {}).get(at, sym)
         if self.fn is not None:
             self.fn.report.calls.add(reached)
+        if not places and (m := DATUM_NAME.fullmatch(sym)) is not None:
+            # A function declared by a datum's name in the program's own C (`extern void D_004B72E8();`):
+            # the level's function there, for a level's C, else the executable's.
+            named = getattr(self.program, "by_place", {})
+            levels = {self._shared_level()} if self._shared_level() is not None else set()
+            if (m2 := FILE_LEVEL.search(self.unit)) is not None:
+                levels.add(int(m2.group(1)))
+            at = int(m.group(1), 16)
+            reached = next((named[place] for place in [*((level, at) for level in sorted(levels)), (-1, at)]
+                            if place in named), "")
+            places = self.program.code_places(reached) if reached else []
+            reached = reached or sym
         if not places:
             raise Unsupported(f"the address of {sym}, which has none")
+        if (places[0][0] >= 0 and getattr(self.program, "other_spelling_answers", False) and self.fn is not None
+                and not LEVEL_NAME.match(self.fn.code) and (at := self.program.executable_place(sym)) is not None):
+            # The executable's function by the name its C has in a level (func_004144E0's is func_L01_003D2688's):
+            # its place in the executable, which every level's program has a copy of.
+            places = [(-1, at), *places]
         if getattr(self.program, "relocate", None) and self.fn is not None                     and not LEVEL_NAME.match(self.fn.code) and places[0][0] < 0:
             return f"OPENRAC_CODE({hexaddr(places[0][1])})"
         # A place split off as a variant of its own (split_places.tsv) is still where this name
@@ -2463,7 +2736,10 @@ class Unit:
             # One C for copies at several places: the address this copy forms (guest.h).
             home, canon, size = copy
             own = next((a for o, a in places if o == home), places[0][1])
-            own = getattr(self.program, "misnamed_calls", {}).get((self.fn.code, sym), own)
+            corrected = getattr(self.program, "misnamed_calls", {}).get((self.fn.code, sym))
+            if corrected is not None:
+                own = corrected
+                self.fn.report.misnamed.add(sym)
             self.fn.uses_self = True
             return f"openrac_code_in_copy({home}, {hexaddr(canon)}, {size}u, openrac_self_, {hexaddr(own)})"
         if level is not None and (places[0][0] >= 0 or sum(o == level for o, _ in places) == 1):
@@ -2490,9 +2766,13 @@ class Unit:
         name = self.program.looked_up_name(sym)
         modules = self._own_modules()
         if name is None:
-            if len(modules) > 1 and len({o for o, _ in self.program.code_places(sym)}) > 1:
+            places = self.program.code_places(sym) if modules else []
+            if len({o for o, _ in places}) < 2:
+                return None
+            if len(modules) > 1:
                 raise Unsupported(f"nothing looks up the place of {sym} in the module that is loaded")
-            return None
+            # A function that others share, at its place in this function's own module.
+            return next((hexaddr(address) for overlay, address in places if overlay in modules), None)
         if len(modules) == 1 and next(iter(modules)) in self.program.looked_up[name]:
             return hexaddr(self.program.looked_up[name][next(iter(modules))])
         return f"OPENRAC_PLACE({self.program.looked_up_number(name)})"
@@ -2501,7 +2781,9 @@ class Unit:
         """The relocatable modules that have the function being translated; none in a program without modules."""
         if not self.program.looked_up or self.fn is None:
             return set()
-        return {o for o, _ in self.program.code_places(self.fn.code) if o >= 0}
+        places = self.program.code_places(self.fn.code)
+        # A file's own helper has no place: it is in the modules that the file's functions are in.
+        return {o for o, _ in places if o >= 0} if places else self.program.unit_modules().get(self.unit, set())
 
     def _own_level_name(self, sym: str) -> str:
         """hostgen.json "place_levels": another executable's level function as this program names
@@ -2635,6 +2917,13 @@ class Unit:
             return self.function_value(n)
         return self.lv(n).text
 
+    def _ps2_doubles(self) -> bool:
+        """Whether the C's doubles are worked out as the console's (hostgen.json "ps2_double")."""
+        if not getattr(self.program, "ps2_double", False):
+            return False
+        self.uses_ps2_doubles = True
+        return True
+
     def _ps2(self) -> bool:
         """Whether this function's float arithmetic is the EE's (hostgen.json "ps2_float")."""
         if self.fn is None:
@@ -2677,8 +2966,7 @@ class Unit:
 
     def _ps2_vector_helpers(self, names) -> set[str]:
         """The unit's static vector helpers that a "ps2_float" function reaches: those with inline
-        assembly, and vu0.h's, which are plain C here. With hostgen.json "ps2_float_helpers" every
-        static helper it reaches: the compiler inlined them into it."""
+        assembly, and vu0.h's, which are plain C here."""
         calls: dict[str, set[str]] = {}
         vector: set[str] = set()
         reached: set[str] = set()
@@ -2699,8 +2987,7 @@ class Unit:
             name = decl.get("name") or ""
             calls.setdefault(name, set())
             visit(decl, name)
-            if static and (str(decl.get("_file", "")).endswith("vu0.h")
-                           or self.program.ps2_float_helpers):
+            if static and (str(decl.get("_file", "")).endswith("vu0.h") or self.program.ps2_float_helpers):
                 vector.add(name)
             if not static and self._defined_symbol(decl) in names:
                 reached.add(name)
@@ -2725,6 +3012,27 @@ class Unit:
         return {"<": f"openrac_ps2_lt({x}, {y})", ">": f"openrac_ps2_gt({x}, {y})",
                 "<=": f"openrac_ps2_le({x}, {y})", ">=": f"openrac_ps2_ge({x}, {y})",
                 "==": f"openrac_ps2_eq({x}, {y})", "!=": f"(!openrac_ps2_eq({x}, {y}))"}.get(op)
+
+    def _ps2_known(self, n: dict, op: str, a: dict, b: dict) -> str | None:
+        """N, the float `a op b`, where the game's compiler knew both sides and worked it out (ee_products.py)."""
+        return float_literal(self.fn.products.value(n, op, a, b)) if self.fn.products else None
+
+    def _ps2_product(self, n: dict, a: dict, b: dict) -> str:
+        """N, the float product `a * b`, as the game's compiler has it (ee_products.py): the EE's multiplier is
+        not the same both ways round."""
+        products = self.fn.products
+        for one, other in ((a, b), (b, a)):
+            plain = products.plus_one(n, one, other) if products else None
+            if plain is None:
+                continue
+            # Each side once, in the C's order.
+            sides = [("px_", plain), ("py_", other)] if one is a else [("py_", other), ("px_", plain)]
+            text = " ".join(f"float {name} = {self.rv(side)};" for name, side in sides)
+            return f"({{ {text} {PS2_ARITH['+']}({PS2_ARITH['*']}(px_, py_), py_); }})"
+        x, y = self.rv(a), self.rv(b)
+        if products and not folded_float("*", x, y) and products.swapped(n, a, b):
+            x, y = y, x
+        return self._ps2_binary("*", x, y)
 
     def _ps2_int_source(self, t: ctype.Type) -> bool:
         """An integer the EE converts to or from a float with cvt.s.w / cvt.w.s: a signed one of
@@ -2881,23 +3189,58 @@ class Unit:
                 return f"((gaddr)({self.rv(b)}) + (gaddr)({self.rv(a)}) * {self.pointee_size(tb)})"
         if (self.cls(self.ty(a)) == "float" and self.cls(self.ty(b)) == "float"
                 and op in (*PS2_ARITH, "<", ">", "<=", ">=", "==", "!=") and self._ps2()):
+            if op in PS2_ARITH and (known := self._ps2_known(n, op, a, b)):
+                return known
+            if op == "*":
+                return self._ps2_product(n, a, b)
             return self._ps2_binary(op, self.rv(a), self.rv(b))
+        if op in PS2_SOFT_DOUBLES and self.cls(self.ty(n)) == "double" and self._ps2_doubles():
+            return f"{PS2_SOFT_DOUBLES[op]}({self.rv(a)}, {self.rv(b)})"
+        if op in PS2_DOUBLES and self.cls(self.ty(n)) == "double" and self._ps2():
+            return f"{PS2_DOUBLES[op]}({self.rv(a)}, {self.rv(b)})"  # the console's are software, to the nearest
         if op == "/" and self.cls(self.ty(n)) == "float":
             return f"openrac_fdiv({self.rv(a)}, {self.rv(b)})"  # the EE's divide (guest.h)
         helper = self._int_divide(op, self.ty(n), b)
         if helper:
             return f"{helper}({self.rv(a)}, {self.rv(b)})"
         if op in ("<<", ">>"):
-            return f"({self.rv(a)} {op} {self._shift_count(self.ty(n), b)})"
+            left = self.rv(a)
+            t = self.ty(n)
+            count = self._shift_count(t, b)
+            if op == "<<" and self._signed_shift(t):
+                return self._shift_left(left, count, t)
+            return f"({left} {op} {count})"
         return f"({self.rv(a)} {op} {self.rv(b)})"
 
     def _shift_count(self, t: ctype.Type, count: dict) -> str:
         """COUNT for a shift of a T: the EE uses only its low 5 bits, or 6 for 64 bits. A larger one is
-        undefined in the host's C. An __int128's shift is a library call that takes the whole count."""
-        r = self.resolve(t)
-        if _constant(_strip_casts(count)) is not None or "__int128" in getattr(r, "name", ""):
-            return self.rv(count)
-        return f"({self.rv(count)} & {63 if self._wide(t) else 31})"
+        undefined in the host's C, and Clang makes use of it: it dropped the masks of RC6's data-dependent
+        turns, and Deadlocked's online cipher came out wrong. An __int128's shift is a library call that
+        takes the whole count. With hostgen.json "mask_shifts" a constant past the width and an __int128's
+        count are cut too (whole quadword packing, including shifts by 64)."""
+        text = self.rv(count)
+        strict = getattr(self.program, "mask_shifts", False)
+        mask = 63 if self._wide(t) else 31
+        if "__int128" in getattr(self.resolve(t), "name", ""):
+            if not strict:
+                return text
+            mask = 127
+        literal = _constant(_strip_casts(count))
+        if literal is not None and (not strict or 0 <= literal <= mask):
+            return text
+        return f"({text} & {mask})"
+
+    def _signed_shift(self, t: ctype.Type) -> bool:
+        """A signed word or doubleword in a game that asks for the EE's shifts."""
+        return (getattr(self.program, "mask_shifts", False)
+                and self.canon(t) in ("int", "signed", "signed int", "long long", "long long int",
+                                      "signed long long", "signed long long int"))
+
+    def _shift_left(self, left: str, count: str, t: ctype.Type) -> str:
+        """Shift the bits, then recover the signed result for a following comparison or right shift.
+        Even -1 << 63 (004F2728's texture word) is undefined in signed C despite -fwrapv."""
+        word = "long long" if self._wide(t) else "int"
+        return f"(({word})((unsigned {word})({left}) << {count}))"
 
     def _int_divide(self, op: str, t: ctype.Type, divisor: dict) -> str | None:
         """The EE's divide for a 32-bit int's / or % by a divisor that is not a constant (guest.h, openrac_sdiv):
@@ -2923,6 +3266,10 @@ class Unit:
             if lv.addr is not None:  # read and written once, through its address
                 ref = self.gref(ta, "pa_")
                 return f"({{ gaddr pa_ = (gaddr)({lv.addr}); {ref} = {PS2_ARITH[op[:-1]]}({ref}, {self.rv(b)}); }})"
+            if known := self._ps2_known(n, op[:-1], a, b):
+                return f"({lv.text} = {known})"
+            if op == "*=":
+                return f"({lv.text} = {self._ps2_product(n, a, b)})"
             return f"({lv.text} = {PS2_ARITH[op[:-1]]}({lv.text}, {self.rv(b)}))"
         if (op[:-1] in PS2_ARITH and self._ps2_int_source(ta) and self.cls(self.ty(b)) == "float"
                 and self._ps2()):
@@ -2932,16 +3279,53 @@ class Unit:
                 place, ref = f"gaddr pa_ = (gaddr)({lv.addr}); ", self.gref(ta, "pa_")
             value = f"{PS2_ARITH[op[:-1]]}(openrac_ps2_itof((int32_t)({ref})), {self.rv(b)})"
             return f"({{ {place}{ref} = ({self.host(ctype.strip_quals(ta))})openrac_ps2_ftoi({value}); }})"
+        if op[:-1] in PS2_SOFT_DOUBLES and self.cls(self.ty(b)) == "double" and self._ps2_doubles():
+            # Worked out in doubles, whatever the variable is, and converted to what it is.
+            place, ref = "", lv.text
+            if lv.addr is not None:  # read and written once, through its address
+                place, ref = f"gaddr pa_ = (gaddr)({lv.addr}); ", self.gref(ta, "pa_")
+            value = f"{PS2_SOFT_DOUBLES[op[:-1]]}((double){ref}, {self.rv(b)})"
+            unsigned = self.canon(ctype.strip_quals(ta)) in ("unsigned int", "u32")
+            value = {"float": f"openrac_soft_dtof({value})", "double": value}.get(
+                self.cls(ta), f"({self.host(ctype.strip_quals(ta))})openrac_f2{'u' if unsigned else 'i'}({value})")
+            return f"({{ {place}{ref} = {value}; }})"
+        tb = self.cls(self.ty(b))
+        if (op[:-1] in PS2_DOUBLES and self.cls(ta) in ("float", "double") and "double" in (self.cls(ta), tb)
+                and self._ps2()):
+            # A double worked on, or a float as one: extended, the operation, and back to a float.
+            place, ref = "", lv.text
+            if lv.addr is not None:
+                place, ref = f"gaddr pa_ = (gaddr)({lv.addr}); ", self.gref(ta, "pa_")
+            value = f"{PS2_DOUBLES[op[:-1]]}((double)({ref}), (double)({self.rv(b)}))"
+            value = f"openrac_ps2_dtof({value})" if self.cls(ta) == "float" else value
+            return f"({{ {place}{ref} = {value}; }})"
         if op == "/=" and self.cls(ta) == "float" and self.cls(self.ty(b)) == "float":
             return f"({lv.text} = openrac_fdiv({lv.text}, {self.rv(b)}))"
-        helper = self._int_divide(op[:-1], ta, b) if self.cls(self.ty(b)) != "float" else None
+        compound = op in ("/=", "%=") and getattr(self.program, "ee_compound_division", False)
+        if compound:
+            # A byte option (004D0038) is promoted to int for div, then stores only the low byte.
+            # The slot selectors (L00_00747A58, L00_00747C60) also take the remainder in memory.
+            # Keep the address once, even for *p++, and let the assignment narrow the result.
+            arithmetic = self.ty({"type": n["computeResultType"]})
+            helper = self._int_divide(op[:-1], arithmetic, b)
+            if helper and lv.addr is not None:
+                ref = self.gref(ta, "pa_")
+                return f"({{ gaddr pa_ = (gaddr)({lv.addr}); {ref} = {helper}({ref}, {self.rv(b)}); }})"
+        else:
+            helper = self._int_divide(op[:-1], ta, b) if self.cls(self.ty(b)) != "float" else None
         if helper and lv.addr is None:
             return f"({lv.text} = {helper}({lv.text}, {self.rv(b)}))"
         if helper:   # read and written once, through its address
             ref = self.gref(ta, "pa_")
             return f"({{ gaddr pa_ = (gaddr)({lv.addr}); {ref} = {helper}({ref}, {self.rv(b)}); }})"
         if op in ("<<=", ">>="):
-            return f"({lv.text} {op} {self._shift_count(ta, b)})"
+            count = self._shift_count(ta, b)
+            if op == "<<=" and self._signed_shift(ta):
+                if lv.addr is None:
+                    return f"({lv.text} = {self._shift_left(lv.text, count, ta)})"
+                ref = self.gref(ta, "pa_")
+                return f"({{ gaddr pa_ = (gaddr)({lv.addr}); {ref} = {self._shift_left(ref, count, ta)}; }})"
+            return f"({lv.text} {op} {count})"
         return f"({lv.text} {op} {self.rv(b)})"
 
     def rv_ConditionalOperator(self, n: dict) -> str:
@@ -2950,6 +3334,18 @@ class Unit:
         if self.cls(t) == "ptr":
             return f"({self.rv(c)} ? (gaddr)({self.rv(a)}) : (gaddr)({self.rv(b)}))"
         return f"({self.rv(c)} ? {self.rv(a)} : {self.rv(b)})"
+
+    def rv_BinaryConditionalOperator(self, n: dict) -> str:
+        """GCC's `a ?: b`: a, evaluated once, unless it is 0."""
+        common, other = _inner(n)[0], _inner(n)[-1]
+        t = self.ty(n)
+        host = "gaddr" if self.cls(t) == "ptr" else self.host(ctype.strip_quals(t))
+        return f"({{ {host} given_ = ({host})({self.rv(common)}); given_ ? given_ : ({host})({self.rv(other)}); }})"
+
+    def rv_ExprWithCleanups(self, n: dict) -> str:
+        return self.rv(_inner(n)[0])
+
+    rv_MaterializeTemporaryExpr = rv_ExprWithCleanups
 
     def rv_UnaryExprOrTypeTraitExpr(self, n: dict) -> str:
         name = n.get("name")
@@ -3013,6 +3409,10 @@ class Unit:
             return LV(self.gref(self.ty(n), addr), addr)
         if k == "UnaryOperator" and n["opcode"] == "*":
             child = _inner(n)[0]
+            register = _vu0_register(child)
+            if register is not None:
+                self.uses_ee = True
+                return LV(f"(*(openrac_uti *)OPENRAC_VU0->vf[{register}])", None)
             addr = self.rv(child)
             self._note_hw(child)
             return LV(self.gref(self.ty(n), addr), addr)
@@ -3065,11 +3465,15 @@ class Unit:
         if ref.get("kind") == "FunctionDecl":
             raise Unsupported(f"function {sym} as an lvalue")
         addr = self._global_symbol_address(sym)
-        if addr is None:
+        if addr is None or self._file_static(d):
+            # (A symbol of that name can be another file's: fdlibm has a `huge` in each.)
             value = self._static_constant(d)
             if value is not None:
                 return LV(value)
-            raise Unsupported(f"global {sym} has no known address")
+            if addr is None and self._file_static(d):
+                addr = fn.statics[rid] = f"{d['name']}_of_file_"
+            if addr is None:
+                raise Unsupported(f"global {sym} has no known address")
         return LV(self.gref(t, addr), addr)
 
     def _global_symbol_address(self, sym: str) -> str | None:
@@ -3077,6 +3481,7 @@ class Unit:
         looked_up = self._looked_up(sym)
         if looked_up is not None:
             return looked_up
+        sym = self.program.unit_data.get((self.unit, sym), sym)
         address = self.program.data_address(sym)
         only_level = None
         if address is None:
@@ -3206,10 +3611,12 @@ class Unit:
             # the level functions beside it; OPENRAC_DATA would take it for the executable's.
             addr = f"OPENRAC_LDATA({named_level}, {addr})"
         elif (self._relocated(address) and unit_level and not code
-              and (SDA_VIEW.fullmatch(symbol or "") or getattr(self.program, "place_levels", None) is not None)):
+              and (SDA_VIEW.fullmatch(symbol or "") or getattr(self.program, "place_levels", None) is not None
+                   or getattr(self.program, "level_file_data", False))):
             # A $gp slot by its address (rac3's D_001DA8B8_sda) in a static helper of a level's file:
             # that level's own, as in the level functions beside it, not the executable's datum there.
-            # So too every datum where the levels are another executable's (rac3's multiplayer lobby).
+            # So too every datum where the levels are another executable's (rac3's multiplayer lobby), or
+            # where a level's file never names the executable's (hostgen.json "level_file_data").
             addr = f"OPENRAC_LDATA({int(unit_level.group(1))}, {addr})"
         elif self._relocated(address) and (small := self._small_folded()) is not None and small[0] < 0:
             # A small executable function the catalogue folded with level functions of the same
@@ -3229,7 +3636,7 @@ class Unit:
             if (placed is None and level is not None and symbol and not named
                     and symbol not in self.program.level_names and symbol in self.program.symbols):
                 # The same datum by another name the build gave the executable's address (PAL's
-                # func_L00_00329930, v1.01's executable func_002B1C20, reads g_ground_check_inhibit
+                # func_L00_00329930, v1.01's executable func_002B1C20, reads g_spherical_world
                 # as ref_L00_00327858_02, 0x001A8D50, which level 0's build put at 0x001A9070):
                 # read as level 0's 0x001A8D50 it was text, never 0, and every enemy's hit
                 # reaction took the planet gravity motion.
@@ -3422,6 +3829,13 @@ class Unit:
         finally:
             self.fn_static_init = saved
 
+    def _file_static(self, d: dict) -> bool:
+        """Whether a file's own static with an initializer (newlib's `static const char blanks[]`, fdlibm's tables)
+        gets game memory of the port's, with the values the C gives it: no symbol table says where the console has
+        it. hostgen.json "file_statics" asks for it: code translated from the disc would use the console's."""
+        return (self.fn is not None and getattr(self.program, "file_statics", False) and d.get("kind") == "VarDecl"
+                and d.get("storageClass") == "static" and bool(d.get("init")))
+
     def _run_at(self, sym: str, places: list[tuple[int, int]]) -> set[str]:
         """The functions a call of SYM through its PLACES runs, for the report: SYM, or its variants there
         (split_places.tsv) in a program that has no C of SYM itself, another executable's level function."""
@@ -3488,6 +3902,11 @@ class Unit:
         level = None
         if m and len({o for o, _ in self.program.run_places(fn.code)}) > 1:
             level = int(m.group(1))
+        elif (m and fn.static and fn.home is None and getattr(self.program, "level_file_data", False)
+              and fn.name not in self.program.places and (unit := UNIT_LEVEL.search(self.unit)) is not None):
+            # A static helper with a level function's name (func_L01_006B2358_scale): no function of the disc,
+            # its file's level is the one it is written with.
+            level = int(unit.group(1))
         fn.shared_level = level
         return level
 
@@ -3540,6 +3959,12 @@ class Unit:
         rel = getattr(self.program, "relocate", None)
         return bool(rel) and self.fn is not None and not LEVEL_NAME.match(self.fn.code)             and rel[0] <= address < rel[1]
 
+    def _wide_bitfield(self, n: dict) -> bool:
+        """N names a bit-field of a 64-bit type."""
+        n = _strip_parens(n)
+        decl = self.decls.get(n.get("referencedMemberDecl", ""), {}) if n.get("kind") == "MemberExpr" else {}
+        return bool(decl.get("isBitfield")) and self._wide(self.ty(decl))
+
     def lv_member(self, n: dict) -> LV:
         name = n.get("name", "")
         base = _inner(n)[0]
@@ -3552,6 +3977,11 @@ class Unit:
             return LV(f"({obj.text}.{name})")
         text = f"((({obj.rec} *)G({obj.addr}))->{name})"
         addr = None if bitfield else f"((gaddr)({obj.addr}) + (gaddr)offsetof({obj.rec}, {name}))"
+        # The game's GREF can observe an access (rac3 multiplayer selects the hero's
+        # bank on a handle read). A direct field must go through it just like *p.
+        members = getattr(self.program, "gref_members", ())
+        if addr is not None and members and (name in members or f"{obj.rec}.{name}" in members):
+            text = self.gref(self.ty(n), addr)
         return LV(text, addr)
 
     def object_of(self, base: dict, arrow: bool) -> LV:
@@ -3595,6 +4025,55 @@ class Unit:
             self.fn.report.zeroed_results.add(sym)
 
     def _call(self, n: dict) -> str:
+        """A call. hostgen.json "records_by_value": one that passes or gives back records, of a function that is
+        not this unit's own static one, is written as the EE's compiler has it: each record the integer its register
+        holds (what it is, or a copy's address), and a result from the register or from the place handed over
+        before the arguments (program.py by_value, record_result)."""
+        rec, (callee, *args) = self.ty(n), _inner(n)
+        gives = self.cls(rec) == "rec"
+        if (not self.program.records_by_value or not gives and all(self._arg_class(a) != "agg" for a in args)
+                or not self._called_as_the_console(callee)):
+            return self._plain_call(n)
+        args = [self._as_scalar(a) if self._arg_class(a) == "agg" else a for a in args]
+        call = {**n, "inner": [callee, *args], "_records": True}
+        if not gives:
+            return self._plain_call(call)
+        if register := self._value_register(rec):
+            text = self._plain_call({**call, "type": {"qualType": register}})
+            return (f"({{ {register} bits_ = ({register})({text}); {self.declare(rec, 'rec_')}; "
+                    f"memcpy(&rec_, &bits_, sizeof rec_); rec_; }})")
+        place = self._record_copy_slot(rec)
+        pointer = {"qualType": "void *"}
+        text = self._plain_call({**call, "type": pointer, "_place": True,
+                                 "inner": [callee, {"kind": "HostText", "text": place, "type": pointer}, *args]})
+        return f"({{ (void)({text}); GREF({self.host(ctype.strip_quals(rec))}, {place}); }})"
+
+    def _called_as_the_console(self, callee: dict) -> bool:
+        """Whether a call goes by the console's registers: not to a builtin, a function the program does not know or
+        this unit's own static function, which is a C function of the host's."""
+        while callee.get("kind") in ("ImplicitCastExpr", "ParenExpr") and _inner(callee):
+            if callee.get("castKind") == "BuiltinFnToFnPtr":
+                return False
+            callee = _inner(callee)[0]
+        if callee.get("kind") != "DeclRefExpr" or callee["referencedDecl"].get("kind") != "FunctionDecl":
+            return True
+        f = self.program.lookup(self.unit, self._callee_symbol(callee))
+        return f is not None and not f.static
+
+    def rv_HostText(self, n: dict) -> str:
+        """An argument _call has written already."""
+        return n["text"]
+
+    def _as_scalar(self, a: dict) -> dict:
+        """A record argument as the integer the EE's register has for it: what it holds, or a copy's address."""
+        if register := self._value_register(self.ty(a)):
+            return {"kind": "HostText", "text": self._value_bits(a, register), "type": {"qualType": register}, "inner": [a]}
+        copy = self._record_copy_slot(self.ty(a))
+        text = (f"({{ {self.declare(self.ty(a), 'rec_')} = {self.rv(a)}; "
+                f"memcpy(G({copy}), &rec_, sizeof rec_); {copy}; }})")
+        return {"kind": "HostText", "text": text, "type": {"qualType": "void *"}, "inner": [a]}
+
+    def _plain_call(self, n: dict) -> str:
         kids = _inner(n)
         callee, args = kids[0], kids[1:]
         result_t = self.ty(n)
@@ -3629,7 +4108,12 @@ class Unit:
                 if is_varying(sym) and (looked_up := self._looked_up(sym)) is not None:
                     # Another function in some of the modules that have this one: through its address there, by the
                     # call site's own type, or by the registers where that could go wrong (_call_by_kind).
-                    return self._call_through(c, callee, looked_up, args, result_t, wide_ret)
+                    return self._call_through(c, callee, looked_up, args, result_t, wide_ret, sym)
+                if (self.unit, sym) in self.program.statics and re.search(r"_[0-9A-Fa-f]{6,8}_\w+$", sym):
+                    # The file's own inline helper, named after a function of the disc with a word
+                    # added (Deadlocked's func_L01_005757E0_entry): the address in its name is that
+                    # function's, in another version even, and no place of the helper.
+                    return self.direct_call(sym, args, result_t)
                 named = sym
                 # Calls to a folded function and to the variants split off it (split_places.tsv)
                 # are counted together, in the order they come: retail's k-th call to any of the
@@ -3710,12 +4194,20 @@ class Unit:
                         if by_kind is not None:
                             return by_kind
                     named = None
-                elif (call_copy := program_call_copy(self.program, self.fn.code if self.fn else None, sym)) is not None:
+                elif (not (getattr(self.program, "misnamed_guard", False) and self._is_helper(sym))
+                      and (call_copy := program_call_copy(self.program, self.fn.code if self.fn else None, sym))
+                      is not None):
                     # A jal that differs between this function's places (call_copies.tsv): the one
-                    # in the copy that runs.
+                    # in the copy that runs. A static helper is none: with no place of its own, it was
+                    # taken for another level's name of the caller's one listed call.
                     self.fn.report.calls.add(sym)
+                    if (self.fn.code, sym) in getattr(self.program, "misnamed_calls", {}):
+                        self.fn.report.misnamed.add(sym)
                     self.fn.uses_self = True
                     fp = call_copy_expr(call_copy)
+                    if call_copy_by_registers(self.program, self.fn.code, sym):
+                        by_kind = self._call_by_kind(fp, args, wide_ret or result_t, forwarded=True)
+                        return self.direct_call(sym, args, result_t) if by_kind is None else by_kind
                     named = self._function_at(call_copy[0], call_copy[3]) or sym
                     if call_copy[4]:
                         # The executable's copy calls a function of its own, whose definition may
@@ -3783,6 +4275,15 @@ class Unit:
                     calls[sym] = k + 1
                     if family_k is not None:
                         k = family_k
+                    row = folded_row(self.program, self.fn.code, sym if family_k is None else parent, k)
+                    if row is not None:
+                        # Some copy of this function calls another function at that place (folded_calls.tsv).
+                        self.fn.uses_self = True
+                        by_kind = self._call_by_kind(call_copy_expr(row), args, wide_ret or result_t, forwarded=True)
+                        if by_kind is None:
+                            raise Unsupported(f"a call to {sym}, which another level's copy makes to another function, "
+                                              "with arguments that do not fit the registers (folded_calls)")
+                        return by_kind
                     own_size = getattr(self.program, "sizes", {}).get(self.fn.code) or 0
                     copies = self._copies_in_one_program()
                     own = self._own_address()
@@ -3827,6 +4328,11 @@ class Unit:
         ft = self.resolve(pt.to) if isinstance(pt, ctype.Ptr) else pt
         if not isinstance(ft, ctype.Func):
             raise Unsupported("a call through something that is not a function pointer")
+        if n.get("_records"):
+            given = tuple(self.ty(a) if a.get("kind") == "HostText" else None for a in args)
+            place = bool(n.get("_place"))
+            types = tuple(given[i + place] or p for i, p in enumerate(ft.params)) if len(given) - place >= len(ft.params) else ft.params
+            ft = ctype.Func(result_t if self.cls(ft.ret) == "rec" else ft.ret, given[:place] + types, ft.variadic, ft.prototyped)
         hostft = ctype.Func(self._canon_type(ft.ret), tuple(self._canon_type(p) for p in ft.params),
                             ft.variadic, ft.prototyped)
         if wide_ret is not None and self.cls(hostft.ret) == "int" and self.cls(wide_ret) == "int":
@@ -3876,8 +4382,14 @@ class Unit:
             # so too: a moby's update is called (Moby *), and a level registers 77 functions that
             # take a float before an integer, which would read their integers a register late.
             # A cast of a named function (wide_ret) reaches a definition hostgen knows: not computed.
+            # A zero-parameter dispatcher can select a wrapper whose *other*
+            # overlays take arguments. Its thunk supplies the unused slots.
+            dispatch = (computed and not args and self.fn is not None
+                        and self.fn.code in getattr(self.program, "module_forwarders", ())
+                        and not self.fn.int_params and not self.fn.float_params)
             by_kind = self._call_by_kind(fp, args, result_t, integers_too=mixed or computed and wide_ret is None,
-                                         forwarded=computed and self._forwards_unpassed(ft))
+                                         forwarded=dispatch or computed and self._forwards_unpassed(ft)
+                                         or mixed and self._link_hands_on(reached, args))
             if by_kind is not None:
                 return by_kind
         if mixed:
@@ -3886,7 +4398,7 @@ class Unit:
                 return by_order
         return self._call_by_type(ft, hostft, fp, args, result_t)
 
-    def _call_through(self, c: dict, callee: dict, fp: str, args: list, result_t, wide_ret) -> str:
+    def _call_through(self, c: dict, callee: dict, fp: str, args: list, result_t, wide_ret, sym: str) -> str:
         """A call by name of what FP is the address of, a function that only the running program knows."""
         pt = self.resolve(self.ty(callee))
         ft = self.resolve(pt.to) if isinstance(pt, ctype.Ptr) else pt
@@ -3895,7 +4407,19 @@ class Unit:
         recast = self._recast_call(c, ft, args, result_t, fp)
         if recast is not None:
             return recast
-        by_kind = self._call_by_kind(fp, args, result_t, forwarded=self._forwards_unpassed(ft))
+        # One module can call a no-op where another passes a record or a float.
+        # Use the selected target's thunk for reviewed forwarding wrappers.
+        wrappers = getattr(self.program, "module_forwarders", ())
+        forward = self.fn is not None and self.fn.code in wrappers
+        if wrappers and not forward:
+            # Calls into a widened wrapper also need the incoming registers.
+            # Only consider destinations in the current caller's modules.
+            name = self.program.looked_up_name(sym)
+            if name is not None:
+                targets = self.program.looked_up[name]
+                forward = any(self._function_at(level, targets[level]) in wrappers
+                              for level in self._own_modules() if level in targets)
+        by_kind = self._call_by_kind(fp, args, result_t, forwarded=forward or self._forwards_unpassed(ft))
         if by_kind is not None:
             return by_kind
         hostft = ctype.Func(self._canon_type(ft.ret), tuple(self._canon_type(p) for p in ft.params),
@@ -3956,6 +4480,19 @@ class Unit:
                 values.append(self.rv(a))
         return ctype.Func(hostft.ret, tuple(params), hostft.variadic, hostft.prototyped), values
 
+    def _value_register(self, t: ctype.Type) -> str | None:
+        """The integer type whose register the EE passes a record of type T in, or None (register_records)."""
+        if not self.program.records_by_value:
+            return None
+        if self._register_type is None:
+            self._register_type = register_records(self.ast)
+        return self._register_type(ctype.strip_quals(t))
+
+    def _value_bits(self, a: dict, register: str) -> str:
+        """The value of a record argument as REGISTER, the integer type _value_register gives, holds it."""
+        return (f"({{ {self.declare(self.ty(a), 'rec_')} = {self.rv(a)}; {register} bits_ = 0; "
+                f"memcpy(&bits_, &rec_, sizeof rec_); bits_; }})")
+
     def _forwards_unpassed(self, ft: ctype.Func) -> bool:
         """Whether a call through a computed address of type FT hands on the caller's own argument
         registers (hostgen.json "unpassed_registers"), as a call by name to a K&R function does
@@ -3967,6 +4504,22 @@ class Unit:
         if not getattr(self.program, "unpassed_registers", False) or ft.variadic or self.fn is None:
             return False
         return any(r not in self.fn.record_params for r in self.fn.int_params) or bool(self.fn.float_params)
+
+    def _link_hands_on(self, link: binder.Link, args: list) -> bool:
+        """Whether a function that LINK reaches takes a register past ARGS that still holds this function's
+        own argument, as _match_args hands it on in a call to one function. Up Your Arsenal's light_remove(slot)
+        calls light_pieces_release() with the slot still in $a0: called with nothing, it took any number for the
+        slot, and a weapon's light that went out crashed the game."""
+        classes = [self._arg_class(a) for a in args]
+        names = {self._function_at(program, address) for (program, _), address in link.targets}
+        for function in (self.program.lookup(self.unit, name) for name in names if name is not None):
+            if function is None:
+                continue
+            taken = [self._reg_class(self.sig_cls(p)) for p in function.sig.params]
+            if any(classes.count(kind) < min(taken.count(kind), len(own))
+                   for kind, own in (("i", self.fn.int_params), ("f", self.fn.float_params))):
+                return True
+        return False
 
     def _cast_function(self, callee: dict) -> str | None:
         """The function that a call through a cast of its name names (`((int (*)(float, int))f)(x, n)`), or None."""
@@ -4082,6 +4635,11 @@ class Unit:
             # On the console the caller read a register the callee did not set.
             self._zeroed_result(sym)
             return f"({text}, ({self.host(ctype.strip_quals(result_t))})0)"
+        if getattr(self.program, "double_bits", False):
+            if ret_cls == "double" and result_cls in ("int", "ptr"):
+                text = f"openrac_double_bits({text})"
+            elif result_cls == "double" and ret_cls in ("int", "ptr"):
+                text = f"openrac_bits_double((uint64_t)({text}))"
         if result_cls == "ptr":
             return f"(gaddr)({text})"
         return f"(({self.host(ctype.strip_quals(result_t))})({text}))"
@@ -4141,18 +4699,26 @@ class Unit:
         if classes.count("i") > 8 or classes.count("f") > 8:
             return None
         # Each argument into a local first, in the call's order, so that calls among them (the
-        # game's random numbers) run in the order they did through the call site's type.
-        locals_, ints, floats = [], [], []
+        # game's random numbers) run in the order they did through the call site's type. The names
+        # are ones no C has: a local that hides a variable of the function would read itself.
+        locals_, ints, floats, highs = [], [], [], []
+        quads = ("__int128", "unsigned __int128") if self.program.quad_registers else ()
         for k, (a, c) in enumerate(zip(args, classes)):
-            if c == "i":
+            if c == "i" and self.canon(self.ty(a)) in quads:
+                # A vector by value: its upper half beside the register (guest.h).
+                locals_.append(f"unsigned __int128 openrac_a{k}_ = (unsigned __int128)({self.rv(a)});")
+                if len(ints) < 4:
+                    highs.append(f"openrac_guest_hi_args[{len(ints)}] = (uint64_t)(openrac_a{k}_ >> 64);")
+                ints.append(f"(uint64_t)openrac_a{k}_")
+            elif c == "i":
                 # Pass a hook's integers as for a known doubleword parameter. In particular,
                 # lw sign-extends a 32-bit load even when the source calls it a pointer.
                 value = self._as_param(a, ctype.Base("unsigned long long")) if level_hook else self.rv(a)
-                locals_.append(f"uint64_t a{k}_ = (uint64_t)({value});")
-                ints.append(f"a{k}_")
+                locals_.append(f"uint64_t openrac_a{k}_ = (uint64_t)({value});")
+                ints.append(f"openrac_a{k}_")
             else:
-                locals_.append(f"float a{k}_ = (float)({self.rv(a)});")
-                floats.append(f"a{k}_")
+                locals_.append(f"float openrac_a{k}_ = (float)({self.rv(a)});")
+                floats.append(f"openrac_a{k}_")
         # A register the call does not set still held the caller's own argument on the console, as
         # a direct call passes it (_match_args); else 0.
         own_i = ["0" if r in self.fn.record_params else f"(uint64_t){r}" for r in self.fn.int_params]
@@ -4163,7 +4729,13 @@ class Unit:
         float_result = 1 if result_cls == "float" else 0
         regs = (f"openrac_guest_call_regs({fp}, (const uint64_t[8]){{{', '.join(ints)}}}, "
                 f"(const float[8]){{{', '.join(floats)}}}, &fr_, {float_result})")
+        if highs:
+            locals_ += [*highs, "openrac_guest_hi_pending = 1;"]
+            regs = f"({{ uint64_t lo_ = {regs}; openrac_guest_hi_pending = 0; lo_; }})"
         head = " ".join(["float fr_;", *locals_])
+        if self.canon(result_t) in quads:
+            return (f"({{ {head} openrac_guest_hi_result = 0; uint64_t low_ = {regs}; "
+                    f"({self.host(ctype.strip_quals(result_t))})(((unsigned __int128)openrac_guest_hi_result << 64) | low_); }})")
         if result_cls == "void":
             return f"({{ {head} (void){regs}; }})"
         if result_cls == "float":
@@ -4305,6 +4877,11 @@ class Unit:
             return None
         return exe[0], size, levels[0][0], levels[0][1], stub[0]
 
+    def _is_helper(self, sym: str) -> bool:
+        """Whether SYM is a static function of the unit with no place of its own in the catalogue."""
+        self._inline_helpers()
+        return sym in self._placeless
+
     def _inline_helpers(self) -> dict[str, dict]:
         """The unit's static helpers that the console's compiler inlined into their callers and whose
         calls go where the caller's code goes: static definitions with no place of their own in the
@@ -4322,6 +4899,8 @@ class Unit:
                     defs[sym] = decl
         calls: dict[str, set[str]] = {}
         needed: set[str] = set()
+        apart = ({a for _, a in getattr(self.program, "data_copies", ())}
+                 if getattr(self.program, "helpers_data_copies", False) else set())
         for sym, decl in defs.items():
             out: set[str] = set()
             called: set[int] = set()
@@ -4343,16 +4922,44 @@ class Unit:
                     # Up Your Arsenal's ship vendor showed its button's text through a helper that called
                     # Veldin's address on every planet.
                     needed.add(sym)
+                elif (apart and n.get("kind") == "DeclRefExpr" and n["referencedDecl"].get("kind") == "VarDecl"
+                      and self._address_of(n["referencedDecl"].get("name", "")) in apart):
+                    # hostgen.json "helpers_data_copies": a global that does not pair between levels
+                    # (data_copies.tsv), which only the caller's code says where it is: Deadlocked's
+                    # func_L00_006F2CB0 took its vehicles through a helper, from another table in every map.
+                    needed.add(sym)
                 stack.extend(_inner(n))
             calls[sym] = out
         needed |= {sym for sym, out in calls.items() if any(c not in defs and self._folded_places(c) for c in out)}
+        if getattr(self.program, "misnamed_guard", False):
+            # A call the table corrects, by the caller the helper is part of.
+            corrected = {callee for _, callee in self.program.misnamed_calls}
+            # Ordinary call_copies rows need the caller too. In the bolt crank's
+            # place_of, level 41 would otherwise call a getter with no place there.
+            listed = getattr(self.program, "call_copy_callees", {})
+            for decl in _inner(self.ast):
+                if decl.get("kind") == "FunctionDecl" and has_body(decl):
+                    caller = self._defined_symbol(decl)
+                    # Some C is named for a level's place of an executable
+                    # function. Its rows still have the catalogue's name.
+                    if caller not in listed and LEVEL_NAME.match(caller):
+                        caller = next((self.program.placed[p] for p in self.program.code_places(caller)
+                                       if self.program.placed.get(p) in listed), caller)
+                    corrected.update(callee for callee, _ in listed.get(caller, ()))
+            needed |= {sym for sym, out in calls.items() if out & corrected}
         grew = True
         while grew:
             more = {sym for sym, out in calls.items() if sym not in needed and out & needed}
             needed |= more
             grew = bool(more)
+        self._placeless = set(defs)
         self._helpers = {sym: defs[sym] for sym in needed}
         return self._helpers
+
+    def _address_of(self, name: str) -> int | None:
+        """The address in a global's name (D_L00_00358FA0), or the one the tables give the name."""
+        named = re.fullmatch(r"D_(?:L\d\d_)?([0-9A-F]{8})(?:_\w+)?", name)
+        return int(named.group(1), 16) if named else self.program.symbols.get(name)
 
     def _in_levels(self, sym: str) -> bool:
         """Whether sym is a level function that more than one level's program carries."""
@@ -4360,10 +4967,37 @@ class Unit:
             return False
         return len({o for o, _ in self.program.code_places(sym) if o >= 0}) > 1
 
-    def _inline_copy(self, sym: str) -> str | None:
+    @staticmethod
+    def _from_the_game(decl: dict) -> bool:
+        """Whether the console's compiler had DECL's code: not a helper of the port's headers, whose floats are the
+        vector unit's, one instruction for each operator."""
+        return re.search(r"(^|/)port/game/[^/]+/headers/", decl.get("_file", "")) is None
+
+    def _constants_given(self, sym: str, args: list, values: list[str]) -> dict[str, str]:
+        """The float literals that this call of the unit's inline function SYM gives it, by the parameter's id. The
+        console's compiler put them into the function's arithmetic there: a product with 1.0f is gone, and one of
+        two literals is worked out. Empty for a function that is not inline, or not on the EE's floats."""
+        if self._inlines is None:
+            self._inlines = {self._defined_symbol(d): d for d in _inner(self.ast)
+                             if d.get("kind") == "FunctionDecl" and has_body(d) and d.get("inline")
+                             and d.get("storageClass") == "static" and self._mine(d) and self._from_the_game(d)}
+        decl = self._inlines.get(sym)
+        if decl is None or self.program.code_places(sym):
+            return {}
+        parameters = [c for c in _inner(decl) if c.get("kind") == "ParmVarDecl"]
+        given = {}
+        for i, parameter in ee_products.constants_given(decl, args).items():
+            literal = NUMBER.fullmatch(re.sub(r"\(float\)|openrac_ps2_itof|\(int32_t\)", "", values[i]))
+            if literal and self.cls(self.ty(parameters[i])) == "float" and self._ps2():
+                text = literal[1] if any(c in literal[1] for c in ".eE") else literal[1] + ".0"
+                given[parameter] = f"({text}f)"
+        return given
+
+    def _inline_copy(self, sym: str, constants: dict[str, str]) -> str | None:
         """For a call of a static helper the console's compiler inlined (_inline_helpers) from a
         function that has a place of its own: a copy of the helper for this call site, translated as if
-        its body were the caller's, and its name; else None.
+        its body were the caller's, and its name; else None. A call that gives it CONSTANTS (_constants_given)
+        has a copy too.
 
         The helper has no code of its own in the retail program: its calls are jals in each caller's
         code. A call it makes to a folded function (one name for places that are different functions,
@@ -4374,10 +5008,10 @@ class Unit:
         func_001F9850, whose places in a level's program are three tick scales; retail calls the
         level's 50/60 one there, the helper's call took another."""
         caller = self.fn
-        decl = self._inline_helpers().get(sym)
+        decl = self._inline_helpers().get(sym) or (self._inlines[sym] if constants else None)
         if caller is None or decl is None or sym in self._inlining:
             return None
-        if not self.program.run_places(caller.code):
+        if not constants and not self.program.run_places(caller.code):
             return None
         k = self._inline_count.get(caller.code, 0)
         self._inline_count[caller.code] = k + 1
@@ -4387,7 +5021,7 @@ class Unit:
         saved = (self.fn, self.local_names, self.const_names)
         self._inlining.add(sym)
         try:
-            proto, text = self.function(decl, inline=(name, caller))
+            proto, text = self.function(decl, inline=(name, caller), constants=constants)
             translated = not text.startswith("/* Not translated:")
         finally:
             self._inlining.discard(sym)
@@ -4530,7 +5164,7 @@ class Unit:
         first, values = self._calls_in_order(sym, sig, args)
         # A static helper the console's compiler inlined here: its copy for this call site (after the
         # arguments, whose calls come first in the caller's code too).
-        copy = self._inline_copy(sym)
+        copy = self._inline_copy(sym, self._constants_given(sym, args, values))
         text = f"{cname(copy) if copy else self._function_name(sym)}({', '.join(values)})"
         if first:
             text = f"({{ {' '.join(first)} {text}; }})"
@@ -4606,10 +5240,12 @@ class Unit:
 
     def _arg_classes(self, args, sig) -> list[str]:
         """_arg_class of each of ARGS, passed to a function of type SIG. A float that it takes as a double is passed
-        as one, in an integer register."""
+        as one, in an integer register; with "ps2_double" also one that the call site has as a float (`rint(y)`)."""
         doubles = {k for k, p in enumerate(sig.params) if self.sig_cls(p) == "double"}
-        return ["i" if k in doubles and self.cls(self.ty(a)) == "double" else self._arg_class(a)
-                for k, a in enumerate(args)]
+        made = getattr(self.program, "ps2_double", False) and len(args) == len(sig.params)
+        classes = [self._arg_class(a) for a in args]
+        return ["i" if k in doubles and (self.cls(self.ty(a)) == "double" or made and c == "f") else c
+                for k, (a, c) in enumerate(zip(args, classes))]
 
     def _arg_class(self, a: dict) -> str:
         """Which register file the call site put the argument in."""
@@ -4709,6 +5345,7 @@ class Unit:
                 # The callee reads a register the call did not set: on the
                 # console it still held the caller's own argument.
                 self.fn.report.passthrough.append(f"{sym} argument {len(out) + 1}")
+                self.fn.report.handed_on.append(f"{sym} {'f' if pc == 'f' else 'i'}{k}")
                 if regs[k] in self.fn.record_params:
                     # The caller's own argument was a record: as for a record passed
                     # where a scalar is taken, the register held its first eight bytes.
@@ -4741,7 +5378,7 @@ class Unit:
             f = self.program.lookup(self.unit, sym)
             if (f is not None and getattr(f, "arg_area", False) and f.unit is not None and sym not in self.program.host
                     and sym not in self.program.wrap):
-                out += self._area_args(sym, rest, ARG_SLOTS - ni)
+                out += self._area_args(sym, rest, ARG_SLOTS - ni + self.program.stack_arguments.get(sym, 0))
             else:
                 out += [self.rv(a) for a in rest]
         self._sources = sources
@@ -4751,7 +5388,9 @@ class Unit:
         """The variable arguments of a call to a function that reaches them as the EE's argument save area
         (program.py uses_arg_area): each the doubleword its register held, a 32-bit value sign-extended as
         the EE keeps one, and zeros for the registers the call does not set, so the callee's va_arg reads
-        exactly SLOTS doublewords (_arg_area), as the assembly's calls and the dispatcher pass them."""
+        exactly SLOTS doublewords (_arg_area), as the assembly's calls and the dispatcher pass them.
+        The arguments past the registers lie on the console's stack right behind the save area, a doubleword each:
+        hostgen.json "stack_arguments" says how many a function can be passed."""
         if len(args) > slots:
             raise Unsupported(f"call to {sym} with variable arguments on the stack, past the argument registers")
         out = []
@@ -4781,7 +5420,8 @@ class Unit:
             raise Unsupported("__builtin_next_arg with every argument register named")
         if fn.arg_area is None:
             fn.arg_area = f"openrac_arg_area_{len(fn.frame)}"
-            fn.frame.append((fn.arg_area, ctype.Arr(ctype.Base("unsigned long long"), slots)))
+            behind = self.program.stack_arguments.get(fn.name, 0)
+            fn.frame.append((fn.arg_area, ctype.Arr(ctype.Base("unsigned long long"), slots + behind)))
         end = (f"(frame_ + (gaddr)offsetof(struct openrac_frame_{fn.name}, {fn.arg_area}) + "
                f"(gaddr){slots * 8})")
         return self._cast_to(end, result_t) if self.cls(result_t) != "ptr" else f"(gaddr){end}"
@@ -4800,7 +5440,7 @@ class Unit:
             raise Unsupported("a va_list passed as a game pointer, or the other way round")
         if c in ("rec", "valist"):
             return self.rv(a)
-        if self.fn is not None and self.fn.wide_params and self._wide(p):
+        if self.fn is not None and self.fn.wide_params and (self._wide(p) or self.canon(p) in QUADS):
             # A parameter of the function's own that it only passes on (widen_forwarded): all 64 bits, unchanged,
             # whatever casts the C puts around it.
             n = a

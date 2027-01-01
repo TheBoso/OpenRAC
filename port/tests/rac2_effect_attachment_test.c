@@ -106,6 +106,23 @@ int main(void) {
         }
     }
 
+    /* A live Thruster-Pack flame carries its quads, and its strips turned with it. */
+    GREF(uint16_t, ball + 0xAA) = RAC2_THRUSTER_FLAME_CLASS;
+    GREF(uint8_t, ball + 0x20) = 3;
+    a = rac2_strip_anchor_of(ball, hero, hand);
+
+    /* The flame is a full anchor for both. */
+    if (rac2_effect_attachment(ball) != ball || a.moby != ball || a.position_only) {
+        return 1;
+    }
+
+    GREF(uint8_t, ball + 0x20) = 0xFE;
+
+    /* A deleted one gives none. */
+    if (rac2_effect_attachment(ball) != 0) {
+        return 1;
+    }
+
     GREF(uint16_t, ball + 0xAA) = 1490;
     GREF(uint8_t, ball + 0x20) = 1;
 

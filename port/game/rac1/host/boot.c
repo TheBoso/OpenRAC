@@ -6,6 +6,7 @@
 #include <string.h>
 
 #include "../../common/lib/ui_textures.h"
+#include "openrac/game_lib.h"
 #include "openrac/host_env.h"
 #include "rac1.h"
 
@@ -195,6 +196,31 @@ int openrac_game_loaded_overlay(void) {
 /* A warm save-state restores CURRENT_LEVEL and the runtime's overlay together. */
 void openrac_game_restore_overlay(int overlay) {
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
+}
+
+/* The level that was loaded when a save-state was last asked about. */
+static int level_before_state = OPENRAC_OVERLAY_EXE;
+
+/* The title's loop and a level's are two; every level runs the same one. */
+int openrac_game_snapshot_fits(int overlay) {
+    level_before_state = loaded_level;
+
+    return (overlay >= 0) == (loaded_level >= 0) && !openrac_mc_busy();
+}
+
+/* A state of another level is another moby array to whoever counts them. program_loads stays: the
+ * expanded grid (moby_grid.c) came with the state, and a new load would empty it. */
+void openrac_game_snapshot_restored(void) {
+    /* The same level goes on with the same mobys. */
+    if (loaded_level != level_before_state) {
+        ++moby_generation;
+    }
+}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    (void)out;
+    (void)in;
+    return 0;
 }
 
 /* The list cursor (g_render_packet_cursor), and the game's texture list: its count and entries. */

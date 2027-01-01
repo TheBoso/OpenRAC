@@ -9,6 +9,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -52,6 +53,20 @@ class ScorecardTest(unittest.TestCase):
                  "sections": [{"name": "render", "cpu_ms": 3.0}, {"name": "render", "cpu_ms": 0.5}],
                  "gauges": {"vk_pipelines_created": i // 100, "vk_pipelines_linked": 1}}
                 for i in range(count)]
+
+    @patch("sys.platform", "win32")
+    def test_windows_run_keeps_current_and_old_data_in_the_build_cache(self):
+        route = scorecard.routes_mod.set_routes("scorecard", "rac1-ntsc")[0]
+        case = scorecard.Case("rac1-ntsc", route, "classic")
+        caches = self.root / "caches"
+        with patch.object(scorecard.runner, "game_exe", return_value=self.root / "app"), \
+                patch.object(scorecard.runner, "default_inputs", return_value=(self.root, self.root)), \
+                patch.object(scorecard.subprocess, "Popen") as launch, \
+                patch.object(scorecard, "wait_with_peak", return_value=(0, 0)):
+            scorecard.play(case, self.root, self.root / "run", caches, {}, False)
+        env = launch.call_args.kwargs["env"]
+        self.assertEqual(env["LOCALAPPDATA"], str(caches / "home/local"))
+        self.assertEqual(env["HOME"], str(caches / "home"))
 
     def test_frame_stats_use_the_frames_after_control(self):
         frames = self.frames(1000)

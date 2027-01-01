@@ -43,6 +43,8 @@ constexpr Entry kEntries[] = {
      "The picture's shape: the console's 4:3, a wide screen, or the whole window."},
     {Id::GameplayFov, Tab::Graphics, "Picture", Kind::Slider, kAG, "Field of View",
      "Adjusts how much of the world you see during gameplay. 100% is the original camera view."},
+    {Id::CameraDistance, Tab::Graphics, "Picture", Kind::Slider, kA, "Camera distance",
+     "How far behind the hero the camera follows. 100% is the original distance."},
     {Id::Hud, Tab::Graphics, "Picture", kChoice, kAG, "HUD",
      "Where the HUD sits on a wide picture: in the 4:3 middle, as on a console, or out at the "
      "screen's edges."},
@@ -165,10 +167,45 @@ constexpr Entry kEntries[] = {
     {Id::PhotoMode, Tab::Game, "Photo mode", kAction, kA, "Photo mode",
      "Holds the game and gives you a free camera, to take pictures or film. Esc or B leaves. Its "
      "keys are in Controls; its shortcut is in Controls, Hotkeys."},
+    {Id::Language, Tab::Game, "Language", kChoice, kA, "Language",
+     "The game's texts and voices, where the disc has them. The texts change with the next level or "
+     "at the game's next start."},
     {Id::Volume, Tab::Game, "Sound", kChoice, kA, "Volume",
      "The game's volume, in steps of 10%. Its keys are in Controls, Hotkeys."},
+    {Id::VolumeEffects, Tab::Game, "Sound", kChoice, kA, "Effects",
+     "The volume of the game's sounds, on top of the game's own option and of Volume."},
+    {Id::VolumeMusic, Tab::Game, "Sound", kChoice, kA, "Music",
+     "The volume of the game's music, on top of the game's own option and of Volume."},
+    {Id::VolumeSpeech, Tab::Game, "Sound", kChoice, kA, "Speech",
+     "The volume of what is said, and of the cutscenes, whose speech, music and background are one "
+     "recording."},
+    {Id::SoundOutput, Tab::Game, "Sound", kChoice, kA, "Sound output",
+     "What you listen with. Headphones puts the sounds around your head, for one player. Surround needs "
+     "a device with as many speakers; without them the sound is stereo."},
+    {Id::SoundEffects, Tab::Game, "Sound", kChoice, kA, "Extra effects",
+     "Sounds change behind walls, far away, in rooms and under water. The console had none of this. "
+     "In a match most of them stay off."},
+    {Id::SoundMore, Tab::Game, "Sound", kAction, kA, "More sound settings",
+     "Opens or folds the settings most players never need: other volumes, the filter, the delay and each "
+     "extra effect."},
+    {Id::VolumeMovies, Tab::Game, "Sound", kChoice, kA, "Movies",
+     "The volume of the movies on the disc."},
+    {Id::VolumeMenu, Tab::Game, "Sound", kChoice, kA, "Menu",
+     "The volume of this menu's own sounds."},
+    {Id::VolumeChat, Tab::Game, "Sound", kChoice, kA, "Chat",
+     "The volume of all other players' voices, on top of the voice chat's own settings."},
+    {Id::SoundFilter, Tab::Game, "Sound", kChoice, kA, "Music filter",
+     "Clean plays music and speech as they were recorded. Original is darker, as on the console. "
+     "The game's sounds are always as on the console."},
+    {Id::AudioDelay, Tab::Game, "Sound", kChoice, kA, "Audio delay",
+     "For headphones and TVs that play later than they say, so that cutscenes fit their sound. Kept "
+     "for each device; 0 is right for most. Audio delay test helps to find it."},
+    {Id::AudioDelayTest, Tab::Game, "Sound", kSwitch, kA, "Audio delay test",
+     "A light and a click, over and over. Raise Audio delay until both come together."},
     {Id::MuteInBackground, Tab::Game, "Sound", kSwitch, kD, "Mute in background",
      "Silences the game while another window has the focus."},
+    {Id::SoundEffectList, Tab::Game, "Sound", kPanel, kA, "Each extra effect",
+     "Turns the extra effects on and off one by one."},
     {Id::SkipCutscenes, Tab::Game, "Cutscenes", kSwitch, kA, "Skip cutscenes",
      "Start skips a cutscene, as it does on the console once the scene has been seen."},
     {Id::ExpandedCutscenes, Tab::Game, "Cutscenes", kSwitch, kA, "Expanded cutscenes",
@@ -194,12 +231,12 @@ constexpr Entry kEntries[] = {
      "button or a 2-button combo, remove one or go back to the default. A mark: another control "
      "has that button too, and both press."},
     {Id::LeftStick, Tab::Controls, "Left stick", kPanel, kA, "Left stick",
-     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
-     "controller gives it (grey) and as the game reads it (green). The game has its own dead "
-     "zone: the port adds none unless set here."},
+     "Dead zone, outer edge, sensitivity and inversion. The OpenRAC menu shows the left "
+     "stick as the controller gives it (grey) and as the game reads it (green). "
+     "The game has its own dead zone. The port adds none unless set here."},
     {Id::RightStick, Tab::Controls, "Right stick", kPanel, kA, "Right stick",
-     "Dead zone, outer edge, sensitivity and inversion. The picture shows the stick as the "
-     "controller gives it (grey) and as the game reads it (green)."},
+     "Dead zone, outer edge, sensitivity and inversion. The OpenRAC menu shows the right "
+     "stick as the controller gives it (grey) and as the game reads it (green)."},
     {Id::TriggerPoint, Tab::Controls, "Triggers and buttons", kChoice, kA, "Trigger press point",
      "How far a trigger is pulled before it presses."},
     {Id::FaceButtons, Tab::Controls, "Triggers and buttons", kChoice, kA, "Face buttons",
@@ -226,6 +263,10 @@ constexpr Entry kEntries[] = {
      "Player 1's controller and keyboard. Players are the same in every game."},
     {Id::PlayerTwo, Tab::Controls, "Player 2", kPanel, kA, "Player 2",
      "Player 2's controller and keyboard. Players are the same in every game."},
+    {Id::PlayerThree, Tab::Controls, "Player 3", kPanel, kD, "Player 3",
+     "Player 3's controller and keyboard. Players are the same in every game."},
+    {Id::PlayerFour, Tab::Controls, "Player 4", kPanel, kD, "Player 4",
+     "Player 4's controller and keyboard. Players are the same in every game."},
     {Id::MenuOpen, Tab::Controls, "Menu", kPanel, kD, "Open the menu",
      "The key and the controller button that open and close this menu. Any controller's Select "
      "and Start pressed together do too. The key is kept by its place on the keyboard; Alt "
@@ -256,6 +297,9 @@ constexpr Entry kEntries[] = {
      "twice: the first asks."},
 
     // ---- Multiplayer ----
+    {Id::MatchRoom, Tab::Multiplayer, "Two computers", kPanel, kA, "Play with another computer",
+     "Opens a room for the other player to join, or joins one by its code. Both need the same "
+     "version of the game. Nothing goes to a server before you pick one of the two."},
     {Id::MultiplayerChat, Tab::Multiplayer, "Online session", kPanel, kA, "Multiplayer",
      "Manage players, voice, chat, your account and connection."},
     {Id::SplitScreen, Tab::Multiplayer, "Two players here", kChoice, kAG, "Split screen",
@@ -361,6 +405,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "menu_size",
     "picture",
     "gameplay_fov",
+    "camera_distance",
     "hud",
     "render_scale",
     "msaa",
@@ -408,8 +453,22 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "enhanced_advanced",
     "enhanced_materials",
     "photo_mode",
+    "language",
     "volume",
+    "volume_effects",
+    "volume_music",
+    "volume_speech",
+    "audio_output",
+    "sound_effects",
+    "sound_more",
+    "volume_movies",
+    "volume_menu",
+    "volume_chat",
+    "sound_filter",
+    "audio_delay",
+    "audio_delay_test",
     "mute_in_background",
+    "sound_effect_list",
     "skip_cutscenes",
     "expanded_cutscenes",
     "picture_bars",
@@ -431,6 +490,8 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "players_reset",
     "player_one",
     "player_two",
+    "player_three",
+    "player_four",
     "menu_open",
     "keyboard_mouse",
     "shortcuts",
@@ -441,6 +502,7 @@ constexpr std::array<const char*, kIds> kOptionNames = {
     "touch_camera_speed",
     "touch_move_controls",
     "controls_reset",
+    "match_room",
     "multiplayer_chat",
     "split_screen",
     "debug_overlay",

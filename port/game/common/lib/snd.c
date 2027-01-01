@@ -98,7 +98,7 @@ void openrac_lib_snd_SetMasterVolume(int which, int volume) {
 } /* snd_SetMasterVolume */
 
 void openrac_lib_snd_SetPlaybackMode(int mode) {
-    (void)mode;
+    openrac_sound_set_playback_mode(mode);
 } /* snd_SetPlaybackMode */
 
 void openrac_lib_snd_StopAllSounds(void) {
@@ -452,6 +452,18 @@ void openrac_snd_request(
     openrac_lib_snd_Pump(); /* the library pumps as it takes each request */
 }
 
+void openrac_snd_request_ducker(OpenracSndAnswer answer_of, int index, gaddr settings) {
+    int32_t args[6] = {index, -1, 0, 0, 0, 0};
+
+    /* The block is on the caller's stack, so it is copied now, as the library copies it. Its sixth word is where the
+     * library keeps its own state; no block takes the ducker away. */
+    if (settings != 0) {
+        memcpy(args + 1, G(settings), 5 * sizeof args[0]);
+    }
+
+    openrac_snd_request(answer_of, args, 6, 0, 0);
+}
+
 int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args) {
     /* The answer must come after every request taken before it: pump until none is out. */
     while (answers_out) {
@@ -468,6 +480,116 @@ int openrac_snd_request_sync(OpenracSndAnswer answer_of, const int32_t* args) {
     return answer;
 }
 
+/* The answering calls a request can keep, by name (OPENRAC_SND_ANSWER). */
+#define ANSWERS_MAX 32
+#define ANSWER_NAME 32
+
+static struct {
+    const char* name;
+    OpenracSndAnswer answer_of;
+} answer_names[ANSWERS_MAX];
+
+static int answer_name_count;
+
+void openrac_snd_name_answer(const char* name, OpenracSndAnswer answer_of) {
+    /* A call past the table only loses its answers in a save-state. */
+    if (answer_name_count < ANSWERS_MAX) {
+        answer_names[answer_name_count].name = name;
+        answer_names[answer_name_count++].answer_of = answer_of;
+    }
+}
+
+/* The save-state's copy of the requests. An answering call is kept by its name: the program is not
+ * at the same address in every run, nor the call at the same place in every build. */
+typedef struct {
+    RequestGroup groups[2];
+    char answers[2][GROUP_REQUESTS][ANSWER_NAME]; /* Each request's answer_of so; "" for none. */
+    int filling;
+    int answers_out;
+    gaddr cd_callback;
+    int cd_done_pending;
+} RequestSnapshot;
+
+/* Checks the saved records before any of them reach the running game. */
+static int snapshot_valid(const RequestSnapshot* s) {
+    /* The pump indexes both groups and toggles filling with XOR. */
+    return (unsigned)s->filling <= 1 && (unsigned)s->answers_out <= 1
+           && (unsigned)s->cd_done_pending <= 1 && (unsigned)s->groups[0].count <= GROUP_REQUESTS
+           && (unsigned)s->groups[1].count <= GROUP_REQUESTS;
+}
+
+int openrac_snd_snapshot_valid(const void* in) {
+    static RequestSnapshot s; /* too large for the stack */
+
+    memcpy(&s, in, sizeof s);
+    return snapshot_valid(&s);
+}
+
+size_t openrac_snd_snapshot(void* out, const void* in) {
+    static RequestSnapshot s; /* too large for the stack */
+
+    /* Taking the save-state. */
+    if (out != NULL) {
+        memset(&s, 0, sizeof s);
+
+        /* Only the requests taken: the rest of a group is what older ones left. */
+        for (int g = 0; g < 2; ++g) {
+            s.groups[g].count = groups[g].count;
+
+            for (int i = 0; i < groups[g].count; ++i) {
+                const OpenracSndAnswer answer_of = groups[g].requests[i].answer_of;
+
+                s.groups[g].requests[i] = groups[g].requests[i];
+                s.groups[g].requests[i].answer_of = NULL;
+
+                /* Its name, if it has one. */
+                for (int k = 0; answer_of != NULL && k < answer_name_count; ++k) {
+                    if (answer_names[k].answer_of == answer_of) {
+                        snprintf(s.answers[g][i], ANSWER_NAME, "%s", answer_names[k].name);
+                    }
+                }
+            }
+        }
+
+        s.filling = filling;
+        s.answers_out = answers_out;
+        s.cd_callback = cd_callback;
+        s.cd_done_pending = cd_done_pending;
+        memcpy(out, &s, sizeof s);
+    }
+
+    /* Loading it. */
+    if (in != NULL) {
+        memcpy(&s, in, sizeof s);
+
+        /* Reject invalid records before using any of them. */
+        if (!snapshot_valid(&s)) {
+            return 0;
+        }
+
+        /* Each request gets this program's call of that name back; one it has not answers 0. */
+        for (int g = 0; g < 2; ++g) {
+            for (int i = 0; i < s.groups[g].count; ++i) {
+                s.groups[g].requests[i].answer_of = NULL;
+
+                for (int k = 0; k < answer_name_count; ++k) {
+                    if (strncmp(answer_names[k].name, s.answers[g][i], ANSWER_NAME) == 0) {
+                        s.groups[g].requests[i].answer_of = answer_names[k].answer_of;
+                    }
+                }
+            }
+        }
+
+        memcpy(groups, s.groups, sizeof groups);
+        filling = s.filling;
+        answers_out = s.answers_out;
+        cd_callback = s.cd_callback;
+        cd_done_pending = s.cd_done_pending;
+    }
+
+    return sizeof s;
+}
+
 /* LoadExecPS2 ended the program (game_lib.h): nothing of its taken, out or sounding. */
 void openrac_snd_client_reset(void) {
     memset(groups, 0, sizeof groups);
@@ -481,6 +603,8 @@ void openrac_snd_client_reset(void) {
 static int answer_play(const int32_t* a) {
     return (int)openrac_sound_play((uint32_t)a[0], a[1], a[2], a[3], a[4], a[5]);
 }
+
+OPENRAC_SND_ANSWER(answer_play)
 
 /* snd_PlaySoundVolPanPMPB_CB(bank, sound, volume, pan, pitch modifier, pitch bend, callback,
  * argument): the new sound's handle (0: none) goes to the callback. */
@@ -519,6 +643,8 @@ int openrac_lib_snd_PlaySoundVolPanPMPB_CB(
 static int answer_set_params(const int32_t* a) {
     return (int)openrac_sound_set_params((uint32_t)a[0], a[1], a[2], a[3], a[4], a[5]);
 }
+
+OPENRAC_SND_ANSWER(answer_set_params)
 
 /* snd_SetSoundParams_CB(handle, mask, volume, pan, pitch modifier, pitch bend, callback, argument):
  * the callback is told the handle while the sound plays and 0 once it has ended, and that 0 is
@@ -562,6 +688,8 @@ static int answer_stream_two_parts(const int32_t* a) {
 
     return (int)handle;
 }
+
+OPENRAC_SND_ANSWER(answer_stream_two_parts)
 
 /* snd_PlayVAGStreamTwoParts_CB(right, left, 0, 0, volume, pan, group, queue on, 0, flags, callback,
  * argument): music is two mono files on the disc, the right channel's and the left's; speech has

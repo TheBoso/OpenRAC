@@ -29,6 +29,9 @@ struct DrawState {
     Compare depth = Compare::Always;        // Tested against the target's depth.
     bool depth_write = false;               // Whether the target's depth becomes the draw's.
     Cull cull = Cull::None;
+    // Whether a draw may be left out for the few frames in which the driver makes what it needs:
+    // for what is drawn anew each frame and stops nothing by coming late, as a spark.
+    bool may_wait = false;
 
     // Returns whether draws come out the same way.
     bool operator==(const DrawState&) const = default;

@@ -5,9 +5,10 @@
  */
 #include "mp_admin.h"
 
+#include "../../common/lib/mp_text.h"
+#include "mp_bot_link.h"
 #include "mp_fairplay.h"
 #include "mp_net_internal.h"
-#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 
@@ -139,12 +140,26 @@ static int without_length(int kind) {
            || ((kind == MP_MUTE_CHAT || kind == MP_MUTE_VOICE) && mp_admin_game_mutes());
 }
 
-/* One server-side target and one bounded reason per action. */
+int mp_admin_teams(int32_t session) {
+    const int teams = rac3_room_teams();
+
+    /* The server keeps the original two-way move in rooms without the extra colours. It has no part
+     * in the move of one's own bot. */
+    return rac3_room_team_play() && (teams > kRac3DiscTeams || mp_bot_link_owns(session)) ? teams
+                                                                                          : 2;
+}
+
+/* Sends one server-side target and one bounded reason per action. */
 static int player_action(int32_t session, int kind, int minutes, int team, const char* reason) {
+    /* The room's choices can shrink while the menu is open. */
     if (!admin_ready() || !(mp_admin_powers(session) & (1u << kind))
         || !(valid_length(minutes) || (!minutes && without_length(kind)))
-        || !admin_text(reason, 128, 0) || (unsigned)team > 1) {
+        || !admin_text(reason, 128, 0)
+        || (kind == MP_TEAM && (unsigned)team >= (unsigned)mp_admin_teams(session))) {
         return 0;
+    }
+    if (kind == MP_TEAM && mp_bot_link_owns(session)) {
+        return rac3_room_bot_team(session, team);
     }
     mp_net_srv_begin(PACKET_ADMIN, 0);
     mp_net_srv_u8(kind);
@@ -394,7 +409,7 @@ static int sanction_packet(reader r) {
          NULL,
          NULL,
          NULL,
-         "Change your name in the launcher",
+         "Change your name under PROFILE",
          "Team changed",
          "Address banned",
          "Game closed"};
@@ -670,8 +685,8 @@ int mp_admin_packet(int packet, reader r) {
     }
     if (op == 9) {
         char code[7];
-        if (!admin_field(&r, code, sizeof code, 0) || r.n != 1 || r.p[0] > 1 || !room.in
-            || room.started || strcmp(room.code, code)) {
+        if (!admin_field(&r, code, sizeof code, 0) || r.n != 1 || !room.in
+            || r.p[0] >= mp_admin_teams(srv.session) || room.started || strcmp(room.code, code)) {
             return 0;
         }
         for (int i = 0; i < mp_net_local_players(); ++i) {

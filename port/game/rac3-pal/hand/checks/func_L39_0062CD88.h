@@ -2,7 +2,7 @@
 // Copyright (c) 2026 the OpenRAC contributors
 // The hero's state and the guarded bytes it is read from, their tables written so that they say a
 // state the function knows.
-inline void guarded(uint32_t q, uint32_t table, uint32_t row, uint32_t step, uint32_t value) {
+inline void write_guarded(uint32_t q, uint32_t table, uint32_t row, uint32_t step, uint32_t value) {
     const uint32_t key = 1 + rnd(200), first = (q - key) & 7;
     const uint32_t low = static_cast<uint32_t>(next64()), high = value ^ low ^ q;
     W8(q, key);
@@ -22,8 +22,8 @@ inline void hero_state(uint32_t* a) {
     W16(s + 0x33E, rnd(5) == 0);
     W8(s + 0x377, rnd(4) != 0);
     W8(s + 0x378, rnd(2));
-    guarded(s + 0x19E4, 0x004997E0, 255, 5, states[rnd(6)]);
-    guarded(s + 0x1A40, 0x00483A00, 0xD1, 3, flags * 0x10001);
+    write_guarded(s + 0x19E4, 0x004997E0, 255, 5, states[rnd(6)]);
+    write_guarded(s + 0x1A40, 0x00483A00, 0xD1, 3, flags * 0x10001);
 
     if (rnd(4) == 0) {
         W8(s + (rnd(2) ? 0x19E4 : 0x1A40), 0);

@@ -52,18 +52,28 @@ TEAM_COLUMNS = {"TEAM_IDS": (0x00, 4, 8), "TEAM_A": (0x20, 4, 8), "TEAM_B": (0x4
                 "TEAM_STATS": (0x80, 4, 9)}
 
 
-def storage() -> dict:
+def storage(release: dict[str, int] | None = None, own_maps: dict[int, int] | None = None) -> dict:
     """Where the game keeps each table, as mp_wide.c says it: what port/trespasser/translator/csource/wide_c.py tells the
     table of an address in the C by. "storage": the table's place ("at" an address, or an offset in the
     "settings" object, the program's "mode" struct or "players" array, or in a "program" table of its own),
     its stride and how many entries the game has; "rows": the [row][slot] tables of the sensitivities, where
-    they are, a table's bytes and how many; "programs": those places' addresses in each program."""
+    they are, a table's bytes and how many; "programs": those places' addresses in each program.
+
+    RELEASE: another release's address of each one the C writes, "0x001A5CD0" for a RAC3_MADDR and
+    "39_0x0024CE20" for a RAC3_LADDR (port/trespasser/translator/match/release_wide.py); OWN_MAPS: the maps only it has,
+    whose rows of wide_program come after the others."""
     text = HOST_C.read_text(encoding="utf-8")
-    number = {m[1]: int(m[2], 16) for m in re.finditer(
-        r"^#define (\w+) (?:RAC3_MADDR\()?(0x[0-9A-F]+)u\)?$", text, re.M)}
+
+    def address(m: re.Match) -> str:
+        level, pal = (m[1] + "_" if m[1] else ""), "0x" + m[2]
+        return f"0x{int(pal, 16) if release is None else release[level + pal]:08X}u"
+
+    text = re.sub(r"RAC3_MADDR\(()0x([0-9A-F]{8})u\)", address, text)
+    text = re.sub(r"RAC3_LADDR\((\d+), 0x([0-9A-F]{8})u\)", address, text)
+    number = {m[1]: int(m[2], 16) for m in re.finditer(r"^#define (\w+) (0x[0-9A-F]+)u$", text, re.M)}
 
     def value(expression: str) -> int:
-        words = re.findall(r"0x[0-9A-Fa-f]+|\b\d+|[A-Z]\w+", expression.replace("RAC3_MADDR", ""))
+        words = re.findall(r"0x[0-9A-Fa-f]+|\b\d+|[A-Z]\w+", expression)
         return sum(number[w] if w in number else int(w, 0) for w in words)
 
     where = {"AT": "at", "IN_GS": "settings", "IN_MODE": "mode", "IN_PLAYERS": "players", "IN_PROG": "program"}
@@ -77,13 +87,16 @@ def storage() -> dict:
         rows[name] = f"{name if kind == 'IN_PROG' else where[kind]} {offset:08X} {int(stride, 0)} {entries}"
     teams = number["RESULTS"] + number["RES_TEAMS"]
     rows |= {name: f"at {teams + at:08X} {stride} {n}" for name, (at, stride, n) in TEAM_COLUMNS.items()}
-    programs: dict = {}
+    # wide_program: a row a program, from level 39 on.
     block = text[text.index("wide_program[PROGRAM_LAST"):]
-    for level, address in re.findall(r"RAC3_LADDR\((\d+), 0x([0-9A-F]{8})u\)", block):
-        programs.setdefault(level, []).append(address)
+    block = re.sub(r"/\*.*?\*/", "", block[block.index("{\n", block.index("= {")) + 1:block.index("\n};")], flags=re.S)
+    levels = [*range(39, 54), *(own_maps or {})]
+    programs = {}
+    for level, row in zip(levels, re.findall(r"\{([^{}]*)\{([^{}]*)\}\}", block)):
+        found = [value(a) for a in "".join(row).split(",") if a.strip()]
+        programs[str(level)] = {name: f"{at:08X}" for name, at in zip(["players", "mode", *own], found, strict=True)}
     return {"settings": f"{number['GS_POINTER']:08X}", "storage": rows,
-            "rows": f"{number['SENS_TABLES']:08X} {number['SENS_BANK'] // 3} 3",
-            "programs": {level: dict(zip(["players", "mode", *own], found)) for level, found in programs.items()}}
+            "rows": f"{number['SENS_TABLES']:08X} {number['SENS_BANK'] // 3} 3", "programs": programs}
 
 
 def shared_sites(sites: dict, catalogue: Path) -> list[str]:

@@ -47,8 +47,8 @@ decompilation.
 6. **Versioned, refused rather than guessed.** An interface version the port
    does not have, another game or disc, a platform the mod has no library
    for, a missing dependency or a conflict: the mod is not loaded, the game
-   starts without it, the log and `status.json` say why, and the launcher shows
-   it beside the mod.
+   starts without it, the log and `status.json` say why, a card in the game names
+   it, and the launcher shows it beside the mod.
 7. **A crash names the mods.** The session log's header lists the mods
    loaded, and a crash report lists them and names the one whose code was
    running where the address lets the port tell (section 7).
@@ -175,7 +175,7 @@ files. Script mods and data packs work there as elsewhere.
 | `hooks` | no | the hook points the mod takes, each by its id (`rac1.player.take_damage`) or an alias (`Hero_TakeDamage`; section 4). The launcher shows which mods share one; the port warns about a hook a mod takes but does not list; `package_mod.py` refuses one the SDK's table (`bindings/<game>.ids.lock`) does not have |
 | `settings` | no | the mod's settings (below) |
 | `multiplayer` | no | what the mod is to a multiplayer party (interface 1.14). `gameplay`, the default: it must be the same in every game of a party, its id, version and settings. `input`, `cosmetic`: each player's own. `solo`: it cannot be played in a party at all |
-| `reads_games` | no | the games whose data folders the mod reads (interface 1.33, `openrac_api.game_data_dir`): a list of game ids (`"rac2"`). The running game needs no entry; another game's folder is refused unless it is named here. Read only: the mod keeps its own files in its data_dir |
+| `reads_games` | no | the games whose data folders the mod reads (interface 1.33, `openrac_api.game_data_dir`): a list of game ids (`"rac2"`). The running game needs no entry; another game's folder is refused unless it is named here. The launcher says when a named game is not installed; the mod can still be switched on. Read only: the mod keeps its own files in its data_dir |
 | `requires` | no | mods that must be on and load before it; `version` is `>=X.Y.Z`, `=X.Y.Z` or absent |
 | `conflicts` | no | mods it cannot run with; either side may list the other |
 | `load` | no | `after` and `before`: ids it should load after or before when both are on (an order hint the launcher applies when a mod is installed or switched on) |
@@ -268,6 +268,22 @@ broken `classes.json` stops the level from loading, with the reason in the log.
 The original manifests are never changed. `package_mod.py` checks the folder
 and packs it whole (hidden files left out).
 
+Going Commando's ship paints past the disc's 18 (numbers 18-255: the port reads
+the paint as 8 bits of the ship's word, 16-23, where the disc reads 5) are a
+mod's: `assets/level_NN/textures/ship_paint_18.png` onwards, in order (the first
+one missing ends the list). The level draws the ship with the paint the game
+names; the port loads nothing from the disc for these numbers. A mod puts a
+paint on sale with `vendor_row_add` (mask `0x1F0000`, value `paint << 16`, its
+price, skill points and name): the Ship Shack's list holds 54 rows, so with the
+mods' rows it shows a window of them all that moves with the cursor. Its icon's
+colour is `vendor_paint_color_set`'s (the game's table has the disc's paints).
+
+In Going Commando, looks 1-8 come from the disc (1-4 are armour). To add a
+look from 9 to 1999, define moby class 6000 + the look number in `classes.json`.
+Write the look number to the word for the last loaded armour (for example,
+write 9 for class 6009). Classes 6021, 6022, 6031 and 6032 are reserved for
+the wrench and ship. If the level lacks the class, Ratchet uses his own mesh.
+
 ### Touch controls
 
 On a touch screen the pad can show action buttons with icons (drawer:
@@ -352,6 +368,12 @@ PAL disc. Most are level functions: one catalogue row
 (`config/levels/functions.tsv`) is one function in every level that has it, so
 one hook point. A rac3 hook point that does a rac2 one's job keeps its
 `<area>.<name>` (`rac2.item.give`, `rac3.item.give`).
+Ratchet: Deadlocked's are `rac4.<area>.<name>`, in
+[sdk/bindings/rac4.json](../../sdk/bindings/rac4.json) (`rac4.ids.lock`), with
+`hook` rows in `port/game/rac4-ntsc/libraries.tsv`, the C header
+`openrac/games/rac4.h` and the script binding `port/game/rac4/script_binding.c`;
+they are anchored on the NTSC-U disc. `sdk/tools/catalogue_rac4.py` writes the
+numbers they take (`sdk/catalogue/rac4/`) from that disc's own tables.
 `gen_binding.py` with no game named writes every table's files.
 
 A hook point is declared in a disc's `libraries.tsv`, in the `port` column:
@@ -731,11 +753,12 @@ never sees the mark: `sceMcGetDir` leaves it out of a listing.
 (`openrac_game_save_modded`); the list of mods comes from
 [mods.cpp](../../port/game/common/mods.cpp). The launcher's Saves block shows a
 **Mods** badge with the names on hover (`core/src/saves.rs`). Ratchet & Clank
-(every disc), Going Commando and Up Your Arsenal show the same badge on the
+(every disc), Going Commando, Up Your Arsenal and Deadlocked show the same badge on the
 game's own memory card page ([rac1/host/save_marks.c](../../port/game/rac1/host/save_marks.c),
 [rac2/host/save_marks.c](../../port/game/rac2/host/save_marks.c),
-[rac3-pal/host/save_marks.c](../../port/game/rac3-pal/host/save_marks.c)).
-Up Your Arsenal puts it in the top right corner of the slot's planet picture.
+[rac3-pal/host/save_marks.c](../../port/game/rac3-pal/host/save_marks.c),
+[rac4-ntsc/host/save_marks.c](../../port/game/rac4-ntsc/host/save_marks.c)).
+Up Your Arsenal puts it in the top right corner of the slot's planet picture, Deadlocked after the slot's bolts.
 
 ### A mod's page
 
@@ -1011,7 +1034,10 @@ into the port: nothing of it crosses the boundary.
 - `mod.ui_page(fn)` (1.7) returns an `openrac::UiPage` (`set(UiContent)`,
   `open()`, `back()`, `confirm(question, tag)`, `cursor()`, `sound(n)`) whose
   events reach `fn(page, event)`; `mod.ui_main_item(after, label, page)`;
-  `mod.has_pause_items()` (1.9) and `mod.ui_pause_item(label, page)`.
+  `mod.has_pause_items()` (1.9) and `mod.ui_pause_item(label, page)`;
+  `mod.has_pause_list()` (1.43), `mod.take_pause_list(page)`, `mod.pause_list_items()` and
+  `mod.open_pause_item(index)`: Going Commando's list of the mods' pause items on a mod's own page
+  ([sdk/docs/menu-rows.md](../../sdk/docs/menu-rows.md#showing-the-list-of-mods)).
 - `mod.has_play()` (1.8), `mod.play_status()`, `mod.hero_pose(pose)`,
   `mod.figure_create()` (-1 for none), `mod.figure_pose(id, pose)`,
   `mod.play_start(level, save)`, `mod.save_read(slot)` and `mod.save_capture()`

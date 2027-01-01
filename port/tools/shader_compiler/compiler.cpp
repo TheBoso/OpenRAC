@@ -16,9 +16,11 @@
 #include "polaris/backends/vulkan/pipelines/clamped_shader_source.h"
 #include "polaris/backends/vulkan/pipelines/draw_uniform_source.h"
 #include "polaris/backends/vulkan/pipelines/mode_shader_sources.h"
+#include "polaris/backends/vulkan/pipelines/program_identity.h"
 #include "polaris/backends/vulkan/pipelines/shader_backend.h"
 #include "polaris/core/shader_precision.h"
 #include "polaris/core/shader_sources.h"
+#include "tools/shader_compiler/file_io.h"
 #ifdef OPENRAC_SHADER_FSR3
 #include "fsr3_sources.h"
 #endif
@@ -76,6 +78,52 @@ bool has_colour_output(std::span<const std::uint32_t> code) {
 
 Compiler::Compiler(std::filesystem::path output) : m_output(std::move(output)) {}
 
+void Compiler::list_program(
+    Job& job,
+    std::string_view name,
+    const CompiledProgram& compiled,
+    const std::vector<std::string>& modes,
+    bool materials
+) {
+    // An HDR frame's stage, which no manifest names (record_manifest_key).
+    if (name.ends_with(" / clamped")) {
+        return;
+    }
+
+    const auto identity =
+        vk::detail::program_identity(compiled, materials, compiled.default_binding >= 0);
+    std::string names;
+
+    // In the order of their constants, with commas between.
+    for (const auto& mode : modes) {
+        names += names.empty() ? mode : "," + mode;
+    }
+
+    std::vector<int> locations;
+    std::string inputs;
+
+    for (const auto& attribute : compiled.attributes) {
+        locations.push_back(attribute.location);
+    }
+
+    std::ranges::sort(locations);
+
+    // The places of the vertex stage's inputs, with commas between.
+    for (const int location : locations) {
+        inputs += (inputs.empty() ? "" : ",") + std::to_string(location);
+    }
+
+    job.programs += std::format(
+        "{:016x}\t{}\t{}\t{}\t{}\t{}\n",
+        identity,
+        name,
+        job.variant,
+        materials ? 1 : 0,
+        names,
+        inputs
+    );
+}
+
 void Compiler::graphics(
     Job& job,
     std::string_view name,
@@ -124,7 +172,10 @@ void Compiler::graphics(
             throw std::runtime_error(error);
         }
 
-        program(job, std::string(name) + " / material-buffer", {vs, fs, {}}, precision);
+        const auto paged =
+            program(job, std::string(name) + " / material-buffer", {vs, fs, {}}, precision);
+
+        list_program(job, name, paged, modes.names, true);
         return;
     }
 
@@ -132,10 +183,15 @@ void Compiler::graphics(
 
     if (const auto draw_vertex =
             shader_transforms::draw_uniform_source(vertex, fragment, draw_name)) {
-        program(
+        const auto moved = program(
             job, std::string(name) + " / draw-uniform", {*draw_vertex, fragment, {}}, precision
         );
+
+        list_program(job, name, moved, modes.names, false);
+        return;
     }
+
+    list_program(job, name, compiled, modes.names, false);
 }
 
 // Enumerates all material paths for one arithmetic and clip-distance configuration.
@@ -155,7 +211,7 @@ void Compiler::precision_recipe(
     stage(job, "compute stage", renderer::shader_precision_source(cs, precision.half));
 
     if (!cs.empty()) {
-        program(job, name, {{}, {}, cs}, precision);
+        list_program(job, name, program(job, name, {{}, {}, cs}, precision), {}, false);
         return;
     }
 
@@ -295,6 +351,7 @@ void Compiler::family(
 
     for (std::size_t at = 0; at < entries.size(); ++at) {
         replay(name, jobs[at]);
+        m_programs += jobs[at].programs;
 
         if (errors[at]) {
             std::rethrow_exception(errors[at]);
@@ -323,5 +380,6 @@ void Compiler::run() {
     const ScopedTimer timer(m_report.packaging_seconds);
 
     m_report.package_bytes = write_package(m_output, m_results);
+    write_file(m_output / "programs.tsv", m_programs);
 }
 }  // namespace openrac::shader_compiler

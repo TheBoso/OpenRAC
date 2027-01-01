@@ -43,3 +43,16 @@ func_0012B180	mpeg.c
 func_0012DF18	mpeg_spr.c
 func_0012E238	mpeg_csc.c
 func_0012E538	mpeg_csc.c
+func_00280B30	vu0_math.c
+func_00282D90	vu0_math.c
+func_00282DF0	vu0_math.c
+func_00282E48	vu0_math.c
+func_00282F20	vu0_math.c
+func_00282FB8	vu0_math.c
+func_00283028	vu0_math.c
+func_00283248	vu0_math.c
+func_002833B8	vu0_math.c
+func_002837D0	vu0_math.c
+func_00283810	vu0_math.c
+func_002839D0	vu0_math.c
+func_002A0558	vu0_math.c

@@ -36,5 +36,6 @@ static inline void rac1_water_bomb_after(gaddr moby, int pending) {
     }
 
     openrac_game_water_explosion(point, 3.f, 1.6f);
+    openrac_game_sound_blast(moby + 0x10u, 5.f);
 }
 #endif

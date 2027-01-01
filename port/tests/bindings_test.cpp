@@ -344,9 +344,31 @@ void test_default_sticks_as_before() {
     std::array<StickGate, 2> gates{};
     Pad past;
 
-    openrac::platform::apply_pad(defaults, sticks, gates, past, {0x30, 0x4C});
+    openrac::platform::apply_pad(defaults, sticks, gates, past, {{0x30, 0x4C}, {0x30, 0x4C}});
     CHECK(past.left_x > 0xAD && past.left_x == past.left_y);
     CHECK(past.right_x == 0x00 && past.right_y == 0x80);
+}
+
+// Each stick is pushed out past its own dead zone: the same diagonal reaches further out on the
+// stick whose dead zone is wider.
+void test_a_dead_zone_for_each_stick() {
+    const Bindings defaults = openrac::platform::default_bindings();
+    // Half way on both axes of both sticks (16384 of 32768).
+    PadInputs sticks;
+
+    // The left stick's two axes, then the right one's.
+    for (int axis = SDL_GAMEPAD_AXIS_LEFTX; axis <= SDL_GAMEPAD_AXIS_RIGHTY; ++axis) {
+        sticks.axes[static_cast<std::size_t>(axis)] = 16384;
+    }
+
+    std::array<StickGate, 2> gates{};
+    Pad pad;
+
+    // A hero's narrow dead zone and a camera's wide one, each reaching the rim with its span.
+    openrac::platform::apply_pad(defaults, sticks, gates, pad, {{0x24, 0x5C}, {0x40, 0x40}});
+    CHECK(pad.left_x > 0x7F + 0x24 && pad.left_x == pad.left_y);
+    CHECK(pad.right_x > 0x7F + 0x40 && pad.right_x == pad.right_y);
+    CHECK(pad.right_x > pad.left_x);
 }
 
 // A rebound pad button presses its new button and no longer its old one.
@@ -848,6 +870,7 @@ int main() {
     test_default_pad_buttons_press_as_before();
     test_default_triggers_press_as_before();
     test_default_sticks_as_before();
+    test_a_dead_zone_for_each_stick();
     test_a_rebound_pad_button_presses();
     test_stick_names();
     test_sticks_rebound();

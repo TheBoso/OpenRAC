@@ -123,8 +123,19 @@ struct PhotoView {
     std::array<float, 2> pan{};
 };
 
+// The freecam's axes have Z up, as most games' worlds do. A game whose world has Y up
+// (Profile::up_is_y) is turned into them: its z, x and y are their x, y and z. Every place and
+// direction that goes to the freecam or comes from it is in these axes.
+scene::Vec3 to_camera_axes(const scene::Vec3& point, bool up_is_y);
+scene::Vec3 from_camera_axes(const scene::Vec3& point, bool up_is_y);
+
+// Whether the world of the game that runs has Y up (frontend.cpp).
+bool game_up_is_y();
+
 // Window-thread input copied into each bounded scene snapshot, including paused frames.
 struct CameraDebugFrame {
+    // The game's world has Y up: its camera is turned into the freecam's axes and back.
+    bool up_is_y = false;
     // The freecam's switches and the movement asked for this frame.
     CameraDebugSettings settings;
     scene::FlyControls controls;
@@ -145,6 +156,12 @@ struct CameraDebugFrame {
         return settings.enabled && placement && placement->level == level ? placement->lighting
                                                                           : std::nullopt;
     }
+};
+
+// Where a drawn camera is and the way it looks (a unit vector), in game units.
+struct DrawnView {
+    scene::Vec3 eye{};
+    scene::Vec3 forward{};
 };
 
 // No SDL, ImGui or game RAM access; only the render owner updates these persistent poses.
@@ -169,7 +186,17 @@ public:
     // The game's own camera's eye as last drawn, before the freecam took over (any thread).
     static std::optional<scene::Vec3> drawn_game_eye();
 
+    // The camera last drawn, the game's or a free one; none before the first (any thread).
+    static std::optional<DrawnView> drawn_view();
+
 private:
+    // apply, on an `input` whose camera is in the freecam's axes.
+    void apply_upright(
+        renderer::FrameInput& input,
+        const CameraDebugFrame& frame,
+        int level,
+        const std::optional<scene::Vec3>& gravity_centre
+    );
     // Moves the fly pose for photo mode (orbit or flight, then the limit and the walls) and puts
     // its lens and tilt on `input`'s camera.
     void apply_photo(renderer::FrameInput& input, const CameraDebugFrame& frame, float seconds);

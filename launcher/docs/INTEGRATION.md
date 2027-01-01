@@ -45,6 +45,37 @@ When you connect an action: set `state`, narrow `platforms` to what you ran it
 on, delete its `todo` (or leave one for the platforms still unchecked), and
 say in the commit body what you ran, where, and what it printed at the end.
 
+### A game that is not ready yet
+
+A game whose port does not play yet says so in one place, `"unready"` in its
+`games/<game>/game.json`: a sentence on why. Its actions stay complete in
+`actions.json`. In one version's entry, the line holds back that disc alone. While
+it is there:
+
+- the launcher takes the port's steps out of the list (build, rebuild, the
+  disc's files, the lighting bake, playing with edits) and shows Play as
+  planned: "Not playable yet" (`core/src/actions.rs`, `hold_back`). Set-up, the
+  levels, exports and packs still work;
+- no installer or APK carries it, and CI does not build it on Windows
+  (`tools/openrac_common/games.py`, `shipped`; `tools/ci_scope.py`,
+  `ready_parts`).
+
+Deadlocked's PAL disc (`games/rac4/game.json`, `versions.pal`) is held back this
+way. To offer it, take the line out and run `python3 -m unittest discover -s tools`:
+`tools/test_shipped_games.py` names whatever the game still lacks.
+
+### A game that is there to be found
+
+`"locked": true` in a game's `game.json` holds its port back the same way, on the
+systems its `"ship"` names, until the player finds it: five clicks on the
+Christmas lights along the top, any of them in any order, or five quick clicks on
+the logo, which is there without the Christmas theme too (`src/lib/unlock.ts`).
+Until then it looks like any game that is not ready: no text hints at it.
+The settings then keep it unlocked (`gamesUnlocked`). Installers carry the game all
+the while. It is a surprise, not a protection: the code is public. Size Matters
+(`games/rac5/game.json`) is held back this way; taking the line out offers it to
+everyone.
+
 ## actions.json
 
 ```jsonc
@@ -404,6 +435,7 @@ These are not the launcher's to settle alone ([CONTRIBUTING.md](../../CONTRIBUTI
 | A game.json gains a version             | an entry in `actions.json` (the tests insist) and, for a new game, a theme in `src/lib/themes.ts` (the tests insist) |
 | A game's build commands or output paths | its actions' `args`, `artifact` and `docs`                                                                           |
 | A Rust command or type                  | `src/lib/api.ts` and `src/lib/mock.ts`; a type: also `src/lib/generated/` (regenerated, ARCHITECTURE.md)             |
+| A game gets its own picture on Discord  | its id in `game_image_url` (`core/src/discord.rs`), and an image of that name in the Discord application (see there) |
 | The website's colours or cards          | `src/app.css`, `src/lib/themes.ts` ([STYLE.md](STYLE.md))                                                            |
 
 ## Structured action input

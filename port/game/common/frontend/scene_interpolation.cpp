@@ -304,6 +304,24 @@ std::optional<std::vector<scene::Instance>> scenery_with_mobys(
 
 }  // namespace
 
+bool shot_goes_on(const Kept& scene, std::uint32_t view) {
+    // The whole screen has the frame's own camera.
+    if (view == 0) {
+        const host::GameState& from = scene.prev_state;
+        const host::GameState& to = scene.state;
+
+        return scene.has_prev_state
+               && !camera_cut(
+                   {from.camera_position, from.forward, from.left, from.up},
+                   {to.camera_position, to.forward, to.left, to.up},
+                   camera_pace(scene)
+               );
+    }
+
+    // A player's view has its own.
+    return scene.split_motion.follows(view);
+}
+
 host::GameState blend_camera(
     const host::GameState& from, const host::GameState& to, float t, const renderer::Vec3* pace
 ) {

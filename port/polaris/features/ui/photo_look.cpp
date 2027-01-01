@@ -107,14 +107,17 @@ std::unique_ptr<State>& state() {
     return s;
 }
 
-// Makes the copy `width` x `height`; false, with `error`, when its framebuffer cannot be made.
-bool fit(FrameBuffer& copy, int width, int height, std::string& error) {
-    // Already that size.
-    if (copy.id() != 0 && copy.width() == width && copy.height() == height) {
+// Makes the copy `width` x `height`, in half floats for a `float_colour` picture; false, with
+// `error`, when its framebuffer cannot be made.
+bool fit(FrameBuffer& copy, int width, int height, bool float_colour, std::string& error) {
+    // Already that size and format.
+    if (copy.id() != 0 && copy.width() == width && copy.height() == height
+        && copy.float_colour() == float_colour) {
         return true;
     }
 
-    return copy.create_colour(width, height, error);
+    return float_colour ? copy.create(width, height, error, 1, false, true)
+                        : copy.create_colour(width, height, error);
 }
 
 // Builds the shader once; false when it failed, now or before.
@@ -158,8 +161,9 @@ T lerp_all(const T& a, const T& b, float t) {
     return std::bit_cast<T>(out);
 }
 
-// Returns the shader's constants for `look` on a picture `width` x `height`.
-Constants constants_for(const Look& look, int width, int height) {
+// Returns the shader's constants for `look` on a picture `width` x `height`, which keeps its light
+// above white when it is in half floats (`float_colour`).
+Constants constants_for(const Look& look, int width, int height, bool float_colour) {
     const Grade& g = look.grade;
     Constants c;
 
@@ -167,7 +171,7 @@ Constants constants_for(const Look& look, int width, int height) {
     c.aspect = static_cast<float>(width) / static_cast<float>(height);
     c.scale = static_cast<float>(height) / 720.0f;
     c.tone = {std::exp2(look.exposure), look.contrast, look.highlights, look.shadows};
-    c.colour = {look.saturation, look.temperature, look.tint, 0.0f};
+    c.colour = {look.saturation, look.temperature, look.tint, float_colour ? 1.0f : 0.0f};
     c.grade_r = {g.matrix[0], g.matrix[1], g.matrix[2]};
     c.grade_g = {g.matrix[3], g.matrix[4], g.matrix[5]};
     c.grade_b = {g.matrix[6], g.matrix[7], g.matrix[8]};
@@ -249,14 +253,21 @@ bool neutral(const Look& look) {
     return distance(amounts, none) < 1e-3f;
 }
 
-// NOLINTNEXTLINE(readability-function-size): public API with seven inputs, kept for its callers
+// NOLINTNEXTLINE(readability-function-size): public API with eight inputs, kept for its callers
 void apply(
-    int window_width, int window_height, int x, int y, int width, int height, const Look& look
+    int window_width,
+    int window_height,
+    int x,
+    int y,
+    int width,
+    int height,
+    const Look& look,
+    bool float_colour
 ) {
-    apply_to(0, window_width, window_height, x, y, width, height, look);
+    apply_to(0, window_width, window_height, x, y, width, height, look, float_colour);
 }
 
-// NOLINTNEXTLINE(readability-function-size): public API with eight inputs, kept for its callers
+// NOLINTNEXTLINE(readability-function-size): public API with nine inputs, kept for its callers
 void apply_to(
     unsigned framebuffer,
     int target_width,
@@ -265,7 +276,8 @@ void apply_to(
     int y,
     int width,
     int height,
-    const Look& look
+    const Look& look,
+    bool float_colour
 ) {
     // Nothing to change, nothing to draw on, or no shader.
     if (neutral(look) || width <= 0 || height <= 0 || !ready()) {
@@ -273,7 +285,7 @@ void apply_to(
     }
 
     // Without a copy to read, the picture stays as the game drew it.
-    if (std::string error; !fit(state()->copy, width, height, error)) {
+    if (std::string error; !fit(state()->copy, width, height, float_colour, error)) {
         state()->failed = true;
         log::error("photo mode: the look is off: {}", error);
         return;
@@ -286,7 +298,7 @@ void apply_to(
     );
 
     const unsigned picture = state()->copy.colour_texture();
-    const Constants constants = constants_for(look, width, height);
+    const Constants constants = constants_for(look, width, height, float_colour);
 
     const gpu::Draw draw{
         .program = &state()->program,

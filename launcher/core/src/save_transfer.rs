@@ -13,6 +13,9 @@
 //! BESCES-50916RATCHET/save0.bin.mods
 //! ```
 //!
+//! Size Matters has all its slots in one file, `BASCUS-97615RC-SM/BASCUS-97615RC-SM` (`saves_rac5.rs`): one slot is
+//! exported as that file with the others empty, and a merge puts the chosen slots into the card's file.
+//!
 //! Entry names always use `/` and keep their case; a folder or file name with a separator, a
 //! drive or `..` in it is refused, so an import writes only inside the game's own card. The
 //! manifest names the disc's serial (`SCES_509.16`), which an import must match, the launcher's
@@ -45,7 +48,8 @@ use std::path::{Path, PathBuf};
 
 use crate::mod_save_data::{CarriedRecord, RecordFiles};
 use crate::pcsx2_card::ImportedSaves;
-use crate::saves::{self, SaveMod};
+use crate::saves::{self, SaveMod, SaveSummary};
+use crate::saves_rac5;
 
 /// The manifest's name inside the file.
 pub const MANIFEST: &str = "openrac-saves.json";
@@ -261,6 +265,11 @@ fn slot_of(name: &str) -> Option<usize> {
     })
 }
 
+/// Whether `file` in `folder` is the one file with all the slots, as Size Matters has them.
+fn is_one_file(serial: &str, folder: &str, file: &str) -> bool {
+    saves_rac5::is_rac5(serial) && file.eq_ignore_ascii_case(folder)
+}
+
 /// What the computer keeps beside a save: the port's mark of the mods it was played with
 /// (`.mods`) and the mods' own data for it (`.moddata`, port/game/common/mods.cpp).
 const COMPANIONS: [&str; 2] = [".mods", ".moddata"];
@@ -371,7 +380,11 @@ pub fn export_pcsx2_folder(card_dir: &Path, serial: &str, dest: &Path) -> Result
 
 /// The slot `index` of `folder` from its file and mark.
 fn describe(serial: &str, folder: &str, index: usize, save: &[u8], mark: Option<&[u8]>) -> SaveArchiveSlot {
-    let s = saves::describe_save(serial, save);
+    archive_slot(folder, index, format!("save{index}.bin"), saves::describe_save(serial, save), mark)
+}
+
+/// The slot `index` of `folder`, in its file `file`, from what was read of it and the file's mark.
+fn archive_slot(folder: &str, index: usize, file: String, s: SaveSummary, mark: Option<&[u8]>) -> SaveArchiveSlot {
     let mods = if s.empty {
         None
     } else {
@@ -382,7 +395,7 @@ fn describe(serial: &str, folder: &str, index: usize, save: &[u8], mark: Option<
     SaveArchiveSlot {
         folder: folder.to_string(),
         slot_index: index,
-        file: format!("save{index}.bin"),
+        file,
         empty: s.empty,
         planet_id: s.planet_id,
         planet_name: s.planet_name,
@@ -398,10 +411,17 @@ fn slots_in(serial: &str, files: &BTreeMap<String, Vec<u8>>) -> Vec<SaveArchiveS
         .iter()
         .filter_map(|(path, bytes)| {
             let (folder, file) = split_entry(path)?;
-            let index = slot_of(file)?;
             let mark = files.get(&format!("{path}.mods")).map(Vec::as_slice);
-            Some(describe(serial, folder, index, bytes, mark))
+            if is_one_file(serial, folder, file) {
+                let slots = saves_rac5::slots(bytes)?.into_iter().enumerate();
+                return Some(slots.map(|(i, s)| archive_slot(folder, i, file.to_string(), s, mark)).collect());
+            }
+            let index = slot_of(file)?;
+            Some(vec![describe(serial, folder, index, bytes, mark)])
         })
+        .collect::<Vec<Vec<SaveArchiveSlot>>>()
+        .into_iter()
+        .flatten()
         .collect();
     out.sort_by(|a, b| (a.folder.as_str(), a.slot_index).cmp(&(b.folder.as_str(), b.slot_index)));
     out
@@ -473,6 +493,12 @@ pub fn export_card(
             let file = path.split_once('/').map_or("", |(_, f)| f);
             slot_file(file).is_none_or(|i| i == index)
         });
+        for (path, bytes) in &mut files {
+            let (folder, file) = path.split_once('/').unwrap_or_default();
+            if is_one_file(serial, folder, file) {
+                *bytes = saves_rac5::with_slots(bytes, |i| i == index)?;
+            }
+        }
         let used = slots_in(serial, &files).iter().any(|s| s.slot_index == index && !s.empty);
         if !used {
             return Err(format!("slot {} holds no save", index + 1));
@@ -706,7 +732,11 @@ fn write_files(
     let mut written = 0u32;
     for (folder, entries) in by_folder {
         let picked = |i: usize| choice.slots.iter().any(|p| p.folder == folder && p.slot_index == i);
-        if !choice.replace_all && !entries.iter().any(|(f, _)| slot_of(f).is_some_and(picked)) {
+        let one_file = |file: &str| is_one_file(serial, folder, file);
+        if !choice.replace_all
+            && !entries.iter().any(|(f, _)| slot_of(f).is_some_and(picked))
+            && !(entries.iter().any(|(f, _)| one_file(f)) && (0..saves_rac5::SLOTS).any(picked))
+        {
             continue;
         }
         // The card's folder takes the file's name, case and all.
@@ -722,6 +752,11 @@ fn write_files(
         fs::create_dir_all(&dest).map_err(|e| format!("{}: {e}", dest.display()))?;
         for (file, bytes) in &entries {
             let target = dest.join(file);
+            if !choice.replace_all && one_file(file) {
+                write_file(&target, &merged_file(&target, bytes, picked)?)?;
+                written += 1;
+                continue;
+            }
             let take = choice.replace_all
                 || match slot_file(file) {
                     Some(i) => picked(i),
@@ -749,6 +784,23 @@ fn write_files(
         folders.push(folder.to_string());
     }
     Ok(ImportedSaves { folders, files: written, backup })
+}
+
+/// The one file of the slots at `target` with those that `picked` takes from `file`: the card's own with them in place,
+/// or `file` with no others where the card has none that can be read.
+fn merged_file(target: &Path, file: &[u8], picked: impl Fn(usize) -> bool) -> Result<Vec<u8>, String> {
+    let mut own = match fs::read(target) {
+        Ok(own) if saves_rac5::is_save(&own) => own,
+        Ok(_) => {
+            return Err("the memory card's own save cannot be read: choose Replace to put the file in its place".into())
+        }
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return saves_rac5::with_slots(file, picked),
+        Err(e) => return Err(format!("{}: {e}", target.display())),
+    };
+    for slot in (0..saves_rac5::SLOTS).filter(|&slot| picked(slot)) {
+        saves_rac5::put_slot(&mut own, file, slot)?;
+    }
+    Ok(own)
 }
 
 /// Going Commando opens its save folder only when it lists its four slot files (`func_00298F00`,
@@ -826,7 +878,8 @@ pub fn card_folder_name(serial: &str) -> Option<String> {
         b'P' => 'I',
         _ => 'A',
     };
-    Some(format!("B{region}{letters}-{digits}RATCHET"))
+    let game = if saves_rac5::is_rac5(serial) { "RC-SM" } else { "RATCHET" };
+    Some(format!("B{region}{letters}-{digits}{game}"))
 }
 
 /// The game's folder name on a card, when it has one.
@@ -1400,6 +1453,53 @@ mod tests {
 
     /// One slot exported, and merged onto a card that has its own saves: only that slot changes,
     /// after a backup of the card.
+    /// Size Matters' slots are in one file: seen, exported alone and put into another card's file.
+    #[test]
+    fn one_file_with_all_slots_travels_by_the_slot() {
+        const SM: &str = "SCUS_976.15";
+        const NAME: &str = "BASCUS-97615RC-SM";
+        let made_up = crate::saves_rac5::tests::made_up;
+        let tmp = tempfile::tempdir().unwrap();
+        let (a, b, new) = (tmp.path().join("a"), tmp.path().join("b"), tmp.path().join("new"));
+        let put = |card: &Path, used: &[(usize, u32, u32)]| {
+            fs::create_dir_all(card.join(SM).join(NAME)).unwrap();
+            fs::write(card.join(SM).join(NAME).join(NAME), made_up(used)).unwrap();
+        };
+        put(&a, &[(0, 1198, 10), (1, 88, 3)]);
+        put(&b, &[(0, 5, 1), (3, 7, 4)]);
+
+        let seen = |card: &Path| {
+            let status = saves::with_card_root(card, || saves::inspect_saves(SM));
+            assert_eq!((status.slots.len(), status.slots.iter().any(|s| s.editable)), (4, false));
+            status.slots.iter().map(|s| (s.bolts, s.planet_name.clone())).collect::<Vec<_>>()
+        };
+        let kalidon = (Some(88), Some("Kalidon".to_string()));
+        assert_eq!(seen(&a)[..2], [(Some(1198), Some("Quodrona".to_string())), kalidon.clone()]);
+
+        // The second slot alone.
+        let file = tmp.path().join("one.zip");
+        let none = RecordFiles::default();
+        let m = export_card(&a.join(SM), SM, Some(1), "test", &file, &none).unwrap();
+        assert_eq!(m.slots.iter().filter(|s| !s.empty).map(|s| s.slot_index).collect::<Vec<_>>(), [1]);
+        assert!(export_card(&a.join(SM), SM, Some(2), "test", &tmp.path().join("no.zip"), &none).is_err(), "empty");
+
+        // Into a card with other slots, which stay; and into one without the game.
+        let choice =
+            SaveImportChoice { replace_all: false, slots: vec![SaveSlotRef { folder: NAME.into(), slot_index: 1 }] };
+        import_into(&b.join(SM), SM, &file, &choice, &none).unwrap();
+        assert_eq!(fs::read(b.join(SM).join(NAME).join(NAME)).unwrap(), made_up(&[(0, 5, 1), (1, 88, 3), (3, 7, 4)]));
+        import_into(&new.join(SM), SM, &file, &choice, &none).unwrap();
+        assert_eq!(seen(&new)[1], kalidon);
+
+        // A card whose own file cannot be read keeps it: only Replace takes its place.
+        fs::write(b.join(SM).join(NAME).join(NAME), b"cut short").unwrap();
+        assert!(seen(&b).iter().all(|s| s.0.is_none()));
+        assert!(import_into(&b.join(SM), SM, &file, &choice, &none).is_err());
+        assert_eq!(fs::read(b.join(SM).join(NAME).join(NAME)).unwrap(), b"cut short");
+        import_into(&b.join(SM), SM, &file, &SaveImportChoice { replace_all: true, slots: vec![] }, &none).unwrap();
+        assert_eq!(seen(&b)[1], kalidon);
+    }
+
     #[test]
     fn merges_one_slot_after_a_backup() {
         let tmp = tempfile::tempdir().unwrap();
@@ -1656,6 +1756,8 @@ mod tests {
         assert_eq!(card_folder_name("SCPS_150.37").as_deref(), Some("BISCPS-15037RATCHET"));
         assert_eq!(card_folder_name("SCUS_972.68").as_deref(), Some("BASCUS-97268RATCHET"));
         assert_eq!(card_folder_name("SCES_516.07").as_deref(), Some("BESCES-51607RATCHET"));
+        assert_eq!(card_folder_name("SCUS_976.15").as_deref(), Some("BASCUS-97615RC-SM"));
+        assert_eq!(card_folder_name("SCES_550.19").as_deref(), Some("BESCES-55019RC-SM"));
         for bad in ["", "SCUS", "scus_971.99", "SCUS_97.1", "SCUS_971.999"] {
             assert_eq!(card_folder_name(bad), None, "{bad}");
         }

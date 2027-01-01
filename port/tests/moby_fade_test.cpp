@@ -535,6 +535,20 @@ void the_free_camera_reaches_behind() {
 }
 
 // Runs every test, the orb test once for each version's level table.
+// The far plane stays at 2000 unless the level raises the game's usual cap (960), and then lies
+// past every moby drawn at Unlimited: Aranos (2936) and its prison (1984) have mountains 3400 away.
+void test_a_raised_draw_cap_moves_the_far_plane_out() {
+    CHECK(host::GameState{}.far_plane() == 2000.0f);
+    CHECK(scaled_view(0.0f, 960).far_plane() == 2000.0f);
+    CHECK(scaled_view(1.0f, 2936).far_plane() > 3400.0f);
+    CHECK(scaled_view(4.0f, 1984).far_plane() > 3400.0f);
+
+    const host::GameState unlimited = scaled_view(0.0f, 2936);
+
+    CHECK(ahead(unlimited, 4300.0f, 300.0f, 2800) == std::uint8_t{0x80});
+    CHECK(unlimited.far_plane() > 4300.0f + 300.0f);
+}
+
 int main() {
     matches_the_asm();
     the_last_16_units();
@@ -547,6 +561,7 @@ int main() {
     test_an_unbuilt_sphere_keeps_the_game_reach();
     test_an_unbuilt_sphere_off_the_side_is_culled();
     test_the_free_camera_reach_follows_the_scale();
+    test_a_raised_draw_cap_moves_the_far_plane_out();
     test_nanotech_orb_without_mesh(game::rac1::kRac1PalLevels[0]);
     test_nanotech_orb_without_mesh(game::rac1::kRac1NtscLevels[0]);
 

@@ -452,10 +452,23 @@ void write_placements(const MapFile& map, const fs::path& level, const fs::path&
     write_file(out / "placements.json", text);
 }
 
+// Writes the list of the types `borrowed` has and the maps they are from. The renderer takes their
+// models from those maps' own folders.
+void write_classes(const Borrowed& borrowed, const fs::path& out) {
+    std::string text;
+
+    for (const BorrowedType& type : borrowed.types) {
+        text += std::format("{}\t{}\n", type.class_id, type.map);
+    }
+
+    write_file(out / "classes.tsv", text);
+}
+
 }  // namespace
 
 bool has_scene(const MapFile& map) {
-    return map.ground.has_value() || map.ties.has_value() || map.shrubs.has_value();
+    return map.ground.has_value() || map.ties.has_value() || map.shrubs.has_value()
+           || map.borrowed.has_value();
 }
 
 Result<void> write_scene(const MapFile& map, const fs::path& level, const fs::path& out) {
@@ -469,6 +482,10 @@ Result<void> write_scene(const MapFile& map, const fs::path& level, const fs::pa
 
         if (map.ties.has_value() || map.shrubs.has_value()) {
             write_placements(map, level, out);
+        }
+
+        if (map.borrowed.has_value()) {
+            write_classes(*map.borrowed, out);
         }
     } catch (const std::exception& error) {
         return unexpected({error.what()});

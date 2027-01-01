@@ -316,17 +316,173 @@ static size_t pages(uint8_t* data) {
     return size;
 }
 
-/* All game callers run on the game thread. Keep large scratch buffers off its stack. */
-int openrac_social_refresh(void) {
-    static uint8_t bytes[SNAPSHOT_BYTES];
-    static openrac_social_profile next;
-    social_reader r = {bytes, pages(bytes), 0};
+/* One complete snapshot. The worker decodes its copy without touching the live profile. */
+typedef struct {
+    unsigned generation;            /* Retired by a foreground change or logout. */
+    int valid;                      /* Publish only a fully decoded profile. */
+    openrac_social_profile profile; /* Private until the game receives it. */
+} Snapshot;
+
+/* Only the game thread schedules and publishes reads. */
+static openrac_social_post background;
+static unsigned snapshot_generation;
+static int reading;
+
+/* An edit the hub has to confirm, with the snapshot that shows it. */
+typedef struct {
+    unsigned login;                  /* Retired by a logout. */
+    int taken;                       /* The launcher confirmed the edit. */
+    char request[COMMAND_BYTES + 1]; /* The whole command. */
+    Snapshot snapshot;               /* The profile after the edit. */
+} Change;
+
+/* Logouts so far, and what the last confirmed or refused edit came to. */
+static unsigned logins;
+static enum openrac_social_outcome outcome;
+
+void openrac_social_background(openrac_social_post post) {
+    background = post;
+}
+
+/* Reads the launcher's pages into worker-owned scratch space. */
+static void read_snapshot(void* record) {
+    Snapshot* snapshot = record;
+    uint8_t bytes[SNAPSHOT_BYTES];
+    social_reader reader = {bytes, pages(bytes), 0};
+
+    snapshot->valid = decode(&reader, &snapshot->profile);
+}
+
+/* A logout or an acknowledged change takes precedence over a pending refresh. */
+static void publish_snapshot(void* record) {
+    const Snapshot* snapshot = record;
+
+    /* A retired read does not own the next login's pending flag. */
+    if (snapshot->generation != snapshot_generation) {
+        return;
+    }
+
+    reading = 0;
+
+    /* A partial refresh leaves the last complete copy in place. */
+    if (snapshot->valid) {
+        current = snapshot->profile;
+    }
+}
+
+/* Keeps the large submission record off the game stack. The queue takes a copy. */
+static int refresh_snapshot(openrac_social_post post) {
+    static Snapshot next;
+
+    /* The chat and the menu can ask for the same profile in one tick. */
+    if (post && reading) {
+        return 1;
+    }
+
     memset(&next, 0, sizeof next);
-    if (!decode(&r, &next)) {
+    next.generation = ++snapshot_generation;
+
+    /* An explicit change needs its acknowledged snapshot before it returns. */
+    if (!post) {
+        read_snapshot(&next);
+        publish_snapshot(&next);
+        return next.valid;
+    }
+
+    reading = 1;
+
+    /* A full queue leaves the previous snapshot available. */
+    if (!post(read_snapshot, publish_snapshot, &next, sizeof next)) {
+        reading = 0;
         return 0;
     }
-    current = next;
+
     return 1;
+}
+
+int openrac_social_refresh(void) {
+    return refresh_snapshot(background);
+}
+
+/* Sends a passive update whose caller does not wait for confirmation. */
+static void notify_launcher(void* record) {
+    char answer[16];
+
+    (void)openrac_player_social(record, answer, sizeof answer);
+}
+
+/* Several round trips to the hub. The worker waits for the edit and the profile that shows it. */
+static void send_change(void* record) {
+    Change* edit = record;
+    char answer[16];
+
+    edit->taken = openrac_player_social(edit->request, answer, sizeof answer);
+
+    /* After a refusal too: this read took the place of an earlier one, and shows a dropped note. */
+    read_snapshot(&edit->snapshot);
+}
+
+/* Reports the edit to the menu that asked for it, unless that player has logged out. */
+static void finish_change(void* record) {
+    Change* edit = record;
+
+    publish_snapshot(&edit->snapshot);
+
+    /* The next player did not ask for this. */
+    if (edit->login != logins) {
+        return;
+    }
+
+    /* A refusal stays until it is read, whatever follows it. */
+    if (outcome != OPENRAC_SOCIAL_REFUSED) {
+        outcome = edit->taken ? OPENRAC_SOCIAL_TAKEN : OPENRAC_SOCIAL_REFUSED;
+    }
+}
+
+/* Queues an edit. The queue takes a copy of the record, too large for the game's stack. */
+static int post_change(const char* request, size_t size) {
+    static Change next;
+
+    memset(&next, 0, sizeof next);
+    next.login = logins;
+    memcpy(next.request, request, size);
+
+    /* The edit brings a newer copy than any read that is under way. */
+    next.snapshot.generation = ++snapshot_generation;
+    reading = 1;
+
+    /* A full queue leaves the previous snapshot available. */
+    if (!background(send_change, finish_change, &next, sizeof next)) {
+        reading = 0;
+        return 0;
+    }
+
+    return 1;
+}
+
+/* An answered note leaves the list at once, so that nobody answers it twice. The profile that comes
+ * with the outcome puts it back after a refusal. */
+static void drop_note(const char* id) {
+    for (int i = 0; i < current.inbox_count; i++) {
+        /* Ids are unique. */
+        if (!strcmp(current.inbox[i].id, id)) {
+            current.inbox_count--;
+            memmove(
+                current.inbox + i,
+                current.inbox + i + 1,
+                (size_t)(current.inbox_count - i) * sizeof current.inbox[0]
+            );
+            return;
+        }
+    }
+}
+
+enum openrac_social_outcome openrac_social_take_outcome(void) {
+    const enum openrac_social_outcome last = outcome;
+
+    outcome = OPENRAC_SOCIAL_NONE;
+
+    return last;
 }
 
 /* A player name is always present after a successful read. */
@@ -336,6 +492,11 @@ const openrac_social_profile* openrac_social_read(void) {
 
 /* A subsequent guest must not see the previous player's profile. */
 void openrac_social_clear(void) {
+    ++snapshot_generation;
+    ++logins;
+    outcome = OPENRAC_SOCIAL_NONE;
+    reading = 0;
+    background = NULL;
     memset(&current, 0, sizeof current);
     openrac_social_reset_peers();
 }
@@ -383,10 +544,31 @@ static int change(const char* action, const char* left, const char* right) {
     int len = snprintf(
         request, sizeof request, "change2 %s %s %s", action, a[0] ? a : "0", b[0] ? b : "0"
     );
-    if (len <= 0 || len > COMMAND_BYTES || !openrac_player_social(request, answer, sizeof answer)) {
+    /* Recording the last city needs no acknowledgement on the menu thread. */
+    if (background && !strcmp(action, "recent") && len > 0 && len <= COMMAND_BYTES) {
+        return background(notify_launcher, NULL, request, (size_t)len + 1);
+    }
+
+    if (len <= 0 || len > COMMAND_BYTES) {
         return 0;
     }
-    (void)openrac_social_refresh();
+
+    /* The hub can take seconds to confirm. The menu goes on and hears of it later. */
+    if (background) {
+        const int posted = post_change(request, (size_t)len + 1);
+
+        /* `left` may point into the note, so this comes after its last use. */
+        if (posted && (!strcmp(action, "accept") || !strcmp(action, "dismiss"))) {
+            drop_note(left);
+        }
+
+        return posted;
+    }
+
+    if (!openrac_player_social(request, answer, sizeof answer)) {
+        return 0;
+    }
+    (void)refresh_snapshot(NULL);
     return 1;
 }
 
@@ -417,9 +599,10 @@ int openrac_social_activity(
     const char* text, const char* server, int joinable, int platform, int input, const char* label
 ) {
     char a[81], b[513], c[33], request[COMMAND_BYTES + 1], answer[16];
-    if (!argument(a, text, 40) || !argument(b, server, 256) || !argument(c, label, 16) || !a[0]
-        || (joinable && !b[0]) || platform < -1 || platform > 4 || input < -1 || input > 5
-        || ((platform < 0) != (input < 0)) || (platform == 4) != !!c[0]) {
+    if (!argument(a, text, OPENRAC_FRIEND_STATUS) || !argument(b, server, 256)
+        || !argument(c, label, 16) || !a[0] || (joinable && !b[0]) || platform < -1 || platform > 4
+        || input < -1 || input > 5 || ((platform < 0) != (input < 0))
+        || (platform == 4) != !!c[0]) {
         return 0;
     }
     int len = snprintf(
@@ -436,6 +619,11 @@ int openrac_social_activity(
     if (len <= 0 || len > COMMAND_BYTES) {
         return 0;
     }
+    /* A presence update must not hold up a lobby frame. */
+    if (background) {
+        return background(notify_launcher, NULL, request, (size_t)len + 1);
+    }
+
     return openrac_player_social(request, answer, sizeof answer);
 }
 

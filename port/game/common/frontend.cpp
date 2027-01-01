@@ -167,6 +167,34 @@ const Shots& shots() {
     return read;
 }
 
+bool pictures_at_shots() {
+    static const bool at_shots = env::value(env::Var::NoRender) == "shots" && shots().every > 0;
+
+    return at_shots;
+}
+
+bool picture_wanted(std::uint64_t frame) {
+    static const bool no_render = env::flag(env::Var::NoRender);
+
+    // OPENRAC_NO_RENDER unset: every frame.
+    if (!no_render) {
+        return true;
+    }
+
+    // Set, and not to `shots`: none.
+    if (!pictures_at_shots()) {
+        return false;
+    }
+
+    // The frames ahead of a shot are drawn too: what builds up over a few (the HUD's kept images, a
+    // glow, a new texture) is in it. The number has gone on by one when the picture is made, and a
+    // split screen counts two a tick, so that the picture of a shot can come one number late.
+    constexpr std::uint64_t kAhead = 6;
+    const std::uint64_t past = frame % shots().every;
+
+    return past <= 2 || shots().every - past <= kAhead;
+}
+
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the frontend's free functions carry no state pointer (11.4)
 
 // Where a scripted run is (frontend/state.h).
@@ -180,6 +208,10 @@ bool skippable() {
     return (g_route.level >= 0 && g_route.mode == 2) || (g_route.level < 0 && g_route.mode == 6);
 }
 
+bool game_up_is_y() {
+    return g != nullptr && g->render.profile != nullptr && g->render.profile->up_is_y();
+}
+
 namespace {
 
 // The shape shown now instead of the player's `aspect`, if any: a movie's (set_movie_playing), or
@@ -187,7 +219,7 @@ namespace {
 std::optional<float> own_aspect(float aspect) {
     // A movie has its own shape, whatever the player's.
     if (g != nullptr && g->movie_playing) {
-        return movie_aspect(aspect);
+        return movie_aspect(aspect, g->movie_anamorphic);
     }
 
     // The tick kept decides, so the frames drawn between ticks keep its shape. A narrower picture
@@ -243,21 +275,27 @@ bool one_frame_a_tick() {
 }
 
 // Whether a swap waits for a refresh: the player's vsync setting, when frames are drawn between
-// ticks. With one frame a tick (the "Original" frame rate, a rate as fast as the tick's;
-// OPENRAC_UNCAPPED, OPENRAC_NO_BLEND) nothing waits for the display: the tick paces the frames,
-// and 50 of them a second each held for a refresh of a 60 or 120 Hz display would hold the tick
-// up with them.
+// ticks. With one frame a tick (the "Original" frame rate, or a rate within 1 % of the tick's),
+// vsync on or adaptive asks for mailbox (tear-free without holding up the tick, e.g. 50 Hz PAL on
+// 60/120 Hz or 59.94 vs 60 Hz drift). Development switches (OPENRAC_UNCAPPED, OPENRAC_NO_BLEND)
+// and vsync off stay immediate.
 platform::SwapInterval wanted_swap() {
     const settings::Settings& s = settings::get();
+    const int vsync =
+        s.vsync == settings::VSync::Off ? 0 : (s.vsync == settings::VSync::Adaptive ? 2 : 1);
+    const int wanted = frame_pacing::swap_interval(one_frame_a_tick(), interpolating(), vsync);
 
-    // The tick paces these frames, or the player turned vsync off: no swap waits.
-    if (!interpolating() || s.vsync == settings::VSync::Off) {
-        return platform::SwapInterval::Immediate;
+    // Map the pacing interval code to the platform's enum.
+    if (wanted < 0) {
+        return platform::SwapInterval::Adaptive;
     }
 
-    // Adaptive vsync shows a late frame at once instead of holding it a refresh.
-    return s.vsync == settings::VSync::Adaptive ? platform::SwapInterval::Adaptive
-                                                : platform::SwapInterval::VSync;
+    // Mailbox: tear-free, non-blocking.
+    if (wanted > 1) {
+        return platform::SwapInterval::Mailbox;
+    }
+
+    return wanted > 0 ? platform::SwapInterval::VSync : platform::SwapInterval::Immediate;
 }
 
 platform::DisplayMode window_mode(settings::DisplayMode mode) {
@@ -589,21 +627,19 @@ namespace {
 // Hands the recorder its game images (openrac_frame_ui_item, _picture_image) from one cache,
 // decoded once per content; a new tick lets the game's addresses hold something else.
 void install_image_resolver() {
-    recorder::set_image_resolver([cache = std::make_shared<UiImageCache>(),
-                                  tick = std::uint64_t{0}](
-                                     std::span<const std::uint8_t> ram,
-                                     const openrac_game_ui_image& image,
-                                     renderer::interface_run::Category category
-                                 ) mutable {
-        // A new tick lets the game's addresses hold new pictures, so the cache starts its next
-        // tick.
-        if (g && g->index != tick) {
-            tick = g->index;
-            cache->next_tick();
-            cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
+    recorder::set_image_resolver(
+        [cache = std::make_shared<UiImageCache>(),
+         tick = std::uint64_t{0}]() mutable -> UiImageCache& {
+            // The game thread can reuse the same addresses for other pictures next tick.
+            if (g && g->index != tick) {
+                tick = g->index;
+                cache->next_tick();
+                cache->set_keep_indexed(renderer::pcsx2_pack::enabled());
+            }
+
+            return *cache;
         }
-        return cache->find(ram, image, category);
-    });
+    );
 }
 
 // Takes `game_id`'s profile: what the renderer, the scene and the pad read from it.
@@ -612,8 +648,7 @@ void use_profile(const std::string& game_id) {
     g->render.profile = &host::game_profile(game_id);
     scene::set_moby_anim_fields(g->render.profile->moby_anim_fields());
     scene::set_moby_layer_records(g->render.profile->moby_layer_records());
-    const auto [inner, span] = g->render.profile->stick_dead_zone();
-    g->input.set_stick_dead_zone({inner, span});
+    scene::set_moby_built_joints(g->render.profile->moby_built_joints());
 }
 
 // Names the program to the desktop and starts SDL's video, pads and sound. False, with `error`
@@ -633,11 +668,15 @@ bool start_sdl(const std::string& game_id, std::string& error) {
     // the first moment the window is there.
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");
 #endif
-    g->sdl = std::make_unique<platform::Platform>(
-        platform::kVideo | platform::kGamepad | platform::kAudio
-    );
+    unsigned subsystems = platform::kVideo | platform::kGamepad;
 
-    // Without SDL's video, pads and sound there is no window to open.
+#if defined(OPENRAC_IOS)
+    // The sound's device there (taunter/output/device_sdl.cpp).
+    subsystems |= platform::kAudio;
+#endif
+    g->sdl = std::make_unique<platform::Platform>(subsystems);
+
+    // Without SDL's video and pads there is no window to open.
     if (!g->sdl->ok()) {
         error = g->sdl->error();
         return false;
@@ -745,6 +784,7 @@ void keep_display_settings(const settings::Settings& chosen) {
 void set_up_window() {
     platform::install_app_menus(env::flag(env::Var::Developer));
     set_window_icon(*g->window);
+    debug_overlay::install_online_settings();
     // The keys' names as the player's keyboard layout prints them (key_labels.h).
     platform::refresh_key_layout();
     keys::set_layout(&platform::key_layout_char);
@@ -814,17 +854,6 @@ const char* block_format_name(renderer::BlockFormat blocks) {
     return blocks == renderer::BlockFormat::Astc4x4 ? "ASTC 4x4" : "RGBA8";
 }
 
-// What the swap does, for the log.
-const char* swap_name(platform::SwapInterval swap) {
-    // An immediate swap waits for nothing.
-    if (swap == platform::SwapInterval::Immediate) {
-        return "does not wait";
-    }
-
-    return swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
-                                                    : "waits for the display";
-}
-
 // Chooses the blocks texture packs' pictures are kept as for this GPU, and logs them with the
 // GPU's samples, anisotropy, swap and depth path.
 void choose_texture_blocks() {
@@ -851,6 +880,22 @@ void choose_texture_blocks() {
 }
 
 }  // namespace
+
+// What the swap does, for the log.
+const char* swap_name(platform::SwapInterval swap) {
+    // An immediate swap waits for nothing.
+    if (swap == platform::SwapInterval::Immediate) {
+        return "does not wait";
+    }
+
+    // Mailbox shows the latest frame at each refresh without blocking the tick.
+    if (swap == platform::SwapInterval::Mailbox) {
+        return "shows the latest frame at each refresh";
+    }
+
+    return swap == platform::SwapInterval::Adaptive ? "waits for the display (adaptive)"
+                                                    : "waits for the display";
+}
 
 bool open(
     const std::string& game_id,
@@ -918,14 +963,42 @@ std::uint32_t draw_buffer_block() {
                                                         : 0;
 }
 
+bool split_screen() {
+    return g && g->input.local_players() > 1;
+}
+
+SoundView sound_view(std::span<const std::uint8_t> ram) {
+    if (!g) {
+        return {};
+    }
+
+    const int level = openrac_game_loaded_overlay();
+    const host::GameProfile& profile = *g->render.profile;
+    const host::GameState state = profile.read_state(ram, level);
+
+    // A camera that looks nowhere: a film, or a level without a picture yet. Nothing is around it,
+    // and what plays stays where it was.
+    if (state.forward == renderer::Vec3{}) {
+        return {.state = state, .slots = {}, .world = {}};
+    }
+
+    return {
+        .state = state,
+        .slots = profile.sound_slots(level),
+        .world = profile.sound_world(level),
+    };
+}
+
 void mobys_drawn(std::span<const std::uint8_t> ram, std::uint32_t first, int count) {
     // Without a window there are no cameras to note.
     if (!g) {
         return;
     }
 
-    const int level = openrac_game_loaded_overlay();
-    const host::GameState camera = g->render.profile->read_state(ram, level);
+    const int level = openrac_game_loaded_level();
+    host::GameState camera = g->render.profile->read_state(ram, level);
+
+    camera.model_window = g->render.profile->model_window(ram, first);
 
     // Moby records are 0x100 bytes apart, so the drawn ones follow `first` at that step (assumed).
     for (int i = 0; i < count; ++i) {
@@ -953,12 +1026,12 @@ void world_under_menu() {
 }
 
 void world_drawn(std::span<const std::uint8_t> ram) {
-    // Without a window, or once this frame's world camera is read, there is nothing to do.
-    if (!g || g->world_camera) {
+    // The first unmuted world supplies the camera used to cull mobys in a single view.
+    if (!g || g->recorder.muted() || g->world_camera) {
         return;
     }
 
-    const int level = openrac_game_loaded_overlay();
+    const int level = openrac_game_loaded_level();
 
     g->world_camera = g->render.profile->read_state(ram, level);
     g->world_shrubs.reset();
@@ -969,10 +1042,11 @@ void world_drawn(std::span<const std::uint8_t> ram) {
     }
 }
 
-void set_movie_playing(bool on) {
+void set_movie_playing(bool on, bool anamorphic) {
     // Without a window there is nothing to note.
     if (g) {
         g->movie_playing = on;
+        g->movie_anamorphic = anamorphic;
     }
 }
 
@@ -1201,9 +1275,15 @@ void close() {
             g->render.frame.release();
             g->picture.release();
             g->render.last_world.release();
+            g->render.overlaid.release();
             release_split_views(g->render);
             g->render.renderer.reset();
             g->render.scene.release();
+
+            // The rest of a first run's programs is the next run's.
+            if (g->programs_ahead) {
+                g->programs_ahead->release(false);
+            }
 
             // A window that never opened has nothing to close.
             if (g->window) {

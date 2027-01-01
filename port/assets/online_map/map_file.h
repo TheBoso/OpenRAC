@@ -29,6 +29,9 @@ constexpr int kLastBase = 49;
 // The most objects a map can have (measured: the fullest level of the game).
 constexpr std::size_t kMostObjects = 1351;
 
+// The most types of objects a map can borrow, which is what the game registers on one map.
+constexpr std::size_t kMostBorrowedTypes = 32;
+
 // The sizes of the two menu pictures, in pixels.
 constexpr std::size_t kPhotoWidth = 256;
 constexpr std::size_t kPhotoHeight = 128;
@@ -177,6 +180,24 @@ struct Instances {
     std::vector<Instance> added;
 };
 
+// A type of object the map borrows from another of the disc's online maps.
+struct BorrowedType {
+    u16 map = 0;       // The map it is from, never the base map.
+    u16 class_id = 0;  // The game's number for the type.
+};
+
+// One borrowed object.
+struct BorrowedObject {
+    u16 type = 0;   // Its place in Borrowed::types.
+    Object values;  // Where it stands and how it looks; in no group, and it takes after no object.
+};
+
+// The objects of other maps. The file only names them: the game takes them from the player's disc.
+struct Borrowed {
+    std::vector<BorrowedType> types;  // By rising class, at least one.
+    std::vector<BorrowedObject> objects;
+};
+
 // A menu picture: 256 RGBA colours, then a byte for each pixel.
 struct MenuPicture {
     std::vector<u8> palette;
@@ -189,6 +210,7 @@ struct MapFile {
     std::string name;
     std::string maker;
     std::optional<Objects> objects;
+    std::optional<Borrowed> borrowed;
     std::optional<Areas> areas;
     std::vector<u16> spawns;  // Numbers of boxes; empty when the base map's stay.
     std::optional<Settings> settings;

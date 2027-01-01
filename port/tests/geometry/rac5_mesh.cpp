@@ -327,6 +327,60 @@ void test_a_skinned_mesh_follows_its_bones() {
     CHECK(near(shade_mesh_vertex(MeshKind::Skinned, state, vertex).position[0], 2.0f));
 }
 
+// Tests that a mesh lit without a camera is the shaded mesh, whose camera changes nothing.
+void test_a_lit_mesh_is_the_shaded_one() {
+    MeshState state = plain_state();
+
+    state.world[0] = {0.5f, 0.25f, 0.0f, 0.0f};
+    state.world[3] = {1.0f, 2.0f, 3.0f, 1.0f};
+    state
+        .light_directions = {Vector3{0.5f, -1.0f, 0.25f}, {0.75f, 0.5f, -0.5f}, {1.0f, 0.0f, 0.5f}};
+    state.light_colours =
+        {Vector3{40.0f, 50.0f, 60.0f}, {200.0f, 10.0f, 90.0f}, {5.0f, 80.0f, 300.0f}};
+    state.ambient = {20.0f, 30.0f, 40.0f, 128.0f};
+    state.added = {1.0f, 2.0f, 3.0f};
+    state.tint = {0.5f, 0.75f, 1.0f, 0.5f};
+    state.uv_scale = {2.0f, 3.0f};
+    state.uv_offset = {0.25f, 0.5f};
+    state.bones[2].matrix = state.world;
+    state.bones[2].inverse_scale = {2.0f, 1.0f, 0.5f};
+    std::vector<MeshVertex> vertices(3);
+
+    for (std::size_t n = 0; n < vertices.size(); n++) {
+        const f32 step = static_cast<f32>(n) + 1.0f;
+
+        vertices[n].position = {step, -2.0f * step, 0.5f};
+        vertices[n].normal = {0.5f * step, 0.25f, -0.75f};
+        vertices[n].colour = {1.0f, 0.5f, 0.25f * step, 1.0f};
+        vertices[n].uv = {0.5f * step, 0.25f};
+        vertices[n].weights = {0.5f, 0.0f, 0.5f, 0.0f, 0.0f, 0.0f};
+        vertices[n].bone = 2;
+    }
+
+    // What an earlier mesh left there does not stay.
+    std::vector<LitVertex> lit(7);
+
+    for (const MeshKind kind :
+         {MeshKind::Static, MeshKind::Skinned, MeshKind::Shrub, MeshKind::Tie}) {
+        for (const bool several : {false, true}) {
+            state.several_bones = several;
+            light_mesh_vertices(kind, state, vertices, lit);
+            CHECK(lit.size() == vertices.size());
+
+            for (std::size_t n = 0; n < lit.size(); n++) {
+                const ShadedVertex shaded = shade_mesh_vertex(kind, state, vertices[n]);
+
+                CHECK(lit[n].uv[0] == shaded.uv[0] && lit[n].uv[1] == shaded.uv[1]);
+                CHECK(lit[n].colour == shaded.colour);
+
+                for (std::size_t c = 0; c < 3; c++) {
+                    CHECK(near(lit[n].position[c], shaded.position[c]));
+                }
+            }
+        }
+    }
+}
+
 // Tests fog: at every vertex of a tie, at the origin of a shrub, never outside 0 to 255.
 void test_fog_is_by_depth() {
     MeshState state = plain_state();
@@ -353,6 +407,7 @@ int main() {
     test_a_static_mesh_takes_a_point_light();
     test_a_static_mesh_without_a_point_light_keeps_its_colour();
     test_a_skinned_mesh_follows_its_bones();
+    test_a_lit_mesh_is_the_shaded_one();
     test_fog_is_by_depth();
 
     return openrac::test::result();

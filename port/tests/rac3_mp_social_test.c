@@ -16,6 +16,49 @@
     } while (0)
 
 struct openrac_online_session openrac_online;
+struct net_stats_state stats;
+
+/* One request that the test holds back, as a slow hub does. */
+static struct {
+    int held;              /* Hold requests from now on. */
+    void (*work)(void*);   /* Null while nothing waits. */
+    void (*finish)(void*); /* Runs on the game thread. */
+    void* record;          /* The queue's own copy. */
+} slow;
+
+/* Completes a copied request immediately to check the game's list replies, unless it is held. */
+int openrac_player_post(
+    void (*work)(void*), void (*finish)(void*), const void* record, size_t size
+) {
+    void* copy = malloc(size);
+
+    CHECK(copy);
+    memcpy(copy, record, size);
+
+    /* The caller must go on without an answer. */
+    if (slow.held) {
+        CHECK(!slow.work);
+        slow.work = work;
+        slow.finish = finish;
+        slow.record = copy;
+        return 1;
+    }
+
+    work(copy);
+    finish(copy);
+    free(copy);
+    return 1;
+}
+
+/* The hub answered at last. */
+static void deliver(void) {
+    CHECK(slow.work);
+    slow.work(slow.record);
+    slow.finish(slow.record);
+    free(slow.record);
+    slow.work = NULL;
+}
+
 int lobby_queued;
 static const char* result;
 static char last[128];
@@ -26,6 +69,13 @@ int openrac_player_social(const char* command, char* answer, size_t capacity) {
     if (!result) {
         return 0;
     }
+
+    /* An edit is only confirmed. The profile follows in a read of its own. */
+    if (!strncmp(command, "change2 ", 8)) {
+        answer[0] = 0;
+        return 1;
+    }
+
     CHECK(strlen(result) < capacity);
     strcpy(answer, result);
     return 1;
@@ -81,24 +131,28 @@ static void run(int type, int length, int reply_size, int is_list) {
     }
 }
 
+/* The launcher's answer to `social2`: one page with a complete profile. */
+#define PROFILE_PAGE                                                                               \
+    "42 1 "                                                                                        \
+    "02abababababababababababababababababababababababababababababababab04004e69636b01"             \
+    "01000032000000000000003c0000000000000046000000000000006400000000000000010c003132"             \
+    "33343536616263646566010101010101010101010101010101010101010101010101010101010101"             \
+    "010101010600506c61796572010000005a0000000000000001010800496e206c6f62627909006369"             \
+    "74793a37373730010306000001020202020202020202020202020202020202020202020202020202"             \
+    "02020202020600506c61796572020000000103030303030303030303030303030303030303030303"             \
+    "030303030303030303030600506c6179657203000000010404040404040404040404040404040404"             \
+    "0404040404040404040404040404040600506c617965720400000005050505050505050505050505"             \
+    "050505050505050505050505050505050505059600000000000000020900636974793a3737373006"             \
+    "00414243443233010500426f6c747302005233050048656c6c6f0600000001010101010101010101"             \
+    "01010101010101010101010101010101010101010101010101010101010101010101010101010101"             \
+    "0101010101010101010101010101010600506c617965720100000000010202020202020202020202"             \
+    "0202020202020202020202020202020202020202020600506c617965720b00486f76656e20476f72"             \
+    "67653c0000000000000004000000020000000105006661763a31010800726563656e743a32010202"             \
+    "0202020202020202020202020202020202020202020202020202020202028c01"
+
 /* Decode a full v2 page. No truncated prefix may replace a good snapshot. */
 static void test_profile(void) {
-    char page[] = "42 1 "
-                  "02abababababababababababababababababababababababababababababababab04004e69636b01"
-                  "01000032000000000000003c0000000000000046000000000000006400000000000000010c003132"
-                  "33343536616263646566010101010101010101010101010101010101010101010101010101010101"
-                  "010101010600506c61796572010000005a0000000000000001010800496e206c6f62627909006369"
-                  "74793a37373730010306000001020202020202020202020202020202020202020202020202020202"
-                  "02020202020600506c61796572020000000103030303030303030303030303030303030303030303"
-                  "030303030303030303030600506c6179657203000000010404040404040404040404040404040404"
-                  "0404040404040404040404040404040600506c617965720400000005050505050505050505050505"
-                  "050505050505050505050505050505050505059600000000000000020900636974793a3737373006"
-                  "00414243443233010500426f6c747302005233050048656c6c6f0600000001010101010101010101"
-                  "01010101010101010101010101010101010101010101010101010101010101010101010101010101"
-                  "0101010101010101010101010101010600506c617965720100000000010202020202020202020202"
-                  "0202020202020202020202020202020202020202020600506c617965720b00486f76656e20476f72"
-                  "67653c0000000000000004000000020000000105006661763a31010800726563656e743a32010202"
-                  "0202020202020202020202020202020202020202020202020202020202028c01";
+    char page[] = PROFILE_PAGE;
     result = page;
     CHECK(openrac_social_refresh());
     const openrac_social_profile* p = openrac_social_read();
@@ -133,8 +187,55 @@ static void test_profile(void) {
     last[0] = 0;
 }
 
+/* An answer to a request returns at once, and its outcome comes once, after the hub's. */
+static void test_slow_answer(void) {
+    char id[sizeof openrac_social_read()->inbox[0].id];
+
+    result = PROFILE_PAGE;
+    CHECK(openrac_social_refresh() && openrac_social_read()->inbox_count == 1);
+    snprintf(id, sizeof id, "%s", openrac_social_read()->inbox[0].id);
+    openrac_social_background(openrac_player_post);
+    slow.held = 1;
+
+    /* Nothing goes to the launcher on this thread. The note cannot be answered twice. */
+    last[0] = 0;
+    CHECK(openrac_social_accept(id));
+    CHECK(!last[0] && openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE);
+    CHECK(openrac_social_read()->inbox_count == 0);
+
+    /* A refresh meanwhile joins the one that the answer brings. */
+    CHECK(openrac_social_refresh());
+    deliver();
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_TAKEN);
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE);
+    CHECK(openrac_social_read()->inbox_count == 1);
+
+    /* A refusal is reported and leaves the last profile. */
+    result = NULL;
+    CHECK(openrac_social_decline(id));
+    deliver();
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_REFUSED);
+    CHECK(openrac_social_read());
+
+    /* The next refresh is free to go, and shows the note again. */
+    result = PROFILE_PAGE;
+    CHECK(openrac_social_refresh());
+    deliver();
+    CHECK(openrac_social_read()->inbox_count == 1);
+
+    /* The next player hears nothing of an answer that comes after a logout. */
+    CHECK(openrac_social_accept(id));
+    openrac_social_clear();
+    deliver();
+    CHECK(openrac_social_take_outcome() == OPENRAC_SOCIAL_NONE && !openrac_social_read());
+    slow.held = 0;
+    result = NULL;
+    last[0] = 0;
+}
+
 int main(void) {
     test_profile();
+    test_slow_answer();
     result = "19 1 4e69636b,20 0 412042";
     run(0xD6, 21, 0xD0, 1);
     CHECK(!strcmp(last, "buddies") && lobby_queued == 2);

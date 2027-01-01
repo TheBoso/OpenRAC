@@ -2,8 +2,8 @@
 // Copyright (c) 2026 the OpenRAC contributors
 //
 // The intro a play the launcher started opens with: OpenRAC's logo on black, faded in and out
-// while the launcher hides behind the game's window (docs/port/LAUNCHER_SESSION.md). This file is
-// the picture and the timing; frontend::play_intro shows it.
+// while the launcher minimises behind the game's window (docs/port/LAUNCHER_SESSION.md). This file
+// is the picture and the timing; frontend::play_intro shows it.
 #pragma once
 
 #include <cstdint>
@@ -34,14 +34,24 @@ inline constexpr double kFadeOut = 0.5;
 [[nodiscard]] double fade_out_time(float black);
 
 // Returns the logo (`logo`, straight RGBA, `logo_width` x `logo_height`) drawn over black at the
-// centre of a `width` x `height` picture, as straight RGBA with full alpha. A logo larger than the
-// picture is cut at its edges.
+// centre of a `width` x `height` picture and `raise` pixels above it, as straight RGBA with full
+// alpha. A logo larger than the picture is cut at its edges.
 [[nodiscard]] std::vector<std::uint8_t> on_black(
-    std::span<const std::uint8_t> logo, int logo_width, int logo_height, int width, int height
+    std::span<const std::uint8_t> logo,
+    int logo_width,
+    int logo_height,
+    int width,
+    int height,
+    int raise = 0
 );
 
 // Returns the intro's picture, kWidth x kHeight: the logo `svg` (docs/assets/openrac-logo-dark.svg)
-// kLogoShare of its width, over black. Empty, with the reason in `why`, when it cannot be drawn.
-[[nodiscard]] std::vector<std::uint8_t> picture(std::string svg, std::string& why);
+// kLogoShare of its width, over black, at the centre alone or, `with_bar`, together with the bar that
+// draw_bar puts under it. Empty, with the reason in `why`, when it cannot be drawn.
+[[nodiscard]] std::vector<std::uint8_t> picture(std::string svg, bool with_bar, std::string& why);
+
+// Draws, under the logo of `picture` (from picture(), with_bar) and as wide as it, a thin bar in the logo's
+// gold, filled up to the share `done`. Over an earlier bar it takes that one's place.
+void draw_bar(std::span<std::uint8_t> picture, float done);
 
 }  // namespace openrac::intro

@@ -294,6 +294,7 @@ void draw_head(Front& front, Area area, const openrac_front_person& person) {
 
     Area line = area;
     front.ui().ping(line.cut_right(44.0f), person.ping);
+    line.cut_right(look().row_mark);
     draw_card_icons(front, line.cut_left(36.0f), person, false);
     line.cut_left(2.0f);
     std::string facts = describe_card(person);
@@ -350,16 +351,32 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
         );
 
         for (const Power& power : kPowers) {
+            // The server grants the host this power even in a free-for-all.
+            if (power.bit == OPENRAC_FRONT_POWER_TEAM && front.state().match.team_play == 0) {
+                continue;
+            }
+
             if ((person.powers & static_cast<std::uint32_t>(power.bit)) == 0) {
                 continue;
             }
-            if (!ui.action(row(), say(power.label), true)) {
+
+            const bool team = power.bit == OPENRAC_FRONT_POWER_TEAM;
+            const Area line = row();
+            const bool chosen = ui.action(line, say(power.label), true);
+
+            if (team) {
+                draw_team(front, {line.right() - 14.0f, line.middle_y()}, person.team, 10.0f);
+            }
+            if (!chosen) {
                 continue;
             }
 
-            front.close_popup();
+            // Each press goes one team further, so with many the card stays for the next press.
+            if (!team || front.state().match.teams <= 2) {
+                front.close_popup();
+            }
 
-            if (power.bit == OPENRAC_FRONT_POWER_TEAM) {
+            if (team) {
                 front.send(OPENRAC_FRONT_DO_ADMIN, power.bit, 0, person.key);
             } else {
                 Memory& memory = front.memory();
@@ -409,7 +426,15 @@ void draw_right(Front& front, Area area, const openrac_front_person& person) {
         fact(say("Losses"), count_text(state.losses));
         return;
     }
-    if (person.games <= 0) {
+
+    // A result knows who played, even when there is no shared record.
+    if (person.games < 0) {
+        fact(say("No history available"), "");
+        return;
+    }
+
+    // Only a known zero means the players have never met.
+    if (person.games == 0) {
         // Half of the sentence would say the opposite.
         if (area.h < 34.0f) {
             return;

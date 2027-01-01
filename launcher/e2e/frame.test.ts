@@ -114,6 +114,31 @@ async function press(tab: string) {
   }, tab);
 }
 
+describe("Show in Discord", () => {
+  it("leaves Invisible alone until the player chooses Appear online", async () => {
+    await openSettings("&discord=invisible");
+    const toggle = page.getByRole("switch", { name: /Show in Discord/ });
+    const appear = page.getByRole("button", { name: "Appear online" });
+
+    await appear.waitFor();
+    await toggle.uncheck();
+    await appear.waitFor({ state: "hidden" });
+    await toggle.check();
+    await appear.click();
+    await appear.waitFor({ state: "hidden" });
+    expect(await toggle.isChecked()).toBe(true);
+    expect(await page.getByText(/Discord sharing is paused/).count()).toBe(0);
+  });
+
+  it("explains a locked profile or a missing reply without offering a change", async () => {
+    for (const state of ["locked", "unknown"]) {
+      await openSettings(`&discord=${state}`);
+      await page.getByText(/Discord sharing is paused/).waitFor();
+      expect(await page.getByRole("button", { name: "Appear online" }).count()).toBe(0);
+    }
+  });
+});
+
 describe("a desktop tab with a list", () => {
   for (const [width, height] of [
     [1200, 780],
@@ -183,5 +208,39 @@ describe("a desktop tab with a list", () => {
     });
 
     expect(moved).toEqual({ list: 0, page: -100, main: 0 });
+  });
+});
+
+describe("the desktop save editor", () => {
+  it("opens a Deadlocked party slot before setup, changes a weapon and undoes the edit", async () => {
+    await page.route("**/*", (route) =>
+      route.request().url().startsWith(base) ? route.continue() : route.abort(),
+    );
+    await page.goto(`${base}?version=rac4/ntsc`);
+    const party = page
+      .locator("li")
+      .filter({ hasText: "Co-op 1" })
+      .getByRole("button", { name: "Edit" });
+    const dialog = page.getByRole("dialog");
+    const button = (name: string) => dialog.getByRole("button", { name, exact: true });
+    const weapons = dialog.getByRole("tab", { name: "Weapons" });
+
+    await party.click();
+    await dialog.getByRole("tab", { name: "Skins" }).click();
+    expect(await dialog.getByLabel("Player 2").inputValue()).toBe("5");
+    await weapons.click();
+    await button("Max level").click();
+    await button("Max ammo").click();
+    expect(await dialog.locator(".line").getByLabel("Ammo", { exact: true }).inputValue()).toBe(
+      "280",
+    );
+    await button("Save").click();
+    await button("Undo").click();
+    await dialog.waitFor({ state: "hidden" });
+    await party.click();
+    await weapons.click();
+    expect(await dialog.locator(".line").getByLabel("Ammo", { exact: true }).inputValue()).toBe(
+      "138",
+    );
   });
 });

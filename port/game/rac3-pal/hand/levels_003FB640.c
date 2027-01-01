@@ -29,6 +29,9 @@ typedef union {
     u32 i;
 } Bits;
 
+/* A nearer touch has to be this much nearer. VU0 makes it as 1 * 0x3F7FDF3B, which loses the last bit. */
+#define SHRINK (1.0f * float_of(0x3F7FDF3Bu))
+
 /* The bits of a float as a signed word (the routines test signs this way). */
 static s32 bits(f32 f) {
     Bits b;
@@ -322,7 +325,7 @@ static s32 face_test(Query *q, u32 face, u8 *owner) {
     q->owner = owner;
     a = vadd(a, q->origin);
     q->kind = kind + 0x1000;
-    q->best2 = dist2 * float_of(0x3F7FDF3Bu);
+    q->best2 = dist2 * SHRINK;
     q->n = vadd(n, zero);
     q->a = vadd(zero, a);
     q->b = vadd(e1, a);
@@ -891,7 +894,7 @@ s32 func_L01_003FB640(Vec *pos, u32 flags, u8 *ignore, f32 radius) {
     q.center = vscale(p, 1024.0f);
     q.r = r * 1024.0f;
     q.best2 = q.r * q.r;
-    q.best2 = q.best2 * float_of(0x3F7FDF3Bu);
+    q.best2 = q.best2 * SHRINK;
     q.hit = q.n = q.a = q.b = q.c = q.lo = q.hi = q.rel = q.origin = zero;
     q.owner = 0;
     q.kind = 0;

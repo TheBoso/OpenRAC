@@ -3057,12 +3057,16 @@ bool photo_hides_hud() {
     return s.photo.on && !s.photo.hud;
 }
 
-// Reads the game's camera into `eye`: its own data where the game gives it, else the eye last
-// drawn. False when neither is there.
+// Reads the game's camera into `eye`, in the freecam's axes: its own data where the game gives it,
+// else the eye last drawn. False when neither is there.
 bool game_eye(float (&eye)[3]) {
     // The game's camera: its own data where the game gives it, else the eye last drawn.
     bool has_eye =
         openrac_game_camera_position != nullptr && openrac_game_camera_position(eye) != 0;
+
+    const scene::Vec3 turned = to_camera_axes({eye[0], eye[1], eye[2]}, game_up_is_y());
+
+    std::copy(turned.begin(), turned.end(), eye);
 
     // No hook (Going Commando, Up Your Arsenal): the drawn eye.
     if (const auto drawn = DebugCamera::drawn_game_eye(); !has_eye && drawn) {
@@ -3117,9 +3121,8 @@ void reset_motion() {
 // Holds the game and turns the freecam on. Needs a world in the last tick. Developer mode
 // also permits a scene without a playable hero, using the drawn camera as its starting point.
 void enter_photo_mode() {
-    float position[3]{};
-    float rotation[3]{};
-    std::int32_t state = 0;
+    scene::Vec3 feet{};
+    float yaw = 0.0f;
 
     // On already.
     if (s.photo.on) {
@@ -3132,8 +3135,7 @@ void enter_photo_mode() {
         return;
     }
 
-    const bool has_hero =
-        openrac_game_hero != nullptr && openrac_game_hero(position, rotation, &state) != 0;
+    const bool has_hero = hero_for_camera(feet, yaw);
     // Developer tools can inspect a world such as the title screen without a playable hero.
     const auto scene_eye = !has_hero && s.developer ? DebugCamera::drawn_game_eye() : std::nullopt;
 
@@ -3171,7 +3173,7 @@ void enter_photo_mode() {
         value(kMode) = 1.0f;
         value(kLimit) = 2.0f;
     } else {
-        s.photo.pivot = scene::Vec3{position[0], position[1], position[2] + kChest};
+        s.photo.pivot = scene::Vec3{feet[0], feet[1], feet[2] + kChest};
         start_from_game_view();
     }
 
@@ -3707,12 +3709,14 @@ void add_camera_details(std::string& out) {
 
     // The camera as last drawn for this start (always so by the photo's frame).
     if (pose.serial == s.photo.serial) {
+        const scene::Vec3 eye = from_camera_axes(pose.position, game_up_is_y());
+
         out += std::format(
             "# camera = x y z yaw pitch orbit_distance orbit_height orbit zoom roll\n"
             "camera = {} {} {} {} {} {} {} {} {} {}\n",
-            pose.position[0],
-            pose.position[1],
-            pose.position[2],
+            eye[0],
+            eye[1],
+            eye[2],
             pose.yaw,
             pose.pitch,
             pose.orbit_distance,
@@ -4091,7 +4095,7 @@ bool photo_mode_busy() {
            || g_motion.flash > 0.0f || !renderer::ui::photo_look::neutral(g_motion.look);
 }
 
-void photo_mode_look(const Shown& shown) {
+void photo_mode_look(const Shown& shown, bool float_colour) {
     // No picture to draw on.
     if (shown.box_width <= 0 || shown.box_height <= 0) {
         return;
@@ -4134,7 +4138,8 @@ void photo_mode_look(const Shown& shown) {
             shown.box_y,
             shown.box_width,
             shown.box_height,
-            g_motion.look
+            g_motion.look,
+            float_colour
         );
     });
 }

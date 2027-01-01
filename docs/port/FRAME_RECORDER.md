@@ -60,10 +60,12 @@ the window scales them to the target's pixels.
 | `openrac_frame_picture_image(const openrac_game_ui_image*, rect, rgba, blend)` | a full-screen or large picture straight from the game's own data (menu backgrounds, loading pictures, the multiplayer menus' city pictures): decoded once per content into a normal texture, no GS image transfer |
 | `openrac_frame_picture_set(id, const uint8_t* rgba, w, h)` | gives the port picture `id` RGBA pixels the host decoded itself (a movie frame, a picture host C assembled from tiles); the window keeps it until set again |
 | `openrac_frame_snapshot(id)` | keeps the frame drawn so far as picture `id` (pause tiles, Holostar's frame-textured sprite) |
+| `openrac_frame_previous(id, run)` | from here on picture `id` is the frame kept as `id` + 1 in the last of the game's pictures that the window drew before this one, for a trail (Size Matters' flights): once a picture, however often the window draws it or leaves one out; nothing when that frame was kept with another `run` |
 | `openrac_frame_zoom(part, rgba)` | the target drawn over itself by its own alpha: a part of it spread over the whole, tinted (Up Your Arsenal's screen warps, whose mask is a quad with `OPENRAC_UI_MASK`) |
 | `openrac_frame_target_begin(id, w, h)` / `_end()` | draws into the off-screen panel `id` (a port id, never a GS block) until `_end` |
 | `openrac_frame_scissor(rect)` | cuts what follows to `rect` (NULL: the whole target) |
 | `openrac_frame_screen_effect(const openrac_screen_effect*)` | a native post pass over the target as drawn so far, with the game's values: `OPENRAC_SCREEN_GLOW` (the pixels whose alpha passes the threshold, tinted, blurred at a half, a quarter and an eighth of the target, added back) or `OPENRAC_SCREEN_SOFTEN` (the frame blurred and mixed back, by distance when it has a depth); [SCREEN_EFFECTS.md](SCREEN_EFFECTS.md) |
+| `openrac_frame_world_glow(strength)` | the glow of the open view's world, or without views of the frame's, added before its 2D: what it drew with an alpha above 0x80 ([SCREEN_EFFECTS.md](SCREEN_EFFECTS.md) 1.3) |
 | `openrac_frame_snapshot_world(id)` | keeps the last frame the window drew with its world in (the world alone, before its 2D) as picture `id`, following the world while one is drawn under a menu: the frame a menu read back as it opened |
 | `openrac_frame_water_surface(surface)` | the effect strips that follow draw the game's water surface `surface`, for the enhanced water; 0 ends it |
 | `openrac_frame_water_motion(const openrac_frame_water_motion_desc*)` | how that surface's textures move |
@@ -95,6 +97,11 @@ and one that draws every view in a frame refreshes them all. A recording with no
 full-screen frame: the kept views are forgotten. Temporal reconstruction and the mods' heat haze,
 which follow one camera's history, are off while views are drawn. rac3's maps 50 to 53 (NTSC-U's 54
 and 55 too) do this from their view layout (`host/mp_maps.c`).
+
+A frame between ticks moves each view's camera part way from the last tick's camera of the same view
+(`Kept::split_motion`), as it does the one camera of a full screen. The console's loop for two players
+ran two ticks for each picture. The port runs one (`split_loop_tick`, `host/mp_maps.c`), so split
+screen is as smooth as one player's.
 
 rac3's maps send each player's view in a display list of its own with no vertical blank between
 them, then the last list (the other player's view, both HUDs, the black corners, the divider), then
@@ -162,12 +169,30 @@ mobys. `EffectRenderer` draws it with the same state as a world quad
 (`OPENRAC_MATERIAL_MIPMAP` asks for a mip chain made from the image). 0 is returned (the caller draws
 the game's way) without a window, or for a count, material or image out of range.
 
-A frame may also come in commands alone, with no anchor and no list (Size Matters, whose profile says
-`world_in_commands`): its strips are taken in the order of their calls, and one recorded between
+Strips recorded between `openrac_frame_strips_follow(&desc)` and the same call with null follow a free
+camera: `desc` names a function that lays them again from another eye, and the data it needs (copied).
+While photo mode holds the game no strip is recorded, so the window calls that function for the camera
+it draws with (`frontend/camera_strips.cpp`). The open water of Up Your Arsenal and Deadlocked uses it.
+
+A frame may also come in commands alone, with no anchor and no list (Size Matters and Deadlocked, whose
+profiles say `world_in_commands`): its strips are taken in the order of their calls, and one recorded between
 `openrac_frame_view_begin` and `openrac_frame_view_end` is drawn in that view only.
 `OPENRAC_STRIP_FOG_INVERSE` is fog by an offset and a slope over the depth, worked out at every pixel.
 `OPENRAC_STRIP_ALPHA_TEST` applies a textured strip's alpha test; without it every pixel is drawn, as the
-strips of the other games are.
+strips of the other games are. `OPENRAC_STRIP_PROJECTED` projects the image on the strip: each vertex
+has a `q` that its ST are divided by, at every pixel (a shadow on uneven ground).
+`OPENRAC_STRIP_SCREEN` makes it a strip of the 2D layer (`FrameOp::ScreenStrip`): its vertices are on the
+2D screen with a depth, and the 2D's painter draws it in its place among the quads, tested against
+the depth that is there. A model in a menu is drawn so, over a rectangle of
+`openrac_frame_fill_depth` that clears the depth, and so is a distortion of the picture, whose image
+is a snapshot.
+
+A strip's `previous` says where its vertices were in the game's last picture. A frame drawn between the
+two shows them on the way (`frontend/picture_motion.h`), unless the camera cut to another shot. Without
+it they stay where they are, as the strips of the other games do. `previous_st` says the same of an image
+that is projected on the strip: a shadow then moves over ground that stands still. A game that shows
+a picture for several ticks says so in its profile (`pictures_may_last_ticks`): the frames then go
+over all of them.
 
 Every strip of the first three games is recorded where the game draws it. Each game has one or two routines that
 send a strip; `rac1/host/strips.c`, `rac2/host/strips.c` and `rac3-pal/host/render.c` wrap them. What a
@@ -257,9 +282,10 @@ A recording with no anchors, or a frame with no chain at all, is drawn in call o
 `DirectState` (`polaris/features/direct/direct_draw.h`) is that state plus the textures and targets. `UiItem`s
 are drawn from their own state (the usual 2D blend, no depth, the image's texture or its distance
 field for glyphs); a snapshot is a draw of no vertices that copies the target as drawn so far into
-the picture's texture. A plain fill neither tests nor writes depth. A depth fill's value is `z /
-(2^bits - 1)` in the pass's clip range, so a rectangle at the game's own Z meets the world's depth
-exactly; a depth clear writes the far value (0, clip -1 in the 2D pass).
+the picture's texture, and the frame before is one that swaps two of them. A plain fill neither
+tests nor writes depth. A depth fill's value is `z / (2^bits - 1)` in the pass's clip range, so a
+rectangle at the game's own Z meets the world's depth exactly; a depth clear writes the far value
+(0, clip -1 in the 2D pass).
 
 Images: `openrac_frame_ui_item` and `openrac_frame_picture_image` resolve the game image on the game
 thread through `frontend::recorder::set_image_resolver` (the 2D layer's content-hash cache,
@@ -333,7 +359,8 @@ The wrapped draw routines of each game (`rac*/host/ui2d.c`, `hud.c`) call the co
 ## 7. Where each game stands
 
 The 2D layer of rac1 (all four discs), rac2 and rac3 (both discs) is recorded: quads, text, HUD,
-fades, bars, pictures, panels and frame copies. rac4 has no 2D layer yet. While the
+fades, bars, pictures, panels and frame copies. rac4's 2D layer is recorded too, with no anchors: its
+host C sends no list, so the recording is drawn in call order (section 4). While the
 lists are written to a file (`OPENRAC_LIST_STREAM`) the games send their own packets and nothing is
 recorded, for the tests that run them through the PS2's own steps (`tools/interpreter`, [RENDER_ORACLE.md](RENDER_ORACLE.md)).
 

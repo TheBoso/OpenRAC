@@ -41,7 +41,7 @@ using kbm::Context;
 // table. Then the hero's block (D_00189E20 on NTSC-U v1.01: g_heroPos - 0x80), the Quick Select's
 // eight slots (g_equippedItemSlots: item ids, 0 for an empty one, slot 1 at the top then
 // clockwise) and Item_Equip (rac2.item.equip), which puts an item in the hero's hand as the Quick
-// Select does, by this disc's name for it. Last the Mirrored Levels cheat's byte (g_cheat_flags[0],
+// Select does, by this disc's name for it. Last the Mirrored Levels cheat's byte (g_cheat_mirrored_levels[0],
 // D_001A7A44 on NTSC-U v1.01), set while the cheat is on (seen in game code: cam_update_state).
 struct Disc {
     const char* version;         // The host's version name.

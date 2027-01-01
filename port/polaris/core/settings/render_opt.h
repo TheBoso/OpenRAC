@@ -127,6 +127,8 @@ enum class Opt : std::uint8_t {
     // texture-identity-cache: a level's picture identities kept between runs, not hashed again
     TextureIdentityCache,
     PipelineSeed,  // pipeline-seed: the build's own pipeline keys made ahead on a first run
+    // pipeline-stand-in: a draw in play does not wait for the driver to make its pipeline
+    PipelineStandIn,
     // vk-material-textures-kept: a material page keeps its texture slots for the slot's next frame
     VkMaterialTexturesKept,
     // vk-draw-state-kept: a GPU-driven draw starts from the state the draw before it worked out

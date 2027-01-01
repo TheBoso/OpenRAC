@@ -257,7 +257,9 @@ void ps2_arithmetic() {
         ps2::add(fb(65536.0f), fb(0.5f / 128.0f * 1.999f)) == fb(65536.0f)
     );  // below the 1/128 grid
     CHECK(ps2::add(fb(65536.0f), fb(1.0f)) == fb(65537.0f));
-    CHECK(ps2::mul(fb(1.0f), fb(0.3f)) == fb(0.3f));
+    // The multiplier drops low bits of its partial products, so the order of the factors matters.
+    CHECK(ps2::mul(fb(0.3f), fb(1.0f)) == fb(0.3f));
+    CHECK(ps2::mul(fb(1.0f), fb(0.3f)) == 0x3e99'9999);
     CHECK(ps2::mul(0x3f80'0003, 0x3fc0'0001) == 0x3fc0'0005);  // truncated; IEEE nearest gives ..06
     CHECK(ps2::add(fb(1.0f), fb(-1.0f)) == 0);
     CHECK(ps2::add(fb(1.0f), fb(1e-10f)) == fb(1.0f));
@@ -266,7 +268,7 @@ void ps2_arithmetic() {
     CHECK(ps2::sqrt(fb(4.0f)) == fb(2.0f));
     CHECK(ps2::sqrt(fb(2.0f)) == 0x3fb5'04f3);
     CHECK(ps2::div(fb(1.0f), fb(4.0f)) == fb(0.25f));
-    CHECK(ps2::div(fb(1.0f), fb(3.0f)) == 0x3eaa'aaaa);
+    CHECK(ps2::div(fb(1.0f), fb(3.0f)) == 0x3eaa'aaab);
     CHECK(ps2::itof12(0x800) == fb(0.5f));
     CHECK(ps2::itof12(-4096 * 3) == fb(-3.0f));
     CHECK(ps2::mul(fb(1e30f), fb(1e30f)) == ps2::kMax);

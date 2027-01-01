@@ -17,18 +17,24 @@ extern "C" {
 
 /* A quad as the game asks for it. */
 typedef struct openrac_world_quad {
-    /* Its shape, colours and whose it is; openrac_world_quad_draw fills in the rest. */
+    /* Its shape, colours, whose it is and OPENRAC_QUAD_ATTACHED_PLACE; openrac_world_quad_draw fills
+     * in the rest. */
     openrac_game_quad quad;
     /* The settings it is drawn with: its record's, and the tests the game set last. */
     openrac_strip_settings settings;
+    /* Nonzero: the game's strip program draws it, and fogs it. */
+    int fogged;
 } openrac_world_quad;
 
 /* Reads the quad record at `record` into `quad`, its corners through the matrix at `matrix` when
  * that is not 0. */
 void openrac_world_quad_read(openrac_world_quad* quad, gaddr record, gaddr matrix);
 
+/* Sets the material and image flags as for a single draw. Returns zero for unknown settings. */
+int openrac_world_quad_prepare(openrac_world_quad* quad, int found);
+
 /* Hands `quad` to the window. `found`: what an openrac_strip_image found for its texture word in
- * quad->quad.image. */
+ * quad->quad.image, or OPENRAC_STRIP_KEPT for the kept frame quad->quad.picture. */
 void openrac_world_quad_draw(openrac_world_quad* quad, int found);
 
 #ifdef __cplusplus

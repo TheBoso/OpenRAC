@@ -200,15 +200,36 @@ class ArgumentsLeftOut(unittest.TestCase):
 class OwnName(unittest.TestCase):
     """src/levels/shared/L03_003DA010.c's func_L03_003DA0E0, which that file calls func_L03_003DA0E0_probe."""
 
+    def test_a_cpp_files_linkage_is_left_out(self):
+        text = '/* cflags: -x c++ */\nextern "C" {\n#include "common.h"\n}\nextern "C" {\nvoid f(void);\n}\n'
+        self.assertEqual(prep.without_linkage(text), '/* cflags: -x c++ */\n#include "common.h"\nvoid f(void);\n')
+        self.assertEqual(prep.without_linkage(text[22:]), text[22:])
+        self.assertEqual(prep.without_linkage("/* cflags: -x c++ */\nf32 s = r(a, 0.4f) <? 1.0f;\n"),
+                         "/* cflags: -x c++ */\nf32 s = ((r(a, 0.4f)) < (1.0f) ? (r(a, 0.4f)) : (1.0f));\n")
+
     def test_a_labelled_definition_goes_by_its_label(self):
         text = ('extern f32 D_L03_001DF0B4;\nvoid func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA0E0");\n'
                 "void func_L03_003DA0E0_probe(s32 i) {\n}\n")
         self.assertEqual(prep.by_its_own_name(text), "extern f32 D_L03_001DF0B4;\nvoid func_L03_003DA0E0(s32 i);\n"
                          "void func_L03_003DA0E0(s32 i) {\n}\n")
 
+    def test_a_readable_name_with_a_label_goes_by_its_label(self):
+        text = ('void camera_look_up_decay(s32 i) __asm__("func_L03_003DA0E0");\n'
+                "void camera_look_up_decay(s32 player) {\n}\n")
+        self.assertEqual(prep.by_its_own_name(text), "void func_L03_003DA0E0(s32 i);\nvoid func_L03_003DA0E0(s32 player) {\n}\n")
+
+    def test_a_second_view_of_a_named_function_keeps_its_label(self):
+        text = ('extern void lerp_vec_r(V *, V, V) __asm__("func_L00_0025C710");\n'
+                "void lerp_vec_r(V *out, V a, V b) {\n}\n")
+        self.assertEqual(prep.by_its_own_name(text, {"func_L00_0025C710": ["lerp_vec"]}), text)
+        named = text.replace("lerp_vec_r", "lerp_vec_0025C710")
+        self.assertIn("void func_L00_0025C710(V *out", prep.by_its_own_name(named, {"func_L00_0025C710": ["lerp_vec"]}))
+
     def test_another_functions_label_stays(self):
-        text = 'void func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA148");\n'
-        self.assertEqual(prep.by_its_own_name(text), text)
+        for text in ('void func_L03_003DA0E0_probe(s32 i) __asm__("func_L03_003DA148");\n',
+                     'extern f32 vec_length(s32) __asm__("func_0038CEA8");\nvoid f(s32 a) {\n'
+                     "    if (vec_length((s32)a) < 1.0f) {\n    }\n}\n"):
+            self.assertEqual(prep.by_its_own_name(text), text)
 
 
 if __name__ == "__main__":

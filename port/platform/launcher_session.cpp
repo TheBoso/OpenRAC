@@ -63,8 +63,8 @@ void hand_focus_back() {
         return;
     }
 #if defined(_WIN32)
-    // The foreground program may pass its right to take the foreground on; the launcher, hidden in
-    // the background, has none of its own.
+    // The foreground program may pass its right to take the foreground on; the launcher,
+    // minimised in the background, has none of its own.
     if (AllowSetForegroundWindow(static_cast<DWORD>(g_state.launcher_pid)) == 0) {
         log::warn("launcher: cannot hand the focus back (error {})", GetLastError());
     }
@@ -152,7 +152,7 @@ void frame_shown(SDL_Window* window) {
 
     ++g_state.frames_shown;
 
-    // The launcher hides once a frame is surely on screen.
+    // The launcher minimises once a frame is surely on screen.
     if (g_state.frames_shown >= kShownFrame) {
         g_state.shown = true;
         log::info("{}", line("shown", g_state.session->id));

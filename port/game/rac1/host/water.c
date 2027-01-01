@@ -3,14 +3,15 @@
 
 /*
  * Ratchet & Clank: explosions told to the enhanced water (openrac_game_water_explosion), so the
- * surface they go off near is stirred. The game's own explosion runs as it is.
+ * surface they go off near is stirred, and to the effects on the sound (openrac_game_sound_blast). The
+ * game's own explosion runs as it is.
  */
 #include <math.h>
 
 #include "rac1.h"
 
-/* SpawnExplosion's level copy: the explosion also stirs the enhanced water, then the game's
- * runs. */
+/* SpawnExplosion's level copy: the explosion also stirs the enhanced water and is told to the sound,
+ * then the game's runs. */
 void func_L00_0025F4A8(
     gaddr owner,
     gaddr unused,
@@ -47,6 +48,11 @@ void func_L00_0025F4A8(
         const float strength = fminf(2.f, fmaxf(.1f, fabsf(scale) * .8f));
 
         openrac_game_water_explosion(point, radius, strength);
+    }
+
+    /* One that hurts, or shakes the camera in its smoke; any other is a puff. */
+    if (a > 0 || (shards > 0 && shake > 0)) {
+        openrac_game_sound_blast(centre, fmaxf(a, 5.f * fabsf(scale)));
     }
 
     func_L00_0025F4A8__game(

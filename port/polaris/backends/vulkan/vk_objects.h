@@ -78,6 +78,8 @@ inline constexpr VkDeviceSize kTextureStagingBytes = kBulkTextureBatchBytes + (4
 // A frame slot's timestamp queries; the last two time the whole frame (Frame::frame_timing).
 inline constexpr std::uint32_t kTimestamps = 512;
 inline constexpr std::uint32_t kFrameTimestamp = kTimestamps - 2;
+// The draws one recording can count the samples of (gpu::Draw::counted_as).
+inline constexpr std::uint32_t kSampleCounts = 64;
 
 // ---- The device ----
 
@@ -420,6 +422,9 @@ struct Frame {
     // query for each pair of timestamps; null where the device cannot count them.
     VkQueryPool fragments = VK_NULL_HANDLE;
     std::uint32_t timestamp_used = 0;  // The queries this recording used.
+    VkQueryPool sample_counts = VK_NULL_HANDLE;  // kSampleCounts queries.
+    // The number of each draw this recording counted, by its query in `sample_counts`.
+    std::vector<std::uint32_t> counted_draws;
     // The whole frame's two timestamps, the pool's last two (kFrameTimestamp): written at the start
     // of `upload` and after `main`'s last render pass, for the stats frame `frame_serial`.
     enum class FrameTiming : std::uint8_t {
@@ -964,6 +969,7 @@ struct State {
     VkCullModeFlagBits cull_face = VK_CULL_MODE_BACK_BIT;
     VkFrontFace front_face = VK_FRONT_FACE_CLOCKWISE;
     bool wireframe = false;          // Triangles are drawn as their edges.
+    bool may_wait = false;           // A draw may be left out while its pipeline is made.
     int viewport[4] = {0, 0, 0, 0};  // x, y, width, height
     int scissor[4] = {0, 0, 0, 0};   // x, y, width, height
     float clear_colour[4] = {0, 0, 0, 0};

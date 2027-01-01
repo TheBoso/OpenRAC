@@ -8,12 +8,12 @@
  * profile. */
 #include "mp_front_local.h"
 
+#include "../../common/lib/mp_text.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
 #include "mp_front_parts.h"
 #include "mp_menus.h"
 #include "mp_net_internal.h"
-#include "mp_text.h"
 #include "mp_ui_parts.h"
 
 #define COUNT(list) ((int)(sizeof(list) / sizeof((list)[0])))

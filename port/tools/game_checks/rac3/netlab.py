@@ -79,6 +79,7 @@ class Case:
     limits: Limits = field(default_factory=Limits)
     quick: bool = False
     weapons: tuple = ()      # the host attacks the guest with each of them
+    swing: bool = False      # it swings the wrench right after each shot
     ride: bool = False       # the host drives a vehicle and fires from it
     units: bool = False      # both walk where one team's AI units patrol
     flags: bool = False      # Capture the Flag: the host takes the guest's flag, drops it and brings it home
@@ -96,9 +97,9 @@ def both(name: str, about: str, faults: str, quick: bool = False, **limits: floa
     return Case(name, about, faults, faults, limits=Limits(**limits), quick=quick)
 
 
-def fight(name: str, about: str, faults: str, weapons: tuple = GUNS) -> Case:
+def fight(name: str, about: str, faults: str, weapons: tuple = GUNS, swing: bool = False) -> Case:
     # The host is put behind the guest every second, so its view of the way is not judged.
-    return Case(name, about, faults, faults, weapons=weapons,
+    return Case(name, about, faults, faults, weapons=weapons, swing=swing,
                 limits=Limits(delay=math.inf, error=math.inf, jumps=math.inf, stopped=math.inf))
 
 
@@ -154,6 +155,7 @@ CASES = [
     fight("weapons-far", "every gun at 200 ms with 2 % loss", "delay=50 jitter=10 loss=2"),
     fight("weapons-no-udp", "every gun with UDP blocked", "delay=40 noudp=1"),
     fight("wrench", "the wrench at 200 ms with 2 % loss", "delay=50 jitter=10 loss=2", (WRENCH,)),
+    fight("swing", "a shot and the wrench right after it", "delay=20 jitter=8", (5, 4, 3, 2), swing=True),
     fight("morph", "the Morph-o-Ray at 200 ms with 2 % loss", "delay=50 jitter=10 loss=2", (MORPH,)),
     Case("split", "two players on each screen, on good Wi-Fi", *2 * ("delay=20 jitter=8 loss=1 burst=2",),
          limits=Limits(delay=180), split=True),
@@ -258,6 +260,15 @@ def attack(start: int, frames: int, weapon: int) -> str:
     return ",".join(f"{at}:{menus.BUTTONS[button]:x}:{hold}" for at in range(start, start + frames, every))
 
 
+def shoot_and_swing(start: int, frames: int) -> str:
+    """Takes the gun out again, fires once, and swings the wrench 2 to 7 frames after that press."""
+    gun, swing = menus.BUTTONS["circle"], menus.BUTTONS["square"]
+    out = []
+    for n, at in enumerate(range(start, start + frames - 100, 100)):
+        out += [f"{at}:{gun:x}:6", f"{at + 50}:{gun:x}:2", f"{at + 52 + n % 6}:{swing:x}:4"]
+    return ",".join(out)
+
+
 def respawn(start: int, frames: int) -> str:
     """Stands, and comes back when it died."""
     return ",".join(f"{at}:{menus.BUTTONS['cross']:x}:6" for at in range(start, start + frames, 150))
@@ -286,6 +297,8 @@ def carry(start: int, frames: int) -> str:
 
 def part(case: Case, name: str, turn: int, frames: int) -> tuple[list[str], Callable[[int], str]]:
     """What the player NAME does in CASE: debug variables, and the presses from a start frame on."""
+    if case.swing and name == "host":
+        return armed(case.weapons), lambda start: shoot_and_swing(start, frames)
     if case.weapons and name == "host":
         return armed(case.weapons), lambda start: attack(start, frames, case.weapons[0])
     if case.weapons:
@@ -420,8 +433,14 @@ def judge(case: Case, result: dict, out: Path) -> dict:
                       ("two_masters", "an object was in the charge of both")) if objects[what] > OBJECT_LOOKS]
     if case.weapons:
         hits = result["weapons"] = nettrace.weapons(out / "host" / "run.log", out / "guest" / "run.log")
+        waited = result["shots"] = nettrace.shots(out / "guest" / "run.log") if case.swing else {}
+        problems += [f"weapon {w}: {n['lost']} of {n['seen']} shots never came out" for w, n in waited.items() if n["lost"]]
+        if case.swing and not waited:
+            problems.append("no shot was seen")
         problems += [f"weapon {w} never {'morphed' if w == MORPH else 'hurt'} the guest" for w in case.weapons
-                     if not hits.get(w, {}).get("morphs" if w == MORPH else "damage")]
+                     if not case.swing and not hits.get(w, {}).get("morphs" if w == MORPH else "damage")]
+        if MINES in case.weapons and not nettrace.thrown(logs["host"]):
+            problems.append("no mine left the thrower's hand on its own console")
     if case.flags:
         found = result["flags"] = nettrace.flags(logs["host"], logs["guest"])
         if "mode=ctf" not in logs["host"].read_text(errors="replace"):
@@ -464,6 +483,7 @@ def report(results: list[dict]) -> str:
             rows.append(f"{'':16}weapon {weapon}: {w['damage']:.1f} hit points lost in {w['hits']} hits, {w['kills']} kills, "
                         f"{w['morphs']} morphs, "
                         f"claims {', '.join(f'{n} {why}' for why, n in w['claims'].items()) or 'none'}")
+        rows += [f"{'':16}weapon {weapon}: {n['lost']} of {n['seen']} shots never came out" for weapon, n in r.get("shots", {}).items()]
         rows += [f"{'':16}! {p}" for p in r["problems"]]
     rows.append("delay, added, p95, stopped (a minute) and gap in ms; off in units; jumps a minute; ticks a second")
     return "\n".join(rows)

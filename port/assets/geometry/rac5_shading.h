@@ -5,7 +5,7 @@
 //
 // The game sends a state (matrices, three lights, fog, a tint) and then packets (rac5_mesh.h); one of
 // its vertex programs works out the rest. This is what those programs compute, in plain floats: the
-// reference for a shader, checked against recorded packets (port/game/rac5-ntsc/DRAWING.md).
+// reference for a shader, checked against recorded packets (port/game/rac5-ntsc/docs/DRAWING.md).
 //
 //   Static    the vertex's colour times the tint, plus one point light
 //   Skinned   three lights on the normal, plus the ambient colour, times the tint
@@ -23,6 +23,8 @@
 
 #include <array>
 #include <optional>
+#include <span>
+#include <vector>
 
 #include "assets/geometry/rac5_mesh.h"
 
@@ -99,7 +101,26 @@ struct ShadedVertex {
     f32 fog = 255.0f;
 };
 
+// A vertex in the world, before any camera.
+struct LitVertex {
+    Vector3 position{};
+    // Across and down the texture.
+    std::array<f32, 2> uv{};
+    // 0 to 255, 0x80 the full colour.
+    Vector4 colour{};
+};
+
 // Works out one vertex of a mesh of `kind`.
 ShadedVertex shade_mesh_vertex(MeshKind kind, const MeshState& state, const MeshVertex& vertex);
+
+// Puts `vertices` of a mesh of `kind` in the world, in their light, into `lit`, and nothing else:
+// for who has a camera and fog of his own. The state's view, projection, screen and fog are not
+// read, and it has no projected texture.
+void light_mesh_vertices(
+    MeshKind kind,
+    const MeshState& state,
+    std::span<const MeshVertex> vertices,
+    std::vector<LitVertex>& lit
+);
 
 }  // namespace openrac::assets::rac5

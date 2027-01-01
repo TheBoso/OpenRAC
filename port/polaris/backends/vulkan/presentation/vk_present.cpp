@@ -32,6 +32,7 @@
 #include "polaris/backends/vulkan/graph/graph_barriers.h"
 #include "polaris/backends/vulkan/graph/graph_immediate_work.h"
 #include "polaris/backends/vulkan/graph/graph_presentation.h"
+#include "polaris/backends/vulkan/presentation/present_mode.h"
 #include "polaris/backends/vulkan/presentation/swapchain_images.h"
 #include "polaris/backends/vulkan/vk.h"
 #include "polaris/backends/vulkan/vk_internal.h"
@@ -270,32 +271,27 @@ VkPresentModeKHR present_mode() {
         return std::find(modes.begin(), modes.end(), m) != modes.end();
     };
 
-    // A swap interval of 0 asks for frames shown as soon as they are done.
-    if (g->interval == 0) {
-        // Immediate shows the frame at once, tearing allowed.
-        if (has(VK_PRESENT_MODE_IMMEDIATE_KHR)) {
+    const OfferedPresentModes offered{
+        .immediate = has(VK_PRESENT_MODE_IMMEDIATE_KHR),
+        .mailbox = has(VK_PRESENT_MODE_MAILBOX_KHR),
+        .fifo_relaxed = has(VK_PRESENT_MODE_FIFO_RELAXED_KHR),
+        .fifo_latest_ready = has(VK_PRESENT_MODE_FIFO_LATEST_READY_KHR),
+    };
+    const bool latest =
+        render_opt::enabled(render_opt::Opt::PresentTiming) && g->latest_ready_enabled;
+
+    // Map the chosen mode back to Vulkan's enum.
+    switch (choose_present_mode(g->interval, latest, offered)) {
+        case ChosenPresentMode::Immediate:
             return VK_PRESENT_MODE_IMMEDIATE_KHR;
-        }
-
-        // Uncapped without tearing: the latest frame at each refresh, as mailbox, where offered.
-        const bool latest = render_opt::enabled(render_opt::Opt::PresentTiming)
-                            && g->latest_ready_enabled
-                            && has(VK_PRESENT_MODE_FIFO_LATEST_READY_KHR);
-
-        // Taken only when present timing is on and the device enabled the mode.
-        if (latest) {
-            return VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
-        }
-
-        // Mailbox replaces a waiting frame with the newer one and does not tear.
-        if (has(VK_PRESENT_MODE_MAILBOX_KHR)) {
+        case ChosenPresentMode::Mailbox:
             return VK_PRESENT_MODE_MAILBOX_KHR;
-        }
-    }
-
-    // A negative interval asks for adaptive sync: late frames shown at once, the rest at a refresh.
-    if (g->interval < 0 && has(VK_PRESENT_MODE_FIFO_RELAXED_KHR)) {
-        return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+        case ChosenPresentMode::FifoRelaxed:
+            return VK_PRESENT_MODE_FIFO_RELAXED_KHR;
+        case ChosenPresentMode::FifoLatestReady:
+            return VK_PRESENT_MODE_FIFO_LATEST_READY_KHR;
+        case ChosenPresentMode::Fifo:
+            break;
     }
 
     return VK_PRESENT_MODE_FIFO_KHR;
@@ -743,6 +739,7 @@ void wait_for_slot(Frame& f) {
     crash::breadcrumb("Vulkan frame slot fence signalled");
     g->measures.wait_s += seconds_since(start);
     timing_results(f);
+    sample_count_results(f);
     f.submitted = false;
 }
 

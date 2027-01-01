@@ -159,6 +159,14 @@ def run(seconds: float = 30, late: float = 0, warp_at: float = math.inf) -> nett
     return track
 
 
+def standing(end: int = 660) -> tuple[nettrace.Track, nettrace.Track]:
+    """A run, and its picture 100 ms late that stands from tick 600 to END."""
+    real, shown = run(), run(late=100)
+    for i in range(600, end):
+        shown.pos[i] = shown.pos[600]
+    return real, shown
+
+
 class CompareTest(unittest.TestCase):
     def test_a_late_view_is_only_late(self):
         view = nettrace.compare(run(), run(late=180))
@@ -176,6 +184,28 @@ class CompareTest(unittest.TestCase):
         self.assertGreater(view.jumps, 4)
         self.assertGreater(view.biggest, 1)
         self.assertGreater(view.stopped, 2000)
+
+    def test_a_dead_player_who_is_shown_standing_is_not_stopped(self):
+        real, shown = standing(), standing()[1]
+        for i in range(570, 660):
+            real[0].hp[i] = 0.0
+        self.assertGreater(nettrace.compare(standing()[0], shown).stopped, 500)
+        self.assertEqual(nettrace.compare(real[0], shown).stopped, 0)
+
+    def test_a_stand_just_before_a_respawn_is_not_stopped(self):
+        def warped():
+            real, shown = standing(end=618)      # 0.3 s, and the respawn 33 ms after it
+            for i in range(620, len(real.pos)):
+                real.pos[i] = (real.pos[i][0] + 500, real.pos[i][1], 0.0)
+            return real, shown
+        self.assertGreater(nettrace.compare(*standing(end=618)).stopped, 200)
+        self.assertEqual(nettrace.compare(*warped()).stopped, 0)
+
+    def test_a_player_who_paused_for_a_tick_is_not_stopped(self):
+        real, shown = standing()
+        for i in range(600, 661, 10):
+            real.pos[i] = real.pos[i - 1]
+        self.assertEqual(nettrace.compare(real, shown).stopped, 0)
 
     def test_a_respawn_is_not_a_jump(self):
         view = nettrace.compare(run(warp_at=15000), run(late=150, warp_at=15000))
@@ -220,6 +250,17 @@ class CompareTest(unittest.TestCase):
             other.write_text(mine(1, (1100, 9100), 0, 5.5) + mine(3, (3100, 4000), 0, 9) + mine(9, (20000,), 0, 0))
             self.assertEqual(nettrace.mines(thrower, other),
                              {"thrown": 3, "missing": 1, "gone_early": 1, "stayed": 0, "off": 0.5})
+            self.assertEqual(nettrace.thrown(thrower), 3)
+            # A mine that stays in the hand was not thrown.
+            thrower.write_text(mine(0, (1000, 9000), 1, 5, rest=0))
+            self.assertEqual(nettrace.thrown(thrower), 0)
+
+    def test_shots_that_lost_their_weapon(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder, "guest")
+            log.write_text("".join(f"probe shot ms=1 slot=0 gadget={gadget} stamp={stamp} lost={lost}\n"
+                                   for gadget, stamp, lost in ((5, 10, 0), (5, 20, 0), (5, 20, 1), (4, 30, 0), (4, 40, 1))))
+            self.assertEqual(nettrace.shots(log), {5: {"seen": 2, "lost": 1}, 4: {"seen": 2, "lost": 1}})
 
     def test_flags_may_be_a_second_apart(self):
         def flag(ms, state, by, x, home, red=0):
@@ -275,6 +316,28 @@ class CompareTest(unittest.TestCase):
                                      + (unit(ms) if ms > 3000 else "") for ms in range(1000, 9000, 1000)))
             found = nettrace.world(host, guest)
         self.assertEqual((found["looks"], found["missing"], found["health"], found["two_masters"]), (8, 3, 4, 1))
+
+    def test_empty_vehicle_health_counts_only_consecutive_looks(self):
+        def log(ahead, hp, missing=()):
+            lines = []
+            for look in range(1, 8):
+                # A second vehicle marks the look even when the first is absent on both consoles.
+                for idx, value in enumerate((hp, 50)):
+                    if idx == 0 and look in missing:
+                        continue
+                    lines.append(f"probe veh ms={1000 * look + ahead} nt=0 me=0 ev=0 idx={idx} "
+                                 f"id={idx + 1} type=2 drv=-1 flags=0 hp={value}.0\n")
+            return "".join(lines)
+
+        with tempfile.TemporaryDirectory() as folder:
+            host, guest = Path(folder, "host"), Path(folder, "guest")
+            for a, b, missing, health in (((), (), 0, 7), ((), (4,), 1, 3), ((4,), (4,), 0, 3)):
+                with self.subTest(host_missing=a, guest_missing=b):
+                    host.write_text(log(0, 50, a))
+                    guest.write_text(log(800, 0, b))
+                    found = nettrace.world(host, guest, two_ahead=800)
+                    self.assertEqual((found["looks"], found["missing"], found["health"]),
+                                     (7, missing, health))
 
     def test_two_builds_are_compared_by_their_middle_run(self):
         def report(folder, *delays):

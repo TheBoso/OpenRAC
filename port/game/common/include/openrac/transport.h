@@ -30,6 +30,17 @@ openrac_transport* openrac_transport_connect(
     openrac_ticket** ticket
 );
 
+/* Like connect, with DNS, TCP and TLS negotiation on a worker. Takes the saved ticket at
+ * start. Reads and writes return -1 while connecting and 0 on failure. The caller checks the
+ * expected key and pin before any application bytes. Close cancels without waiting. */
+openrac_transport* openrac_transport_start(
+    const char* host,
+    const char* port,
+    int timeout_ms,
+    const char* plain_server,
+    openrac_ticket** ticket
+);
+
 /* Require this SHA-256 SPKI fingerprint before any application data or new pin. */
 void openrac_transport_expect_key(openrac_transport* stream, const char* key);
 

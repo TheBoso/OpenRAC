@@ -76,7 +76,8 @@ pub fn bundled_root(resources: &Path) -> Option<PathBuf> {
 /// contributor's, used only with developer tools on; a player who once cloned OpenRAC (the way
 /// in before the installers carried the game) is not sent back to it, where playing needs Python,
 /// compilers and a build. With developer tools on, the folder and Python chosen in Settings stand;
-/// one that is gone gives way to the carried copy.
+/// one that is gone gives way to the carried copy, and so does one in another launcher's copy
+/// ([`in_a_copy`]).
 pub fn settle(config: &mut crate::config::Config, bundled: Option<&Path>) {
     if let Some(dir) = bundled {
         settle_on_copy(config, dir);
@@ -88,16 +89,25 @@ pub fn settle(config: &mut crate::config::Config, bundled: Option<&Path>) {
 fn settle_on_copy(config: &mut crate::config::Config, dir: &Path) {
     if !config.developer
         || !config.root.as_deref().is_some_and(is_openrac_root)
-        || on_the_copy(config.root.as_deref(), dir)
+        || config.root.as_deref().is_some_and(in_a_copy)
     {
         // The copy as this launcher names it: one an older launcher saved as `\\?\C:\...` is the
         // same folder.
         config.root = Some(dir.to_path_buf());
     }
     let on_copy = on_the_copy(config.root.as_deref(), dir);
-    if on_copy && (!config.developer || !config.python.as_deref().is_some_and(Path::is_file)) {
+    let own_python = config.python.as_deref().is_some_and(|python| python.is_file() && !in_a_copy(python));
+    if on_copy && !(config.developer && own_python) {
         config.python = bundled_python(dir);
     }
+}
+
+/// Whether `path` is an installed launcher's copy or in one, this launcher's or another's: never a
+/// contributor's choice. An AppImage's copy is in its mount, a new folder at every start, and the
+/// launcher that an update starts keeps the old version's mount open: with developer tools on it
+/// went on with the old copy, where a game shipped since then has no program ("Not ready").
+fn in_a_copy(path: &Path) -> bool {
+    path.ancestors().any(|dir| dir.join("STANDALONE").is_file())
 }
 
 /// A saved Python that is gone gives way to one that works on this machine: Homebrew's upgrade to
@@ -620,6 +630,26 @@ mod tests {
         let mut gone = crate::config::Config { root: Some(tmp.join("nothing")), developer: true, ..Default::default() };
         settle(&mut gone, Some(&copy));
         assert_eq!((gone.root.as_deref(), gone.python.as_deref()), (Some(copy.as_path()), Some(python.as_path())));
+
+        // Another launcher's copy, as an AppImage's update leaves it: still there, and older.
+        let old = tmp.join("old").join("openrac");
+        std::fs::create_dir_all(old.join("tools")).unwrap();
+        std::fs::create_dir_all(old.join("games")).unwrap();
+        std::fs::write(old.join("tools").join("openrac.py"), "").unwrap();
+        std::fs::write(old.join("STANDALONE"), "").unwrap();
+        let old_python = old.join("python3");
+        std::fs::write(&old_python, "").unwrap();
+        let mut updated = crate::config::Config {
+            root: Some(old),
+            python: Some(old_python),
+            developer: true,
+            ..crate::config::Config::default()
+        };
+        settle(&mut updated, Some(&copy));
+        assert_eq!(
+            (updated.root.as_deref(), updated.python.as_deref()),
+            (Some(copy.as_path()), Some(python.as_path()))
+        );
 
         let mut no_copy = player.clone();
         no_copy.root = Some(checkout.clone());

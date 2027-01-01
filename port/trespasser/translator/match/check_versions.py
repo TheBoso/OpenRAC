@@ -60,13 +60,13 @@ def main() -> int:
         for program in spec["programs"]:
             # Up Your Arsenal's NTSC-U tables are carried from PAL's by their own tool, which
             # checks them against rac3-pal's tables and the decompilation's.
-            carry = ROOT / f"port/trespasser/release_carry_{game}.py"
+            carry = HERE / f"release_carry_{game}.py"
             if (game_dir / program / "release/release.json").is_file() and carry.is_file():
-                ok &= run(f"port/trespasser/{carry.name}", "--check")
+                ok &= run(carry.relative_to(ROOT).as_posix(), "--check")
                 continue
-            tool = ROOT / f"port/trespasser/release_{game}.py"
+            tool = HERE / f"release_{game}.py"
             if (game_dir / program / "release/release.json").is_file() and tool.is_file():
-                ok &= run(f"port/trespasser/{tool.name}", "--game", f"port/game/{program}",
+                ok &= run(tool.relative_to(ROOT).as_posix(), "--game", f"port/game/{program}",
                           "--primary", f"port/game/{primary}", "--tables", "--check")
     for header in sorted(game_dir.glob("*/host/*_version.h")):
         program = header.parent.parent

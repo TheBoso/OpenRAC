@@ -222,6 +222,8 @@ class NtscLevelNames(unittest.TestCase):
         """release.json's own result_allow rows join PAL's in checks/result_allow.tsv."""
         rows = (self.game / "checks/result_allow.tsv").read_text(encoding="utf-8").splitlines()
         self.assertTrue(any(r.startswith("func_L39_00519E98\tfunc_1488A8\t") for r in rows))
+        # null there: PAL's row is left out.
+        self.assertFalse(any(r.startswith("func_L01_00420340\t") for r in rows))
 
 
 class MisnamedCalls(unittest.TestCase):
@@ -288,7 +290,7 @@ class CarryEncoding(unittest.TestCase):
             self.primary / "host/options.c": "/* " + self.note + " */\n",
             self.primary / "profile.cpp": "RAC3_ADDR(0x00123456u)\n",
             self.primary / "mp/hostgen.json": json.dumps(
-                {"prefix": "mp_", "asm": {"wide": "wide.json", "wide_c": "wide_c.tsv"}}),
+                {"prefix": "mp_", "asm": {}}),
             self.primary / "mp/libraries.tsv": "func_00100000\tlibc\tsample\thost\t" + self.note + "\n",
             self.release / "release/release.json": json.dumps({"addresses": {
                 "0x00123456": {"is": "0x00123458", "why": self.note}}}, ensure_ascii=False),
@@ -340,11 +342,6 @@ class CarryEncoding(unittest.TestCase):
         for path in self.release.rglob("*"):
             if path.is_file():
                 self.assertNotIn(b"\r\n", path.read_bytes(), str(path))
-
-    def test_the_wide_rooms_stay_with_pal(self):
-        self.assertEqual(carry.main(["--source", str(self.source)]), 0)
-        asm = json.loads((self.release / "mp/hostgen.json").read_text(encoding="utf-8"))["asm"]
-        self.assertEqual({"wide", "wide_c"} & set(asm), set())
 
     def test_stub_allow_rows_are_carried_in_ntsc_names(self):
         (self.primary / "hostgen.json").write_text(json.dumps({"stub_allow": "checks/stub_allow.tsv"}),
@@ -459,7 +456,8 @@ class CarryEncoding(unittest.TestCase):
                 "hand": "hand/hand.tsv", "overrides": "hand/overrides.tsv", "own_units": "hand/units.tsv",
                 "result_allow": "checks/result_allow.tsv",
                 "from_assembly": ["func_00100000"]}),
-            self.primary / "checks/result_allow.tsv": "func_00100200\tfunc_00100000\twhy\nfunc_00100500\tfunc_00100200\twhy\n",
+            self.primary / "checks/result_allow.tsv": "func_00100200\tfunc_00100000\twhy\nfunc_00100500\tfunc_00100200\twhy\n"
+                                                         "func_00100500\tfunc_00100600\twhy\n",
             self.primary / "hand/hand.tsv": "", self.primary / "hand/checks.tsv": "", self.primary / "hand/units.tsv": "",
             self.primary / "hand/c_checks.tsv": "func_00100200\t4\nfunc_00100300__frontbin\t4\tp\tseed.h\nfunc_L01_00100400\t4\n"
                                                 "func_00100500\t5\t\t\t\t5 of its 9 instructions; its new numbers are "
@@ -471,6 +469,7 @@ class CarryEncoding(unittest.TestCase):
             self.release / "tables/frontbin_copies.tsv": "func_00100C00\tfunc_00100300\ta.c\n",
             self.release / "release/release.json": json.dumps({
                 "hostgen": {"from_assembly": ["func_00100200"]},
+                "result_allow": {"about": "", "func_00100500 func_00100600": None},
                 "overrides": {"func_L01_00100A00": {"c": "int func_L01_00100A00(void) { return 1; }", "why": "its own", "in": "src/us/levels"}},
                 "own_units": {"func_L02_00100E00": {"c": "levels_100E00.c", "why": "no row of the map"}},
                 "c_checks_ran": {"func_00100700": {"ran": 7, "of": 9}, "func_00100800": {"ran": 8, "of": 8, "seed": "a.h"},

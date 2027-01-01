@@ -18,6 +18,8 @@
 #include "game/common/frontend/frame_internal.h"
 #include "game/common/frontend/state.h"
 #include "game/common/frontend/water_interactions.h"
+#include "game/common/guest_read.h"
+#include "game/common/profile.h"
 #include "mods.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -102,20 +104,8 @@ void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state
     give_light_bank(ram);
 
     // The game's occlusion mask, which picks retail's fallback outside the baked grid.
-    std::optional<scene::Pvs::Mask> occlusion;
-
-    // A game whose profile names an occlusion mask gives it to the scene.
-    if (occlusion_address() != 0) {
-        const gaddr mask = occlusion_in_ram();
-
-        // A mask past the end of the game's memory is not read.
-        if (mask + sizeof(scene::Pvs::Mask) <= ram.size()) {
-            occlusion.emplace();
-            std::memcpy(occlusion->data(), ram.data() + mask, occlusion->size());
-        }
-    }
-
-    g->render.scene.set_game_pvs(occlusion);
+    g->render.scene.set_game_pvs(scene_occlusion(ram));
+    g->render.scene.set_full_detail(whole_planet_drawn());
 }
 
 namespace {
@@ -245,13 +235,16 @@ void keep_shadows(Kept& k, TickMobys& mobys, bool adjacent) {
 // Keeps in `k` whether the hero is in the air and whether the game's mode is a cutscene's or
 // normal play's, read from `ram` and the game.
 void keep_modes(Kept& k, std::span<const std::uint8_t> ram) {
-    k.hero_airborne = g->render.profile->hero_state() != 0
-                          ? scene::hero_airborne(
-                                ram,
-                                OPENRAC_DATA(g->render.profile->hero_state()),
-                                g->render.profile->hero_air_frames()
-                            )
-                          : std::nullopt;
+    const host::GameProfile& profile = *g->render.profile;
+    std::uint32_t hero = profile.hero_state() != 0 ? OPENRAC_DATA(profile.hero_state()) : 0;
+
+    // The record is where the word says.
+    if (hero != 0 && profile.hero_state_is_pointer()) {
+        hero = host::read_guest<std::uint32_t>(ram, hero);
+    }
+
+    k.hero_airborne =
+        hero != 0 ? scene::hero_airborne(ram, hero, profile.hero_air_frames()) : std::nullopt;
     std::uint32_t mode = 0;
     // The level's mode while a real-time cutscene plays (the profile's). Movies bypass world
     // reconstruction.
@@ -324,7 +317,8 @@ void keep_tick(
     std::span<const std::uint8_t> ram,
     const host::GameState& state,
     std::uint32_t draws,
-    TickMobys&& mobys
+    TickMobys&& mobys,
+    bool adjacent
 ) {
     const profiling::Zone trace("Capture world");
 
@@ -337,7 +331,23 @@ void keep_tick(
         drop_level(k);
     }
 
-    const bool adjacent = g->index == k.frame + 1;
+    const bool was_cutscene = k.cutscene;
+
+    k.backdrop = g->backdrop.drawing;
+
+    // The level program's camera mode has no bearing on a menu flight.
+    if (k.backdrop) {
+        k.gameplay_camera = k.cutscene = false;
+        k.hero_airborne.reset();
+    } else {
+        keep_modes(k, ram);
+    }
+
+    if (pacing.split.active() && (!k.has_state || was_cutscene != k.cutscene)) {
+        adjacent = false;
+    }
+
+    k.adjacent = adjacent;
 
     keep_paces(k, adjacent);
 
@@ -352,16 +362,6 @@ void keep_tick(
     keep_shadows(k, mobys, adjacent);
 
     keep_scenery(k, mobys, adjacent);
-    k.backdrop = g->backdrop.drawing;
-
-    // The level program's camera mode has no bearing on a menu flight.
-    if (k.backdrop) {
-        k.gameplay_camera = k.cutscene = false;
-        k.hero_airborne.reset();
-    } else {
-        keep_modes(k, ram);
-    }
-
     k.state = state;
     k.has_state = true;
     k.live = std::move(mobys.live);
@@ -372,6 +372,7 @@ void keep_tick(
     k.joints = std::move(mobys.joints);
     k.palette = std::move(mobys.palette);
     k.draws = draws;
+    k.sky_areas = g->render.sky_reads.take_asked();
 
     keep_pickup_background(k, draws);
 

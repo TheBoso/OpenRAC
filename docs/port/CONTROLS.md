@@ -167,6 +167,12 @@ out past that dead zone (`stick_pair_bytes`), so the game reads a diagonal in
 its own direction and as long as a straight push. Straight pushes and the
 corners give the same bytes as before.
 
+That is only while a level is played (`choose_stick_dead_zones`,
+`frontend/input.cpp`). A menu steps on every axis past the dead zone, so a
+push up that leans a few degrees would also step sideways: in the menus, the
+vendor and the quick select that stops the game, the sticks give the
+console's plain bytes, where a full push may lean about 20 degrees.
+
 A button pressed and let go between two of the game's reads of the pad (a
 quick tap while the frames are slow) still reads as held once
 (`platform/input.cpp`, `tapped`); one the game never asked about (a pause,
@@ -178,6 +184,11 @@ the menu) is dropped after a few reads.
 player1 = auto, keyboard-fallback
 player2 = auto
 ```
+
+Deadlocked's local game is for up to four on one screen: there `player3` and
+`player4` are read too (`auto`), and the menu has a page for each. Player 2 is
+the game's second controller port; players 3 and 4 are the next two places of a
+multitap on it.
 
 Each player names what it reads from: `auto` (the first controller no one
 else has), a controller's id, `keyboard` (the keyboard, always),
@@ -202,7 +213,7 @@ new each time, are never kept.
 While one person plays, another controller pressed after player 1's has been
 left alone for two seconds becomes player 1's.
 
-### Two players on one screen
+### Two players or more on one screen
 
 A game with split screen says when a second player is in play
 (`openrac_game_local_players`). From then until they leave, each player keeps
@@ -300,7 +311,7 @@ launcher's Settings, Controls change them.
 | Frame counter (during an online match F2 opens the Players roster instead) | `shortcut_frame_counter` | `F2` |
 | Enhanced graphics | `shortcut_enhanced_graphics` | `F4` |
 | Show or hide the texture pack | `shortcut_texture_pack` | `Ctrl+F2` |
-| Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F12` |
+| Photo mode ([PHOTO_MODE.md](PHOTO_MODE.md)) | `shortcut_photo_mode` | `Ctrl+F11,Ctrl+F12` |
 | Stats panel (Developer) | `shortcut_stats_panel` | `F3` |
 | Record diagnostics (Developer) | `shortcut_record_diagnostics` | `Ctrl+F3` |
 | Pause and resume (Developer) | `shortcut_pause` | `F5` |

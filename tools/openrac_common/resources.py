@@ -204,8 +204,8 @@ def plan(memory: int | None = None, cpus: int | None = None, disc: bool = False)
 
 
 def hostgen_workers(share: int = 1, reserve_mb: int = 0, memory: int | None = None,
-                    cpus: int | None = None) -> int:
-    """hostgen's worker processes: as many as the memory left holds, once RESERVE_MB, reserve_mb
+                    cpus: int | None = None, each_mb: int = HOSTGEN_WORKER_MB) -> int:
+    """hostgen's worker processes: as many as the memory left holds at each_mb, once RESERVE_MB, reserve_mb
     for the jobs that run beside it (half the memory at most) and its main process are taken,
     split between SHARE runs at once. Read when hostgen starts, so other builds on the same machine are counted."""
     memory = memory_mb() if memory is None else memory
@@ -213,7 +213,7 @@ def hostgen_workers(share: int = 1, reserve_mb: int = 0, memory: int | None = No
     usable = memory - RESERVE_MB
     # The compiles beside it rarely all peak at once: they get half the memory at most.
     own = (usable - min(reserve_mb, usable // 2)) // max(1, share) - HOSTGEN_MAIN_MB
-    return _clamp(own // HOSTGEN_WORKER_MB, 1, cpus)
+    return _clamp(own // max(1, each_mb), 1, cpus)
 
 
 def main(argv: list[str]) -> int:

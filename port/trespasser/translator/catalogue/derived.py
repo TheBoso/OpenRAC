@@ -41,6 +41,8 @@ from pathlib import Path
 DERIVED_NAME = re.compile(r"\b(?:r1_(?:func|D)_(?:L\d\d_)?[0-9A-Fa-f]{8}(?:_[0-9A-Fa-f]{8})?|F[0-9a-f]{8}_(?:FUN|func|D)_[0-9A-Fa-f]{8})\b"
                           r"|\bref_(?:[A-Z][A-Z0-9]*_)*[0-9A-Fa-f]{8}_[0-9A-Fa-f]{2}(?![0-9A-Za-z])")
 
+COMMENT = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+
 
 class Missing(Exception):
     """hostgen.json names derived values, and neither table is there."""
@@ -66,13 +68,15 @@ def resolve(source: Path, config_dir: Path, cfg: dict) -> Path | None:
 
 
 def used_names(source: Path, cfg: dict) -> set[str]:
-    """The derived names the decompilation's C and headers use."""
+    """The derived names the decompilation's C and headers use, those only a comment says left out."""
     out: set[str] = set()
     for d in sorted(set(cfg.get("sources", ["src"]) + cfg.get("includes", ["include", "src"]))):
         root = source / d
         for p in [root] if root.is_file() else root.rglob("*"):
             if p.suffix in (".c", ".h") and p.is_file():
-                out.update(DERIVED_NAME.findall(p.read_text(encoding="utf-8", errors="replace")))
+                text = p.read_text(encoding="utf-8", errors="replace")
+                if DERIVED_NAME.search(text):
+                    out.update(DERIVED_NAME.findall(COMMENT.sub(" ", text)))
     return out
 
 

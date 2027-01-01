@@ -47,6 +47,10 @@ pub struct Config {
     pub last_version: Option<String>,
     /// Discord Rich Presence enabled only after explicit consent.
     pub discord_rpc: bool,
+    /// "Playing online" was answered (OnlineIntro.svelte): asked once, on a new installation only.
+    pub online_asked: bool,
+    /// A profile made on this installation starts visible to friends, as the player answered.
+    pub appear_online: bool,
     /// Look for a new launcher when it starts (default true). Off, it looks only when asked
     /// (Settings, "Check now"); an update is never installed without the player's click.
     pub check_updates: bool,
@@ -147,6 +151,9 @@ pub struct Config {
     pub mods_intro_seen: bool,
     /// Show only mods OpenRAC checked (OpenRAC, Verified, Trusted author).
     pub checked_only: bool,
+    /// The games the player has unlocked (`rac5`): a game whose game.json says `"locked": true` is
+    /// not playable until it is found (src/lib/unlock.ts). A game once unlocked stays so.
+    pub games_unlocked: Vec<String>,
 }
 
 impl Default for Config {
@@ -165,6 +172,8 @@ impl Default for Config {
             setup_complete: false,
             last_version: None,
             discord_rpc: false,
+            online_asked: false,
+            appear_online: false,
             check_updates: true,
             check_mod_updates: true,
             update_channel: None,
@@ -195,14 +204,16 @@ impl Default for Config {
             trusted_authors: Vec::new(),
             mods_intro_seen: false,
             checked_only: false,
+            games_unlocked: Vec::new(),
         }
     }
 }
 
 impl Config {
-    /// Invisible mode overrides even a saved Discord opt-in.
-    pub fn share_activity(&self, visible: bool) -> bool {
-        self.discord_rpc && visible
+    /// Only guests and profiles known to be visible may share after opting in.
+    pub fn share_activity(&self, visibility: crate::player::ProfileVisibility) -> bool {
+        use crate::player::ProfileVisibility::{Guest, Visible};
+        self.discord_rpc && matches!(visibility, Guest | Visible)
     }
 
     pub fn root(&self) -> Result<&Path, String> {
@@ -237,6 +248,11 @@ pub fn load(path: &Path) -> Config {
             let consent = saved.get("discordOptIn").and_then(|v| v.as_bool()).unwrap_or(false);
             let object = saved.as_object_mut()?;
             object.insert("discordRpc".into(), consent.into());
+            // An installation from before the question keeps its settings and is not asked.
+            if !object.contains_key("onlineAsked") {
+                let old = object.get("setupComplete").and_then(|v| v.as_bool()).unwrap_or(false);
+                object.insert("onlineAsked".into(), old.into());
+            }
             serde_json::from_value(saved).ok()
         })
         .unwrap_or_default();
@@ -284,6 +300,7 @@ pub fn save(path: &Path, config: &Config) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::player::ProfileVisibility::{Checking, Guest, Invisible, Locked, Unknown, Visible};
 
     #[test]
     fn presence_needs_explicit_opt_in_even_for_legacy_defaults() {
@@ -293,9 +310,29 @@ mod tests {
         std::fs::write(&file, r#"{"discordRpc":true}"#).unwrap();
         assert!(!load(&file).discord_rpc);
         save(&file, &Config { discord_rpc: true, ..Config::default() }).unwrap();
-        assert!(load(&file).share_activity(true));
-        assert!(!load(&file).share_activity(false));
-        assert!(!Config::default().share_activity(true));
+        let saved = load(&file);
+        for visibility in [Guest, Visible] {
+            assert!(saved.share_activity(visibility));
+            assert!(!Config::default().share_activity(visibility));
+        }
+        for visibility in [Checking, Locked, Unknown, Invisible] {
+            assert!(!saved.share_activity(visibility));
+        }
+    }
+
+    /// Only a new installation is asked about showing the player online.
+    #[test]
+    fn an_older_installation_is_not_asked_about_being_online() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("launcher.json");
+        assert!(!load(&file).online_asked);
+        std::fs::write(&file, r#"{"setupComplete":true}"#).unwrap();
+        let old = load(&file);
+        assert!(old.online_asked && !old.appear_online && !old.discord_rpc);
+        std::fs::write(&file, r#"{"multiplayerName":"SwiftRobot42"}"#).unwrap();
+        assert!(!load(&file).online_asked);
+        save(&file, &Config { setup_complete: true, ..Config::default() }).unwrap();
+        assert!(!load(&file).online_asked);
     }
 
     #[test]

@@ -15,7 +15,7 @@ static inline f32 pulse_60(s32 j) {
     }
 }
 
-void func_L03_003C6FD0(GlowDrawMoby *self) {
+void func_L03_003C6FD0(struct Moby *self) {
     vu0_v4 pos;
     vu0_v4 vel;
     vu0_v4 w;

@@ -39,6 +39,7 @@
 #include "polaris/features/effects/ambient_occlusion.h"
 #include "polaris/features/effects/effect_state.h"
 #include "polaris/features/effects/shadow_volume.h"
+#include "polaris/features/effects/sky_reads.h"
 #include "polaris/features/effects/water_impulse.h"
 
 namespace openrac::renderer {
@@ -63,6 +64,9 @@ struct PointEmitter {
     bool operator==(const PointEmitter&) const = default;
 };
 
+class ScreenEffects;
+class SkyMeter;
+
 // The view a frame is drawn from.
 struct Camera {
     Mat4 view = identity();        // world (game axes) to view
@@ -75,6 +79,20 @@ struct Camera {
     // Base projection and the maximum temporal sample displacement in clip-space XY.
     std::optional<Mat4> unjittered_projection;
     std::array<float, 2> temporal_jitter_margin{};
+};
+
+// One vertex of a weather streak, ready to upload. Both positions are in world units.
+struct WeatherVertex {
+    Vec3 current;        // This picture's corner.
+    Vec3 previous;       // Current for a new or discontinuous flake.
+    std::uint32_t rgba;  // This picture's colour at both endpoints.
+};
+
+// One immutable capture shared by the kept tick, split views and frames between ticks.
+struct WeatherBatch {
+    std::vector<std::array<WeatherVertex, 4>> flakes;  // Strip corners in draw order.
+    std::size_t matched = 0;                           // Flakes also present last picture.
+    std::uint8_t max_alpha = 0;                        // Whether any flake can mark glow.
 };
 
 // A quad the game drew in the world from a draw callback or a particle: four corners in world
@@ -105,29 +123,59 @@ struct EffectQuad {
     bool rigid = false;
     // No texture is sampled: the vertex colours as drawn (a particle line).
     bool untextured = false;
+    // Drawn whole before the next quad, never in one draw with it: a quad whose depth write hides
+    // parts of the quads that come after it (Going Commando's particles).
+    bool in_turn = false;
+    bool weather_follows = false;  // Only consecutive pictures of this view may move.
     // The moby it belongs to (its game address), or 0: a frame between ticks may move it with the
     // moby's body as that frame draws it, rather than leaving it at the tick's place, ahead.
     std::uint32_t parent = 0;
     // Physical attachment for current-tick geometry; callback ownership alone does not imply this.
     std::uint32_t attachment = 0;
+    // Follows the attachment by position alone, as a rigid quad does, whatever its shape.
+    bool attachment_position_only = false;
     // The mobys that made it (a particle can have two), or 0: photo mode hides it with them.
     std::array<std::uint32_t, 2> owners{};
     // The quad samples a snapshot of the target taken before the pass's first such quad or strip,
     // its coordinates the place in the game's picture (Up Your Arsenal's refraction rings;
     // EffectRenderer, frame_copy_st), as EffectStrip::frame_copy does.
     bool frame_copy = false;
+    // The frame the 2D layer kept by this id (openrac_frame_snapshot) that the quad samples, its
+    // coordinates as a frame copy's; 0 for none. Nothing is drawn while there is no such frame.
+    std::uint32_t kept_picture = 0;
     // A sky sprite (a star or glow of the sky): drawn among the sky's shells, by the sky's own
     // effect part (EffectPart::Sky), not with the world's effects.
     bool sky = false;
+    // The game's fog, as an EffectStrip's.
+    bool fogged = false;
+    std::array<float, 4> fog{};
+    std::uint32_t fog_colour = 0;
+    // The one view of a split screen it is drawn in, plus one; 0 for every view. Each player's view
+    // has its own of the same id, turned to its camera.
+    std::uint32_t view = 0;
+
+    // Weather occupies one draw in this list. The quad holds its common state and crop.
+    std::shared_ptr<const WeatherBatch> weather{};
+
+    // Returns what tells the quad from the tick's others with an id, from one tick to the next.
+    [[nodiscard]] std::uint64_t motion_key() const {
+        return static_cast<std::uint64_t>(view) << 32 | id;
+    }
 };
 
 // A strip the game sent to its VU1 strip program (rac1: func_L00_001FDE48's packets: the seas,
 // liquids and other callback meshes): count vertices from first in FrameInput::strip_vertices, in
 // world space, drawn as a triangle strip with the GS registers in effect when the game sent it.
-struct EffectVertex {
-    float x, y, z;       // Position in world space.
-    float s, t;          // Texture coordinates.
-    std::uint32_t rgba;  // the chip's bytes, R low (0x80 = 1.0)
+using EffectVertex = StripVertex;
+
+// Strips laid round a free camera (openrac_frame_strips_follow), which goes on moving while the game
+// waits: how they are laid again for another place of it. Shared by those strips.
+struct CameraStrips {
+    // Writes the vertices of all the strips, in the order they were recorded, as seen from `eye`
+    // along `forward`. False when none is seen from there. Reads no game memory.
+    std::function<bool(const Vec3& eye, const Vec3& forward, std::span<EffectVertex> vertices)> lay;
+    std::uint32_t vertices = 0;  // How many the strips have in all.
+    Vec3 eye{}, forward{};       // The camera they were recorded for.
 };
 
 // Optional authored UV motion, captured with the draw packet so pauses and delayed frames agree.
@@ -170,6 +218,8 @@ struct EffectStrip {
     std::uint32_t view = 0;
     // A textured strip's pixels take the alpha test of `state`; without it they are all drawn.
     bool tested = false;
+    // The image is projected on the strip: s and t are divided by q at every pixel.
+    bool projected = false;
     // The strip samples a snapshot of the target taken before the pass's first such strip, its ST
     // the place in the game's picture (Up Your Arsenal's heat haze).
     bool frame_copy = false;
@@ -177,6 +227,18 @@ struct EffectStrip {
     // with `cut_matrix`, by columns (strip_clip.h).
     bool cut = false;
     std::array<float, 16> cut_matrix{};
+    std::uint64_t owner = 0;  // Split-view callback and argument, not an attachment.
+    // What lays it again for a free camera, or null (StripRecord::follow).
+    std::shared_ptr<const CameraStrips> follow;
+};
+
+// The glow a game adds over a view's finished world (docs/port/SCREEN_EFFECTS.md, The marked glow):
+// what was drawn with an alpha above 0x80, by how much, shrunk, blurred and added back.
+struct WorldGlow {
+    std::uint32_t strength = 0;  // How much of it is added, 0x80 = all; 0 for no glow.
+    float share = 1.0f;          // The view's height as a part of the screen's (split screen).
+
+    bool operator==(const WorldGlow&) const = default;
 };
 
 // Everything one frame is drawn from: what was captured from the tick, and the player's settings.
@@ -216,6 +278,8 @@ struct FrameInput {
     bool gtao = false;
     // The ambient occlusion's settings.
     GtaoSettings gtao_settings;
+    // Rotation in fractions of the angle between GTAO slices, zero without temporal jitter.
+    float gtao_slice_offset = 0;
     // The shapes that cast shadow volumes.
     std::span<const ShadowCapsule> shadow_capsules;
     // The direction the shadow volumes are extruded along.
@@ -227,6 +291,10 @@ struct FrameInput {
     // is a full-screen fill after the world a fade over it (UiPainter::set_over_world); a
     // tick of mobys alone (Going Commando's weapon upgrade) clears its buffer with such fills.
     bool level_drawn = false;
+    // The glow over the world, before its temporal resolve.
+    WorldGlow world_glow{};
+    // The areas the game asks the depth of, to know how much of the sun shows.
+    SkyQuestions sky;
     // The camera the frame is drawn from.
     Camera camera;
     // Opt-in developer inspection: render from camera, but retain visibility from this camera.
@@ -241,6 +309,7 @@ struct FrameInput {
     bool opaque_effects = false;  // The earlier world bucket for opaque effect draws is visible.
     // The frame's world effect quads, in the order the game drew them.
     std::span<const EffectQuad> effects{};
+    float weather_alpha = 1.0f;  // Fraction between the two weather pictures.
     // The images the effect quads and strips sample (EffectQuad::image, EffectStrip::image),
     // decoded on the game's thread and owned by the tick's capture: never game memory.
     std::span<const UiImage> effect_images{};
@@ -256,9 +325,14 @@ struct FrameInput {
     std::span<const EffectVertex> strip_vertices{};
     // The frame's world effect strips, in the order the game sent them.
     std::span<const EffectStrip> strips{};
+    // The full captured strip list and vertices stay identical for this value of `frame`.
+    // Leave false for filtered views, moved vertices or callers without a unique capture number.
+    bool captured_strips = false;
     // The frame recorder's commands (docs/port/FRAME_RECORDER.md) and where they go in the 2D
     // path: `recording` drawn in the order of `splices`; the first `splices_before_world` of them before the world. Null: none.
     const FrameRecording* recording = nullptr;
+    // When supplied, the recording's UiItems with split HUD motion applied for this display.
+    std::span<const UiItem> hud_items{};
     std::span<const FrameSplice> splices{};  // The commands, in order.
     std::size_t splices_before_world = 0;    // How many splices come before the world.
     // Split screen: each local player's view picture (a GPU texture, 0 for none,
@@ -330,6 +404,9 @@ struct RenderTarget {
     // of the screen's whole width) is cut at the target's sides instead, so that the HUD's parts
     // the game moved out past its picture's sides (the player's "HUD: Edges") are seen.
     bool wide_2d = false;
+    // Whether a plain fill of the whole screen that the game draws a pixel short of its last column
+    // and row covers them too (Going Commando's fix_full_fades).
+    bool full_fills = false;
     // Optional single-sample depth texture attached to this framebuffer.
     // Borrowed for read-only compute/offscreen passes; zero keeps copy/resolve paths.
     unsigned depth_texture = 0;
@@ -377,6 +454,7 @@ struct RenderState {
     RenderTarget target;                       // Where the frame is drawn.
     FrameStats stats;                          // Draw counts so far.
     bool depth_prepass = false;                // True while the depth prepass draws.
+    bool glow_marks = false;                   // True while mark_glow() draws.
     bool prepass_normals = false;              // The prepass writes normals, not depth alone.
     bool reuse_prepass_depth = false;          // World colour reuses the prepass depth.
     SurfaceLightingInputs surface_lighting{};  // The prepass and AO outputs.
@@ -430,6 +508,10 @@ public:
     // Declares colour work with frame-owned inputs; overrides may prepare effect geometry first.
     // The enclosing synchronous chain owns `input` and `state` until recording finishes.
     [[nodiscard]] virtual Result<void> record_colour(const FrameInput& input, RenderState& state);
+
+    // Draws again, into the target's alpha alone, what glows (FrameInput::world_glow): how far each
+    // pixel's alpha is above 0x80 (gpu::kAlpha, 0 where nothing glows), against the world's depth.
+    virtual void mark_glow(const FrameInput&, RenderState&) {}
 
     // Whether render() times itself on the GPU, so the frame does not time the pass.
     [[nodiscard]] virtual bool owns_gpu_timing() const { return false; }
@@ -516,7 +598,7 @@ public:
 // The frame's renderers, run in order over one target, and the texture pool they share.
 class Renderer {
 public:
-    Renderer() = default;
+    Renderer();
     ~Renderer();
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
@@ -618,6 +700,10 @@ private:
     // The HUD's boundary: the world resolved, the HUD prepared, depth clamp off, the
     // AfterWorld passes run.
     void enter_hud(FrameWalk& walk, std::size_t i);
+    // Adds the frame's glow over the finished world (FrameInput::world_glow).
+    void draw_world_glow(FrameWalk& walk);
+    // Measures the sky the game asked for in the finished world's depth (FrameInput::sky).
+    void measure_sky(FrameWalk& walk);
     // Resolves the world's temporal reconstruction into the HUD's target.
     void resolve_world(FrameWalk& walk);
     // Draws renderer `i` when it is enabled.
@@ -626,6 +712,8 @@ private:
     void finish_frame(FrameWalk& walk);
 
     std::unique_ptr<AmbientOcclusion> m_ambient_occlusion;  // Null until one is registered.
+    std::unique_ptr<ScreenEffects> m_world_glow;            // Made by the first frame that glows.
+    std::unique_ptr<SkyMeter> m_sky_meter;                  // Made by the first area asked for.
     // Starts normal-writing depth with matching samples; allocation failure logs and returns false.
     [[nodiscard]] bool begin_surface_prepass(RenderState& state);
     // Records world depth/normal writes and their optional Vulkan graph boundary.

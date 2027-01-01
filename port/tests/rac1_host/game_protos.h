@@ -19,6 +19,10 @@ gaddr func_L00_002422D8(int a0);
 gaddr func_L00_002422D8__hooked(int a0);
 gaddr func_0020E6B8(void);
 
+/* The game function c_heap.c calls and wraps. */
+int func_00119110(int a0);
+int func_00119110__game(int a0);
+
 /* The game functions world.c calls, wraps or defines. */
 void func_001FD3E8(void);
 void func_001FD3E8__hooked(void);

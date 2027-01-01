@@ -1091,6 +1091,12 @@ export const alsoTurnedOn = (names: string[]) => `Also turned on ${list(names)}.
 export const turnOffAsk = (needers: string[], name: string) =>
   `${list(needers)} ${needers.length === 1 ? "needs" : "need"} ${name}. Turn off ${needers.length === 1 ? "it" : "them"} too?`;
 
+/** A mod reads other games' files and they are not installed: the row's badge, and the sentence. */
+export const needsGames = (games: string[]) => `Needs ${list(games)}`;
+
+export const needsGamesHint = (mod: string, games: string[]) =>
+  `${mod} uses files from ${list(games)}, which ${games.length === 1 ? "is" : "are"} not installed. Install ${games.length === 1 ? "it" : "them"} too, or the mod may not work.`;
+
 export const fixInstall = (id: string) => `Fix: install ${id}`;
 
 export const removeDepsAsk = (names: string[]) =>

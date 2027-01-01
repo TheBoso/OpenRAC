@@ -575,6 +575,9 @@ const openrac_game_play kPlay = {
     nullptr,
     nullptr,
     0,
+    // Nor has it a vendor to take paint colours and rows.
+    nullptr,
+    nullptr,
 };
 
 // The state status.json gives a mod, and its reason.
@@ -797,6 +800,41 @@ void refused_before_opening(const fs::path& plugins) {
     CHECK(status_of(plugins, "test-c").second.find("not installed") != std::string::npos);
     mods::reset();
     install(plugins, "b", OPENRAC_TEST_MOD_B);
+}
+
+// Checks the card that tells the player which mods did not load: none when all did, the reason for
+// one, the names for several (an id where no manifest gives a name), and reset takes it away.
+void not_loaded_is_said_in_the_game(const fs::path& plugins) {
+    mods::take_mod_cards();
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [{"id": "test-a"}]})");
+    CHECK(mods::load(host(plugins)) == "test-a 1.0.0");
+    CHECK(!mods::mod_cards_pending());
+    mods::reset();
+
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "fail"}}]})");
+    mods::load(host(plugins));
+    std::vector<mods::ModCard> cards = mods::take_mod_cards();
+
+    CHECK(
+        cards.size() == 1 && cards[0].title == "Test did not load"
+        && cards[0].text == status_of(plugins, "test-a").second && !cards[0].text.empty()
+        && cards[0].icon == OPENRAC_CARD_WARNING && cards[0].seconds > 0.0
+    );
+    mods::reset();
+    cards = mods::take_mod_cards();
+    CHECK(cards.size() == 1 && cards[0].id == "mods.not_loaded" && cards[0].title.empty());
+
+    write(plugins / "plugins.json", R"({"format": 1, "mods": [
+        {"id": "test-a", "settings": {"behaviour": "fail"}}, {"id": "test-c"}]})");
+    mods::load(host(plugins));
+    cards = mods::take_mod_cards();
+    CHECK(
+        cards.size() == 1 && cards[0].title == "2 mods did not load"
+        && cards[0].text == "Test, test-c"
+    );
+    mods::reset();
+    mods::take_mod_cards();
 }
 
 // Checks that purist mode and a missing list load no mod.
@@ -1394,6 +1432,7 @@ std::vector<int> settings_told() {
     std::copy_if(g_records.begin(), g_records.end(), std::back_inserter(told), [](int r) {
         return (r >= 12100 && r < 12200) || r >= 16000;
     });
+
     return told;
 }
 
@@ -1810,6 +1849,19 @@ void load_the_world_mod(const fs::path& plugins, const fs::path& dir) {
         );
         return 6;
     };
+    // The Ship Shack's list (1.43): paint 18's colour and a row are taken, as the game's host says.
+    play.vendor_paint_color_set = [](int paint, std::uint32_t color) {
+        g_played.push_back("paint_color " + std::to_string(paint) + " " + std::to_string(color));
+        return paint == 18 ? 1 : 0;
+    };
+    play.vendor_row_add =
+        [](std::uint32_t mask, std::uint32_t value, int price, int skill_points, const char* name) {
+            g_played.push_back(
+                "row " + std::to_string(mask) + " " + std::to_string(value) + " "
+                + std::to_string(price) + " " + std::to_string(skill_points) + " " + name
+            );
+            return 1;
+        };
     h.play = &play;
     h.cards = dir / "cards";
     g_phase = OPENRAC_GAME_PHASE_PLAYING;
@@ -2162,8 +2214,30 @@ void the_world_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     check_the_world_tick();
     check_the_game_gate();
     check_a_new_load_drops_the_drives();
+    // The Ship Shack's list goes to the game's host; no name, or no mod, is refused.
+    {
+        using mods::detail::api_vendor_paint_color_set;
+        using mods::detail::api_vendor_row_add;
+        openrac_mod shack;
+        shack.id = "shack";
+        g_played.clear();
+        CHECK(api_vendor_paint_color_set(&shack, 18, 0xFF) == OPENRAC_OK);
+        CHECK(api_vendor_paint_color_set(&shack, 19, 0xFF) == OPENRAC_E_UNKNOWN);
+        CHECK(api_vendor_row_add(&shack, 0x1F0000u, 18u << 16, 5, 0, "Nebula") == OPENRAC_OK);
+        CHECK(api_vendor_row_add(&shack, 0x1F0000u, 18u << 16, 5, 0, nullptr) == OPENRAC_E_UNKNOWN);
+        CHECK(
+            api_vendor_row_add(nullptr, 0x1F0000u, 18u << 16, 5, 0, "Nebula") == OPENRAC_E_UNKNOWN
+        );
+        const std::vector<std::string> routed =
+            {"paint_color 18 255", "paint_color 19 255", "row 2031616 1179648 5 0 Nebula"};
+        CHECK(g_played == routed);
+        g_played.clear();
+    }
     check_the_play_api(dir);
     CHECK(mods::play_notice() == "Waiting for the other players to arrive");
+
+    // A mod's cards: shown, updated in place (the overlay takes the latest), refused when it cannot
+    // be read, and taken away.
     openrac_mod card_mod;
 
     card_mod.id = "chaos";
@@ -3126,6 +3200,32 @@ void set_motion_host_calls(mods::Host& h) {
         g_motion.push_back("stop " + std::to_string(voice));
         playing = false;
     };
+    h.sound_play_at =
+        [](int sound, const openrac_sound_place& place, float volume, float /*pitch*/, bool loop) {
+            g_motion.push_back(
+                "play " + std::to_string(sound) + " at "
+                + std::to_string(static_cast<int>(place.position[2])) + " to "
+                + std::to_string(static_cast<int>(place.far_distance)) + " "
+                + std::to_string(static_cast<int>(volume * 10)) + " " + std::to_string(loop)
+            );
+            playing = true;
+
+            return std::uint32_t{7};
+        };
+    h.sound_move = [](std::uint32_t voice, const float* position) {
+        g_motion.push_back(
+            "move " + std::to_string(voice) + " " + std::to_string(static_cast<int>(position[0]))
+        );
+        return playing ? 1 : 0;
+    };
+    h.sound_effect = [](std::uint32_t voice, int effect, float amount) {
+        g_motion.push_back(
+            "effect " + std::to_string(voice) + " " + std::to_string(effect) + " "
+            + std::to_string(static_cast<int>(amount * 10))
+        );
+        // As the engine that has none but the first.
+        return effect == OPENRAC_SOUND_EFFECT_WALL ? 1 : 0;
+    };
 }
 
 // Checks what reached the game and the host in the first frame: one particle kind, one shake, the
@@ -3142,6 +3242,11 @@ void check_the_first_motion_frame() {
              "hero 5",
              "load beep.wav",
              "play 4 5 2 1",
+             "stop 7",
+             "play 4 at 3 to 60 5 0",
+             "move 7 9",
+             "effect 7 1 10",
+             "effect 7 5 5",
              "stop 7",
              "camera 7",
              "hero sound 26 0",
@@ -3304,14 +3409,15 @@ void motion_reaches_the_game(const fs::path& plugins, const fs::path& dir) {
     mods::frame();
     CHECK((g_records == std::vector<int>{9500, 9523, 9540, 9541, 9541, 9550, 9551, 9660, 9661, 9670,
                                          9671, 9680, 9681, 9681, 9660, 9661, 9661, 9661, 9661, 9660,
-                                         9660, 9560, 9561, 9577, 9581, 9580, 9581, 9591, 9590, 9591,
-                                         9591, 9590, 9602, 9671, 9671, 9671, 9670, 9821, 9820, 9820,
-                                         9820, 9831, 9841, 9840, 9840, 9856, 9611, 9610, 9623, 9635,
-                                         9700, 9710, 9721, 9721, 9730, 9731, 9731, 9731, 9731, 9731,
-                                         9731, 9734, 9730, 9730, 9730, 9740, 9741, 9741, 9741, 9741,
-                                         9741, 9741, 9744, 9740, 9740, 9744, 9760, 9761, 9761, 9761,
-                                         9761, 9770, 9771, 9771, 9771, 9771, 9771, 9771, 9770, 9790,
-                                         9790, 9791, 9801, 9801}));
+                                         9660, 9560, 9561, 9577, 9581, 9580, 9581, 9577, 9570, 9570,
+                                         9580, 9581, 9580, 9581, 9581, 9581, 9591, 9590, 9591, 9591,
+                                         9590, 9602, 9671, 9671, 9671, 9670, 9821, 9820, 9820, 9820,
+                                         9831, 9841, 9840, 9840, 9856, 9611, 9610, 9623, 9635, 9700,
+                                         9710, 9721, 9721, 9730, 9731, 9731, 9731, 9731, 9731, 9731,
+                                         9734, 9730, 9730, 9730, 9740, 9741, 9741, 9741, 9741, 9741,
+                                         9741, 9744, 9740, 9740, 9744, 9760, 9761, 9761, 9761, 9761,
+                                         9770, 9771, 9771, 9771, 9771, 9771, 9771, 9770, 9790, 9790,
+                                         9791, 9801, 9801}));
     check_the_first_motion_frame();
     check_the_props(generation);
     check_the_moby_models();
@@ -4497,8 +4603,56 @@ void test_built_ins_load_without_a_list(const fs::path& plugins) {
     std::array<unsigned char, 8> bytes{};
 
     CHECK(mods::api_for_tests().savestate_size() == 0);
+    CHECK(mods::api_for_tests().savestate_format() == 0);
     CHECK(mods::api_for_tests().savestate_load(bytes.data(), bytes.size()) == -1);
     mods::reset();
+}
+
+// Equal sizes on different discs and games must give distinct, repeatable format numbers.
+void test_snapshot_format(const fs::path& plugins) {
+    mods::Host h = rac2_host(plugins);
+
+    h.purist = true;
+    h.built_ins = {built_in<5>(
+        R"({"format": 2, "id": "test-state", "name": "State", "version": "2.1.0",
+            "games": {"rac2": ["ntsc", "pal"], "rac3": ["ntsc"]}})",
+        "test-state"
+    )};
+    h.capture_savestate_runtime = [](mods::SavestateRuntime*) {
+        return true;
+    };
+    h.restore_savestate_runtime = [](const mods::SavestateRuntime*) {
+    };
+    h.savestate_fits = [](const mods::SavestateRuntime*) {
+        return true;
+    };
+    h.savestate_extra_size = [] {
+        return std::size_t{1};
+    };
+    h.savestate_extra_save = [](void*, std::size_t) {
+        return 0;
+    };
+    h.savestate_extra_load = [](const void*, std::size_t) {
+        return 0;
+    };
+    h.prepare_cold_savestate = [](int) {
+    };
+
+    const auto format = [&](const char* game, const char* disc) {
+        h.game = game;
+        h.version = disc;
+        CHECK(mods::load(h) == "test-state 2.1.0 (built in)");
+        const std::uint32_t id = mods::api_for_tests().savestate_format();
+
+        CHECK(id != 0);
+        mods::reset();
+        return id;
+    };
+    const std::uint32_t first = format("rac2", "ntsc");
+
+    CHECK(first == format("rac2", "ntsc"));
+    CHECK(first != format("rac2", "pal"));
+    CHECK(first != format("rac3", "ntsc"));
 }
 
 // Installs test-a and test-b into `plugins` and registers the function the mods find by name.
@@ -4523,6 +4677,7 @@ void run_the_load_and_call_tests(const fs::path& plugins, const fs::path& dir) {
     refused_before_opening(plugins);
     purist_and_no_list(plugins);
     a_library_of_another_id(plugins);
+    not_loaded_is_said_in_the_game(plugins);
     an_installed_launchers_layout(dir);
     an_old_name_still_binds(plugins);
     input_reaches_the_mod(plugins);
@@ -4572,6 +4727,7 @@ void run_the_game_and_list_tests(const fs::path& plugins, const fs::path& dir) {
     test_built_ins_load_before_the_list(plugins);
     test_a_built_in_setting_is_set_and_kept(plugins);
     test_built_ins_load_without_a_list(plugins);
+    test_snapshot_format(plugins);
 }
 
 }  // namespace

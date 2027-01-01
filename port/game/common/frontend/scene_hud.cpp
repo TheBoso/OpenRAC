@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -13,6 +14,7 @@
 #include "game/common/frontend/effects_dump.h"
 #include "game/common/frontend/geometry.h"
 #include "game/common/frontend/scene_frame_internal.h"
+#include "game/common/frontend/tick_picture.h"
 #include "polaris/backends/vulkan/vk.h"
 #include "polaris/features/direct/direct_draw.h"
 #include "polaris/features/direct/frame_snapshot.h"
@@ -164,6 +166,30 @@ void draw_target_mobys(SceneRenderState& owner, const Kept& scene, const MobyTar
     draw_preview_items(owner, scene, target.mobys, panel, state);
 }
 
+// Returns the part of `target` that `window` leaves: its shares are of the game's picture, in the
+// middle of a wider target.
+renderer::gpu::Rect window_area(
+    const host::ModelWindow& window, const renderer::RenderTarget& target
+) {
+    const auto width = static_cast<float>(target.width);
+    const auto height = static_cast<float>(target.height);
+    const float scale = target.picture_scale_x;
+    const auto across = [&](float share) {
+        return static_cast<int>(std::lround(width * (0.5f + (share - 0.5f) * scale)));
+    };
+    const int left = across(window.cut[0]);
+    const auto top = static_cast<int>(std::lround(height * window.cut[1]));
+    const auto bottom = static_cast<int>(std::lround(height * window.cut[3]));
+
+    // The target's lines count from its foot.
+    return {
+        left,
+        target.height - bottom,
+        std::max(0, across(window.cut[2]) - left),
+        std::max(0, bottom - top)
+    };
+}
+
 // Draws a menu's mobys on the screen over the world drawn under it (frontend/menu_layers.h), with
 // the camera and the frustum the menu drew them with, into `target` (bound). `clear_depth`: the
 // first of the frame, which no longer test against the world's depth.
@@ -209,10 +235,23 @@ void draw_screen_mobys(
 
     menu.camera.view = camera->view();
     menu.camera.projection = camera->projection(aspect / target.picture_scale_x, 0.05f, 2000.0f);
+
+    // A model's window moves its centre, by shares of the game's picture in the middle of the
+    // target, and cuts it.
+    if (camera->model_window) {
+        renderer::Mat4 offset = renderer::identity();
+
+        offset[12] = camera->model_window->centre[0] * target.picture_scale_x;
+        offset[13] = -camera->model_window->centre[1];
+        menu.camera.projection = renderer::multiply(offset, menu.camera.projection);
+        renderer::gpu::keep_inside(window_area(*camera->model_window, target));
+    }
+
     menu.camera.position = camera->camera_position;
     renderer::RenderState state{owner.renderer->textures(), target, {}};
 
     owner.scene.draw_mobys(instances, menu, state);
+    renderer::gpu::keep_inside(std::nullopt);
 }
 
 // Sets `input`'s water interactor to the first hero shadow anchor of `scene`, when its place is
@@ -292,6 +331,13 @@ void retain_world(
     }
 
     owner.frame.blit_to(owner.last_world.id(), target.width, target.height);
+
+    // A split screen's world is its players' pictures. Those the 2D path draws at their place are not
+    // on the frame yet, so all of them are put on the copy: without them it is the clear colour alone.
+    if (split_screen(scene)) {
+        put_split_views(owner, owner.last_world.id(), target.width, target.height, 0);
+    }
+
     owner.last_world_tick = scene.frame;
 
     // A world under a menu: the menu's picture of the frame (read back once as it opened)
@@ -372,14 +418,20 @@ void set_packets(SceneFrame& frame) {
     input.sky_shells_under_sprites = scene.sky_shells_under_sprites;
 
     blend_sky_shells(frame);
+    input.world_glow = {.strength = scene.recording.world_glow};
+    input.sky = {.areas = scene.sky_areas, .reads = &frame.owner.sky_reads};
     input.effect_images = scene.effect_images;
     input.recording = scene.recording.empty() ? nullptr : &scene.recording;
+    if (frame.output.alpha < 1.0f && !scene.split_motion.hud.empty()) {
+        frame.hud_items = scene.recording.ui_items;
+        scene.split_motion.move_hud(frame.hud_items, frame.output.alpha);
+        input.hud_items = frame.hud_items;
+    }
     input.splices = scene.splices;
-    // A frame without a world has nothing to come before: all its 2D goes in the later part, which
-    // alone knows how much wider than the picture the window is.
-    input.splices_before_world = (scene.draws & kLevelLayers) != 0
-                                     ? std::min(scene.splices_before_world, scene.splices.size())
-                                     : 0;
+    // DirectRenderer sets the picture width in both passes, so even the background can draw
+    // beyond the sides of the picture on a wide target.
+    input.splices_before_world =
+        background_splices(scene.draws, scene.splices_before_world, scene.splices.size());
     effects_dump::offer(input, input.water_interactor);
 }
 
@@ -402,8 +454,10 @@ void set_target_mobys(SceneFrame& frame) {
         );
     };
 
-    // Over a world drawn under a menu, the menu's mobys go on the screen at their places.
-    if (scene.world_under_menu || (scene.backdrop && !scene.target_mobys.empty())) {
+    // Over a world drawn under a menu, the menu's mobys go on the screen at their places, and so do
+    // models drawn over the 2D (GameProfile::model_window).
+    if (scene.world_under_menu || (scene.backdrop && !scene.target_mobys.empty())
+        || std::ranges::any_of(scene.target_mobys, &Kept::TargetMoby::on_screen)) {
         frame.input.screen_mobys =
             [&owner,
              &scene](std::uint64_t mobys, const renderer::RenderTarget& target, bool clear_depth) {

@@ -7,20 +7,20 @@
 
 extern s32 D_L39_002429C0;
 
-s32 func_L39_0062CD88(HeroGravityModeState *s) {
-    s32 st = s->h2D8;
+s32 func_L39_0062CD88(struct MpHero *s) {
+    s32 st = s->magnet_mode;
 
     if (D_L39_002429BC != 0 && D_L39_002429C0 == 0) {
         st = 2;
     }
-    if (D_L39_002429C0 != 0 || DecEq_0062CD88(&s->b19E4, 0x3B) ||
-        (DecEq_0062CD88(&s->b19E4, 0x70) && s->b378 == 0) ||
-        DecEq_0062CD88(&s->b19E4, 0x6F) || s->h33E != 0 ||
-        (s->b377 != 0 && ((Dec2_0062CD88(&s->b1A40) >> 14) & 1) &&
-         DecEq_0062CD88(&s->b19E4, 0) && s->h2DE < 4)) {
+    if (D_L39_002429C0 != 0 || DecEq_0062CD88(&s->state, 0x3B) ||
+        (DecEq_0062CD88(&s->state, 0x70) && s->unk_378 == 0) ||
+        DecEq_0062CD88(&s->state, 0x6F) || s->timer_33E != 0 ||
+        (s->on_magnet_ground != 0 && ((Dec2_0062CD88(s->owned_items) >> 14) & 1) &&
+         DecEq_0062CD88(&s->state, 0) && s->air_frames < 4)) {
         st = 1;
     }
-    if (st == 1 && s->b378 != 0) {
+    if (st == 1 && s->unk_378 != 0) {
         st = 0;
     }
     return st;

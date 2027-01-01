@@ -157,6 +157,9 @@ std::optional<std::array<float, 4>> world_sphere(
     return std::nullopt;
 }
 
+// A Thruster-Pack flame's class (host/wide_view.c's THRUSTER_FLAME_CLASS).
+constexpr std::int16_t kThrusterFlameClass = 167;
+
 // Returns the matrix MobyProc draws the moby at `m` with, at `pos` with the Euler angles `rot`
 // and the scale `scale`.
 renderer::Mat4 moby_matrix(
@@ -227,6 +230,21 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     const renderer::Vec3 rot = vec3(ram, m + 0x40);
     const float scale = host::read_guest<float>(ram, m + 0x2C);
 
+    const auto class_id = host::read_guest<std::int16_t>(ram, m + 0xA6);
+
+    // A Thruster-Pack flame has no mesh and scale 0. Its draw callback sets its place and axes
+    // (func_L00_002B4918), which the flame's quads and strips follow (host/wide_view.c).
+    if (class_id == kThrusterFlameClass && std::isfinite(pos[0])) {
+        host::LiveMoby flame;
+
+        flame.address = m;
+        flame.class_id = class_id;
+        flame.model_only = true;
+        flame.matrix = moby_matrix(ram, m, pos, rot, 1.0f);
+
+        return flame;
+    }
+
     // A slot with garbage or a scale outside (0, 1000] is not a moby the renderers can place.
     if (!std::isfinite(pos[0]) || !std::isfinite(scale) || scale <= 0.0f || scale > 1000.0f) {
         return std::nullopt;
@@ -235,7 +253,7 @@ std::optional<host::LiveMoby> read_live_moby(std::span<const std::uint8_t> ram, 
     host::LiveMoby live;
 
     live.address = m;
-    live.class_id = host::read_guest<std::int16_t>(ram, m + 0xA6);
+    live.class_id = class_id;
     live.occlusion = host::read_guest<std::uint16_t>(ram, m + 0x36);
 
     // A sphere the animation code has not set up leaves world_sphere unset.

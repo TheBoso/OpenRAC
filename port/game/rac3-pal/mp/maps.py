@@ -110,6 +110,9 @@ CARRIED = [
     ("005FCD78", "draw", "rac3ListSwapMap", "wrap",
      "swap_frame_lists (the catalogue's frontbin row func_003A9150): the real swap, then recorder "
      "ownership of the buffer it selected (host/mp_maps.c)", "void (void)"),
+    ("00577148", "timing", "rac3SplitTickMap", "wrap",
+     "a tick of the split screen's loop (func_L39_00577148): one a picture for two players, where the "
+     "console ran two", "void (void)"),
 ]
 
 # Level 39's 2D layer (the wrap rows ui2d.c's MP_MAP_UI stands for; "ref" ones it only calls). A
@@ -227,8 +230,8 @@ CARRIED_DRAW = [
      "host/render.c"),
 ]
 
-# The runners of DrawFrame's five draw callback lists and the sphere test their callbacks use
-# (wide_view.c's MP_MAP_LISTS), as the single-player levels'.
+# The runners of DrawFrame's five draw callback lists, the sphere test their callbacks use and the
+# projection of the 2D marks on points of the world (wide_view.c's MP_MAP_LISTS), as the single-player levels'.
 CARRIED_LISTS = [
     ("0058A0A8", "render", "rac3DrawCallbacksFirstMap", "host",
      "the first draw callback list's runner (func_L01_00404858)", "void (void)", "host/wide_view.c"),
@@ -243,6 +246,9 @@ CARRIED_LISTS = [
     ("00591668", "render", "rac3SphereFrustumClassifyMap", "wrap",
      "the bounding sphere test (func_L01_0040F5F0): opened while a draw callback list runs",
      "int (int, float)", "host/wide_view.c"),
+    ("00585FC0", "render", "rac3WorldToScreenMap", "wrap",
+     "world_to_screen (func_L01_00400720): placed with the player's Field of View",
+     "void (unsigned int, unsigned int)", "host/wide_view.c"),
 ]
 
 # The macros of host/mp_maps.h whose lines are one list's places, each row with its signature and its
@@ -308,7 +314,10 @@ def all_places(source: Path) -> tuple[dict[tuple[int, str], dict[int, str]], dic
 # func_L39_00673A80 (a gadget equip by id) is level 39's C, s32 (void *, s32); the keyboard's weapon
 # keys call its map copies (host/mp_fixes.c). func_L39_0056DF80 (the follow camera's stick read)
 # writes its two values through its pointers and returns nothing; its copies are wrapped there.
+# func_L39_0066C7D8 looks up a team's name: void C that ends in text_get, whose result its callers
+# read. Its copies are wrapped for the extra team colours (host/mp_live_scores.c).
 ROW_SIGNATURES = {
+    "func_L39_0066C7D8": "int (int)",
     "func_00385398": "void (int, float, float)",
     # These seven rows now have C in the boot program. Its old assembly
     # declarations also supplied the prototypes for all 14 map copies.
@@ -358,9 +367,10 @@ def map_signatures(source: Path, mp_cfg: dict) -> dict[str, str]:
             place = by_name.get(name, {}).get(m_)
             if place:
                 rows[f"func_L{m_}_{place}"] = sig
-    boot = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]["signatures"]
+    asm = json.loads((HERE.parent / "hostgen.json").read_text())["asm"]
+    boot = {**asm["signatures"], **asm.get("c_signatures", {})}
     out: dict[str, str] = {}
-    # "c_signatures": level 39's prototypes for functions it now has C for (hostgen takes no
+    # "c_signatures": the prototypes of functions that have C now (hostgen takes no
     # "signatures" for those), kept so their copies in the other maps are typed the same.
     for table in (boot, mp_cfg["asm"]["signatures"], mp_cfg["asm"].get("c_signatures", {})):
         for name, sig in table.items():

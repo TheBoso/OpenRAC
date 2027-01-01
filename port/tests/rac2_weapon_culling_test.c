@@ -116,7 +116,7 @@ static gaddr moby(uint32_t slot) {
     return BASE + slot * 0x100u;
 }
 
-/* moby_get_private_value_0, as the game's: its pvars' first word when +0x34 has 0x20 (each slot's
+/* moby_get_target_info, as the game's: its pvars' first word when +0x34 has 0x20 (each slot's
  * record, alive but for NO_HEALTH's). It reads what it is given, so an address out of the test's
  * memory fails the check. */
 gaddr func_002AB1F0(gaddr m) {

@@ -62,6 +62,7 @@ struct Test1 {
 namespace test1 {
 inline constexpr std::uint64_t kWorld = 0x5360B;
 inline constexpr std::uint64_t kTieSecondList = 0x5340B;
+inline constexpr std::uint64_t kShrubList = 0x5320B;
 inline constexpr std::uint64_t kShrubFadingList = 0x530CB;
 inline constexpr std::uint64_t kMobyFading = 0x5360B + (8 << 4) - 0x600;  // 0x5308B
 inline constexpr std::uint64_t kHud = 0x5380B;
@@ -69,6 +70,7 @@ inline constexpr std::uint64_t kHud = 0x5380B;
 
 // The alpha references of those values.
 inline constexpr std::uint8_t kArefWorld = Test1::decode(test1::kWorld).aref;
+inline constexpr std::uint8_t kArefShrub = Test1::decode(test1::kShrubList).aref;
 inline constexpr std::uint8_t kArefShrubFading = Test1::decode(test1::kShrubFadingList).aref;
 inline constexpr std::uint8_t kArefMobyFading = Test1::decode(test1::kMobyFading).aref;
 

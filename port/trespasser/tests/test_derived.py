@@ -117,6 +117,15 @@ class Table(unittest.TestCase):
             (fx.source / "src" / "b.c").write_text("int g(void) { return r1_func_00120000(); }\n")
             self.assertEqual(derived.uncovered(fx.source, CFG, table), ["r1_func_00120000"])
 
+    def test_a_name_only_a_comment_says_is_not_used(self):
+        # rac5-sm-decomp's _sceCd_cd_callback.c says where its data is in the file's comment.
+        with tempfile.TemporaryDirectory() as d:
+            fx = Fixture(Path(d))
+            before = derived.used_names(fx.source, CFG)
+            (fx.source / "src" / "b.c").write_text("/* -0x38A0 -> 0x01EFC760\n   (r1_D_00131414) */\n"
+                                                   "int g(void) { return r1_func_00120000(); } // r1_D_00159840\n")
+            self.assertEqual(derived.used_names(fx.source, CFG) - before, {"r1_func_00120000"})
+
     def test_a_matched_functions_references_are_derived_names_too(self):
         # rac2-decomp matched func_002F5FB8 with ref_L00_002F5FB8_* externs after the port's table
         # was written: their function was a stub and nothing said so.
@@ -168,12 +177,14 @@ class Committed(unittest.TestCase):
             with self.subTest(game=game):
                 self.assertEqual(derived.uncovered(source, cfg, table), [])
 
-    def test_only_rac2_and_rac3_have_one(self):
+    def test_these_have_one(self):
         # rac3-ntsc's is its release table (release_rac3.py): the values of rac3-decomp's names
-        # that state no address of their own.
+        # that state no address of their own. rac5's are of a splat symbol file (symbols.py,
+        # release_carry_rac5.py).
         games = sorted(p.parent.name for p in (REPO / "port" / "game").glob("*/hostgen.json")
                        if "derived" in json.loads(p.read_text()))
-        self.assertEqual(games, ["rac2-ntsc", "rac2-ntsc2", "rac2-pal", "rac3-ntsc"])
+        self.assertEqual(games, ["rac2-ntsc", "rac2-ntsc2", "rac2-pal", "rac3-ntsc", "rac4-pal", "rac5-ntsc",
+                                 "rac5-pal"])
 
 
 class SuffixedRac1Names(unittest.TestCase):

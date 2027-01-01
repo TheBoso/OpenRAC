@@ -7,7 +7,7 @@
 
 /* Runs the move, or not while the state says to wait. */
 s32 func_L02_003C5C48(u8 *moby) {
-    u8 *st = D_L02_001DE184[*(s16 *)(moby + 0x84)].st;
+    u8 *st = D_L02_001DE184[*(s16 *)(moby + 0x84)].unk_1C;
     u16 kind;
 
     if (*(s16 *)(st + 0x48) == 1 && *(s16 *)(st + 0x4A) != 0) {
@@ -20,8 +20,8 @@ s32 func_L02_003C5C48(u8 *moby) {
         return 0;
     }
 
-    if (((s16)kind == 1 || (s16)kind == 10) && *(s16 *)(st + 0x2E) == 0 && D_001A4BE0.f36C != 0) {
-        if (D_001D545C != 14 || D_001A4BE0.f280C != 13) {
+    if (((s16)kind == 1 || (s16)kind == 10) && *(s16 *)(st + 0x2E) == 0 && D_001A4BE0.frames_off_any != 0) {
+        if (D_001D545C != 14 || D_001A4BE0.camera_request != 13) {
             return 0;
         }
     }

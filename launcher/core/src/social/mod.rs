@@ -1,6 +1,5 @@
-//! The launcher is the only social writer. WebView actions and the inherited game
-//! pipe share a versioned roster. Neither interface offers raw signing or raw TLS.
-mod backup;
+//! The launcher is the only social writer. The game reads and changes a versioned roster over its
+//! inherited pipe, which offers neither raw signing nor raw TLS.
 mod bridge;
 mod details;
 mod friends;
@@ -18,18 +17,15 @@ use std::time::{Duration, Instant};
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use zeroize::Zeroize;
 
-use crate::player::{hub::Hub, key_bytes, random, Device, Result};
+use crate::online::OnlineGame;
+use crate::player::{hub::Hub, hub::STALE, key_bytes, random, Device, ProfileVisibility, Result};
 use friends::{Person, PublicClan, Roster};
 use homes::Local;
 use profile::INVALID;
 
-pub(crate) use backup::recover;
+pub(crate) use homes::keep_lists;
 pub(crate) use relocation::features;
-pub(crate) use shared::Shared;
-
-pub(crate) fn account_id(hub: &Hub<'_>, root: &str) -> Result<u32> {
-    Ok(lookup(hub, root)?.id)
-}
+pub(crate) use shared::{local, Shared};
 
 impl Request {
     pub fn poll() -> Self {
@@ -39,20 +35,24 @@ impl Request {
     }
 }
 
-pub(crate) fn authority(hub: &Hub<'_>, root: &str) -> Result<String> {
-    Ok(lookup(hub, root)?.hub)
-}
-
-pub(crate) fn forget_local(file: &Path, device: &str) {
+pub(crate) fn forget_local(file: &Path, device: &str) -> Result<()> {
     let prefix = format!("player.social-{device}-");
-    if let Some(dir) = file.parent().and_then(|p| p.read_dir().ok()) {
-        for entry in dir.flatten() {
-            if entry.file_name().to_string_lossy().strip_prefix(prefix.as_str()).is_some_and(|id| key_bytes(id).is_ok())
-            {
-                let _ = std::fs::remove_file(entry.path());
-            }
+    let dir = match file.parent().ok_or("failed")?.read_dir() {
+        Ok(dir) => dir,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(_) => return Err("failed".into()),
+    };
+    let mut result = Ok(());
+    for entry in dir {
+        let Ok(entry) = entry else {
+            result = Err("failed".into());
+            continue;
+        };
+        if entry.file_name().to_string_lossy().strip_prefix(prefix.as_str()).is_some_and(|id| key_bytes(id).is_ok()) {
+            result = result.and(crate::player::remove_file(entry.path()));
         }
     }
+    result
 }
 
 #[derive(Default, Deserialize)]
@@ -87,17 +87,12 @@ pub struct View {
     pub recovered: u64,
     backup: bool,
     locked: bool,
-    homes: Vec<String>,
     favourites: Vec<String>,
     recent: Vec<String>,
     players: Vec<history::Played>,
     voices: Vec<history::Voice>,
     devices: Vec<String>,
     indexer: String,
-    moved: bool,
-    locations: std::collections::BTreeMap<String, String>,
-    carried: Vec<String>,
-    output: String,
     roster: Roster,
 }
 
@@ -114,8 +109,6 @@ struct Info {
     id: u32,
     version: u64,
     revision: u64,
-    policy: u64,
-    candidate: String,
     ready: u64,
     blocked: u64,
     recovered: u64,
@@ -176,15 +169,20 @@ struct Session {
     address: String,
     last: Option<(Instant, u64)>,
     pending: Option<Target>,
+    /// The game that asks now.
+    playing: OnlineGame,
 }
 
 /// The game server the player asked for last. The game reads it, shows the server's rules and goes
 /// there.
+#[derive(Clone)]
 struct Target {
     /// One more at each opening, so the game follows each once, the same invitation twice too.
     serial: u64,
     address: String,
     code: Option<String>,
+    /// The game it is in, when that is known. The other game does not follow it.
+    game: Option<OnlineGame>,
     at: Instant,
 }
 
@@ -192,8 +190,14 @@ struct Target {
 const FOLLOW: Duration = Duration::from_secs(600);
 
 impl Session {
-    fn visible(&self) -> bool {
-        self.roster.as_ref().is_some_and(|r| r.visible)
+    /// The game's Privacy switch is unavailable until the hub replies and the lists are unlocked.
+    fn visibility(&self) -> ProfileVisibility {
+        let unlocked = self.view.as_ref().is_some_and(|view| !view.locked);
+        match self.roster.as_ref().filter(|_| unlocked) {
+            Some(roster) if roster.visible => ProfileVisibility::Visible,
+            Some(_) => ProfileVisibility::Invisible,
+            None => ProfileVisibility::Unknown,
+        }
     }
 
     /// How long ago the hub's answer was read. None before the first one.
@@ -213,6 +217,7 @@ impl Session {
             roster: self.roster.clone(),
             address: self.address.clone(),
             last: self.last,
+            pending: self.pending.clone(),
             ..Self::default()
         }
     }
@@ -224,23 +229,41 @@ impl Session {
         self.view = renewed.view;
         self.roster = renewed.roster;
         self.last = renewed.last;
+        self.pending = renewed.pending;
     }
 
     /// The first serial is the time, so one a launcher gave before it was started again is not
     /// given twice.
-    fn follow(&mut self, address: String, code: Option<String>) {
+    fn follow(&mut self, address: String, code: Option<String>, game: Option<OnlineGame>) {
         let serial = self.pending.as_ref().map_or_else(crate::index::now, |last| last.serial + 1);
-        self.pending = Some(Target { serial, address, code, at: Instant::now() });
+        self.pending = Some(Target { serial, address, code, game, at: Instant::now() });
     }
 
-    fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
+    fn select(&mut self, hub: &Hub<'_>, file: &Path) {
         let address = crate::multiplayer::address(hub.host, hub.port);
         if self.address != address {
-            *self = Self { address: address.clone(), pending: self.pending.take(), ..Self::default() };
+            *self = Self { address, pending: self.pending.take(), playing: self.playing, ..Self::default() };
         }
         self.file = file.to_owned();
-        let moved =
-            if req.action == "move" { relocation::transfer(hub, d, file, &address, req)? } else { String::new() };
+    }
+
+    /// A request or an answer from another player can change the record between reading it and
+    /// writing to it. Such a change starts again from the new record.
+    fn run(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request) -> Result<View> {
+        const TRIES: usize = 3;
+        let mut done = false;
+        for _ in 1..TRIES {
+            match self.attempt(hub, d, file, req, &mut done) {
+                Err(error) if error == STALE && !done => {}
+                result => return result,
+            }
+        }
+        self.attempt(hub, d, file, req, &mut done)
+    }
+
+    /// `done` tells whether the hub took the change, which must not be sent twice.
+    fn attempt(&mut self, hub: &Hub<'_>, d: &Device, file: &Path, req: &Request, done: &mut bool) -> Result<View> {
+        let address = self.address.clone();
         let info = lookup(hub, &d.root)?;
         let path = homes::path(file, d, &info.hub);
         let mut local = Local::load(&path, d)?;
@@ -254,6 +277,9 @@ impl Session {
         } else {
             read(hub, d, if due { "poll" } else { "read" }, info.now)?
         };
+        if info.revision < roster.revision {
+            return Err(STALE.into());
+        }
         if info.revision != roster.revision
             || roster.revision < local.revision
             || roster.blob < local.blob
@@ -275,13 +301,6 @@ impl Session {
         } else if local.profile > 0 {
             return Err(INVALID.into());
         }
-        if action == "profile" {
-            homes = profile::endpoints(&req.value)?;
-            if homes.first() != Some(&address) {
-                return Err("Keep your account hub as the first home.".into());
-            }
-            publish = true;
-        }
         if publish {
             let value = format!("{};{}", hex::encode(&info.name), homes.join(","));
             roster = write(hub, d, "profile", roster.revision + 1, &value)?;
@@ -289,23 +308,11 @@ impl Session {
         }
 
         let mut locked = false;
-        let mut output = moved;
-        if action == "import" {
-            local.import(req.value.trim())?;
-        }
-        if action == "clear" {
-            roster = write(hub, d, "clear", roster.revision + 1, "")?;
-            local.reset(roster.blob)?;
-            self.names.clear();
-            history::clear(file, d, &mut local.lists, info.now)?;
-        } else if roster.blob > local.blob || action == "import" && roster.blob != 0 {
+        if roster.blob > local.blob {
             let blob = homes::fetch(hub, d, &info, &homes, &roster)?;
             let cleared = blob.is_clear();
             if let Err(error) = local.restore(&d.root, blob, roster.blob) {
-                if matches!(
-                    action,
-                    "import" | "export" | "favourite" | "recent" | "forget" | "forgetRecent" | "voice" | "forgetPlayer"
-                ) {
+                if matches!(action, "favourite" | "recent" | "forget" | "forgetRecent" | "voice" | "forgetPlayer") {
                     return Err(error);
                 }
                 locked = true;
@@ -315,10 +322,8 @@ impl Session {
             }
         }
         let previous = local.lists.clone();
-        let mut has_backup = !info.backup.is_empty();
         match action {
-            "refresh" | "poll" | "profile" | "clear" | "import" | "move" | "discover" | "announce" => {}
-            "choose" => self.follow(crate::multiplayer::normalize(&req.value)?, None),
+            "refresh" | "poll" => {}
             // A friend's game invitation. One without a room code leads to the server's lobby.
             "open" => {
                 let note = roster
@@ -326,68 +331,49 @@ impl Session {
                     .iter()
                     .find(|m| m.kind == "join" && m.id == req.value.trim() && m.expires > info.now)
                     .ok_or("This invitation has expired.")?;
-                let (address, code) = invitation(&note.text).ok_or(INVALID)?;
+                let (address, code, game) = invitation(&note.text).ok_or(INVALID)?;
                 let code = code.map(|c| c.to_ascii_uppercase());
                 if code.as_ref().is_some_and(|c| !friends::is_room_code(c)) {
                     return Err(INVALID.into());
                 }
-                self.follow(crate::multiplayer::normalize(&address)?, code);
-            }
-            "export" => output = local.export(),
-            "approve" => output = backup::approve(hub, d, req.value.trim())?,
-            "indexer" => {
-                if req.value.trim().is_empty() {
-                    local.indexer.clear();
-                } else {
-                    let address = crate::multiplayer::normalize(&req.value)?;
-                    indexer::check(&address, d)?;
-                    local.indexer = address;
-                }
-            }
-            "replay" => {
-                let target = if local.indexer.is_empty() { &address } else { &local.indexer };
-                output = indexer::replay(target, d)?;
+                self.follow(crate::multiplayer::normalize(&address)?, code, game);
             }
             "voice" => local.lists.set_voice(&req.value, &req.extra)?,
             "forgetPlayer" => local.lists.players.retain(|p| p.root != req.value),
             "favourite" | "recent" | "forget" | "forgetRecent" => local.lists.update(action, &req.value)?,
-            "backup" | "removeBackup" => {
-                let value = if action == "backup" {
-                    backup::create(&d.root, &info.name, &req.password)?
-                } else {
-                    String::new()
-                };
-                roster = write(hub, d, "backup", roster.revision + 1, &value)?;
-                has_backup = !value.is_empty();
-            }
             _ => {
                 let value = friends::payload(hub, action, &req.value, &req.extra, info.now)?;
                 roster = write(hub, d, action, roster.revision + 1, &value)?;
+                *done = true;
             }
         }
         let devices = details::enrich(hub, d, &info, &mut roster, &mut local)?;
         local.origin = info.hub.clone();
-        local.homes = homes.clone();
-        let locations = relocation::discover(d, &info, &mut local, &mut roster, due, req)?;
+        local.homes = homes;
+        relocation::discover(d, &info, &mut local, &mut roster, due)?;
         let mut pending = Vec::new();
         if !locked {
-            if action != "clear" {
-                pending = history::merge(file, d, &mut local.lists, &roster, info.now, &self.names)?;
-                history::find_names(hub, &mut local.lists, &mut self.asked);
-            }
+            pending = history::merge(file, d, &mut local.lists, &roster, info.now, &self.names)?;
+            history::find_names(hub, &mut local.lists, &mut self.asked);
             local.lists.sync(&roster);
-            // Save the random key first. A lost acknowledgement can then be
+            // Save the list key first. A lost acknowledgement can then be
             // reconciled from the authenticated record on the next read.
-            if action != "clear" && local.lists != previous {
+            if local.lists != previous {
                 let ciphertext = local.encrypted(&d.root, roster.revision + 1)?;
                 let updated = std::mem::replace(&mut local.lists, previous);
                 local.save(&path, d)?;
-                local.lists = updated;
-                let reply = write(hub, d, "blob", roster.revision + 1, &ciphertext)?;
-                roster.revision = reply.revision;
-                roster.blob = reply.blob;
-                roster.hash = reply.hash;
-                local.blob = roster.blob;
+                match write(hub, d, "blob", roster.revision + 1, &ciphertext) {
+                    Ok(reply) => {
+                        local.lists = updated;
+                        roster.revision = reply.revision;
+                        roster.blob = reply.blob;
+                        roster.hash = reply.hash;
+                        local.blob = roster.blob;
+                    }
+                    // The change itself is made. The next read sends the lists.
+                    Err(error) if error == STALE && *done => {}
+                    Err(error) => return Err(error),
+                }
             }
         }
         local.revision = roster.revision;
@@ -400,9 +386,6 @@ impl Session {
             let _ = std::fs::remove_file(item);
         }
         let view = View {
-            moved: !local.route.is_empty(),
-            carried: local.sources.keys().cloned().collect(),
-            locations,
             indexer: local.indexer.clone(),
             devices,
             players: if locked { Vec::new() } else { local.lists.players.clone() },
@@ -413,17 +396,13 @@ impl Session {
             ready: info.ready,
             blocked: info.blocked,
             recovered: info.recovered,
-            homes,
-            backup: has_backup,
+            backup: !info.backup.is_empty(),
             locked,
             favourites: if locked { Vec::new() } else { local.lists.favourites.clone() },
             recent: if locked { Vec::new() } else { local.lists.recent.clone() },
-            output,
             roster,
         };
-        let mut safe = view.clone();
-        safe.output.clear();
-        self.view = Some(safe);
+        self.view = Some(view.clone());
         Ok(view)
     }
 
@@ -434,14 +413,21 @@ impl Session {
             return Err(INVALID.into());
         }
         let (host, port) = crate::multiplayer::endpoint(&self.address)?;
-        let hub = Hub { host: &host, port };
+        let hub = Hub::new(&host, port);
         let (op, value) = request.split_once(' ').unwrap_or((request, ""));
         if op == "index2" || op == "rank2" {
-            let address = &self.view.as_ref().ok_or(INVALID)?.indexer;
+            // The game chooses its ladder once, sometimes before the first poll has finished.
+            let saved;
+            let address = if let Some(view) = &self.view {
+                &view.indexer
+            } else {
+                saved = Local::load(&homes::path(&self.file, d, &self.address), d)?;
+                &saved.indexer
+            };
             if op == "index2" {
                 return Ok(format!("ok {}", u8::from(!address.is_empty())));
             }
-            return indexer::rank(address, d, value).map(|row| format!("ok {row}"));
+            return indexer::rank(address, d, value, self.playing).map(|row| format!("ok {row}"));
         }
         if matches!(op, "social2" | "change2" | "activity2" | "met2") {
             return self.bridge(d, &hub, op, value).map(|s| format!("ok {s}"));
@@ -541,8 +527,9 @@ impl Session {
                 let found = roster.inbox.iter().any(|m| {
                     m.kind == "join"
                         && self.last.is_some_and(|(at, now)| m.expires > now + at.elapsed().as_secs())
-                        && invitation(&m.text).is_some_and(|(address, room)| {
-                            server.as_ref().is_none_or(|s| same_endpoint(&address, s))
+                        && invitation(&m.text).is_some_and(|(address, room, game)| {
+                            game == Some(self.playing)
+                                && server.as_ref().is_none_or(|s| same_endpoint(&address, s))
                                 && room.is_some_and(|room| room.eq_ignore_ascii_case(code))
                         })
                 });
@@ -552,7 +539,7 @@ impl Session {
             "invitation" if request == op => self
                 .pending
                 .as_ref()
-                .filter(|target| target.at.elapsed() <= FOLLOW)
+                .filter(|t| t.at.elapsed() <= FOLLOW && t.game.is_none_or(|game| game == self.playing))
                 .map(|t| [&t.serial.to_string(), &t.address, t.code.as_deref().unwrap_or_default()].join(" "))
                 .unwrap_or_default()
                 .trim_end()
@@ -644,13 +631,20 @@ fn note_id(hash: &str) -> u32 {
     hash.get(..7).and_then(|s| u32::from_str_radix(s, 16).ok()).unwrap_or(0) + 1
 }
 
-// A game invitation carries "address code", hex-encoded on the wire. The code is optional.
-fn invitation(text: &str) -> Option<(String, Option<String>)> {
+// A game invitation carries "address code game", hex-encoded on the wire. The code and the game are
+// optional: a code without a game is from before Deadlocked, so for Up Your Arsenal.
+fn invitation(text: &str) -> Option<(String, Option<String>, Option<OnlineGame>)> {
     let plain = hex::decode(text).ok().and_then(|b| String::from_utf8(b).ok()).unwrap_or_else(|| text.to_owned());
-    let mut parts = plain.split_whitespace();
-    let address = parts.next()?.to_owned();
-    let code = parts.next().map(str::to_owned);
-    parts.next().is_none().then_some((address, code))
+    let mut parts = plain.split_whitespace().collect::<Vec<_>>();
+    let game = parts.last().and_then(|last| OnlineGame::ALL.into_iter().find(|game| game.id() == *last));
+    if game.is_some() {
+        parts.pop();
+    }
+    match parts[..] {
+        [address] => Some((address.into(), None, game)),
+        [address, code] => Some((address.into(), Some(code.into()), game.or(Some(OnlineGame::Rac3)))),
+        _ => None,
+    }
 }
 
 // The game names its server in lowercase hex ("host:port" or "[v6]:port").
@@ -744,7 +738,11 @@ mod tests {
             address: "localhost:7177".into(),
             last: Some((Instant::now(), 100)),
             roster: Some(Roster {
-                inbox: vec![note(&hex::encode("game.example.org:7770 ABCD"), 700), note("other.test:7770", 700)],
+                inbox: vec![
+                    note(&hex::encode("game.example.org:7770 ABCD"), 700),
+                    note("other.test:7770", 700),
+                    note(&hex::encode("game.example.org:7770 XYZ789 rac4"), 700),
+                ],
                 ..Default::default()
             }),
             ..Default::default()
@@ -761,18 +759,34 @@ mod tests {
         assert_eq!(session.game(&d, &format!("invited ABCD {elsewhere}")).unwrap(), "ok 0");
         assert!(session.game(&d, "invited ABCD zz").is_err());
 
+        // A room on the same server in the other game cannot select the invitation route.
+        assert_eq!(session.game(&d, &format!("invited XYZ789 {here}")).unwrap(), "ok 0");
+        session.playing = OnlineGame::Rac4;
+        assert_eq!(session.game(&d, &format!("invited ABCD {here}")).unwrap(), "ok 0");
+        assert_eq!(session.game(&d, &format!("invited XYZ789 {here}")).unwrap(), "ok 1");
+        session.playing = OnlineGame::Rac3;
+
         session.last = Some((Instant::now() - Duration::from_secs(600), 100));
         assert_eq!(session.game(&d, "invited ABCD").unwrap(), "ok 0");
     }
 
     #[test]
     fn an_invitation_without_a_code_names_only_its_server() {
-        assert_eq!(invitation(&hex::encode("[::1]:7770")), Some(("[::1]:7770".into(), None)));
+        assert_eq!(invitation(&hex::encode("[::1]:7770")), Some(("[::1]:7770".into(), None, None)));
         assert_eq!(
             invitation(&hex::encode("game.test:7770 ABC234")),
-            Some(("game.test:7770".into(), Some("ABC234".into())))
+            Some(("game.test:7770".into(), Some("ABC234".into()), Some(OnlineGame::Rac3)))
         );
         assert_eq!(invitation(&hex::encode("game.test:7770 ABC234 extra")), None);
+        assert_eq!(
+            invitation(&hex::encode("game.test:7770 ABC234 rac4")),
+            Some(("game.test:7770".into(), Some("ABC234".into()), Some(OnlineGame::Rac4)))
+        );
+        assert_eq!(
+            invitation(&hex::encode("game.test:7770 rac4")),
+            Some(("game.test:7770".into(), None, Some(OnlineGame::Rac4)))
+        );
+        assert_eq!(invitation(&hex::encode("rac4")), None);
         assert!(same_endpoint("[0:0::1]:7770", &("::1".into(), 7770)));
         assert!(!same_endpoint("game.test", &("game.test".into(), 7771)));
     }

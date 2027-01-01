@@ -179,7 +179,7 @@ void rotation_and_mirror() {
     );
     CHECK(
         shrub_light_regs(c, shrub_instance(m, 2, {0, 0, 0}), sun_bank()).lights.rows[0][0]
-        == 0x3f7f'ffff
+        == fb(1.0f)
     );
     m[0] = {0, 0, -3, 0};  // mirrored: class +X faces world -Z
     CHECK(

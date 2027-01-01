@@ -14,6 +14,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -39,6 +40,7 @@ enum class FrameOp : std::uint8_t {
     Clear,       // colour and/or depth of the target: rgba, clear
     Picture,     // picture `index` (a port id; kImagePicture: images[value]) over rect, rgba, blend
     Snapshot,    // the frame drawn so far kept as picture `index`
+    Previous,    // picture `index` is what the last recording drawn kept as `index` + 1; value: run
     TargetBegin,  // draws go into panel `index` (a port id >= kRecordedTargets), width x height
     TargetEnd,    // back to the screen
     Scissor,      // what follows is cut to rect (or the whole target)
@@ -56,7 +58,8 @@ enum class FrameOp : std::uint8_t {
     ViewBegin,     // the world that follows is split-screen view `index`'s, into rect
     ViewEnd,       // the open view ends (FrameRecording::views has its camera)
     ScreenEffect,  // screen_effects[index], a native post pass over the target as drawn so far
-    Strip,         // strips[index]: a world effect strip with its native material
+    Strip,         // strips[index]: a world effect strip, value its split-view owner or 0
+    ScreenStrip,   // strips[index]: a strip of the 2D layer, its vertices on the 2D screen
     Upload,        // uploads[index]: an image the 2D layer's quads after it sample by its place
 };
 
@@ -66,6 +69,22 @@ enum class ScreenEffectKind : std::uint8_t {
     None,    // no effect
     Glow,    // the pixels whose alpha passes the threshold, tinted, blurred and added back
     Soften,  // the frame blurred and mixed back over itself
+    // The pixels weighed by their alpha (ScreenEffects::begin_marks), blurred at the game's own
+    // sizes and added.
+    MarkedGlow,
+    Atmosphere,  // world only, before compositing the views and drawing the HUD
+};
+
+// Only views with weather or a colour filter carry these parameters.
+struct Atmosphere {
+    std::uint32_t distance_tint = 0, fixed_tint = 0;
+    bool distance_add = false, fixed_add = false;
+    float view_height = 1.0f;
+    std::shared_ptr<const Rgba8Image> veil;
+    std::array<std::array<float, 8>, 2> uv{};
+    std::array<std::uint32_t, 2> colour{};
+    bool veil_add = false, veil_uses_alpha = false;
+    std::uint32_t monochrome = 0;
 };
 
 // One screen effect's values as the game gave them.
@@ -74,14 +93,17 @@ struct ScreenEffect {
     std::uint32_t tint = 0x80808080u;                // 0xAABBGGRR, 0x80 = 1.0
     std::uint32_t threshold = 0;    // Glow: alpha (0x80 = 1.0) a pixel must be above
     std::uint32_t strength = 0x80;  // how much of the blurred copy goes back, 0x80 = all
-    std::uint8_t blur = 0;          // extra blur passes at the largest size (0 to 2)
+    std::uint8_t blur = 0;          // extra glow passes (0 to 2) or weather blur steps (0 to 3)
     std::uint32_t depth = 0;  // Soften: the game's depth the blur starts behind; 0: the whole frame
     // With a depth: the game's near and far planes, in world units.
     float near_plane = 0.0f, far_plane = 0.0f;
+    float share = 1.0f;  // MarkedGlow: the target's height as a part of the game's screen.
+    std::shared_ptr<const Atmosphere> atmosphere = nullptr;
 
     // Weighed by distance: the target's depth is read.
     [[nodiscard]] bool reads_depth() const {
-        return kind == ScreenEffectKind::Soften && depth != 0;
+        return (kind == ScreenEffectKind::Soften || kind == ScreenEffectKind::Atmosphere)
+               && depth != 0;
     }
 
     bool operator==(const ScreenEffect&) const = default;
@@ -94,7 +116,10 @@ struct StripVertex {
     float x, y, z;       // Position in world space.
     float s, t;          // Texture coordinates.
     std::uint32_t rgba;  // 0xAABBGGRR, 0x80 = 1.0
+    float q = 1.0f;      // What s and t are divided by (StripRecord::projected).
 };
+
+struct CameraStrips;  // polaris/core/renderer.h
 
 // One world effect strip's record (openrac_frame_strip).
 struct StripRecord {
@@ -108,11 +133,22 @@ struct StripRecord {
     bool frame_copy = false;    // samples the picture drawn so far, no image
     bool game_cut = false;      // cut with `cut`, as the game cuts it
     bool tested = false;        // its pixels take the material's alpha test
+    bool projected = false;     // its vertices have a q
+    std::uint32_t snapshot = 0;    // ScreenStrip: the snapshot it samples, 0 for `image`
     std::array<float, 16> cut{};   // the matrix the game cuts with, by columns
     bool fogged = false;           // Whether `fog` applies.
     std::array<float, 4> fog{};    // slope per unit of view depth, offset, lower and upper bound
     bool fog_inverse = false;      // `fog` is an offset and a slope over the view depth
     std::uint32_t fog_colour = 0;  // The fog colour.
+    // What lays it and the strips it shares this with again for a free camera, or null.
+    std::shared_ptr<const CameraStrips> follow;
+};
+
+// Where the picture that is projected on a strip was in the game's last picture.
+struct PictureSlide {
+    std::uint32_t first = 0;   // The strip's first vertex, as StripRecord::first.
+    std::uint32_t view = 0;    // The strip's view of a split screen, as EffectStrip::view.
+    std::vector<Vec3> before;  // S, T and Q of each of its vertices then.
 };
 
 // How a water surface's textures move (openrac_frame_water_motion): the wave's size and phase, and
@@ -228,6 +264,7 @@ struct FrameView {
     bool has_world = false;
     // Submitted screen-effect payload indices, in order, applied before this picture is composited.
     std::vector<std::uint32_t> screen_effects;
+    std::uint32_t world_glow = 0;  // The glow over the view's world (WorldGlow::strength).
 
     // Returns whether the view id, screen and rectangle can be placed in a render target.
     [[nodiscard]] bool valid() const;
@@ -258,17 +295,22 @@ struct FrameRecording {
     std::uint32_t list_root = 0;
     // The build's generation, counted by the recorder; 0: legacy mode.
     std::uint64_t list_generation = 0;
-    std::vector<FrameCommand> commands;        // The commands, in call order.
-    std::vector<UiQuad> ui_quads;              // The UiQuad commands' records.
-    std::vector<UiItem> ui_items;              // The UiItem commands' records.
-    std::vector<ImageUpload> uploads;          // The Upload commands' images.
-    std::vector<UiImage> images;               // Pictures and strip images.
-    std::vector<StripRecord> strips;           // The Strip commands' records.
-    std::vector<StripVertex> strip_vertices;   // The strips' vertices.
+    std::vector<FrameCommand> commands;       // The commands, in call order.
+    std::vector<UiQuad> ui_quads;             // The UiQuad commands' records.
+    std::vector<UiItem> ui_items;             // The UiItem commands' records.
+    std::vector<ImageUpload> uploads;         // The Upload commands' images.
+    std::vector<UiImage> images;              // Pictures and strip images.
+    std::vector<StripRecord> strips;          // The Strip commands' records.
+    std::vector<StripVertex> strip_vertices;  // The strips' vertices.
+    // Where each of them was in the last picture; empty when no strip said so.
+    std::vector<Vec3> strip_previous;
+    // The pictures projected on the strips that were elsewhere on them in the last picture.
+    std::vector<PictureSlide> picture_slides;
     std::vector<WaterMotion> water_motions;    // The WaterMotion commands' records.
     std::vector<ScreenEffect> screen_effects;  // The ScreenEffect commands' records.
     // The split-screen views drawn in it, in the order they ended; none for a full-screen frame.
     std::vector<FrameView> views;
+    std::uint32_t world_glow = 0;  // The glow over a full-screen world (WorldGlow::strength).
     // A submission contract failure is reported by the render worker before drawing any of the
     // frame.
     std::string view_error;
@@ -278,6 +320,9 @@ struct FrameRecording {
 
     // True when any command has an anchor.
     [[nodiscard]] bool anchored() const;
+    // Copies the commands for playback after the world strips have been decoded separately.
+    // Screen strips still index the original vertex ranges, so their recording stays whole.
+    [[nodiscard]] FrameRecording for_display() const;
     // Empties the recording and its build identity.
     void clear();
     // Rebuilds drawable views from submitted World commands and schedules their terminal post
@@ -328,8 +373,19 @@ public:
     void view_layers(std::uint32_t layers);
     void view_end();
 
+    // While on, what is recorded is dropped, views too: the view of a player at another computer, which
+    // the game draws here like every other. An open view ends at either change.
+    void mute(bool on);
+
+    [[nodiscard]] bool muted() const { return m_muted; }
+
     // True while a split-screen view is open.
     [[nodiscard]] bool view_open() const { return m_view_open; }
+
+    // The id of the open view (FrameView::view) plus one, 0 while none is open.
+    [[nodiscard]] std::uint32_t open_view() const {
+        return m_view_open && !m_open.views.empty() ? m_open.views.back().view + 1 : 0;
+    }
 
     // Appends `command` with the current anchor; returns its index.
     std::uint32_t push(FrameCommand command);
@@ -341,6 +397,9 @@ public:
 
     // Appends an effect and its command to the same recording, including at the command limit.
     void push_screen_effect(const ScreenEffect& effect);
+
+    // The glow over the open view's world, or without one over the frame's.
+    void set_world_glow(std::uint32_t strength);
 
     // Keeps the open recording when nonempty and forgets the anchor. In producer-owned mode this
     // snapshots the current build without losing earlier commands when capture splits the build;
@@ -403,6 +462,8 @@ private:
         std::uint32_t root, std::span<const std::uint32_t> tags, const FrameRecording* pending
     ) const;
     FrameRecording m_open;                       // The recording being made.
+    FrameRecording m_heard;                      // While muted, the one made before and after.
+    bool m_muted = false;                        // See mute().
     std::array<FrameRecording, kKept> m_kept{};  // The closed recordings, by slot.
     std::uint64_t m_serial = 0;                  // The serial of the last closed.
     std::uint32_t m_anchor = 0;                  // The anchor the next commands take.

@@ -34,6 +34,7 @@ kind	class	channel	variant	bytes	publisher	condition
 1,10	2	12	vehicle	16	member	count == 4
 1,10	2	12	player/5..8	14	member	count == 2
 1,10	2	12	script	12+count	member	count in 0,1,2,4,5,6,7,8,12,13,16,28,40
+1,10	2	12	type7/0	12+count	member	count == width for wide core destruction
 1,10	2	12	objective/1,2	12+count	member	count in 8,12,width,width+4
 1,10	2	14	fire	36	slot[2]&15	LE16[0] < 25
 1,10	2	15	impulse	16	member	target[13]&15 in room and finite vector
@@ -54,3 +55,9 @@ kind	class	channel	variant	bytes	publisher	condition
 8	-	-	replay	0	member	empty
 9	-	-	kinds	0	member	empty
 9	-	-	controls	1	host	value 1
+9	-	-	teams	1	member	value 2 and width > 8
+11	-	-	world request	4	member	LE32 request number to host
+12	-	-	world	7..1024	host	LE32 request number, part below count and snapshot bytes
+13	-	-	map support	1	member	value 0
+13	-	-	map ready	8	member	LE32 staging deadline and load time
+14	-	-	map start	12	host	LE32 staging deadline, release time and nonempty client mask within width

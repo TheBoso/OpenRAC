@@ -23,6 +23,9 @@ int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]);
 /* Returns what the last ray that met something met: the map's material number, 0 to 31. */
 int mp_ray_material(void);
 
+/* Writes the direction that the place the last ray met faces, one unit long. */
+void mp_ray_normal(float out[3]);
+
 /* Returns a number made of the loaded map's collision: the same for the same map, another one for
  * every other map, the players' own maps included. */
 uint64_t mp_ray_map_mark(void);

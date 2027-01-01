@@ -66,10 +66,23 @@ bool& probe_background_load() {
     return background;
 }
 
+// Whether `level` keeps its original lighting even with a bake. Going Commando's Jamming Array
+// (level 26): its bake is further from the PS2 than its original lighting is, the hull's dark side
+// nearly black and its back red from the lamps.
+bool keeps_original_lighting(const scene::LevelData& level) {
+    return level.game == "rac2" && level.level == 26;
+}
+
 // The level's bake under the probe root: <root>/level_NN/sparse.orpg, NN its folder's name.
 std::string level_bake(const scene::LevelData& level, const std::filesystem::path& root) {
     // Without a bake folder there is no bake.
     if (root.empty()) {
+        return {};
+    }
+
+    // A level that looks better without its bake does not read it.
+    if (keeps_original_lighting(level)) {
+        log::info("probe GI: level {} keeps its original lighting", level.level);
         return {};
     }
 
@@ -366,6 +379,15 @@ ProbeBakeRead read_bake(
 ) {
     const auto start = std::chrono::steady_clock::now();
     ProbeBakeRead read;
+    const auto directory = std::filesystem::path(path).parent_path();
+
+    // The scene is the same as when it was baked, so its fingerprint cannot tell this.
+    if (!lighting::has_current_placed_lighting(level.game, directory)) {
+        throw std::runtime_error(
+            "it is from before the level's objects lit its rooms, which are black in it; prepare "
+            "the lighting again"
+        );
+    }
 
     read.path = path;
     auto& expected = read.expected;
@@ -378,7 +400,6 @@ ProbeBakeRead read_bake(
     lighting::ProbeAssetLoader loader(level, expected);
 
     read.volume = loader.load_with_previous_defaults(path, profile);
-    const auto directory = std::filesystem::path(path).parent_path();
     std::error_code environment_error;
 
     const bool has_environment =

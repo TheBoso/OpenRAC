@@ -47,7 +47,9 @@ void capture_photo(const renderer::FrameBuffer& frame, const PhotoShot& shot) {
     }
 
     frame.blit_to(g_copy.id(), width, height);
-    renderer::ui::photo_look::apply_to(g_copy.id(), width, height, 0, 0, width, height, shot.look);
+    renderer::ui::photo_look::apply_to(
+        g_copy.id(), width, height, 0, 0, width, height, shot.look, g_copy.float_colour()
+    );
     std::vector<std::uint8_t> pixels(static_cast<std::size_t>(width) * height * 4);  // RGBA
 
     renderer::gpu::read(

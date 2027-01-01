@@ -26,9 +26,8 @@ namespace {
 
 static_assert(OPENRAC_VIEW_MAX == std::tuple_size_v<decltype(SceneRenderState::views)>);
 
-// The view frustum's planes, as the window's (scene_frame.cpp's set_camera).
+// The view frustum's near plane, as the window's (scene_frame.cpp's game_camera).
 constexpr float kNear = 0.05f;
-constexpr float kFar = 2000.0f;
 // The largest width or height of a view, in pixels, that the port draws.
 constexpr int kLargest = 8192;
 
@@ -54,8 +53,9 @@ renderer::Vec3 eye_position(const renderer::Mat4& m) {
     };
 }
 
-// The camera of view `v`: the game's, moved and turned to the eye and given its frustum.
-renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v) {
+// The camera of view `v`: the game's, moved and turned to the eye and given its frustum, out to
+// the far plane `far_z`.
+renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v, float far_z) {
     std::array<float, 4> turn =
         {v.orientation[0], v.orientation[1], v.orientation[2], v.orientation[3]};
 
@@ -87,10 +87,10 @@ renderer::Camera view_camera(const renderer::Camera& game, const openrac_view& v
 
         // The field of view is twice the angle whose tangent is 1 over the focal length.
         camera.projection =
-            renderer::perspective_reversed(2.0f * std::atan(1.0f / focal), aspect, near_z, kFar);
+            renderer::perspective_reversed(2.0f * std::atan(1.0f / focal), aspect, near_z, far_z);
     } else {
         camera.projection = renderer::perspective_off_centre_reversed(
-            v.angle_left, v.angle_right, v.angle_up, v.angle_down, near_z, kFar
+            v.angle_left, v.angle_right, v.angle_up, v.angle_down, near_z, far_z
         );
     }
 
@@ -107,6 +107,8 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
     input.passes = {};
     input.keep_colour = false;
     input.over_last_picture = false;
+    // The game asks about its own picture.
+    input.sky = {};
     // Ambient occlusion keeps targets of the window's size: a view of another would make them anew.
     input.gtao = false;
 
@@ -117,7 +119,7 @@ void render_view(SceneFrame& frame, const openrac_view& v, renderer::FrameBuffer
         input.clear_colour = {0.0f, 0.0f, 0.0f, 0.0f};
     } else {
         // A view of the world: the game's camera moved to the view's eye.
-        input.camera = view_camera(frame.input.camera, v);
+        input.camera = view_camera(frame.input.camera, v, frame.scene.state.far_plane());
     }
 
     const float aspect = static_cast<float>(v.width) / static_cast<float>(v.height);

@@ -7,6 +7,8 @@
 // to the chip's pixels.
 
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <optional>
@@ -62,14 +64,14 @@ void upload_image(
     image.height = height;
     image.data.assign(pixels.begin(), pixels.end());
     // A later image to the same rectangle replaces the earlier one.
-    std::erase_if(g->images, [&](const renderer::ImageUpload& old) {
+    std::erase_if(g->images.kept, [&](const renderer::ImageUpload& old) {
         return old.dbp == base && old.dpsm == psm && old.x == x && old.y == y && old.width == width
                && old.height == height;
     });
 
     // A frame being drawn holds the pool; the image waits for the render to finish.
     if (render_pending()) {
-        g->pending_images.push_back(image);
+        g->images.pending.push_back(image);
     } else if (g->render.renderer) {
         // With no frame in flight, the image goes to the pool at once.
         run_graphics([&] { g->render.renderer->textures().upload(image); });
@@ -77,10 +79,10 @@ void upload_image(
 
     // Some games draw the image again after the next display list; the profile keeps it for then.
     if (g->render.profile->images_outlast_list()) {
-        g->images_after_list.push_back(image);
+        g->images.after_list.push_back(image);
     }
 
-    g->images.push_back(std::move(image));
+    g->images.kept.push_back(std::move(image));
 }
 
 namespace {
@@ -160,6 +162,33 @@ void keep_chip(const renderer::FrameBuffer& source, int lines, std::vector<std::
     }
 }
 
+// The GS's 32-bit depth format.
+constexpr std::uint8_t kPsmZ32 = 0x30;
+// The depths handed to the game: nothing drawn, and something in front.
+constexpr std::uint32_t kEmptyDepth = 0;
+constexpr std::uint32_t kNearDepth = 0xFFFFFF;
+
+// Answers a read of the depth buffer: as many empty pixels as the sky's share of the area, which is
+// all the games count (the strength of the sun's flare). Which pixels they are is not told.
+void store_sky(int x, int y, int width, int height, std::span<std::uint8_t> out) {
+    const auto lines = static_cast<float>(renderer::g_draw_buffer_lines);
+    const float share = g->render.sky_reads.ask({
+        .x = static_cast<float>(x) / kChipWidth,
+        .y = static_cast<float>(y) / lines,
+        .width = static_cast<float>(width) / kChipWidth,
+        .height = static_cast<float>(height) / lines,
+    });
+    const std::size_t pixels = static_cast<std::size_t>(width) * static_cast<std::size_t>(height);
+    const auto empty = static_cast<std::size_t>(std::lround(share * static_cast<float>(pixels)));
+
+    // The empty ones first.
+    for (std::size_t i = 0; i < pixels; ++i) {
+        const std::uint32_t depth = i < empty ? kEmptyDepth : kNearDepth;
+
+        std::memcpy(out.data() + i * sizeof(depth), &depth, sizeof(depth));
+    }
+}
+
 }  // namespace
 
 namespace recorder {
@@ -194,6 +223,12 @@ bool store_image(
     int height,
     std::span<std::uint8_t> out
 ) {
+    // The depth around the sun, which needs no finished frame.
+    if (g && psm == kPsmZ32) {
+        store_sky(x, y, width, height, out);
+        return true;
+    }
+
     // Readbacks must see the completed snapshot, including its retained world image.
     if (!finish_render()) {
         return false;

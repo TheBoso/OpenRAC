@@ -114,18 +114,21 @@ bool pixels_swizzled(const openrac_game_ui_image& image) {
 }
 
 // The indices of `image`, whose `pixels` are in the chip's order, in rows. The game sends half of each
-// side: a 32-bit pixel is two texels of 8 bits each way, and a 16-bit one, with the sides exchanged,
-// two of 4 bits.
+// side: a 32-bit pixel is two texels of 8 bits each way, and a 16-bit one two of 4 bits, with the sides
+// exchanged unless the image says it is upright.
 std::vector<std::uint8_t> pixels_in_rows(
     const openrac_game_ui_image& image, std::span<const std::uint8_t> pixels
 ) {
     const bool bytes = image.bits == 8;
-    const int across = (bytes ? image.width : image.height) / 2;
-    const int down = (bytes ? image.height : image.width) / 2;
+    const bool upright = bytes || (image.swizzled & OPENRAC_UI_SWIZZLED_UPRIGHT) != 0;
+    const int across = (upright ? image.width : image.height) / 2;
+    const int down = (upright ? image.height : image.width) / 2;
+    // Of the pixels alone: a particle's have no palette's address (untiled_texels).
+    const std::size_t size = (std::size_t{image.width} * image.height * image.bits + 7) / 8;
 
     // Buffers are counted in 64 pixels, one at least.
     return renderer::reinterpret(
-        pixels.first(ui_image_pixel_bytes(image)),
+        pixels.first(size),
         bytes ? kPixels32 : kPixels16,
         across,
         down,
@@ -146,7 +149,13 @@ std::shared_ptr<renderer::UiIndexed> indices_of(
 ) {
     auto indexed = std::make_shared<renderer::UiIndexed>();
 
-    indexed->indices.assign(pixels.begin(), pixels.end());
+    // The names are of the texels in rows.
+    if (pixels_swizzled(image)) {
+        indexed->indices = pixels_in_rows(image, pixels);
+    } else {
+        indexed->indices.assign(pixels.begin(), pixels.end());
+    }
+
     indexed->palette.resize(256);  // one entry a colour
 
     // The palette is copied in index order, undoing the stored order.
@@ -160,6 +169,19 @@ std::shared_ptr<renderer::UiIndexed> indices_of(
 }
 
 }  // namespace
+
+std::vector<std::uint8_t> untiled_texels(
+    std::span<const std::uint8_t> pixels, std::size_t width, std::size_t height
+) {
+    openrac_game_ui_image image{};
+
+    image.width = static_cast<std::uint16_t>(width);
+    image.height = static_cast<std::uint16_t>(height);
+    image.bits = 8;
+    image.swizzled = OPENRAC_UI_SWIZZLED_PIXELS;
+
+    return pixels_in_rows(image, pixels);
+}
 
 std::size_t ui_image_pixel_bytes(const openrac_game_ui_image& image) {
     // A description this cannot hold has no pixels to read.
@@ -279,8 +301,7 @@ bool UiImageCache::keep_decoded(
     std::shared_ptr<renderer::UiIndexed> indexed;
 
     // Only a 256-colour image keeps its indices, and only while such a pack is loaded.
-    if (m_keep_indexed && !pixels_swizzled(image) && image.bits == 8
-        && palette.size() == std::size_t{256} * 4) {
+    if (m_keep_indexed && image.bits == 8 && palette.size() == std::size_t{256} * 4) {
         indexed = indices_of(image, pixels, palette);
     }
 
@@ -400,6 +421,26 @@ renderer::UiImage UiImageCache::find(
     std::memcpy(recent.edges.data() + sample, recent.end.data(), sample);
 
     return {hash, kept.image, kept.indexed};
+}
+
+bool UiImageCache::glyph_ink(
+    std::span<const std::uint8_t> ram,
+    const openrac_game_ui_image& page,
+    const float cell[4],
+    float ink[4]
+) {
+    const renderer::UiImage found = find(ram, page);
+
+    // A page that has not arrived yet must be retried on the next draw.
+    if (!found.image) {
+        return false;
+    }
+
+    // Game pages use half-range alpha (openrac/ui_item.h).
+    constexpr float kOpaque = 0x80;
+
+    return m_by_hash.at(found.hash)
+        .ink.find(found.image->pixels, found.image->width, kOpaque, cell, ink);
 }
 
 void UiImageCache::next_tick() {

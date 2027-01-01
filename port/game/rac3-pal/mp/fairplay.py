@@ -13,7 +13,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[1] / "trespasser"))
-from decomp_view import address_view  # noqa: E402
+from translator.csource.decomp_view import address_view  # noqa: E402
 
 LICENSE = """/* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
@@ -97,15 +97,15 @@ def generate(source, baserom, runs):
         return float(re.search(pattern, (shared / ("L39_" + file + ".c")).read_text())[1])
 
     # Record the state 0x7d approach on PAL's 50 Hz and the port's 60 Hz clock.
-    target = scalar("00648C20", r"0xFB0\) = (0\.6)f")
-    accel = scalar("00648C20", r"00633620\(o, (0\.040\d+)f")
+    target = scalar("00648C20", r"->target_speed = (0\.6)f")
+    accel = scalar("00648C20", r"00633620\(\w+, (0\.040\d+)f")
     speed = 0
     for _ in range(50):
         speed = min(target, speed + accel)
-    correction = scalar("00662C90", r"0x4D50\) > ([\d.]+)f")
-    separation = scalar("00543AA8", r"0038CF68\(&v20, &v20, (5\.0)f\)")
+    correction = scalar("00662C90", r"->unk_4D50\) > ([\d.]+)f")
+    separation = scalar("00543AA8", r"0038CF68\(&\w+, &\w+, (5\.0)f\)")
     impulse = scalar("00626D38", r"\? 0\.0f : ([\d.]+)f, 0\.034f")
-    hp = scalar("00627EF8", r"g \+ 0x2476, ([\d.]+)f\)")
+    hp = scalar("00627EF8", r"->health, ([\d.]+)f\)")
     # 60 Hz with unscaled PAL step is the conservative upper envelope.
     foot = math.ceil(speed * 60)
     # Allow one full vehicle separation per four-sample packet, plus foot travel.

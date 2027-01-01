@@ -262,7 +262,7 @@ def carry_config(c: Carry, cfg: dict, version: str, out_id: str, title: str, ser
                     "data": [r"^(?:D|func)_(?:L(?P<overlay>\d\d)_)?(?P<addr>[0-9A-Fa-f]{6,8})(?:_\w*)?$"]}
     # Every section from the main segment on (rac1-pal: 0x15F000..0x250000): the release's own.
     new["relocate"] = [main, top]
-    for key in ("level_hooks", "roots", "host_functions", "returns_64", "ps2_float"):
+    for key in ("level_hooks", "roots", "host_functions", "returns_64"):
         if key in cfg:
             new[key] = carry_names(c, cfg[key], key)
     if "spilled_locals" in cfg:

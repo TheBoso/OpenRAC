@@ -18,7 +18,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from translator.disc import flow
-from translator.disc.retail import Part, Retail
+from translator.disc.retail import RAM, Part, Retail
 
 Place = tuple[int, int]
 # How many calls deep two functions are compared (LinkMap.twins).
@@ -56,18 +56,24 @@ class LinkMap:
     twin_places: dict[Place, int] = field(default_factory=dict)   # from a facts file: twins(), for each place
     findings: list[tuple[str, str, str]] = field(default_factory=list)   # (kind, function, what)
     counts: Counter = field(default_factory=Counter)
+    high: int = RAM[1]                                        # from it on the executable's is, too (Retail.high)
+
+    def resident(self, address: int) -> bool:
+        """Whether the executable's code or data is at ADDRESS whatever program is loaded. Not a register of the
+        hardware: no program has one."""
+        return address < self.low or self.high <= address < RAM[1]
 
     def place(self, program: int, address: int) -> Place:
         """The place ADDRESS is while PROGRAM is loaded."""
-        return (program if address >= self.low else -1), address
+        return (-1 if self.resident(address) else program), address
 
     def twins(self) -> dict[int, int]:
         """The functions no one can tell apart: id(family) -> its class. They have the same
-        instructions and numbers, their calls reach such functions too, and their addresses under
-        `low` are the same. The decompilation names a few functions apart that are the same code (the
+        instructions and numbers, their calls reach such functions too, and their addresses in the
+        executable are the same. The decompilation names a few functions apart that are the same code (the
         executable's and the levels' copy of one, or small ones in one program)."""
         every = [family for group in self.families.values() for family in group]
-        classes = {id(f): hash((f.size, f.code, tuple(s.targets[0] if s.targets[0] < self.low else 0
+        classes = {id(f): hash((f.size, f.code, tuple(s.targets[0] if self.resident(s.targets[0]) else 0
                                                      for s in f.sites if s.kind == "address"))) for f in every}
         for _ in range(TWIN_ROUNDS):
             classes = {id(f): hash((classes[id(f)], *(self._class_at(f, s, classes) for s in f.sites
@@ -106,12 +112,13 @@ class _Code:
     def called(self) -> dict[int, set[int]]:
         """The functions that every program's own code calls with a jal, by program."""
         out: dict[int, set[int]] = {home: set() for home in self.parts}
+        home_of = self.retail.home_of()
         for home, parts in self.parts.items():
             for part in parts:
                 for word in set(struct.unpack_from(f"<{len(part.data) // 4}I", part.data)):
                     if word >> 26 == 3:
                         to = flow.jump_target(word, part.base)
-                        out[home if to >= self.retail.low else -1].add(to)
+                        out[home_of(home, to)].add(to)
         return out
 
     def size_to(self, place: Place, ends: list[int]) -> int:
@@ -132,7 +139,7 @@ class _Code:
 def build(functions: dict[str, tuple[int, list[Place]]], retail: Retail, gp: int | None) -> LinkMap:
     """The link map of these functions (name -> its size, 0 when unknown, and places). GP: what $gp
     holds."""
-    out = LinkMap(retail.low)
+    out = LinkMap(retail.low, high=retail.high)
     code = _Code(retail)
     starts = code.called()
     for _, places in functions.values():

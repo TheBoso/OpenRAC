@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -76,6 +77,10 @@ struct ListSpec {
     // Returns whether a row is a heading, which the selection steps over. Unset: none is.
     std::function<bool(int)> heading;
     std::string_view empty;  // Shown in the middle of a list with no rows.
+    // The row the list opens on, and goes to when it becomes another while the selection is
+    // elsewhere. Below 0: none.
+    int shown = -1;
+    bool still = false;  // Its rows are only read: none is marked, and up and down scroll.
     // Keeps the scroll bar's place free without one, so the rows' right side never moves.
     bool steady = false;
 };
@@ -115,6 +120,9 @@ public:
 
     // Registers a control over `area` and draws the bar behind it when the selection is there.
     Item item(Id id, const Area& area, bool enabled = true, bool bar = true);
+    // The control just named keeps the selection while it is off: it comes back on by itself, and
+    // the player waits on it.
+    void keep_reachable();
 
     // Puts the selection on `id`, when it is registered this frame or the next.
     void focus(Id id);
@@ -139,6 +147,9 @@ public:
         const Area& area, std::string_view label, bool enabled = true, Colour colour = theme::kGold
     );
 
+    // Keeps a translated command's selection under its original id.
+    bool command(const Area& area, Id id, std::string_view label, bool enabled, Colour colour);
+
     // An action of a player's card or another short list: the same capitals, from the left.
     bool action(
         const Area& area, std::string_view label, bool enabled = true, Colour colour = theme::kGold
@@ -147,6 +158,9 @@ public:
     // An answer of a message box, as the game draws its OK: the label alone, the bar behind the
     // selected one.
     bool button(const Area& area, std::string_view label, bool enabled = true);
+
+    // Keeps a translated answer's selection under its original id.
+    bool button(const Area& area, Id id, std::string_view label, bool enabled);
 
     // The frame of an option row: label left, line under. Returns what is left for the value, which
     // wants `value` units.
@@ -224,6 +238,10 @@ public:
     // Whether the player is typing.
     bool editing() const { return m_edit.id != 0; }
 
+    // Whether the on-screen keys are out.
+    bool keys_out() const { return editing() && m_edit.keys; }
+
+    // Releases the caret and wipes the on-screen keyboard's copy of the field.
     void stop_editing();
     // Draws the on-screen keys over every other layer while the pad types. Called last.
     void draw_keys();
@@ -239,8 +257,14 @@ public:
     // the others between. A click on one arrives as its press in the next frame.
     bool draw_hints(const Area& left, const Area& middle, const Area& right);
 
+    // Draws them in one band, one after the other from its right end.
+    void draw_foot(const Area& area);
+
     // Draws the button for `press` as the device in use names it. Returns its width.
     float prompt(Point at, float height, std::uint32_t press, float alpha = 1.0f);
+
+    // Whether a finger does the pressing: rows then need more height.
+    bool touch() const { return m_input.device == Device::TOUCH; }
     float prompt_width(float height, std::uint32_t press) const;
 
     // ---- Small drawings ----
@@ -276,6 +300,7 @@ private:
         int count = 0;
         float scroll = 0.0f;  // Units above the first row shown, as drawn.
         float target = 0.0f;  // Where the scroll is going.
+        int shown = -1;       // ListSpec::shown as the list last went to it.
         float grab = -1.0f;   // The pointer's place on the scroll bar's thumb while it is dragged.
         float pan = 0.0f;     // A finger's last height while it drags the rows.
         bool panning = false;
@@ -320,6 +345,7 @@ private:
     void draw_scroll_bar(const ListState& state, const Area& area, float most);
     // Moves a list's selection by the pad and the keyboard.
     void move_list(ListState& state, const ListSpec& spec, int page);
+    void scroll_still(ListState& state, const ListSpec& spec, float most);
 
     Painter* m_painter = nullptr;
     std::vector<Painter> m_painters;  // One, made each frame.
@@ -337,6 +363,8 @@ private:
     bool m_reading = false;   // The layer being drawn is the top one.
 
     Id m_hovered = 0;  // From the last frame's controls.
+    // Where the mouse rested when the pad or keyboard took the selection.
+    std::optional<Point> m_mouse_rest;
     Id m_pressed = 0;  // The control the pointer went down on.
     Point m_pressed_at;
     bool m_dragged = false;  // The pointer has left the place it went down at.

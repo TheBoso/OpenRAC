@@ -224,10 +224,6 @@ std::uint32_t mod_sound_play(int sound, float volume, float pitch, bool loop) {
     return openrac_sound_mod_play(sound, volume, pitch, loop ? 1 : 0);
 }
 
-int mod_sound_set(std::uint32_t voice, float volume, float pitch) {
-    return openrac_sound_mod_set(voice, volume, pitch);
-}
-
 void mod_sound_stop(std::uint32_t voice) {
     openrac_sound_mod_stop(voice);
 }

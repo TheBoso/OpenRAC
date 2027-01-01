@@ -239,6 +239,16 @@ inline bool runs_moby_effect_step(const MobyPassStep& step, int blend) {
         return step.depth_write;
     }
 
+    // A moby that lays its own depth first is drawn whole in one step that writes depth.
+    if (blend == kBlendDepthFirst) {
+        return draws_depth_first(step);
+    }
+
+    // Its own faces paint over the texels below the reference.
+    if (blend == kBlendCovered) {
+        return step.glow_split != 2;
+    }
+
     // Additive effects and the billboard's colour-only packet never enter the opaque split.
     return step.glow_split != 1 || (blend != 2 && (blend != 5 || step.opacity_split <= 0));
 }
@@ -339,6 +349,26 @@ struct LevelScene::VisibleStep {
     renderer::gpu::DrawState how{};                     // How its draws are put into the target.
     bool premultiplied = false;                         // The blend is premultiplied (glass).
     std::optional<stats::Scope> layer_pass;             // The step's GPU timing.
+};
+
+// One group drawn in a step: its instances and the run of primitives being joined.
+struct LevelScene::VisibleGroup {
+    DrawGroup& g;                             // The group.
+    std::size_t gi = 0;                       // Its index in the layer.
+    bool culled = false;                      // It draws its camera-culled list.
+    int instances = 0;                        // The instances it draws.
+    bool group_rigid = false;                 // It draws with the rigid prepass program.
+    renderer::GpuInstanceBatch batch{};       // Its GPU-culled batch.
+    const RepairedWinding* repair = nullptr;  // Its model's repaired faces, if sorted.
+    bool filter_repaired_terrain = false;     // Repaired terrain filtered by the PVS here.
+    bool compact_indices = false;             // It draws from a compact stream.
+    std::uint32_t run_first = 0;              // The run's first draw index.
+    std::uint32_t run_source_first = 0;       // Original range for layer selection.
+    int run_short_base = -1;                  // Negative for the original 32-bit index stream.
+    std::uint32_t run_count = 0;              // The run's index count.
+    int run_material = -1;                    // The run's material.
+    int previous_bulk_material = -1;          // The last opaque run's material (Vulkan stats).
+    bool uv_scrolled = false;                 // It set a class texture scroll on the program.
 };
 
 }  // namespace openrac::scene

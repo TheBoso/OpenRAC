@@ -35,4 +35,8 @@ developer: boolean,
 /**
  * Confirmed before it starts (`Action::warning`).
  */
-warning: string | null, };
+warning: string | null, 
+/**
+ * The chosen OpenRAC folder holds the game back (`Action::old_folder`).
+ */
+oldFolder: boolean, };

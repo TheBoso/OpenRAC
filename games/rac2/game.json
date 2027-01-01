@@ -12,9 +12,9 @@
     "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
     "branch": "master",
     "license": "GPL-3.0",
-    "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
-    "date": "2026-12-23",
-    "imported": "2026-12-23"
+    "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
+    "date": "2026-12-29",
+    "imported": "2026-12-29"
   },
   "versions": {
     "ntsc": {
@@ -54,9 +54,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
-        "date": "2026-12-23",
-        "imported": "2026-12-23"
+        "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
+        "date": "2026-12-29",
+        "imported": "2026-12-29"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",
@@ -130,9 +130,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
-        "date": "2026-12-23",
-        "imported": "2026-12-23"
+        "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
+        "date": "2026-12-29",
+        "imported": "2026-12-29"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",
@@ -207,9 +207,9 @@
         "repo": "https://git.openrac.dev/OpenRAC/rac2-decomp",
         "branch": "master",
         "license": "GPL-3.0",
-        "commit": "e6cc356e467d6591a1acc4e5c70bf2a05187f233",
-        "date": "2026-12-23",
-        "imported": "2026-12-23"
+        "commit": "b20a88c5cd551ed96494f5d2345ac1f6e5a24875",
+        "date": "2026-12-29",
+        "imported": "2026-12-29"
       },
       "build": {
         "host": "macOS, Linux or Windows through Docker (linux/386 image with Wine and the build tools); SN ProDG 2.0's assembler and linker you supply",

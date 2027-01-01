@@ -148,6 +148,17 @@ struct PlayState {
         on_pad(mod, port, report, size, tick, pad, step);
     }
 
+    // Reads the pad in games whose online menus also read the keys and mouse directly.
+    template <class Step>
+    void read_online_pad(openrac::Mod& mod, int port, std::uint8_t* report, int size, Step step) {
+        // Keep stepping for cursor capture, but leave the controller alone even on a second read
+        // of the tick that opened the menus.
+        constexpr Virtual kNoKeys{};
+        const Virtual& buttons = openrac_online.front_input ? kNoKeys : pad;
+
+        on_pad(mod, port, report, size, tick, buttons, step);
+    }
+
     // Out of `play` the menu directions of the actions `held` step by pulses into `v` (the wheel
     // too when `wheel_steps`); in play none are left queued.
     // NOLINTNEXTLINE(readability-function-size): 6 parameters; the tick's binds, actions and pad

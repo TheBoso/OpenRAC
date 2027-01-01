@@ -47,15 +47,20 @@ class TableTests(unittest.TestCase):
         self.assertEqual((RAC2.moby.size, RAC3.moby.size, RAC4.moby.size), (0x88, 0x88, 0x70))
         self.assertEqual((RAC4.ties, RAC4.shrubs, RAC4.mobys), (0x08, 0x14, 0x30))
         self.assertTrue(RAC4.swizzled_textures and RAC4.skeleton_3x4 and not RAC4.ratchet_sequences)
+        self.assertTrue(all(fmt.moby_animations for fmt in games.FORMATS.values()))
 
     def test_going_commando_lights_its_terrain_and_shrubs(self):
         # Its terrain and shrubs are lit at level load as Ratchet & Clank's (checked byte for byte
         # against the console's memory in levels 0, 3, 4 and 22), by its own (cos, sin) table.
         self.assertTrue(RAC2.world_lighting and not RAC2.lighting)
-        self.assertFalse(RAC1.world_lighting or RAC4.world_lighting)
+        self.assertFalse(RAC1.world_lighting)
         # Up Your Arsenal's are lit the same way (its PatchTfragVertexLighting and shrub lighting
         # are Going Commando's instructions), by the table in each level's own program.
         self.assertTrue(RAC3.world_lighting and not RAC3.lighting)
+        # And Deadlocked's (func_004E4000, func_L00_00668B80), whose light sets and tie colours are
+        # in the file its ties are in.
+        self.assertTrue(RAC4.world_lighting and not RAC4.lighting)
+        self.assertEqual((RAC4.lights, RAC4.tie_colours), (0x00, 0x20))
         self.assertEqual(wads.RAC2_NTSC.normal_table, 0x238F00)
         # Where func_002F0468 forms it in the PAL and v2.00 executables.
         self.assertEqual((wads.RAC2_PAL.normal_table, wads.RAC2_NTSC2.normal_table), (0x238F00, 0x238E80))
@@ -181,10 +186,10 @@ class ReaderTests(unittest.TestCase):
         # Going Commando: a vertex's place in its class's colour run, each packet's vertices in
         # their own order after the packets before (a vertex written twice keeps its one place).
         self.assertEqual(sorted(set(rac2.light_slots)), list(range(len(set(rac2.light_slots)))))
-        # Up Your Arsenal: the same colour run (its PatchTieVertexLighting is Going Commando's);
-        # Deadlocked's ties take one slot.
-        self.assertEqual(tie_mesh(gc_tie(), test_ties.REMAP, "tie", RAC3).light_slots, rac2.light_slots)
-        self.assertEqual(set(tie_mesh(gc_tie(), test_ties.REMAP, "tie", RAC4).light_slots), {0})
+        # Up Your Arsenal and Deadlocked: the same colour run (PatchTieVertexLighting is Going
+        # Commando's there).
+        for fmt in (RAC3, RAC4):
+            self.assertEqual(tie_mesh(gc_tie(), test_ties.REMAP, "tie", fmt).light_slots, rac2.light_slots)
         with self.assertRaises(Exception):
             tie_mesh(gc_tie(winding=32), test_ties.REMAP, "tie", RAC2)  # Going Commando: 0 or 1 only.
         turned = tie_mesh(gc_tie(winding=32), test_ties.REMAP, "tie", RAC3)
@@ -283,10 +288,10 @@ class ReaderTests(unittest.TestCase):
     def test_deadlocked_skeleton_rows(self):
         data = bytearray(test_moby_anim.fixture())
         expected = bind_pose(bytes(data), 2, 0x100, 0x180)
-        # The same matrices as three rows of four floats, translation in the fourth column.
+        # The same matrices as three rows of four floats: the transpose, the translation in the fourth column.
         for j in range(2):
             rows = [struct.unpack_from("<4f", data, 0x100 + j * 64 + r * 16) for r in range(4)]
-            packed = b"".join(struct.pack("<4f", *rows[r][:3], rows[3][r]) for r in range(3))
+            packed = b"".join(struct.pack("<4f", *(rows[c][r] for c in range(4))) for r in range(3))
             data[0x300 + j * 48:0x300 + (j + 1) * 48] = packed
         # Parents by number: 0x7f for none, joint 0 with bit 7 set (Wrench's recover_moby_joints).
         struct.pack_into("<I", data, 0x18c, 0x7f)

@@ -9,14 +9,14 @@
  * Owns `lobby`, the table of replies the lobby knows (`lobby_replies`), and the game's CREATE page
  * (the players spinner). The city list is mp_cities.c, the stats requests are mp_stats.c. */
 
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_front.h"
 #include "mp_front_live.h"
 #include "mp_front_parts.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
-#include "mp_rules.h"
 #include "mp_social.h"
-#include "mp_text.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 
@@ -112,9 +112,11 @@ int32_t mp_net_login_id(void) {
     if (net_login.hubless) {
         return net_login.hubless_session;
     }
+
     if (net_login.direct) {
         return srv.session;
     }
+
     return net_login.account > 0 ? net_login.account : hub.session;
 }
 
@@ -123,6 +125,7 @@ void mp_net_srv_ensure(void) {
     if (mp_resume_active() || mp_rules_waiting()) {
         return;
     }
+
     /* A game server named directly (no hub), whose link went (srv_lost): greeted again under the
      * login's name, so the lobby is not left without a server until the player logs in again. */
     if (net_login.direct) {
@@ -243,6 +246,7 @@ static void hub_logout(void) {
     if (hub.stream != NULL) {
         mp_net_link_close(&hub);
     }
+
     lobby.login_waiting = 0;
     lobby.watching = 0;
     lobby.regions_count = 0;
@@ -274,6 +278,7 @@ void mp_net_lobby_push(int cls, int type, const uint8_t* body, size_t size) {
     const int limit = cls == 1 && type == 0x3c   ? 16
                       : cls == 1 && type == 0x99 ? LOBBY_QUEUE
                                                  : LOBBY_QUEUE - 1;
+
     if (lobby_queued >= limit || size + 2 > LOBBY_REPLY_MAX) {
         rac3_mp_log("[warning] rac3: online: lobby reply %d/0x%02x dropped\n", cls, type);
         return;
@@ -282,7 +287,9 @@ void mp_net_lobby_push(int cls, int type, const uint8_t* body, size_t size) {
     if (!lobby_queued) {
         lobby_first = 0;
     }
+
     const int at = (lobby_first + lobby_queued) % LOBBY_QUEUE;
+
     lobby_queue[at].len = (uint16_t)(size + 2);
     lobby_queue[at].bytes[0] = (uint8_t)cls;
     lobby_queue[at].bytes[1] = (uint8_t)type;
@@ -306,8 +313,10 @@ void mp_net_lobby_push(int cls, int type, const uint8_t* body, size_t size) {
  * until its own callback, even when the ring was full on entry. */
 void mp_net_lobby_dispatch(gaddr buf) {
     const int count = lobby_queued;
+
     for (int i = 0; i < count && lobby_queued; i++) {
         const int length = lobby_queue[lobby_first].len;
+
         memcpy(G(buf), lobby_queue[lobby_first].bytes, length);
         lobby_first = (lobby_first + 1) % LOBBY_QUEUE;
         lobby_queued--;
@@ -355,12 +364,11 @@ static void lobby_connect_info(uint8_t* p, int32_t world) {
     put_text(p + 0x78, "OPENRACSESSION01", 17);
 }
 
-/* The UID creator and channels 14/15 have four-bit identities. The release and
- * the wide-room audit can impose a lower cap on both server and guest admission. */
+/* The widest room this console can play in. HELLO says it: past 16 it also means that the console
+ * reads the players' fifth bit (mp_wide.c), so a server keeps older ones out of such a room. */
 int mp_net_width(void) {
-    _Static_assert(RAC3_ROOM_LIMIT == 8 || RAC3_ROOM_LIMIT == 16, "online player limit");
-    const int disc = rac3_mp_wide_limit();
-    return disc < RAC3_ROOM_LIMIT ? disc : RAC3_ROOM_LIMIT;
+    _Static_assert(ROOM_MAX == 24, "online player limit");
+    return rac3_mp_wide_limit();
 }
 
 /* HELLO carries the client's own width. Only the current server's UI can
@@ -368,6 +376,7 @@ int mp_net_width(void) {
 int mp_net_max_players(void) {
     const int cap = mp_net_width();
     const int offered = rac3_mp_ui_max_players(cap);
+
     return offered >= 2 && offered < cap ? offered : cap;
 }
 
@@ -375,6 +384,7 @@ int mp_net_max_players(void) {
  * The selected game size, including a smaller private game, is the request. */
 static int32_t net_host_max_players(int32_t game) {
     const int limit = mp_net_max_players();
+
     return game < 2 ? 2 : game > limit ? limit : game;
 }
 
@@ -426,10 +436,12 @@ int mp_net_local_players(void) {
     if (!room.in && rac3_front_shown()) {
         return rac3_front_seats();
     }
+
     /* The game's own menus keep the split flag. */
     if (!room.in) {
         return GREF(uint8_t, NET_BLOCK + 0xAA) ? 2 : 1;
     }
+
     return GREF(int32_t, NET_BLOCK + 12) == 2 ? 2 : 1;
 }
 
@@ -464,6 +476,7 @@ int mp_net_advert_map(const game_advert* ad) {
  * shares the same tail and omits the description or code. */
 void mp_net_admission(int op, const char* label) {
     int locals = mp_net_local_players();
+
     if (op == PARTY_CREATE && create_seats) {
         locals = create_seats;
     } else if (op == PARTY_CREATE && !mp_match_creating() && create_locals) {
@@ -475,19 +488,26 @@ void mp_net_admission(int op, const char* label) {
     if (srv.locked && srv.unlocking < 0) {
         srv.unlocking = 0;
     }
+
     if (srv.locked || srv.unlocking == 1 || mp_filters_admit(op, label, locals)) {
         return;
     }
+
     mp_net_srv_begin(PACKET_PARTY, op);
+
     if (op != PARTY_FIND) {
         mp_net_srv_text(label);
     }
+
     mp_net_srv_text(NET_FAMILY);
     mp_net_srv_u8(locals);
+
     if (op == PARTY_CREATE) {
         mp_net_srv_u8(lobby.own.max_players);
     }
+
     mp_net_srv_end();
+
     if (mp_net_log()) {
         rac3_mp_log(
             "[info] rac3: admission session=%d op=%d locals=%d capacity=%d\n",
@@ -504,9 +524,11 @@ void mp_net_request_list(void) {
     if (srv.locked && srv.unlocking < 0) {
         srv.unlocking = 0;
     }
+
     if (srv.locked || srv.unlocking == 1) {
         return;
     }
+
     if (srv.filters) {
         mp_net_srv_begin(PACKET_PARTY, PARTY_LIST2);
         mp_net_srv_u8(MP_POLICY_VERSION);
@@ -515,6 +537,7 @@ void mp_net_request_list(void) {
         mp_net_srv_end();
         return;
     }
+
     mp_net_srv_begin(PACKET_PARTY, PARTY_LIST);
     mp_net_srv_text(NET_FAMILY);
     mp_net_srv_u8(LIST_ADVERTS);
@@ -527,12 +550,16 @@ void mp_net_lobby_reply_channel(int status) {
     if (!lobby.channel_waiting) {
         return;
     }
+
     const lobby_reply* r = mp_net_lobby_reply_of(1, 0x25);
     uint8_t reply[0xB8];
+
     mp_net_lobby_start(reply, r, lobby.channel_req, status);
+
     if (status == M_SUCCESS) {
         lobby_connect_info(reply + M_BODY, M_WORLD_LOBBY);
     }
+
     mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     memset(lobby.channel_req, 0, sizeof lobby.channel_req);
     lobby.channel_waiting = 0;
@@ -540,7 +567,9 @@ void mp_net_lobby_reply_channel(int status) {
 
 void mp_net_lobby_channel(void) {
     char secret[33];
+
     mp_password_read(secret, lobby.channel_req + 0x2C);
+
     if (!srv.locked && !secret[0]) {
         mp_net_lobby_reply_channel(M_SUCCESS);
     } else if (!mp_filters_secure()) {
@@ -557,15 +586,19 @@ void mp_net_lobby_ready(void) {
     if (lobby.channel_waiting) {
         mp_net_lobby_channel();
     }
+
     if (srv.locked || srv.unlocking == 1) {
         return;
     }
+
     if (lobby.list_waiting) {
         mp_net_request_list();
     }
+
     if (lobby.create_waiting) {
         mp_net_admission(PARTY_CREATE, lobby.own.name);
     }
+
     if (lobby.join_waiting) {
         mp_net_admission(PARTY_JOIN, lobby.join_code);
     }
@@ -637,43 +670,55 @@ static lobby_roster active_roster(void) {
      * joined after the eighth player. Keep retail order at normal widths. */
     const int passes = room.capacity > MEDIUS_PLAYERS ? 2 : 1;
     int32_t named[MEDIUS_PLAYERS] = {0};
+
     for (int pass = 0; settings && pass < passes; pass++) {
         for (int i = 0; i < room.capacity && result.count < MEDIUS_PLAYERS; i++) {
             const int client = GREF(int16_t, rac3_mp_wide_settings(0xE0, i));
             const member* m = mp_net_room_member_at(client);
+
             if (!m || m->excluded || m->away || (passes == 2 && (m->id != srv.session) != pass)) {
                 continue;
             }
+
             const int k = result.count++;
+
             result.account[k] = GREF(int32_t, rac3_mp_wide_settings(0x150, i));
             memcpy(result.name[k], G(rac3_mp_wide_settings(0, i)), RAC3_ROOM_NAME - 1);
 
             /* The name every other screen shows is the server's ("Guest host"); a second seat on
              * the same console has only its own. */
             int second = 0;
+
             for (int n = 0; n < k; n++) {
                 second |= named[n] == m->id;
             }
+
             named[k] = m->id;
+
             if (!second && m->name[0]) {
                 snprintf(result.name[k], RAC3_ROOM_NAME, "%.15s", m->name);
             }
         }
     }
+
     /* Medius can ask for its own roster before the DME session is joined. */
     if (!result.count && !dme.joined) {
         for (int pass = 0; pass < passes; pass++) {
             for (int i = 0; i < room.count && result.count < MEDIUS_PLAYERS; i++) {
                 const member* m = &room.m[i];
+
                 if (m->excluded || m->away || (passes == 2 && (m->id != srv.session) != pass)) {
                     continue;
                 }
+
                 const int k = result.count++;
+
                 result.account[k] = mp_net_member_game_id(m);
                 snprintf(result.name[k], RAC3_ROOM_NAME, "%.15s", m->name);
             }
         }
     }
+
     return result;
 }
 
@@ -700,6 +745,7 @@ static void srv_advert(const game_advert* a) {
     mp_net_srv_bytes(a->name, sizeof a->name);
     mp_net_srv_bytes(a->stats, sizeof a->stats);
     mp_net_srv_u8(a->roster.count);
+
     for (int i = 0; i < a->roster.count; i++) {
         mp_net_srv_i32(a->roster.account[i]);
         mp_net_srv_bytes(a->roster.name[i], ADVERT_NAME);
@@ -712,16 +758,19 @@ static int advert_fields(const game_advert* ad) {
     const uint32_t skill = (uint32_t)ad->skill;
     const uint32_t tier = skill >> 24;
     const uint32_t options = (uint32_t)ad->field3;
+
     /* The channel is zero before selection, world 2 in the lobby or a quick match level. */
     if (ad->level != 0 && ad->level != M_WORLD_LOBBY && (ad->level < 40 || ad->level > 55)) {
         return 0;
     }
+
     if ((skill & 0x00FFFF00u) || (tier > 4 && (tier < 9 || tier > 12)) || (options & 0x00038700u)
         || (ad->host_type != 0 && ad->host_type != 4) || ad->roster.count > ad->max_players) {
         return 0;
     }
     /* The game's world report clears all 256 stats bytes (MP_PROTOCOL.md 4.3). */
     static const uint8_t empty[256] = {0};
+
     return !memcmp(ad->stats, empty, sizeof empty)
            && mp_advert_valid(
                ad->min_players,
@@ -764,13 +813,16 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
     memcpy(a->name, p + 41, 64);
     a->name[63] = 0;
     memcpy(a->stats, p + 105, 256);
+
     if (n > ADVERT_BASE) {
         reader rows = {p + ADVERT_BASE, n - ADVERT_BASE};
         const int count = mp_net_rd_u8(&rows);
+
         if (count > MEDIUS_PLAYERS || rows.n != (size_t)count * (4 + ADVERT_NAME)) {
             valid = 0;
         } else {
             a->roster.count = count;
+
             for (int i = 0; i < count; i++) {
                 a->roster.account[i] = mp_net_rd_i32(&rows);
                 memcpy(a->roster.name[i], rows.p, ADVERT_NAME);
@@ -779,6 +831,7 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
             }
         }
     }
+
     r->p += n;
     r->n -= n;
 
@@ -786,13 +839,14 @@ int mp_net_advert_read(game_advert* a, reader* r, size_t n) {
         memset(a, 0, sizeof *a);
         return 0;
     }
+
     return 1;
 }
 
 /* Sends this console's game settings to the server as its party's advert. */
 void mp_net_lobby_send_advert(void) {
     /* Only a party member with a live link and room in the buffer sends its advert. */
-    if (!room.in || room.host != srv.session || srv.stream == NULL || !mp_net_srv_room(512)) {
+    if (!room.in || room.host != srv.session || mp_resume_active() || !mp_net_srv_room(512)) {
         return;
     }
 
@@ -800,19 +854,21 @@ void mp_net_lobby_send_advert(void) {
     room.next_advert = mp_net_host_ms() + LIST_MIN_MS;
     room.advert_due = 0;
     lobby.own.max_players = room.capacity;
+
     if (room.started) {
         lobby.own.status = 2;
     }
+
     mp_net_srv_begin(PACKET_PARTY, PARTY_ADVERT);
     srv_advert(&lobby.own);
     mp_net_srv_end();
 }
 
-/* The host may receive its game report before the corresponding settings
- * slots arrive. Check the names again within the shared PARTY request budget. */
 void mp_net_lobby_refresh_advert(void) {
-    if (room.host == srv.session && !room.started && mp_net_host_ms() >= room.next_advert) {
+    /* A game report may precede its settings slots. Check names again when PARTY has refilled. */
+    if (!room.started && mp_net_party_can_refresh() && mp_net_host_ms() >= room.next_advert) {
         const lobby_roster current = active_roster();
+
         if (room.advert_due || memcmp(&lobby.own.roster, &current, sizeof current)) {
             mp_net_lobby_send_advert();
         } else {
@@ -826,20 +882,25 @@ void mp_net_lobby_refresh_advert(void) {
 void mp_net_lobby_forget_server(void) {
     /* Pending secrets and MessageIDs belong only to this link. */
     mp_net_lobby_reply_channel(M_SERVER_ERROR);
+
     if (lobby.create_waiting) {
         mp_net_lobby_reply_create_failed();
     }
+
     if (lobby.join_waiting) {
         mp_net_lobby_reply_join(M_GAME_NOT_FOUND, get32(lobby.join_req + 0x28));
     }
+
     lobby.games_count = 0;
     lobby.listed_ms = 0;
     lobby.own_valid = 0;
     net_login.tried_ms = 0;
     net_login.region = -1;
+
     if (lobby.list_waiting) {
         mp_net_lobby_reply_list();
     }
+
     if (lobby.news_waiting) {
         mp_net_lobby_reply_news();
     }
@@ -853,8 +914,10 @@ static int select_city(int city) {
         || lobby.create_waiting) {
         return 1;
     }
+
     if (!city) {
         city = GREF(int32_t, NET_BLOCK + 0x70);
+
         /* Honor City Select. An unset or absent profile city falls back to the first login. */
         if (net_login.hubless && net_login.picked >= 0
             && (city < 40 || city >= 40 + NET_CITIES || !lobby.city_ids[city - 40])) {
@@ -868,12 +931,15 @@ static int select_city(int city) {
         k = -2;
     } else if (lobby.city_count && city >= 40 && lobby.city_ids[k] >= 0) {
         const int32_t server = lobby.city_ids[k];
+
         for (k = 0; k < lobby.regions_count && lobby.regions[k].id != server; k++) {
         }
     }
+
     if (k >= lobby.regions_count) {
         k = lobby.regions_count ? -2 : -1;
     }
+
     if (net_login.picked != k || (srv.stream != NULL && net_login.region != k)) {
         mp_net_srv_close();
         mp_net_lobby_forget_server();
@@ -881,10 +947,13 @@ static int select_city(int city) {
         net_login.picked = k;
         net_login.tried_ms = 0;
     }
+
     if (k < 0) {
         return 0;
     }
+
     mp_net_srv_ensure();
+
     return 1;
 }
 
@@ -946,12 +1015,15 @@ void mp_net_lobby_reply_locations(void) {
 
     mp_net_city_snapshot();
     mp_city_open();
+
     /* Each region the hub lists is one city record, the last one marked EndOfList. */
     for (int i = 0; i < lobby.regions_count; i++) {
         const int slot = mp_net_city_slot(i);
+
         if (mp_net_log()) {
             rac3_mp_log("[info] rac3: city listed slot=%d id=%d\n", slot, lobby.regions[i].id);
         }
+
         mp_net_lobby_start(reply, r, lobby.locations_req, 0);
         put32(reply + 0x18, 40 + slot); /* the city select keeps ids 40..99 only */
         char city[NET_CITY_TEXT + 1];
@@ -1057,6 +1129,7 @@ static void lobby_reply_game_info(const uint8_t* req, int32_t world) {
     if (room.in && world == room.world) {
         a = &lobby.own;
         players = rac3_room_count();
+
         if (players < 1) {
             players = mp_net_local_players();
         }
@@ -1109,8 +1182,10 @@ void mp_net_lobby_reply_join(int32_t status, int32_t world) {
         lobby_connect_info(reply + 0x20, world);
         mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     lobby.join_waiting = 0;
     memset(lobby.join_req + 0x30, 0, MP_PASSWORD_BYTES);
+
     if (status != M_SUCCESS) {
         mp_net_party_cancel();
     }
@@ -1125,6 +1200,7 @@ void mp_net_lobby_reply_create_failed(void) {
         mp_net_lobby_start(reply, r, lobby.create_req, -987);
         mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     lobby.create_waiting = 0;
     memset(lobby.create_req + 0x78, 0, MP_PASSWORD_BYTES);
     lobby.own_valid = 0;
@@ -1157,35 +1233,44 @@ void mp_net_lobby_reply_news(void) {
     char shown[1000];
     size_t used = 0;
     int total = 0;
+
     for (int i = 0; i < count; i++) {
         if (!strncmp(texts[i], "{RATCHET3_LOBBY_SETTINGS}", 25)) {
             entries[total++] = texts[i];
         }
     }
+
     for (int i = 0; i < count; i++) {
         if (strncmp(texts[i], "{RATCHET3_LOBBY_SETTINGS}", 25) && strncmp(texts[i], "{TIP}", 5)) {
             /* What does not fit the entry's 999 letters is left out, never a two-byte letter's
              * half. */
             size_t at = 0;
             const size_t length = strlen(texts[i]);
+
             if (used && used + 1 < sizeof shown - 1) {
                 shown[used++] = ' ';
             }
+
             while (at < length && used < sizeof shown - 1) {
                 const size_t step = (unsigned char)texts[i][at] >= 128 && at + 1 < length ? 2 : 1;
+
                 if (used + step > sizeof shown - 1) {
                     break;
                 }
+
                 memcpy(shown + used, texts[i] + at, step);
                 used += step;
                 at += step;
             }
         }
     }
+
     shown[used] = 0;
+
     if (used) {
         entries[total++] = shown;
     }
+
     for (int i = 0; i < count; i++) {
         if (!strncmp(texts[i], "{TIP}", 5)) {
             entries[total++] = texts[i];
@@ -1229,6 +1314,7 @@ void mp_net_lobby_give_up(int server_gone) {
         lobby.list_ms = lobby.join_ms = lobby.create_ms = now;
         return;
     }
+
     if ((lobby.channel_waiting || srv.unlocking == 1)
         && (server_gone || now - lobby.channel_ms >= PARTY_GIVE_UP_MS)) {
         srv.unlocking = -1;
@@ -1260,6 +1346,12 @@ void mp_net_lobby_give_up(int server_gone) {
     if (lobby.login_waiting
         && ((server_gone && (net_login.direct || net_login.hubless))
             || now - lobby.login_ms >= LOGIN_GIVE_UP_MS)) {
+        rac3_mp_log(
+            "[warning] rac3: online: login gave up after %lld ms, hub phase=%d, game phase=%d\n",
+            (long long)(now - lobby.login_ms),
+            hub.login,
+            srv.login
+        );
         mp_net_lobby_reply_login(M_LOGIN_FAILED);
     }
     /* The cities: the hub's watch that listed none (an empty list is the game's own "none"), or a
@@ -1286,17 +1378,21 @@ static void lobby_reply_players(const uint8_t* req, int32_t world) {
     const lobby_roster rows = active ? active_roster() : game ? game->ad.roster : (lobby_roster){0};
     const int count = rows.count > MEDIUS_PLAYERS ? MEDIUS_PLAYERS : rows.count;
     const member* self = mp_net_room_member(srv.session);
+
     for (int i = 0; i < count; i++) {
         mp_net_lobby_start(reply, r, req, M_SUCCESS);
         put32(reply + M_BODY, rows.account[i]);
         put_text(reply + 0x20, rows.name[i], 32);
+
         if (active && self && rows.account[i] == mp_net_member_game_id(self)
             && stats.career_known) {
             memcpy(reply + 0x40, stats.career, CAREER_BYTES);
         }
+
         put32(reply + 0x144, i == count - 1);
         mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
     }
+
     if (!count) {
         mp_net_lobby_start(reply, r, req, active || game ? M_NO_RESULT : M_GAME_NOT_FOUND);
         mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
@@ -1342,9 +1438,11 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         mp_chat_request(req, size);
         return;
     }
+
     if (size < 21) {
         return;
     }
+
     /* A request the table does not list gets no reply. */
     if (r == NULL) {
         return; /* no reply: reports, user state, the DNAS post */
@@ -1353,9 +1451,11 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
     /* Level 39 uses the same list callbacks for the hub and player details. */
     if (mp_social_request(r, req, size)) {
         const int action = r->cls << 8 | r->type;
+
         if (action == LOBBY_IGNORE_ADD_REQUEST || action == LOBBY_IGNORE_REMOVE_REQUEST) {
             mp_room_refresh();
         }
+
         return;
     }
 
@@ -1376,6 +1476,12 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
              * The launcher's signing device is the same across local disc profiles. */
             memcpy(lobby.login, req, sizeof lobby.login);
 
+            /* A repeated MessageID must still wait for this account's profile. */
+            if (stats.loading) {
+                lobby.login_waiting = 1;
+                return;
+            }
+
             if ((net_login.direct || net_login.hubless) ? srv.login == LOGIN_READY
                                                         : mp_net_hub_logged_in()) {
                 mp_net_lobby_reply_login(M_SUCCESS);
@@ -1386,6 +1492,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 mp_net_lobby_reply_login(M_LOGIN_FAILED);
                 return;
             }
+
             char typed[17] = {0};
             memcpy(typed, req + 0x26, 16);
             mp_text_name(typed, sizeof typed, typed, NULL);
@@ -1404,12 +1511,14 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             mp_rules_forget_answer();
             snprintf(lobby.name, sizeof lobby.name, "%s", net_login.requested);
             snprintf(net_login.name, sizeof net_login.name, "%s", lobby.name);
+
             if (net_login.direct ? mp_net_srv_open(lobby.name) : mp_net_hub_open(lobby.name)) {
                 lobby.login_waiting = 1;
                 lobby.login_ms = mp_net_host_ms();
             } else {
                 mp_net_lobby_reply_login(M_LOGIN_FAILED);
             }
+
             return;
         }
         case LOBBY_SESSION_CLOSE_REQUEST: /* the game logs out */
@@ -1435,18 +1544,22 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 put32(reply + M_STATUS, M_SERVER_ERROR);
                 break;
             }
+
             mp_net_srv_ensure();
             memcpy(lobby.channel_req, req, sizeof lobby.channel_req);
             lobby.channel_ms = mp_net_host_ms();
             lobby.channel_waiting = 1;
+
             if (srv.unlocking < 0) {
                 srv.unlocking = 0;
             }
+
             if (!srv.stream) {
                 mp_net_lobby_reply_channel(M_SERVER_ERROR);
             } else if (srv.login == LOGIN_READY && !srv.unlocking) {
                 mp_net_lobby_channel();
             }
+
             return;
         case LOBBY_GAME_PLAYER_LIST_REQUEST: /* the party's members */
             lobby_reply_players(req, size >= 0x2C ? get32(req + 0x28) : 0);
@@ -1457,11 +1570,13 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         case LOBBY_CHAT_TEXT_CHECK_REQUEST: {
             /* func_L39_006DD608 spins until this reply. No network round trip. */
             char text[129];
+
             if (size != 0x6c || !mp_chat_check(req + 0x2c, text)) {
                 put32(reply + M_STATUS, -0x3c7);
             } else {
                 mp_text_game((char*)reply + M_BODY, 64, text);
             }
+
             break;
         }
         case LOBBY_LICENCE_TEXT_REQUEST: /* no text: the page is passed by (mp_ui.c) */
@@ -1476,7 +1591,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             /* The game server's description (its lobby text) may still be on the way: the answer
              * waits for it a little (mp_net_lobby_give_up), as the lobby's own requests wait. */
             if (srv.stream != NULL && !srv.ui_answered
-                && (srv.state != 1 || (srv.features & FEATURE_UI))) {
+                && (srv.login == LOGIN_OFFER || (srv.features & FEATURE_UI))) {
                 lobby.news_waiting = 1;
                 lobby.news_ms = mp_net_host_ms();
                 return;
@@ -1503,7 +1618,8 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
 
                 if (mp_net_host_ms() - lobby.watched_ms < wait) {
                     lobby.locations_waiting = 1;
-                    lobby.locations_ms = mp_net_host_ms();
+                    /* The watch already ran during login. Count that time on an empty list. */
+                    lobby.locations_ms = lobby.watched_ms;
                     return;
                 }
 
@@ -1557,6 +1673,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             if (size >= 0x2C && get32(req + 0x28) == 1
                 && (net_login.hubless || mp_net_hub_logged_in())) {
                 const uint32_t bits = (uint32_t)get32(req + M_BODY);
+
                 for (int k = 0; bits != UINT32_MAX && k < NET_CITIES; k++) {
                     if (bits & (1u << k)) {
                         lobby.city = 40 + k;
@@ -1604,6 +1721,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             int32_t id;
             lobby_channel_name(channel, sizeof channel);
             const int total = mp_chat_population();
+
             for (int i = 0; i < total; i++) {
                 mp_chat_channel_player(i, name, &id);
                 mp_net_lobby_start(reply, r, req, M_SUCCESS);
@@ -1616,6 +1734,7 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                 put32(reply + r->size - 4, i == total - 1);
                 mp_net_lobby_push(r->reply_cls, r->reply_type, reply, r->size);
             }
+
             return;
         }
         case LOBBY_PLAYER_FIND_REQUEST: {
@@ -1625,8 +1744,10 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
              * world (+0x44). Player Details then asks for that world's settings, which the
              * port knows, instead of world zero (GAME NOT FOUND). */
             int found = 0;
+
             if (size >= 0x30 && get32(req + 0x28) == 0 && room.in) {
                 const int32_t account = get32(req + 0x2C);
+
                 for (int i = 0; i < room.count; i++) {
                     if (mp_net_member_game_id(&room.m[i]) == account) {
                         put32(reply + 0x44, room.world);
@@ -1638,9 +1759,11 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
                     }
                 }
             }
+
             if (!found) {
                 put32(reply + M_STATUS, M_NO_RESULT);
             }
+
             break;
         }
         case LOBBY_CHANNEL_CREATE_REQUEST:
@@ -1649,20 +1772,25 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
         case LOBBY_GAME_LIST_FILTER_ADD_REQUEST:
             if (size >= 0x34 && get32(req + 0x28) == 7 && get32(req + 0x2C) == 2) {
                 const int city = get32(req + 0x30);
+
                 lobby.city = city >= 40 && city < 100 ? city : 0;
                 select_city(lobby.city);
             }
+
             break;
         case LOBBY_GAME_LIST_FILTER_REMOVE_REQUEST:
             if (size >= 0x2C && get32(req + 0x28) == 7) {
                 lobby.city = 0;
             }
+
             break;
         case LOBBY_GAME_LIST_REQUEST: /* the server's parties of this game */
+
             if (!select_city(lobby.city)) {
                 put32(reply + M_STATUS, M_NO_RESULT);
                 break;
             }
+
             memcpy(lobby.list_req, req, sizeof lobby.list_req);
             mp_net_srv_ensure();
 
@@ -1687,15 +1815,19 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
 
             lobby.list_waiting = 1;
             lobby.list_ms = lobby.listed_ms = mp_net_host_ms();
+
             if (srv.login == LOGIN_READY) {
                 mp_net_request_list();
             }
+
             return;
         case LOBBY_GAME_CREATE_REQUEST: /* a party hosted, its settings its advert */
+
             if (size < sizeof lobby.create_req) {
                 put32(reply + M_STATUS, M_SERVER_ERROR);
                 break;
             }
+
             memcpy(lobby.create_req, req, sizeof lobby.create_req);
             memset(lobby.create_req + 0x98, 0, MP_PASSWORD_BYTES);
             advert_from_create(&lobby.own, req);
@@ -1713,15 +1845,19 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.create_echo = 1;
             lobby.create_waiting = 1;
             lobby.create_ms = mp_net_host_ms();
+
             if (srv.login == LOGIN_READY) {
                 mp_net_admission(PARTY_CREATE, lobby.own.name);
             }
+
             return;
         case LOBBY_GAME_JOIN_REQUEST: { /* own game at once, another's once the server took us in */
+
             if (size < sizeof lobby.join_req) {
                 put32(reply + M_STATUS, M_SERVER_ERROR);
                 break;
             }
+
             const int32_t world = get32(req + 0x28);
             GREF(int32_t, NET_BLOCK + 0x634) = 0;
             memcpy(lobby.join_req, req, sizeof lobby.join_req);
@@ -1752,14 +1888,17 @@ void mp_net_lobby_request(int cls, int type, const uint8_t* req, size_t size) {
             lobby.join_capacity = g->max;
             lobby.join_revision = g->policy.revision;
             lobby.own = g->ad; /* A successor needs the same listing as the original host. */
+
             if ((!g->policy.revision && g->players + mp_net_local_players() > g->max)
                 || mp_net_local_players() > mp_net_map_seats(mp_net_advert_map(&g->ad))) {
                 mp_net_lobby_reply_join(M_GAME_NOT_FOUND, world);
                 return;
             }
+
             if (srv.login == LOGIN_READY) {
                 mp_net_admission(PARTY_JOIN, g->code);
             }
+
             return;
         }
         default:

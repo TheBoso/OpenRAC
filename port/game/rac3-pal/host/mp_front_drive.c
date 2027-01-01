@@ -8,6 +8,9 @@
  *
  * The game's message box and keyboard still open under the front end, unseen, so that the lobby's
  * own waiting works as it always did: the front end shows their text and presses their button. */
+#include "../../common/lib/mp_account.h"
+#include "../../common/lib/mp_rules.h"
+#include "../../common/lib/mp_text.h"
 #include "mp_admin.h"
 #include "mp_bot.h"
 #include "mp_connection.h"
@@ -19,9 +22,8 @@
 #include "mp_menus.h"
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
-#include "mp_rules.h"
 #include "mp_servers.h"
-#include "mp_text.h"
+#include "mp_way_in.h"
 #include "mpui/words.h"
 #include "openrac/game_host.h"
 #include "openrac/social.h"
@@ -107,6 +109,10 @@ void rac3_front_tell(const char* title, const char* text) {
     say(OPENRAC_FRONT_NOTICE_INFO, title, text);
 }
 
+void rac3_front_start_error(const char* text) {
+    say(OPENRAC_FRONT_NOTICE_ERROR, "START GAME", text);
+}
+
 /* Copies the text at `text` in UTF-8, its line marks as lines. The game's own texts are in its
  * memory; a server's message is in the port's part (mp_ui_notices.c). */
 static void append_guest(char* out, size_t size, gaddr text) {
@@ -175,6 +181,14 @@ int mp_func_L39_006872E8(gaddr mgr, gaddr text, gaddr second, int buttons, float
     } ACCEPT[] = {{BOX_YES, "YES"}, {BOX_OK, "OK"}, {BOX_RETRY, "RETRY"}},
       CANCEL[] = {{BOX_NO, "NO"}, {BOX_CANCEL, "CANCEL"}, {BOX_DISCONNECT, "DISCONNECT"}};
 
+    const int expected = rac3_way_in_question();
+
+    /* Other questions can interrupt logout. Only confirm the requested action. */
+    if (expected && buttons == (BOX_YES | BOX_NO) && text
+        && text == (gaddr)mp_func_L39_0059A970(expected)) {
+        return BOX_YES;
+    }
+
     question* asked = open_question(POPUP_BOX);
 
     if (asked == NULL) {
@@ -225,6 +239,14 @@ int mp_func_L39_006872E8(gaddr mgr, gaddr text, gaddr second, int buttons, float
 int mp_func_L39_00687450(
     gaddr mgr, int title, int buffer, int unused, int size, int layout, int card
 ) {
+    /* An unsaved disc password would open a second keyboard (seen in game code:
+     * mp_profiles_login). The server ignores it. Leave the saved record untouched. */
+    if (size == 0x11 && buffer && rac3_way_in_covers()
+        && (gaddr)title == (gaddr)mp_func_L39_0059A970(0x1183)) {
+        put_text(G((gaddr)buffer), "openrac", (size_t)size);
+        return 1;
+    }
+
     question* asked = open_question(SCREEN_KEYBOARD);
 
     if (asked != NULL) {
@@ -458,9 +480,7 @@ static void join(int32_t world, const char* password) {
     const int locked = (game->policy.flags & MP_LOCKED) != 0;
     char text[128];
 
-    openrac_say_with(
-        text, sizeof text, "Joining {0}'s game...", (const char* const[]){game->host, NULL}
-    );
+    rac3_front_host_text(text, sizeof text, "Joining {0}'s game...", game->host);
     begin_call("JOIN GAME", text);
     snprintf((char*)G(secret), MP_PASSWORD_BYTES + 1, "%s", password);
     GREF(uint8_t, NET_SECOND_SEAT) = seats == 2;
@@ -483,9 +503,9 @@ static void join(int32_t world, const char* password) {
     }
 }
 
-/* Hosts the game the player made and opens its staging room. */
-static void create(void) {
-    /* A game that Quick Match opens comes here too. */
+/* Hosts the game the player made and opens its staging room. A game that Quick Match opens comes here
+ * too, without bots: nobody chose them for it. */
+static void create(int with_bots) {
     if (!players_ready("CREATE GAME")) {
         stop_waiting();
         return;
@@ -493,7 +513,7 @@ static void create(void) {
 
     begin_call("CREATE GAME", "Opening your game...");
 
-    const int in = rac3_front_create();
+    const int in = rac3_front_create(with_bots);
     char reason[160];
 
     rac3_front_text(reason, sizeof reason, TEXT_CREATE_GAME_FAILED);
@@ -743,7 +763,7 @@ static void tick_wait(void) {
             if (search.step == MP_MATCH_READY) {
                 join(search.world, "");
             } else if (search.step == MP_MATCH_NONE) {
-                create();
+                create(0);
             } else if (search.step == MP_MATCH_FAILED || search.step == MP_MATCH_IDLE) {
                 stop_waiting();
                 if (!rac3_mp_ui_message_waits()) {
@@ -909,9 +929,7 @@ static void answer_invitation(uint32_t id, int accept) {
         case 3:
             if (!(accept ? openrac_social_accept(g_invitation.note)
                          : openrac_social_decline(g_invitation.note))) {
-                say(OPENRAC_FRONT_NOTICE_ERROR,
-                    "CLAN",
-                    "The launcher did not take the answer. Try again.");
+                say(OPENRAC_FRONT_NOTICE_ERROR, "CLAN", "The answer was not taken. Try again.");
             }
             break;
         default:
@@ -946,6 +964,18 @@ static const char* request_from(const char* hex) {
 static void refresh_people(void) {
     mp_room_refresh();
     mp_filters_refresh_blocks();
+}
+
+void rac3_front_social_tick(void) {
+    const enum openrac_social_outcome outcome = openrac_social_take_outcome();
+
+    if (outcome == OPENRAC_SOCIAL_NONE) {
+        return;
+    }
+
+    /* A block made in a match counts from here on too, with no menu open. */
+    refresh_people();
+    check(outcome == OPENRAC_SOCIAL_TAKEN, "PLAYER");
 }
 
 static const struct openrac_chat_member* chat_member_of(int32_t session) {
@@ -1065,8 +1095,11 @@ static void moderate(const front_player* player, int power, int minutes, const c
         case OPENRAC_FRONT_POWER_TEAM:
             for (int slot = 0; slot < rac3_room_width() && !done; slot++) {
                 const rac3_room_player* seat = rac3_room_player_at(slot);
-                done = seat != NULL && seat->present && seat->session == session
-                       && mp_admin_team(session, seat->team == 0, "Change team");
+                done =
+                    seat != NULL && seat->present && seat->session == session
+                    && mp_admin_team(
+                        session, rac3_next_team(seat->team, mp_admin_teams(session)), "Change team"
+                    );
             }
             break;
         default:
@@ -1366,7 +1399,7 @@ static void quick_match(void) {
 static void carry_out(const openrac_front_command* command) {
     gaddr screen = 0;
 
-    if (rac3_front_local_command(command) || rac3_front_settings_command(command)
+    if (rac3_front_local_command(command) || openrac_front_settings_command(command)
         || person_command(command) || asks_rules(command)) {
         return;
     }
@@ -1414,7 +1447,7 @@ static void carry_out(const openrac_front_command* command) {
             rac3_front_create_text(command->id, command->text);
             break;
         case OPENRAC_FRONT_DO_CREATE_GAME:
-            create();
+            create(1);
             break;
         case OPENRAC_FRONT_DO_SHOW_MAP:
             rac3_front_show_game(command->key);
@@ -1515,6 +1548,9 @@ void rac3_front_command(const openrac_front_command* command) {
         case OPENRAC_FRONT_DO_CANCEL:
             cancel();
             return;
+        case OPENRAC_FRONT_DO_ACCOUNT:
+            mp_account_command(command);
+            return;
         case OPENRAC_FRONT_DO_TALK:
             openrac_online.voice.push = command->value != 0;
             return;
@@ -1611,6 +1647,16 @@ static void tick_leaving(void) {
     }
 }
 
+/* Another profile, or another name: the player leaves the server and logs in as who they are now. */
+static void follow_profile(void) {
+    /* Leave a pending change for the first update outside the room. */
+    if (!room.in && mp_account_take_need() == MP_ACCOUNT_LOG_IN_AGAIN) {
+        cancel();
+        g_leaving = 1;
+        rac3_way_in_again();
+    }
+}
+
 /* Does what a bot wants next. Nobody reads its messages, so they go. */
 static void tick_bot(void) {
     if (!mp_bot()) {
@@ -1648,7 +1694,8 @@ void rac3_front_update(gaddr mgr) {
     if (rac3_front_busy()) {
         return;
     }
-    if (!g_shown) {
+    /* Before the menus there is nothing to carry out. */
+    if (!g_shown || rac3_way_in_covers()) {
         g_command_count = 0;
         return;
     }
@@ -1671,6 +1718,7 @@ void rac3_front_update(gaddr mgr) {
         tick_bot();
         tick_wait();
         tick_opened();
+        follow_profile();
         tick_leaving();
         refresh_lists();
     }

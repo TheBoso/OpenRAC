@@ -1,10 +1,10 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * The calls of the sound library (989snd) that Size Matters makes (NTSC-U) and the shared replacements
- * (common/lib/snd.c) do not have. The library's own routines send each command to its driver on the
- * console's second processor and wait for the answer there, which never comes in the port: the two that
- * send answer at once, so that a command nobody replaces ends. */
+ * The calls of the sound library (989snd) that Size Matters makes (NTSC-U) and the shared
+ * replacements (common/lib/snd.c) do not have. The library's own routines send each command to
+ * its driver on the console's second processor and wait for the answer there, which never comes
+ * in the port: the two that send answer at once, so that a command nobody replaces ends. */
 #include <stdio.h>
 
 #include "game_protos.h"
@@ -67,14 +67,60 @@ int game_snd_GetLastLoadError(void) {
     return 0;
 }
 
-/* snd_PauseSound, snd_ContinueSound: of the streams (the game's music and speech). The port has no pause
- * of one sound of a bank; it goes on. */
+/* snd_SetPlaybackMode: the option for the sound: mono, stereo, or for a surround decoder. */
+void game_snd_SetPlaybackMode(int mode) {
+    openrac_sound_set_playback_mode(mode);
+}
+
+/* snd_StopAllSounds: the library ends its streams with the sounds, and the game counts on it:
+ * when it leaves a level, this is what ends the music. */
+void game_snd_StopAllSounds(void) {
+    openrac_sound_stop_all();
+    openrac_stream_stop(0);
+}
+
+/* snd_PauseSound, snd_ContinueSound: one sound or stream. The game pauses every group at once
+ * before a film, and then continues its sounds and its music one by one. */
 void game_snd_PauseSound(int sound) {
-    openrac_stream_pause((uint32_t)sound, 1);
+    openrac_sound_pause((uint32_t)sound, 1);
 }
 
 void game_snd_ContinueSound(int sound) {
-    openrac_stream_pause((uint32_t)sound, 0);
+    openrac_sound_pause((uint32_t)sound, 0);
+}
+
+/* snd_PlayVAGStreamByLocEx_CB(first, second, their offsets, volume, pan, group, queue on, 0,
+ * flags, callback, argument): music and speech, two mono files on the disc. The library plays
+ * the first on the left, where the game gives the one that is named so; the shared replacement
+ * takes the right one first. */
+void game_snd_PlayVAGStreamByLocEx_CB(
+    int left,
+    int right,
+    int left_offset,
+    int right_offset,
+    int volume,
+    int pan,
+    int group,
+    int queue_on,
+    int sub_group,
+    int flags,
+    int callback,
+    long long argument
+) {
+    openrac_lib_snd_PlayVAGStreamTwoParts_CB(
+        right,
+        left,
+        right_offset,
+        left_offset,
+        volume,
+        pan,
+        group,
+        queue_on,
+        sub_group,
+        flags,
+        callback,
+        argument
+    );
 }
 
 /* snd_SetSoundVolPan: a stream has a volume only. */
@@ -89,10 +135,10 @@ void game_snd_SetSoundVolPan(int sound, int volume, int pan) {
     }
 }
 
-/* snd_SetSFXGlobalReg: a value that the driver's sound scripts can read. The port has none. */
+/* snd_SetSFXGlobalReg: a value that the sounds' scripts read. The library counts them from 1: the
+ * first is the ground under the hero, the second the foot. */
 void game_snd_SetSFXGlobalReg(int number, signed char value) {
-    (void)number;
-    (void)value;
+    openrac_sound_set_global_register(number - 1, value);
 }
 
 /* snd_StreamSafeCheckCDIdle_CB: 1, the drive is always idle. */

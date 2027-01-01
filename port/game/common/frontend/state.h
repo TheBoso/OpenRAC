@@ -31,8 +31,11 @@
 #include "game/common/frontend/backdrop.h"
 #include "game/common/frontend/effect_attachment.h"
 #include "game/common/frontend/geometry.h"
+#include "game/common/frontend/image_uploads.h"
+#include "game/common/frontend/pacing.h"
 #include "game/common/frontend/render_worker.h"
 #include "game/common/frontend/sleeping_mobys.h"
+#include "game/common/frontend/split_motion.h"
 #include "game/common/frontend/tick_picture.h"
 #include "game/common/profile.h"
 #include "openrac/guest.h"
@@ -45,10 +48,12 @@
 #include "polaris/enhanced/game/scripted_moby_colour.h"
 #include "polaris/enhanced/renderer/agx.h"
 #include "polaris/enhanced/renderer/bloom.h"
+#include "polaris/enhanced/renderer/programs_ahead.h"
 #include "polaris/features/effects/haze.h"
 #include "polaris/features/effects/photo_dof.h"
 #include "polaris/features/effects/screen_effect.h"
 #include "polaris/features/effects/shadows.h"
+#include "polaris/features/effects/sky_reads.h"
 #include "polaris/features/scene/level.h"
 #include "polaris/features/scene/level_renderer.h"
 #include "polaris/features/scene/moby_shadow.h"
@@ -143,20 +148,25 @@ struct Kept {
     // tick.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
+    // Where each of the strips' vertices was in the last picture, for a game that says so
+    // (openrac_frame_strip_desc::previous): a frame drawn between two pictures moves them from
+    // there. Empty when it did not say, or that picture did not come right before.
+    std::vector<renderer::Vec3> strip_previous;
+    // The same of the pictures projected on them (openrac_frame_strip_desc::previous_st).
+    std::vector<renderer::PictureSlide> picture_slides;
     std::vector<renderer::WaterImpulse> water_impulses;
     std::vector<renderer::EffectQuad> effects;
     // The images the tick's quads sample (EffectQuad::image), decoded when they were drawn.
     std::vector<renderer::UiImage> effect_images;
-    // Where this tick's shaped quads with an id lie (keeps_place), gathered once a tick for each
-    // of its frames between ticks to ask.
-    QuadPlaces shaped_places;
+    // Where this tick's shaped quads with an id lie, for matching the two pictures.
+    QuadHistory shaped_places;
     // The same of the tick before, when it was the one before.
-    QuadPlaces prev_shaped_places;
+    QuadHistory prev_shaped_places;
     // The last tick's corners of each effect quad with an id (EffectQuad::id), when that tick was
     // the one before (GameProfile::interpolates_effect_quads): a frame between ticks moves the
-    // quad from them (scene_hud.cpp). The tick the effects were kept on (Kept::frame).
-    std::unordered_map<std::uint32_t, std::array<std::array<float, 4>, 4>> prev_effect_corners;
-    std::uint64_t effects_frame = ~0ull;
+    // quad from them (scene_effects.cpp).
+    QuadHistory prev_effect_corners;
+    bool adjacent = false;  // The previous capture is a source for this picture's motion.
     // The sky shells drawn this tick, eight slots with a bit each in sky_shell_mask.
     std::array<renderer::Mat4, 8> sky_shells{};
     unsigned sky_shell_mask = 0;
@@ -166,11 +176,16 @@ struct Kept {
     // turns each from there (scene_hud.cpp).
     std::array<renderer::Mat4, 8> prev_sky_shells{};
     unsigned prev_sky_shell_mask = 0;
+    // The areas around the sun whose depth the game asked for this tick (store_image).
+    std::vector<renderer::SkyArea> sky_areas;
     // The frame recorder's commands the tick's 2D path draws, and where (capture_2d_path,
     // docs/port/FRAME_RECORDER.md): FrameInput::recording, splices, splices_before_world.
     renderer::FrameRecording recording;
     std::vector<renderer::FrameSplice> splices;
     std::size_t splices_before_world = 0;
+    // Per-view sources in the last complete split picture: where each player's camera moves from
+    // while a picture of the game's may last several ticks.
+    SplitMotion split_motion;
     // The split-screen views the game drew last (FrameRecorder::latest's), drawn by
     // frontend/split_views.cpp: not `recording`'s, which is the one the 2D path's list was built
     // with and can be older.
@@ -200,7 +215,7 @@ struct Kept {
     std::vector<TargetMoby> target_mobys;
     // The picture of each of the level's swapped textures the game has loaded
     // (GameProfile::texture_variants; -1 keeps the one bound).
-    scene::TextureVariants texture_variants{-1, -1};
+    scene::TextureVariants texture_variants{-1, -1, -1};
     // The world layers drawn this tick: bit n for renderer::Bucket n (kWorldLayers).
     std::uint32_t draws = 0;
     // The tick's camera has a forward axis.
@@ -285,6 +300,10 @@ struct DecodedDisplayList {
     // The effect strips' vertices and the strips.
     std::vector<renderer::EffectVertex> strip_vertices;
     std::vector<renderer::EffectStrip> strips;
+    // Where the vertices were in the last picture (Kept::strip_previous).
+    std::vector<renderer::Vec3> strip_previous;
+    // Where the pictures projected on them were (Kept::picture_slides).
+    std::vector<renderer::PictureSlide> picture_slides;
     // The images its strips sample.
     std::vector<renderer::UiImage> images;
     // Each group of mobys drawn with a camera of its own.
@@ -395,10 +414,14 @@ struct FramePresentation {
     double record_seconds = 0;  // World and native HUD command recording time.
     double gpu_seconds = 0;     // Blocking diagnostic GPU completion time.
     unsigned shown = 0;         // Resolved world framebuffer, filled by the render job.
+    // The port draws over the finished picture in this frame (mods' overlays, menus, the counter).
+    bool drawn_over = false;
 };
 
 // The scene the render worker records. The frontend pins its resources across each handoff.
 struct SceneRenderState {
+    // Scratch for interpolated or hidden quads, reused by successive jobs on the render thread.
+    std::vector<renderer::EffectQuad> effects;
     // The game's id, as the command line named it.
     std::string game;
     // The game's profile; it outlives the frontend.
@@ -412,6 +435,8 @@ struct SceneRenderState {
     enhanced::AgxPreview agx;
     renderer::Haze haze;
     renderer::PhotoDof photo_dof;
+    // The game's reads of the depth around the sun; both threads use it.
+    renderer::SkyReads sky_reads;
     // The frame the world is drawn into.
     renderer::FrameBuffer frame;
     // The last frame the game drew its world in, for menus and background readbacks.
@@ -419,6 +444,9 @@ struct SceneRenderState {
     // The picture on the screen before a world the game drew only to read back
     // (Kept::world_read_back), put back on the frame once that world is drawn.
     renderer::FrameBuffer shown_before;
+    // The frame's copy the port's own overlays go over, when `frame` has one sample a pixel and is
+    // its own resolved form: a later frame or tick can start from `frame`, which must not hold them.
+    renderer::FrameBuffer overlaid;
     // The mod's additional views.
     std::array<renderer::FrameBuffer, 4> views;
 
@@ -458,7 +486,10 @@ struct SceneRenderState {
     // This tick's 2D is drawn over the last picture (TickPicture::Overdraw).
     bool overdraw = false;
 
-    // Returns whether enhanced graphics can draw: the GPU allows it. Classic needs nothing more.
+    // Returns whether the window draws the game's levels itself (GameProfile::has_levels).
+    [[nodiscard]] bool draws_levels() const;
+    // Returns whether enhanced graphics can draw: the GPU allows it, and the levels are the
+    // window's to draw. Classic needs nothing more.
     [[nodiscard]] bool enhanced_graphics_available() const;
     // Returns whether the level's probe lighting is ready too, for bounced light.
     [[nodiscard]] bool bounced_light_available() const;
@@ -517,11 +548,16 @@ struct State {
     int loaded = -2;  // the level whose geometry is uploaded; -2 none
     // The level whose Enhanced pictures have all their shaders (frontend/prepare_draws.cpp).
     std::optional<int> pictures_ready;
+    // The window thread polls the driver's outstanding work once per tick, behind a menu or the game.
+    bool making_draws = false;
+    // Whether the loaded world is one the player plays in: not the title's, nor one behind menus.
+    bool playable = false;
+    // The programs of the whole game, on a first run until all are made (frontend/prepare_draws.cpp).
+    std::optional<enhanced::ProgramsAhead> programs_ahead;
     // The next window frame's number.
     std::uint64_t index = 0;
-    // Every image the game sent outside the display list, oldest first, the latest per
-    // rectangle: given again to each renderer made (use_level makes a new one per level).
-    std::vector<renderer::ImageUpload> images;
+    // Images sent outside the display list, kept for each renderer made by use_level.
+    ImageUploads images;
     // The camera the game's world renderers drew with this frame (world_drawn), if they ran.
     std::optional<host::GameState> world_camera;
     // ShrubProc's choice read with that camera ("Draw distance: Original"): the main menu's code
@@ -566,6 +602,7 @@ struct State {
         std::uint32_t id;              // its slot and type (particle), 0 when not known
         std::uint32_t attachment = 0;  // Position anchor, including particles with no slot history.
         std::uint32_t address = 0;     // its record's game address, 0 when not in game memory
+        std::uint32_t view = 0;        // the split-screen view that drew it, plus one; 0 for none
     };
 
     std::vector<Particle> particles;
@@ -582,6 +619,8 @@ struct State {
     // The particle textures decoded so far (particle_texture): pixels and palette hash -> pool key,
     // for the renderer that holds them.
     std::unordered_map<std::uint64_t, std::uint32_t> particle_textures;
+    // Those textures' highest alpha, by pool key (particle_depth.h).
+    std::unordered_map<std::uint32_t, std::uint8_t> particle_alphas;
     // The renderer those textures were made for; a new one starts them again.
     const void* particle_textures_for = nullptr;
     // The particle textures waiting for a pack's picture.
@@ -589,8 +628,15 @@ struct State {
     // The pool keys particle textures took for that renderer: a texture made again takes a new
     // one, never another texture's.
     std::uint32_t particle_keys = 0;
-    // The sky sprites the game drew since the last frame (sky_sprite): record, TEX0.
-    std::vector<std::pair<std::array<std::uint8_t, 0x20>, std::uint64_t>> sky_sprites;
+
+    // A sky sprite the game drew since the last frame (sky_sprite).
+    struct SkySprite {
+        std::array<std::uint8_t, 0x20> record{};  // The game's record.
+        std::uint64_t tex0 = 0;                   // The game's texture word.
+        std::uint32_t view = 0;                   // The view that drew it, plus one; 0 for none.
+    };
+
+    std::vector<SkySprite> sky_sprites;
     // The frame recorder (openrac/frame.h, frontend/recorder.cpp): what the game's host C appends,
     // closed at each tick's capture; the port pictures given pixels (openrac_frame_picture_set).
     renderer::FrameRecorder recorder;
@@ -600,6 +646,7 @@ struct State {
     // (a level's tick without a world: the vendor's darkening), else a cleared frame.
     TickPictures tick_pictures;
     bool movie_playing = false;      // set_movie_playing
+    bool movie_anamorphic = true;    // stretch a squeezed movie back to 16:9 in a wide picture
     bool scene_crop_wanted = false;  // set_scene_crop
     SceneCrop scene_crop;            // The scene crop, tick by tick (geometry.h)
     // What the window is in now of the player's settings (apply_settings): the display mode, the
@@ -622,7 +669,7 @@ struct State {
     int skipped = 0;
     // The producer retains the latest captured scene for interpolation; jobs share its immutable storage.
     std::shared_ptr<Kept> kept = std::make_shared<Kept>();
-    std::optional<PreparedTick> prepared_tick;    // At most one owned next-frame CPU capture.
+    std::optional<PreparedTick> prepared_tick;  // At most one owned next-frame CPU capture.
     // The lists sent before the last one of a picture that spans its sends, as each was when it was
     // sent (keep_sent_list); empty for a picture of one list.
     TickDisplayList sent_lists;
@@ -630,10 +677,6 @@ struct State {
     std::shared_ptr<FramePresentation>
         pending_frame;  // Window-thread owned; worker writes its result.
     std::optional<renderer::Camera> presented_free_camera;  // For the queued debug readouts.
-    std::vector<renderer::ImageUpload>
-        pending_images;  // Game-thread uploads held until the worker finishes.
-    std::vector<renderer::ImageUpload>
-        images_after_list;       // Sent again a capture later (GameProfile::images_outlast_list).
     bool render_failed = false;  // A caught render error terminates the frontend cleanly.
 };
 
@@ -652,6 +695,8 @@ struct Pacing {
     // When the kept tick came, and the game's tick length (50 ticks a second at start).
     std::chrono::steady_clock::time_point tick{};
     std::chrono::duration<double> period{0.02};
+    SplitClock split;       // A split picture's motion can outlast the tick that captured it.
+    PictureClock picture;   // So can any picture's, in a game that shows each for several ticks.
     double interval = 0.0;  // seconds; 0 when the display does not say
     // The display's refresh rate is to be read again: at start, and whenever the window says its
     // display or that display's mode changed (window_event), not by asking every so many frames.
@@ -716,6 +761,22 @@ struct Shots {
 
     // Returns whether `frame` is one to take.
     [[nodiscard]] bool due(std::uint64_t frame) const { return every > 0 && frame % every == 0; }
+
+    // Returns the frame to take that `frame` stands for, with `before` the one shown before it: itself, or one
+    // just gone by that no picture was shown at (a split screen counts two frames a tick; a late tick's picture
+    // is left out). Nothing when there is none.
+    [[nodiscard]] std::optional<std::uint64_t> stands_for(
+        std::uint64_t frame, std::uint64_t before
+    ) const {
+        constexpr std::uint64_t kMost = 4;  // a picture later than this is not that frame's
+        const std::uint64_t past = every > 0 ? frame % every : 0;
+
+        if (every == 0 || past > kMost || (past > 0 && before >= frame - past)) {
+            return std::nullopt;
+        }
+
+        return frame - past;
+    }
 };
 
 // Whether Start would skip what is playing now (frontend.cpp).
@@ -727,6 +788,12 @@ std::optional<std::uint64_t> env_frame(env::Var var);
 
 // Returns OPENRAC_SHOT read, once (frontend.cpp).
 const Shots& shots();
+
+// Whether OPENRAC_NO_RENDER is `shots`: only the frames up to each of OPENRAC_SHOT's are drawn.
+bool pictures_at_shots();
+
+// Whether window frame `frame` is drawn at all (OPENRAC_NO_RENDER).
+bool picture_wanted(std::uint64_t frame);
 
 // Whether a development switch keeps one frame a tick whatever the settings say (frontend.cpp).
 bool one_frame_a_tick();
@@ -762,6 +829,9 @@ PicturePlace picture_place(int window_width, int window_height);
 // (frontend.cpp says why).
 platform::SwapInterval wanted_swap();
 
+// What `swap` does, for the log (frontend.cpp).
+const char* swap_name(platform::SwapInterval swap);
+
 // The platform's display mode for the player's setting (frontend.cpp).
 platform::DisplayMode window_mode(settings::DisplayMode mode);
 
@@ -774,11 +844,52 @@ void take_screen();
 // Hands the window's events of this frame to the game's input, the debug overlay's to it. False
 // when the window was closed (frontend.cpp).
 bool picture_events();
-// Tells the driver's workers whether to make the Enhanced programs too: before a level's load.
+// Returns how many samples a pixel of the world's target has with the player's anti-aliasing
+// `msaa`, as far as the GPU allows (frontend/scene_frame.cpp).
+int world_samples(int msaa);
+// Returns whether the frame is drawn in half floats: while HDR is shown (docs/port/HDR.md), so that
+// the game's blending may add up above white. Each draw's own colour is still clamped to 0..1 as the
+// 8-bit frame clamps it (vk::clamp_colour_writes), except solid surfaces lit past white
+// (mesh.frag); in SDR the frame is 8-bit, as always (frontend/scene_frame.cpp).
+bool hdr_frame();
+// Tells the driver's workers whether to make the Enhanced programs too, and the samples of the
+// world's target: before a level's load.
 void prepare_programs();
 // Waits, at the end of a level's load, until the driver has what the level's programs draw with
-// (frontend/prepare_draws.cpp). The first run's wait shows a screen of its own with Enhanced.
+// (frontend/prepare_draws.cpp). A first run starts the programs of the whole game here.
 void prepare_draws();
+// Starts the programs of the whole game if this machine never made them, before any level's load.
+// Returns whether there is something to wait for.
+bool start_programs_ahead();
+// Goes on with them for a moment. Returns the share done of what draws cannot do without, 1 for all
+// of it, after which it is not asked again.
+float go_on_with_programs_ahead();
+
+// OpenRAC's logo on black (frontend/logo_intro.cpp), with a bar under it while something is made.
+class LogoScreen {
+public:
+    // Draws the logo, `with_bar` with room for the bar; not ok() when that fails.
+    explicit LogoScreen(bool with_bar);
+
+    // Whether there is a logo to show.
+    [[nodiscard]] bool ok() const { return !m_picture.empty(); }
+
+    // Shows one frame of it, `black` far to black, the bar, if any, on its way to the share `done`.
+    // False once the window is closed.
+    bool show(float black, std::optional<float> done);
+
+    // Whether the bar has reached its share.
+    [[nodiscard]] bool filled() const { return m_shown >= m_target; }
+
+private:
+    std::vector<std::uint8_t> m_picture;  // The logo, and the bar of the last frame.
+    float m_target = 0.0f;                // The share the bar is on its way to; it never goes back.
+    float m_shown = 0.0f;                 // The share it shows.
+};
+
+// Hands the whole game's programs over before a level's load, which takes its own from them. A
+// playable level waits for what draws cannot do without; some seconds of it show a screen.
+void finish_programs_ahead();
 // The same for what the kept tick's picture draws with, before the player sees the level's first
 // one or Enhanced graphics turned on; does nothing after it.
 void prepare_picture();
@@ -795,9 +906,17 @@ bool window_key(const SDL_Event& event);
 // Draws the on-screen pad over the frame, inside the screen's safe area (frontend/input.cpp).
 void draw_touch_pad(int window_width, int window_height);
 
+// Keeps the keyboard and the touch screen from the game while an online room's match does not take
+// them (openrac_game_takes). Once a frame, before the pads are read (frontend/input.cpp).
+void refuse_devices();
+
 // Captures the cursor as the mods ask for it, while nothing else has the mouse
 // (frontend/input.cpp).
 void apply_mouse_capture();
+
+// Gives the input the game's stick dead zones to push the sticks out past while a level is played,
+// and none in a menu (frontend/input.cpp). Before each read of the pads.
+void choose_stick_dead_zones();
 
 // Hands each waiting window event to the window's own keys, the debug overlay, the debug menu or
 // the game's input, then applies the mouse capture. False once the window was closed, and then the
@@ -812,6 +931,10 @@ gaddr light_bank_in_ram();
 // without it (frontend/world.cpp).
 gaddr occlusion_address();
 gaddr occlusion_in_ram();
+// Whether a small planet is drawn whole, at full detail (Unlimited draw distance).
+bool whole_planet_drawn();
+// The mask the scene is culled by this tick; empty for a game without one.
+std::optional<scene::Pvs::Mask> scene_occlusion(std::span<const std::uint8_t> ram);
 
 // Uploads level `number`'s geometry and makes the renderers that draw it. Below 0 the boot program
 // runs: the title world (level 0 where it was not extracted), or at -2 the flight between planets
@@ -827,10 +950,6 @@ void load_imported_classes();
 
 // Configures the level shadow passes on the thread that owns the renderer.
 void configure_level_shadows(SceneRenderState& owner, int level);
-
-// Reads level `number`'s files on another thread for use_level to take when the level comes: the
-// flight between planets reads its destination's while it plays (frontend/world.cpp).
-void preload_level(int number);
 
 // The sky sprites the game drew since the last frame, as effect quads seen from `state`'s camera,
 // put first among the frame's effect quads: drawn behind everything (frontend/world.cpp).
@@ -859,5 +978,8 @@ void render_scene(
 // sent nothing this tick (keep_picture): a picture left standing, with no mod's overlay on it
 // (frontend/interpolation.cpp).
 void draw_kept(bool first, bool held = false);
+// OPENRAC_SHOT: writes the picture last shown as the shot of the window frame `frame`, on which it
+// stands, when that frame is one to take. No frame may be pending (finish_render).
+void shoot_kept(std::uint64_t frame);
 
 }  // namespace openrac::frontend

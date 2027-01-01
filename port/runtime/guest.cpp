@@ -226,6 +226,8 @@ struct Allocations {
     gaddr static_sites_begin = GUEST_STATICS + GUEST_STATICS_SIZE;
     // Each translated static, by its call-site id.
     std::map<std::uint64_t, StaticSite> static_sites;
+    // Whether they came from a snapshot, which an older build may have made.
+    bool sites_loaded = false;
     // Each mod's block, by its owner's id, a NUL and its name.
     std::map<std::string, Block> blocks;
     gaddr blocks_next = GUEST_MOD_BLOCKS;  // Where the next block goes, filling upward.
@@ -678,6 +680,19 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+int openrac_guest_reserve_statics(gaddr end) {
+    const std::scoped_lock hold(g_allocations.lock);
+
+    // The static sites fill downward and must stay clear of what is reserved.
+    if (end < GUEST_STATICS || end > g_allocations.static_sites_begin) {
+        return -1;
+    }
+
+    g_allocations.statics_next = std::max(g_allocations.statics_next, end);
+
+    return 0;
+}
+
 void openrac_guest_get_allocation_state(openrac_guest_allocation_state* state) {
     // No state to fill.
     if (state == nullptr) {
@@ -702,14 +717,19 @@ gaddr openrac_guest_static_site(uint32_t size, uint64_t site, int* fresh) {
     const auto found = g_allocations.static_sites.find(site);
 
     // The site has its static already, from this run or from a snapshot.
+    if (found != g_allocations.static_sites.end() && found->second.size == size) {
+        *fresh = 0;
+        return found->second.address;
+    }
+
+    // One site always asks for one size in a run: another is a static of a snapshot of an older
+    // build, which starts over at a new place. With no snapshot loaded the C and the map disagree.
     if (found != g_allocations.static_sites.end()) {
-        // One site always asks for one size; a change means the C and the map disagree.
-        if (found->second.size != size) {
+        if (!g_allocations.sites_loaded) {
             fatalf("a translated static call-site changed size");
         }
 
-        *fresh = 0;
-        return found->second.address;
+        g_allocations.static_sites.erase(found);
     }
 
     // Translated statics are 16-byte aligned too, and placed from the region's top down.
@@ -1176,6 +1196,7 @@ int openrac_guest_snapshot_metadata_load(
 
     g_allocations.strings = std::move(maps.strings);
     g_allocations.static_sites = std::move(maps.sites);
+    g_allocations.sites_loaded = true;
     g_allocations.blocks = std::move(maps.blocks);
     g_allocations.strings_next = header.allocations.strings_end;
     g_allocations.statics_next = header.allocations.statics_end;
@@ -1606,6 +1627,7 @@ gaddr openrac_link(const uint32_t* targets, int count) {
 
     // The programs mostly follow one another: the target is where the first one's number says.
     const int guess = program + 1 - static_cast<int>(targets[0] >> 24);
+
     const auto is_program = [&](int i) {
         return static_cast<int>(targets[i] >> 24) == program + 1;
     };
@@ -3703,6 +3725,17 @@ gaddr relocate_data_slow(gaddr address, int overlay) {
                 how = "moved as the pairs around it";
             }
 
+            // The end of a program rounded up to a page (`end + 0xFFF`) is one constant in its
+            // code, which names the sum and never the end itself (Deadlocked's memory layout,
+            // 0x0045F700: kept as the executable's, a level's heap lay over the level's code).
+            if (at == 0) {
+                constexpr gaddr kPageRounding = 0xFFF;
+                const gaddr sum = search_pair(address + kPageRounding, overlay);
+
+                at = sum != 0 ? sum - kPageRounding : 0;
+                how = "found by its code, rounded up,";
+            }
+
             s = found.searched.emplace(address, at).first;
 
             // OPENRAC_TRACE_RELOCATION: say how the search went, once per address.
@@ -3900,10 +3933,21 @@ void openrac_guest_add_level_copies(const openrac_level_copy* copies, size_t cou
 }
 
 void openrac_guest_add_level_program(int level, gaddr base, const uint8_t* bytes, uint32_t size) {
+    std::vector<Chunk>& chunks = g_relocation.level_programs[level];
+
+    // The same piece again: a level paired from the disc while another ran is handed over once more
+    // as it is entered. Kept twice, each of its functions is found at two places, and a search that
+    // wants one match gives up (Deadlocked's heap was laid over level 4's code, level 7 before it).
+    for (const Chunk& c : chunks) {
+        // Its place, its size and its bytes are all the same.
+        if (c.base == base && c.bytes.size() == size
+            && std::equal(c.bytes.begin(), c.bytes.end(), bytes)) {
+            return;
+        }
+    }
+
     forget_answers();
-    g_relocation.level_programs[level].push_back(
-        Chunk{base, std::vector<std::uint8_t>(bytes, bytes + size)}
-    );
+    chunks.push_back(Chunk{base, std::vector<std::uint8_t>(bytes, bytes + size)});
 }
 
 gaddr openrac_relocate_level_data(int from, gaddr address) {
@@ -3921,6 +3965,7 @@ gaddr openrac_relocate_level_data(int from, gaddr address) {
     }
 
     KeptPlace& kept = kept_place(address);
+
     // Levels are numbered from 0 and the executable is -1, so with one added each fits a byte.
     const std::uint64_t key = static_cast<std::uint64_t>(address)
                               | static_cast<std::uint64_t>((from + 1) & 0xFF) << 32
@@ -3941,6 +3986,7 @@ const gaddr* openrac_module_row = nullptr;
 gaddr openrac_guest_last_entry = 0;
 uint64_t openrac_guest_hi_args[4] = {0, 0, 0, 0};
 int openrac_guest_hi_pending = 0;
+uint64_t openrac_guest_hi_result = 0;
 openrac_host_fn openrac_guest_last_fn = nullptr;
 
 }  // extern "C"

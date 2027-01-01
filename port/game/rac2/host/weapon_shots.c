@@ -13,7 +13,7 @@
  *                    hero_fire_effect_from_facing (func_L00_003AB8B8); its last argument is the
  *                    moby it homes on
  *   Hoverbomb Gun    SpawnProjectile, func_L00_003A98E8 (1496), from moby_fire_shot
- *   Bomb Glove       part_l00_spawn_spinning_debris, func_L00_0038D530 (121)
+ *   Bomb Glove       part_spawn_spinning_debris_l00, func_L00_0038D530 (121)
  *   Gravity Bomb     gravity_bomb_spawn_projectile, func_L00_003EED10 (3300)
  *   Bouncer          bouncer_spawn_debris, func_L00_003FE2D0 (3684 through
  *                    bouncer_spawn_debris_object); it sets the bomblet's +0xB8 to the gun itself
@@ -70,6 +70,7 @@
 #define RAC2_MOBY_TARGET_RECORD func_002AB1F0
 #include "moby_checks.h"
 #include "moby_pool.h"
+#include "particle_ids.h"
 #include "rac2.h"
 
 /* The hero's record (D_00189E20 on v1.01): g_heroPos is its +0x80. His item slots, 0x50 bytes each:
@@ -470,6 +471,8 @@ static void copy4(float out[4], gaddr a) {
 
 /* A ring for each moby slot, one block for each rocket (their rings start at different places). */
 static gaddr trail_block[2];
+/* Their ids (openrac_guest_static_site). */
+#define TRAIL_BLOCK_SITE 0x5241433254524C30ULL
 
 /* The trail ring of the game's for a rocket of `kind`, 0 for another kind. */
 static gaddr trail_rings(int kind) {
@@ -496,14 +499,13 @@ static void trail_own(gaddr m, int kind) {
     const int b = kind == RAC2_SHOT_RYNO;
 
     /* The block is taken the first time a rocket of this kind is made. */
-    if (trail_block[b] == 0) {
-        trail_block[b] = openrac_guest_static(SLOTS * TRAIL_SIZE + TRAIL_SIZE);
+    int fresh;
 
-        /* With no guest memory left the rocket keeps the game's ring. */
-        if (trail_block[b] == 0) {
-            return;
-        }
-    }
+    /* The rockets point into it, so a save-state keeps its address. */
+    trail_block[b] = openrac_guest_static_site(
+        SLOTS * TRAIL_SIZE + TRAIL_SIZE, TRAIL_BLOCK_SITE + (uint64_t)b, &fresh
+    );
+
     /* The block's first ring at the game ring's distance from it, a whole number of rings. */
     const gaddr first = trail_block[b] + ((rings - trail_block[b]) & (TRAIL_SIZE - 1u));
     const gaddr ring = first + (gaddr)slot * TRAIL_SIZE;
@@ -647,7 +649,7 @@ gaddr func_L00_003A98E8(
     return m;
 }
 
-/* Wraps the Bomb Glove's spawn (part_l00_spawn_spinning_debris) and notes the call. */
+/* Wraps the Bomb Glove's spawn (part_spawn_spinning_debris_l00) and notes the call. */
 gaddr func_L00_0038D530(gaddr pos, gaddr velocity) {
     const gaddr m = func_L00_0038D530__game(pos, velocity);
 
@@ -664,12 +666,12 @@ gaddr func_L00_0038D530(gaddr pos, gaddr velocity) {
 }
 
 /* Wraps the Gravity Bomb's spawn (gravity_bomb_spawn_projectile) and notes the call. */
-gaddr func_L00_003EED10(int owner, gaddr pos, gaddr direction) {
+gaddr func_L00_003EED10(gaddr owner, gaddr pos, gaddr direction) {
     const gaddr m = func_L00_003EED10__game(owner, pos, direction);
 
     /* A spawn of the game's own that made a shot is noted, with what it was given. */
     if (m != 0 && !own_spawn) {
-        Call c = {RAC2_SHOT_GRAVITY_BOMB, m, (gaddr)owner, 0, {0}, {0}, {0}, 0};
+        Call c = {RAC2_SHOT_GRAVITY_BOMB, m, owner, 0, {0}, {0}, {0}, 0};
 
         copy4(c.v0, pos);
         copy4(c.v1, direction);
@@ -680,15 +682,15 @@ gaddr func_L00_003EED10(int owner, gaddr pos, gaddr direction) {
 }
 
 /* Wraps the Bouncer's spawn (bouncer_spawn_debris) and notes the call. */
-int func_L00_003FE2D0(int owner, int pos, int velocity) {
+int func_L00_003FE2D0(gaddr owner, gaddr pos, gaddr velocity) {
     const int m = func_L00_003FE2D0__game(owner, pos, velocity);
 
     /* A spawn of the game's own that made a shot is noted, with what it was given. */
     if (m != 0 && !own_spawn) {
-        Call c = {RAC2_SHOT_BOUNCER, (gaddr)m, (gaddr)owner, 0, {0}, {0}, {0}, 0};
+        Call c = {RAC2_SHOT_BOUNCER, (gaddr)m, owner, 0, {0}, {0}, {0}, 0};
 
-        copy4(c.v0, (gaddr)pos);
-        copy4(c.v1, (gaddr)velocity);
+        copy4(c.v0, pos);
+        copy4(c.v1, velocity);
         note_call(&c);
     }
 
@@ -759,18 +761,30 @@ gaddr func_0029EFD0(int oclass) {
     return m;
 }
 
-/* part_alloc: so does a particle (its trail, sparks and smoke, those that outlive it too). */
+/* part_alloc: so does a particle (its trail, sparks and smoke, those that outlive it too). Each one
+ * is noted, so the frames between ticks move it from its own last place (particle_ids.h). */
 gaddr func_002B9030(int tag) {
     const gaddr record = func_002B9030__game(tag);
 
-    /* No particle, or no mod that draws particle looks: the game's record as it is. */
-    if (record == 0 || openrac_game_particle_look == NULL) {
+    /* No particle was free. */
+    if (record == 0) {
         return record;
     }
 
     const gaddr base = GREF(gaddr, PARTICLE_BASE);
     const uint32_t index = (record - base) / PARTICLE_SIZE;
     const int indexed = record >= base && index < PARTICLES;
+
+    /* Only the pool's particles are drawn by their record's place. */
+    if (indexed) {
+        rac2_particle_made(index, (uint32_t)tag, updating);
+    }
+
+    /* No mod draws particle looks. */
+    if (openrac_game_particle_look == NULL) {
+        return record;
+    }
+
     const int32_t item = updating != 0 ? look_of(updating) : -1;
 
     /* A particle made inside a weapon moby's update takes its weapon's look. */
@@ -1337,7 +1351,7 @@ int32_t rac2_shot_refire(uint32_t serial, float yaw, float pitch) {
 }
 
 /* A RYNO II rocket made for a mod with a target homes on it from its first tick. Its update
- * (homing_l00_shot_update_3) steers only once its life (pvars +0x24, 300 at the spawn) is under
+ * (homing_shot_update_3_l00) steers only once its life (pvars +0x24, 300 at the spawn) is under
  * 295, and then only by the lead the target's motion asks for: a still target never turns it, so a
  * rocket not already headed at the point it seeks (the target, up by the height at +0x14, plus the
  * offset at +0x40) flies on past and turns only when the target moves, which looks like a rocket
@@ -1482,7 +1496,7 @@ int32_t rac2_shot_spawn_live(const openrac_game_spawn_live* in) {
         trail_moved(m, kind, by);
         GREF(uint8_t, m + MOBY_HIT) = (in->flags & OPENRAC_SPAWN_LIVE_DETONATE) != 0 ? 1 : 0;
         /* Their spawn only aims at the target and leaves the pvars' target (+0x10) empty, and their
-         * update steers only after one (homing_l00_shot_update_3, from its sixth tick): a rocket the
+         * update steers only after one (homing_shot_update_3_l00, from its sixth tick): a rocket the
          * mod gives a target is one that homes on it. */
         const gaddr pvars = rac2_moby_pvars(m, 1);
 
@@ -1667,6 +1681,10 @@ static void level_left(void) {
     memset(statuses, 0, sizeof statuses);
     ammo_item = -1;
     looks_ready = 0;
+}
+
+void rac2_shots_forget(void) {
+    level_left();
 }
 
 /* Tells the mods the tick's ended shots, the hero's new shots, and the rounds spent by a weapon

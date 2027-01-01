@@ -10,6 +10,7 @@ ROOT = next(p for p in Path(__file__).resolve().parents if (p / "CONTRIBUTING.md
 sys.path.insert(0, str(ROOT / "port" / "trespasser"))
 
 from translator import hostgen  # noqa: E402
+from translator import crew  # noqa: E402
 from translator.csource import clangast  # noqa: E402
 from translator.csource import trees  # noqa: E402
 
@@ -66,7 +67,7 @@ class Trees(unittest.TestCase):
         state = {"clang": clangast.clang_binary(), "root": self.root, "flags": self.flags, "out": self.out,
                  "names": {}, "groups": []}
         program, fixes = hostgen.Program(), {}
-        problems = hostgen.merge_units(program, hostgen.read_units(state, UNITS, 2), fixes)
+        problems = hostgen.merge_units(program, hostgen.read_units(state, UNITS, crew.Crew(2)), fixes)
         self.assertEqual([p.split(":")[0] for p in problems], ["e.c"])
         self.assertEqual(sorted(fixes), ["b.c", "d.c"])
         self.assertEqual((self.root / "one.h").read_text().splitlines()[0], "int shared(int a);")

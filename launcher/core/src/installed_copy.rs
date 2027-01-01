@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use crate::actions::{Action, ActionFile};
+use crate::actions::{Action, ActionFile, State};
 use crate::port_build;
 
 /// The installed launcher's copy of OpenRAC on this computer, if there is one: the folder its
@@ -99,6 +99,21 @@ fn same_inputs(root: &Path, game: &str, commit: &str) -> bool {
     same
 }
 
+/// Marks in `file` (the checkout's actions) the games that only the checkout holds back: one from
+/// before a game's port was ready keeps it from being played, however new the launcher is.
+pub fn explain_held_back(file: &mut ActionFile, copy: &Path) {
+    let Ok(copied) = crate::actions::load_own(copy) else { return };
+    let ready = |list: &[Action]| list.iter().any(|a| a.id == "play" && a.state != State::Planned);
+    for (key, list) in file.versions.iter_mut() {
+        if ready(list) || !copied.versions.get(key).is_some_and(|theirs| ready(theirs)) {
+            continue;
+        }
+        for play in list.iter_mut().filter(|a| a.id == "play") {
+            play.old_folder = true;
+        }
+    }
+}
+
 /// `file` (the checkout's actions at `root`) with each version whose game the installed `copy`
 /// carries and the checkout has not built (or built before a change) played from the copy.
 pub fn apply(file: &mut ActionFile, root: &Path, copy: &Path) {
@@ -168,7 +183,7 @@ mod tests {
         std::fs::write(dir.join("port/build/release").join(exe), "").unwrap();
         std::fs::write(dir.join("STANDALONE"), format!("version: 1.2.0\ncommit: {}\n", "a".repeat(40))).unwrap();
         let play = serde_json::json!({
-            "id": "play", "label": "Play", "kind": "play", "program": "{artifact}",
+            "id": "play", "label": "Play", "kind": "play", "state": "unverified", "program": "{artifact}",
             "args": ["--data", "{data}"], "requires": ["artifact"],
             "artifact": "port/build/release/openrac-rac3-pal.exe"});
         let file = serde_json::json!({"format": 1, "versions": {"rac3/pal": [play]}});
@@ -206,6 +221,27 @@ mod tests {
             // Its levels and its mods stay.
             assert_eq!(play.args, before.args);
         }
+    }
+
+    /// A checkout from before the port was ready holds the game back, which the page then says.
+    /// Nothing changes for a game that the installed launcher does not carry.
+    #[test]
+    fn marks_when_only_the_checkout_holds_a_game_back() {
+        let dir = tempfile::tempdir().unwrap();
+        copy(dir.path());
+        let checkout = |state: State| {
+            let mut file: ActionFile =
+                serde_json::from_value(serde_json::json!({"format": 1, "versions": {}})).unwrap();
+            for key in ["rac3/pal", "rac4/ntsc"] {
+                let mut list = checkout_actions();
+                list[1].state = state;
+                file.versions.insert(key.into(), list);
+            }
+            explain_held_back(&mut file, dir.path());
+            ["rac3/pal", "rac4/ntsc"].map(|key| file.versions[key][1].old_folder)
+        };
+        assert_eq!(checkout(State::Planned), [true, false]);
+        assert_eq!(checkout(State::Unverified), [false, false]);
     }
 
     #[test]

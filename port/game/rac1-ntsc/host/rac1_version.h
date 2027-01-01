@@ -108,6 +108,8 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define RAC1_TYPE_func_00234B48_data int
 #define RAC1_TYPE_func_002017C8_z unsigned int
 #define RAC1_TYPE_func_001F5988_u64 long long
+/* sbrk's result, an address or -1 (c_heap.c). */
+#define RAC1_TYPE_func_00119110_result gaddr
 /* The text lookup's result, a string's address. */
 #define RAC1_TYPE_func_001FE540_result int
 /* The sprite's TEX0 (FUN_00200468 here, PAL's func_00200CA0). */
@@ -161,6 +163,11 @@ static inline unsigned rac1_moby_vtbl_address(int level) {
 #define func_L00_002422D8 game_FUN_L00_00241940
 #define func_L00_002422D8__hooked game_FUN_L00_00241940__hooked
 #define RAC1_ADDR_L00_0x00173F00u 0x00173E00u
+/* The C library's heap (c_heap.c): PAL sbrk func_00119110 is sbrk here (the NTSC decomp's
+ * src/sdk/kernel/sbrk.c), and its heap_break, PAL D_0012FCF4, is D_0012FBF4. */
+#define func_00119110 game_sbrk
+#define func_00119110__game game_sbrk__game
+#define RAC1_ADDR_0x0012FCF4u 0x0012FBF4u
 /* The run list's builder (moby_pool.c) is func_0020E6B8 above (FUN_0020d868); its group member lists
  * and target pointer table, PAL D_001C7AC0 and D_001C7C80 (the US build's own C of FUN_0020d868
  * forms these two). */

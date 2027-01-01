@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <memory>
 #include <numeric>
 #include <string>
 #include <thread>
 
+#include "taunter/streams/chat_player.h"
 #include "tests/check.h"
 #include "voice/session.h"
 
@@ -65,6 +67,9 @@ void wire() {
     CHECK(!receiver.open(bytes, plain, decoded));
     CHECK(receiver.open(sender.seal(Kind::State, payload, second), plain, decoded));
     CHECK(decoded.sequence == 1 && decoded.kind == Kind::State);
+    // Each kind counts for itself, the newest one too.
+    CHECK(receiver.open(sender.seal(Kind::Input, payload, second), plain, decoded));
+    CHECK(decoded.sequence == 1 && decoded.kind == Kind::Input);
     totals.record(decoded);
     CHECK(totals.received == 3 && totals.expected == 3);
     CHECK(!receiver.open(Bytes(packet), plain, decoded));
@@ -169,7 +174,8 @@ Mono tone() {
 }
 
 void capture() {
-    Devices device(true);
+    const auto devices = openrac::taunter::make_chat_devices(true);
+    auto& device = *devices;
     const auto names = device.scan();
     CHECK(names.inputs[0].key && names.outputs[0].key);
     CHECK(!device.open(false, 0));
@@ -336,7 +342,9 @@ void mix() {
     const auto peak = std::ranges::max(block);
     CHECK(peak > .01F && peak <= .4F);
     CHECK(mixer.speaking(100)[3] == 4);
-    for (const float level : mixer.levels()) {
+    CHECK(std::ranges::count(mixer.speaking(100), 0U) == kVoices - kLiveVoices);
+    const auto levels = mixer.levels();
+    for (const float level : std::span(levels).first(kLiveVoices)) {
         CHECK(level > 0 && level <= 1);
     }
     CHECK(mixer.accept(scene, body, 420));
@@ -410,14 +418,27 @@ void test_team_departure() {
     render(false, false, true);
 }
 
-// Count the Opus allocations as well as all four jitter queues, device rings and UDP inboxes.
+// Count the Opus allocations as well as every voice's jitter queue, what the sound engine holds of the
+// voices, device rings and UDP inboxes. The budget holds for as many voices as there are places,
+// and not only for those a server lets speak at once.
 void test_voice_budget() {
-    constexpr std::size_t kBuffers = sizeof(Session) + sizeof(Devices) + sizeof(Mixer)
-                                     + sizeof(Capture) + sizeof(Status) + sizeof(Settings)
-                                     + 2 * sizeof(Packet) + 2 * sizeof(Mono) + 2 * sizeof(Stereo);
+    const std::size_t buffers = sizeof(Session) + openrac::taunter::kChatDevicesBytes
+                                + sizeof(Mixer) + sizeof(Capture) + sizeof(Status)
+                                + sizeof(Settings) + 2 * sizeof(Packet) + 2 * sizeof(Mono)
+                                + 2 * sizeof(Stereo) + sizeof(openrac::taunter::ChatPlayer);
     const auto encoder = static_cast<std::size_t>(opus_encoder_get_size(1));
     const auto decoder = static_cast<std::size_t>(opus_decoder_get_size(1));
-    CHECK(kBuffers + encoder + 4 * decoder < 1'000'000);
+    const auto all = [&](std::size_t voices) {
+        return buffers + encoder + Mixer::bytes(voices) + voices * decoder;
+    };
+    std::printf(
+        "voice: %zu bytes of 1,100,000 for %zu voices, %zu for %zu\n",
+        all(kLiveVoices),
+        kLiveVoices,
+        all(kVoices),
+        kVoices
+    );
+    CHECK(all(kVoices) < 1'100'000);
 }
 
 // The second desktop game can listen but cannot acquire the first game's microphone.

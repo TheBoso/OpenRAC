@@ -35,6 +35,41 @@ enum class Popup : std::uint8_t {
     PROMPT,      // One line of text: a password, a name, a whisper.
     CONFIRM,     // Yes or no before something that cannot be undone.
     INVITATION,  // The invitation this player got, to accept or decline.
+    ACCOUNT,     // The player's profile and its settings.
+};
+
+// What the profile's box shows.
+enum class AccountStep : std::uint8_t {
+    HOME,  // What there is to do with the profile, or without one.
+    NEW,
+    TAKEN,  // The new name is somebody's: perhaps the player's own, from the website.
+    RESTORE,
+    ADOPT,   // An account that is only on the website.
+    LOCKED,  // An old profile behind a passphrase.
+    CODE,
+    RENAME,
+    WEBSITE,
+    APPROVE,  // Whether to sign in on the website that asks.
+    OTHERS,
+    LEAVE,
+    DELETE,
+};
+
+struct AccountMemory {
+    AccountStep step = AccountStep::HOME;
+    std::string name;
+    std::string password;
+    std::string code;
+    const char* trouble = "";  // What went wrong last.
+    bool good = false;         // That is good news instead.
+    bool fresh = true;         // The step is new on screen: it chooses where to start.
+    bool made = false;         // The code on show is a new profile's.
+    bool asked = false;        // The way into online play had the box last frame.
+    int doing = 0;             // The step the launcher works on, and one more.
+    std::uint32_t was = 0;     // openrac_front_account::step before it.
+
+    // Wipes the player's input when the page closes.
+    void forget();
 };
 
 // What the screens and popups keep between frames.
@@ -43,6 +78,7 @@ struct Memory {
     int friend_tab = 0;
     int stat_tab = 0;
     int setting_tab = 0;
+    int setting_drag = -1;  // Slider awaiting release, or -1 for none.
     int create_page = 0;
     std::uint64_t game = 0;        // The game selected on the list.
     std::uint64_t person = 0;      // The player the person popups are about.
@@ -67,10 +103,12 @@ struct Memory {
     int game_mode = -1;           // The game list's tab, -1 for every mode.
     int command = 0;              // The online menu's command last under the selection.
     std::string command_page;     // The same when it opens a page of the server's: its id.
+    std::uint64_t seat = 0;       // The player last under the selection in a game's room.
     std::uint64_t shown_map = 0;  // The game whose map was asked for last.
     std::uint32_t rules = 0;      // The rules on show, how far they were, and since when.
     int rules_state = -1;
     double rules_since = 0.0;
+    AccountMemory account;
 };
 
 // The front end's state. The game's thread owns the one there is.
@@ -84,6 +122,8 @@ public:
 
     // Opens `screen` over the online menu.
     void open(int screen);
+    // The first screen of the menus, until reset().
+    void begin_at(int screen);
 
     int screen() const {
         return m_screens.empty()               ? OPENRAC_FRONT_CLOSED
@@ -165,6 +205,7 @@ public:
     }
 
 private:
+    int home() const;
     // The screens from this one on are the server's pages, by index.
     static constexpr int kFirstPage = OPENRAC_FRONT_SCREENS;
 
@@ -188,6 +229,8 @@ private:
     void draw_status(const Area& area);
     // The rules of a server on the way in, over the screen or before the first one.
     void draw_rules();
+    // The profile, which the way into online play asks for.
+    void draw_account();
     // The game's message, over everything.
     void draw_notice();
     // The card of an invitation, on the screens that do not show it themselves. Select opens it.
@@ -201,8 +244,10 @@ private:
     std::vector<Popup> m_popups;
     std::deque<openrac_front_command> m_commands;
     Memory m_memory;
+    Frame m_places;  // Of the screen drawn last.
     ServerPages m_pages;
     int m_stage = OPENRAC_FRONT_STAGE_NONE;
+    int m_home = OPENRAC_FRONT_ONLINE;  // The first screen, where this game has it (home()).
     std::uint32_t m_answered = 0;  // The last notice and invitation answered: neither shows again.
     std::uint32_t m_answered_invitation = 0;
     std::uint32_t m_answered_rules = 0;
@@ -242,6 +287,9 @@ void draw_penalty_popup(Front& front);
 void draw_prompt_popup(Front& front);
 void draw_confirm_popup(Front& front);
 void draw_invitation_popup(Front& front);
+void draw_account_popup(Front& front);
+// Opens the profile's popup from its first step.
+void show_account(Front& front);
 // Returns the answer to the state's rules: 1 accepts, or tries again; 0 closes; -1 none yet.
 int draw_rules_popup(Front& front);
 

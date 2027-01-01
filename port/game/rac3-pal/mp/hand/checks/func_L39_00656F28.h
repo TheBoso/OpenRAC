@@ -4,7 +4,7 @@
 // around what the states compare them with.
 #include "vector_calls.h"
 
-inline void guarded(uint32_t q, uint32_t value) {
+inline void write_guarded(uint32_t q, uint32_t value) {
     const uint32_t key = 1 + rnd(200), low = static_cast<uint32_t>(next64()),
                    high = value ^ low ^ q;
     W8(q, key);
@@ -40,7 +40,7 @@ inline void a_hero(uint32_t* a) {
     }
 
     W8(s + 0x19E5, 0), W8(s + 0x19E6, 0);
-    guarded(s + 0x19E4, static_cast<uint8_t>(states[rnd(sizeof states - 1)]));
+    write_guarded(s + 0x19E4, static_cast<uint8_t>(states[rnd(sizeof states - 1)]));
 }
 
 #define SEED(a) a_hero(a)

@@ -9,7 +9,7 @@ The PlayStation 2 port (2008) of the 2007 PSP game. It is decompiled in our rac5
 | Version | Disc | Serial | Decomp | Port |
 |---|---|---|---|---|
 | `rac5/ntsc` | NTSC-U (North America), disc v1.00 | `SCUS_976.15` | [decomp/](decomp/README.md) ([rac5-sm-decomp](https://git.openrac.dev/OpenRAC/rac5-sm-decomp)) | [`port/game/rac5-ntsc/`](../../port/game/rac5-ntsc/) |
-| `rac5/pal` | PAL (Europe), disc v1.00 | `SCES_550.19` | [decomp/](decomp/README.md) ([rac5-sm-decomp](https://git.openrac.dev/OpenRAC/rac5-sm-decomp)) | not built yet |
+| `rac5/pal` | PAL (Europe), disc v1.00 | `SCES_550.19` | [decomp/](decomp/README.md) ([rac5-sm-decomp](https://git.openrac.dev/OpenRAC/rac5-sm-decomp)) | [`port/game/rac5-pal/`](../../port/game/rac5-pal/) |
 <!-- versions:end -->
 
 ## In this folder
@@ -20,15 +20,17 @@ The PlayStation 2 port (2008) of the 2007 PSP game. It is decompiled in our rac5
 | [decomp/](decomp/README.md) | [rac5-sm-decomp](https://github.com/OpenRAC/rac5-sm-decomp), our decomp (git submodule, branch `master`) |
 | `decomp-patches/` | OpenRAC-only changes to `decomp/`, each with its reason (none yet) |
 
-The port is being tried and is not playable yet: it builds only when named, `python3 tools/build_port.py rac5-ntsc`
-([port/game/rac5-ntsc](../../port/game/rac5-ntsc/README.md)).
+Both discs play from the title to the end of the game
+([port/game/rac5-ntsc](../../port/game/rac5-ntsc/README.md), [port/game/rac5-pal](../../port/game/rac5-pal/README.md)):
+`python3 tools/build_port.py rac5-ntsc`, or `rac5-pal`.
 
 How to check the decomp out, change a patch or move its pin: [docs/SOURCES.md](../../docs/SOURCES.md).
 
 ## About the decomp
 
 The boot executable is an ELF with 1,803 named symbols; the frontend and 20 levels
-are relocatable modules in the SNR2 `.REL` format
+are relocatable modules in the SNR2 `.REL` format. PAL is built from the same tree, with `src/pal/` where its code
+differs
 ([decomp/docs/build/rel-format.md](decomp/docs/build/rel-format.md),
 [decomp/docs/build/boot-symbols.md](decomp/docs/build/boot-symbols.md)). All their code has a
 source that matches the disc.
@@ -43,7 +45,7 @@ image compares byte for byte
 ([decomp/docs/gates/boot-trial-gate.md](decomp/docs/gates/boot-trial-gate.md),
 [decomp/docs/gates/boot-match-scope.md](decomp/docs/gates/boot-match-scope.md)). The gates need
 the player's disc and tools the repository cannot hold, so its CI does not run them. Original
-assembly counts as finished, and 273 functions carry a `FAKEMATCH` mark: their bytes match, but
+assembly counts as finished, and 273 functions of NTSC-U and 283 of PAL carry a `FAKEMATCH` mark: their bytes match, but
 their code holds something the authors probably did not write. What each count covers is in
 [decomp/progress/README.md](decomp/progress/README.md).
 

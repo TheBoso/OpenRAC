@@ -103,6 +103,10 @@ VkShaderModule module_of(Program& program, const std::vector<std::uint32_t>& cod
         return VK_NULL_HANDLE;
     }
 
+    if (g->molten_vk) {
+        g->shared_variants.add(module, code);
+    }
+
     return module;
 }
 
@@ -789,6 +793,9 @@ void link_program(unsigned name) {
     if (!compile_stages(p, vs, fs, cs, modes)) {
         return;
     }
+
+    // The keys of its draws name its inputs in this order, whatever order the compiler left.
+    std::ranges::sort(p->compiled.attributes, {}, &CompiledProgram::Attribute::location);
 
     // Kept for the clamped fragment stage an HDR frame may ask for (clamped_fragment).
     if (cs.empty()) {

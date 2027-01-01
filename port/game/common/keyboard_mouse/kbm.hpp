@@ -1067,7 +1067,7 @@ inline std::uint16_t menu_buttons(ActionSet held, bool map_screen) {
     b |= press_if(holds(held, Action::Wrench), kSquare);
     b |= press_if(holds(held, Action::Crouch), kR1);  // next slot, next planet
     b |= press_if(holds(held, Action::FirstPerson), kL1);
-    b |= press_if(holds(held, Action::Map), kSelect);  // closes the pause menu
+    b |= press_if(holds(held, Action::Map), kSelect);       // closes the pause menu
     b |= press_if(holds(held, Action::MenuPagePrev), kL2);  // the page or tab before
     b |= press_if(holds(held, Action::MenuPageNext), kR2);  // the page or tab after
 
@@ -1257,12 +1257,41 @@ struct Pulser {
     // true for the tick after a pulse, its let-go
     bool resting = false;
 
+    // which of the waiting presses came from the mouse's motion (Stepper), not from pointing at a row
+    std::array<bool, 4> motion{};
+
     // Queues a press of `buttons`, dropped when four already wait.
     void push(std::uint16_t buttons) {
         // A pulse past the four that wait is dropped.
         if (count < static_cast<int>(queue.size())) {
+            motion[static_cast<std::size_t>(count)] = false;
             queue[static_cast<std::size_t>(count++)] = buttons;
         }
+    }
+
+    // Queues a press made of the mouse's motion.
+    void push_motion(std::uint16_t buttons) {
+        // A pulse past the four that wait is dropped.
+        if (count < static_cast<int>(queue.size())) {
+            push(buttons);
+            motion[static_cast<std::size_t>(count - 1)] = true;
+        }
+    }
+
+    // Drops the waiting presses made of the mouse's motion, keeping the others in their order.
+    void drop_motion() {
+        int kept = 0;
+
+        // Move the presses that stay to the front.
+        for (int i = 0; i < count; ++i) {
+            if (!motion[static_cast<std::size_t>(i)]) {
+                queue[static_cast<std::size_t>(kept)] = queue[static_cast<std::size_t>(i)];
+                motion[static_cast<std::size_t>(kept)] = false;
+                ++kept;
+            }
+        }
+
+        count = kept;
     }
 
     // Whether nothing is waiting or resting, so that a new pulse goes out at once.
@@ -1287,6 +1316,7 @@ struct Pulser {
         // Move the rest of the queue up one place.
         for (int i = 1; i < count; ++i) {
             queue[static_cast<std::size_t>(i - 1)] = queue[static_cast<std::size_t>(i)];
+            motion[static_cast<std::size_t>(i - 1)] = motion[static_cast<std::size_t>(i)];
         }
 
         --count;

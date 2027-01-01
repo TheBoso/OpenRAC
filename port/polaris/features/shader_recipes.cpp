@@ -33,6 +33,9 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     recipes.graphics("shadow composite", shaders::shadow_composite_vert, shaders::shadow_frag);
     recipes.graphics("Heat haze", shaders::haze_vert, shaders::haze_frag);
     recipes.graphics("Screen effects", shaders::screen_effect_vert, shaders::screen_effect_frag);
+    recipes.graphics("Sky meter", shaders::screen_effect_vert, shaders::shadow_frag);
+    recipes.graphics("effect glow marks", shaders::effect_vert, shaders::effect_glow_frag);
+    recipes.graphics("Atmosphere", shaders::screen_effect_vert, shaders::atmosphere_frag);
     recipes.graphics("opaque effects depth", shaders::effect_vert, shaders::effect_depth_frag);
     const auto effect = define(
         shaders::direct_frag,
@@ -53,6 +56,12 @@ void renderer_shader_recipes(ShaderRecipes& recipes, bool /*enhanced*/) {
     // A mask strip and the strip it weighs, in one draw (EffectRenderer::build_layer_shader).
     constexpr std::string_view layers = "#define OPENRAC_EFFECT_LAYERS 1\n";
     recipes.graphics("effect layers", define(shaders::effect_vert, layers), define(fixed, layers));
+    // Strips that an image is projected on, with their alpha test (EffectRenderer::prepare_projected).
+    recipes.graphics(
+        "effect projected strips",
+        define(shaders::effect_vert, "#define OPENRAC_EFFECT_PROJECTED 1\n"),
+        effect
+    );
     recipes.graphics(
         "effect untextured",
         shaders::effect_vert,

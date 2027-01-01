@@ -486,12 +486,19 @@ void write_values(std::vector<u8>& record, const Object& object, const std::set<
 // Rebuilds the table of objects with the map's changes.
 class ObjectEdit {
 public:
-    // Takes the base map's sections apart. `map` must outlive the edit.
-    ObjectEdit(const Objects& map, const Gameplay& gameplay)
-        : m_map(map),
+    // Takes the base map's sections apart. `map` and `donors` must outlive the edit.
+    ObjectEdit(const MapFile& map, std::span<const Donor> donors, const Gameplay& gameplay)
+        : m_map(map.objects.value_or(Objects{})),
+          m_borrowed(map.borrowed.value_or(Borrowed{})),
+          m_donors(donors),
           m_sections(read_objects(gameplay)),
           m_setup(find_setup(m_sections)) {
-        need(m_sections.records.size() == map.base_count, "the map is for another base map");
+        // A map that only borrows says nothing of the base map's own objects.
+        need(
+            !map.objects.has_value() || m_sections.records.size() == m_map.base_count,
+            "the map is for another base map"
+        );
+        need(m_borrowed.types.size() == m_donors.size(), "a borrowed type without its donor");
 
         const ByteView light_sets = gameplay.section(kLightSets);
         const s32 sets = light_sets.empty() ? 0 : light_sets.read<s32>(0, "lights");
@@ -513,6 +520,7 @@ public:
         change();
         remove();
         add();
+        borrow();
         relink();
         gameplay.replace(kObjects, write_table(gameplay, kObjects, m_sections.records));
         gameplay.replace(kLinks, write_words(m_sections.links));
@@ -629,28 +637,62 @@ private:
         }
     }
 
-    // Adds the new objects at the end of the table.
-    void add() {
+    // Gives `record` the lowest spawn id nothing has: the same on every player's machine.
+    void give_spawn_id(std::vector<u8>& record) {
         s32 spawn_id = 0;
 
+        while (m_spawn_ids.contains(spawn_id)) {
+            ++spawn_id;
+        }
+
+        need(spawn_id < kSpawnIds, "no spawn id is left for an added object");
+        m_spawn_ids.insert(spawn_id);
+        put(record, kSpawnId, spawn_id);
+    }
+
+    // Adds the new objects at the end of the table.
+    void add() {
         for (const Object& object : m_map.added) {
             std::vector<u8> record = m_base[object.number];
 
             check_group(object.group);
             take_after(record, object.source);
             write_values(record, object, m_lights);
-
-            // The lowest spawn id nothing has: the same on every player's machine.
-            while (m_spawn_ids.contains(spawn_id)) {
-                ++spawn_id;
-            }
-
-            need(spawn_id < kSpawnIds, "no spawn id is left for an added object");
-            m_spawn_ids.insert(spawn_id);
-            put(record, kSpawnId, spawn_id);
+            give_spawn_id(record);
             join_group(object.group, static_cast<u16>(m_sections.records.size()));
             m_sections.records.push_back(std::move(record));
         }
+    }
+
+    // Adds the borrowed objects after them, each with its donor's settings in a block of its own.
+    void borrow() {
+        for (const BorrowedObject& object : m_borrowed.objects) {
+            const Donor& donor = m_donors[object.type];
+            std::vector<u8> record = donor.record;
+            s32 block = -1;
+
+            // Read when the map loads, so each one has its own.
+            if (!donor.settings.empty()) {
+                block = static_cast<s32>(m_sections.blocks.size());
+                m_sections.data.resize(aligned(m_sections.data.size()));
+                m_sections.blocks.push_back(
+                    {static_cast<s32>(m_sections.data.size()),
+                     static_cast<s32>(donor.settings.size())}
+                );
+                m_sections.data
+                    .insert(m_sections.data.end(), donor.settings.begin(), donor.settings.end());
+            }
+
+            put(record, kBlock, block);
+            write_values(record, object.values, m_lights);
+            give_spawn_id(record);
+            m_sections.records.push_back(std::move(record));
+        }
+
+        need(
+            m_borrowed.objects.empty() || m_sections.records.size() <= kMostObjects,
+            "too many objects"
+        );
     }
 
     // Gives the links the objects' new numbers. A deleted object that something still names
@@ -685,7 +727,9 @@ private:
         }
     }
 
-    const Objects& m_map;                 // The changes; the caller's.
+    Objects m_map;                        // The changes, none when the map has none.
+    Borrowed m_borrowed;                  // The objects of other maps, none when it has none.
+    std::span<const Donor> m_donors;      // One for each type in m_borrowed; the caller's.
     ObjectSections m_sections;            // The sections as they change.
     Setup m_setup;                        // The setup object, in the base map's numbers.
     std::set<s32> m_lights;               // The light values an object can have.
@@ -845,6 +889,175 @@ void apply_areas(const Areas& areas, Gameplay& gameplay) {
     }
 }
 
+// Where a type's settings name areas of its map by number, 0 or less for none: a jump pad's landing
+// area, and the areas a bridge cover's sparks fill (OpenRAC Editor's foreign_maps.py).
+std::vector<std::size_t> area_offsets(u16 class_id) {
+    constexpr u16 kJumpPad = 4292;
+    constexpr u16 kFirstCover = 5682;
+    constexpr u16 kLastCover = 5689;
+
+    if (class_id == kJumpPad) {
+        return {0};
+    }
+
+    if (class_id >= kFirstCover && class_id <= kLastCover) {
+        return {8, 12, 16, 20};
+    }
+
+    return {};
+}
+
+// An object's place and its turn about the upright axis.
+struct Pose {
+    std::array<double, 3> place{};
+    double turn = 0.0;
+};
+
+// Returns the pose in the object record `record`.
+Pose pose_of(const std::vector<u8>& record) {
+    const auto place = field<std::array<f32, 3>>(record, kPlace);
+    const auto turn = field<std::array<f32, 3>>(record, kTurn);
+
+    return {
+        {static_cast<double>(place[0]),
+         static_cast<double>(place[1]),
+         static_cast<double>(place[2])},
+        static_cast<double>(turn[2])
+    };
+}
+
+// Returns the box `record` beside an object at `now` as it was beside its donor at `before`.
+std::vector<u8> moved_area(std::vector<u8> record, const Pose& before, const Pose& now) {
+    constexpr std::size_t kRow = 4 * sizeof(f32);
+    constexpr std::size_t kCentre = 3 * kRow;
+
+    const double cosine = std::cos(now.turn - before.turn);
+    const double sine = std::sin(now.turn - before.turn);
+
+    const auto turned = [cosine, sine](double x, double y, double z) {
+        return std::array<double, 3>{cosine * x - sine * y, sine * x + cosine * y, z};
+    };
+    const auto read = [&record](std::size_t at) {
+        const auto row = field<std::array<f32, 3>>(record, at);
+
+        return std::array<double, 3>{
+            static_cast<double>(row[0]), static_cast<double>(row[1]), static_cast<double>(row[2])
+        };
+    };
+    Area area;
+
+    for (std::size_t row = 0; row < 3; ++row) {
+        const std::array<double, 3> axis = read(row * kRow);
+        const std::array<double, 3> made = turned(axis[0], axis[1], axis[2]);
+
+        for (std::size_t column = 0; column < 3; ++column) {
+            area.axes[row * 3 + column] = static_cast<f32>(made[column]);
+        }
+    }
+
+    const std::array<double, 3> centre = read(kCentre);
+
+    const std::array<double, 3> beside = turned(
+        centre[0] - before.place[0], centre[1] - before.place[1], centre[2] - before.place[2]
+    );
+
+    for (std::size_t n = 0; n < 3; ++n) {
+        area.centre[n] = static_cast<f32>(now.place[n] + beside[n]);
+    }
+
+    write_area(record, area);
+
+    return record;
+}
+
+// Adds the boxes that the borrowed objects' settings name, and writes their numbers there.
+void borrow_areas(const Borrowed& borrowed, std::span<const Donor> donors, Gameplay& gameplay) {
+    const ObjectSections sections = read_objects(gameplay);
+    const std::size_t first = sections.records.size() - borrowed.objects.size();
+    std::vector<std::vector<u8>> table = read_table(gameplay, kAreas, kAreaBytes);
+    const std::size_t before = table.size();
+
+    for (std::size_t n = 0; n < borrowed.objects.size(); ++n) {
+        const Donor& donor = donors[borrowed.objects[n].type];
+        const std::vector<u8>& record = sections.records[first + n];
+
+        for (const DonorArea& area : donor.areas) {
+            const auto block = static_cast<std::size_t>(field<s32>(record, kBlock));
+
+            put(gameplay.bytes(),
+                gameplay.start(kBlockData) + static_cast<std::size_t>(sections.blocks[block].start)
+                    + area.offset,
+                static_cast<s32>(table.size()));
+            table.push_back(moved_area(area.record, pose_of(donor.record), pose_of(record)));
+        }
+    }
+
+    // Most types name no area.
+    if (table.size() > before) {
+        gameplay.replace(kAreas, write_table(gameplay, kAreas, table));
+    }
+}
+
+// Reads the donor of type `class_id` (read_donor). Throws.
+Donor find_donor(const Gameplay& gameplay, u16 class_id) {
+    const ObjectSections sections = read_objects(gameplay);
+
+    const auto found = std::find_if(
+        sections.records.begin(),
+        sections.records.end(),
+        [class_id](const std::vector<u8>& record) { return field<s32>(record, kClass) == class_id; }
+    );
+
+    need(found != sections.records.end(), "its own map does not place a borrowed type");
+
+    Donor out;
+    const s32 number = field<s32>(*found, kBlock);
+
+    out.record = *found;
+
+    // An object without settings of its own.
+    if (number < 0) {
+        return out;
+    }
+
+    // What they name stays on their map.
+    for (const std::vector<BlockWord>* words : {&sections.links, &sections.pointers}) {
+        need(
+            std::none_of(
+                words->begin(),
+                words->end(),
+                [number](const BlockWord& entry) { return entry.block == number; }
+            ),
+            "a borrowed type that is tied to other things on its map"
+        );
+    }
+
+    need(static_cast<std::size_t>(number) < sections.blocks.size(), "an object without its block");
+
+    const BlockPlace place = sections.blocks[static_cast<std::size_t>(number)];
+
+    need(place.start >= 0 && place.size >= 0, "a block out of place");
+    out.settings =
+        ByteView(sections.data)
+            .sub(
+                static_cast<std::size_t>(place.start), static_cast<std::size_t>(place.size), "block"
+            )
+            .to_vector();
+
+    const std::vector<std::vector<u8>> boxes = read_table(gameplay, kAreas, kAreaBytes);
+
+    for (const std::size_t offset : area_offsets(class_id)) {
+        const s32 box = field<s32>(out.settings, offset);
+
+        // The first box means none, as the numbers below it do.
+        if (box > 0 && static_cast<std::size_t>(box) < boxes.size()) {
+            out.areas.push_back({offset, boxes[static_cast<std::size_t>(box)]});
+        }
+    }
+
+    return out;
+}
+
 // Writes the spawn points into the setup object's block.
 void apply_spawns(const std::vector<u16>& spawns, Gameplay& gameplay) {
     const std::size_t boxes = read_table(gameplay, kAreas, kAreaBytes).size();
@@ -879,19 +1092,35 @@ void apply_settings(const Settings& settings, Gameplay& gameplay) {
 
 }  // namespace
 
-Result<std::vector<u8>> apply_gameplay(const MapFile& map, ByteView base) {
+Result<Donor> read_donor(ByteView gameplay, u16 class_id) {
+    // Data that is not as a map has it throws.
+    try {
+        return find_donor(Gameplay(gameplay), class_id);
+    } catch (const std::exception& error) {
+        return unexpected({error.what()});
+    }
+}
+
+Result<std::vector<u8>> apply_gameplay(
+    const MapFile& map, ByteView base, std::span<const Donor> donors
+) {
     // Every number that does not fit the base map throws.
     try {
         Gameplay gameplay(base);
 
         // Objects first: the other parts change nothing they read.
-        if (map.objects.has_value()) {
-            ObjectEdit(*map.objects, gameplay).apply(gameplay);
+        if (map.objects.has_value() || map.borrowed.has_value()) {
+            ObjectEdit(map, donors, gameplay).apply(gameplay);
         }
 
         // Areas before the spawn points, which can name an added box.
         if (map.areas.has_value()) {
             apply_areas(*map.areas, gameplay);
+        }
+
+        // After the map's own areas, so the numbers those have stay as the file has them.
+        if (map.borrowed.has_value()) {
+            borrow_areas(*map.borrowed, donors, gameplay);
         }
 
         // No list keeps the base map's.

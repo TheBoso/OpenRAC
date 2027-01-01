@@ -1,10 +1,19 @@
 # The shared host C's function names (v1.01's) and this release's. Written by
 # port/trespasser/translator/match/release_carry.py (release_carry.json says how each was paired); do not edit.
 func_0026F7A0	func_0026F7A8
+func_00271E88	func_00271E98
+func_00271E88__game	func_00271E98__game
 func_002725E0	func_002725F0
 func_002725E0__game	func_002725F0__game
 func_002761F8	func_00276208
 func_002761F8__game	func_00276208__game
+func_00277F48	func_00277F58
+func_00277F48__game	func_00277F58__game
+func_00279BD8	func_0027A138
+func_00279BD8__game	func_0027A138__game
+func_00279D18	func_0027A278
+func_00279D18__game	func_0027A278__game
+func_0027B440	func_0027BAA0
 func_0027B858	func_0027BEB8
 func_0027B858__game	func_0027BEB8__game
 func_0027C540	func_0027CBA0
@@ -206,6 +215,7 @@ func_002F3E78	func_002F4CD0
 func_002F4F78	func_002F5DD0
 func_002FC070	func_002FCF00
 func_002FC1D8	func_002FD068
+func_002FC1D8__game	func_002FD068__game
 func_002FC220	func_002FD0B0
 func_002FC280	func_002FD110
 func_002FC3C0	func_002FD250
@@ -224,6 +234,8 @@ func_002FC808__game	func_002FD698__game
 func_002FC8D0	func_002FD760
 func_002FC990	func_002FD820
 func_002FCB00	func_002FD990
+func_00300A00	func_003017F8
+func_00300A00__game	func_003017F8__game
 func_00300AA8	func_003018A0
 func_00300AA8__game	func_003018A0__game
 func_00302848	func_00303640
@@ -231,6 +243,8 @@ func_00302848__game	func_00303640__game
 # func_00307CE8: not in this release
 func_003136D0	func_003144C8
 func_003136D0__hooked	func_003144C8__hooked
+func_003286D0	func_003294F0
+func_003286D0__game	func_003294F0__game
 func_00335E10	func_00336C18
 func_00335E20	func_00336C28
 func_00335E38	func_00336C40
@@ -242,6 +256,8 @@ func_00336A30	func_00337858
 func_00336A38	func_00337860
 func_00336A40	func_00337868
 func_00336A78	func_003378A0
+func_00338F58	func_00339F98
+func_00338F58__game	func_00339F98__game
 func_0033AF48	func_0033BF90
 func_0033B050	func_0033C098
 func_0033C2D8	func_0033D320
@@ -302,6 +318,8 @@ func_L00_0037B750	func_L00_0037CB90
 func_L00_0037B750__game	func_L00_0037CB90__game
 func_L00_0037B7B0	func_L00_0037CBF0
 func_L00_0037B7B0__game	func_L00_0037CBF0__game
+func_L00_00382F28	func_L00_003842F8
+func_L00_00382F28__game	func_L00_003842F8__game
 func_L00_00387CA8	func_L00_00389078
 func_L00_00387CA8__game	func_L00_00389078__game
 func_L00_0038D530	func_L00_0038E930
@@ -337,16 +355,24 @@ func_L00_004266E8__game	func_L00_00427BF8__game
 func_L01_003042AC	func_L01_0030549C
 func_L02_003F9C10	func_L02_003FB1B0
 func_L02_003F9C10__game	func_L02_003FB1B0__game
+func_L02_004002E0	func_L02_00401A20
+func_L02_004002E0__game	func_L02_00401A20__game
 func_L03_003C7018	func_L03_003C8620
 func_L04_0030EDE0	func_L04_0030FAF0
 func_L04_0032F994	func_L04_00330B84
 func_L04_0032F994__game	func_L04_00330B84__game
+func_L04_003A1FE0	func_L04_003A33D0
+func_L04_003A1FE0__game	func_L04_003A33D0__game
+func_L04_003A21F8	func_L04_003A35E8
+func_L04_003A21F8__game	func_L04_003A35E8__game
 func_L04_003C3BA0	func_L04_003C4F80
 func_L04_003C3BA0__game	func_L04_003C4F80__game
 func_L04_0040AD28	func_L04_0040C228
 func_L04_00411298	func_L04_004127A8
 func_L04_00411298__game	func_L04_004127A8__game
 func_L04_00417308	func_L04_004188B8
+func_L04_00422DA8	func_L04_004244C8
+func_L04_00422DA8__game	func_L04_004244C8__game
 func_L05_003008C0	func_L05_003012F8
 func_L05_003008C0__game	func_L05_003012F8__game
 func_L05_0041DF58	func_L05_0041F478
@@ -356,14 +382,22 @@ func_L08_002F2C48	func_L08_002F3618
 func_L08_00389B68	func_L08_0038AFB8
 func_L08_00389B68__game	func_L08_0038AFB8__game
 func_L08_003DB518	func_L08_003DC980
+func_L08_003F6E18	func_L08_003F82B0
+func_L08_003F6E18__hooked	func_L08_003F82B0__hooked
+func_L08_003F7A48	func_L08_003F8F78
+func_L08_003F7A48__game	func_L08_003F8F78__game
 func_L08_0041D808	func_L08_0041EDD0
 func_L08_0041D808__game	func_L08_0041EDD0__game
 func_L08_0041EBF8	func_L08_004201E0
 func_L08_0041EBF8__game	func_L08_004201E0__game
 func_L10_00421790	func_L10_00422CA8
+func_L11_00445B30	func_L11_00447550
+func_L11_00445B30__game	func_L11_00447550__game
 func_L15_0042E1B0	func_L15_0042F6D0
 func_L15_00438518	func_L15_0043A2D8
 func_L15_00438518__game	func_L15_0043A2D8__game
 func_L16_0042FB10	func_L16_00430F58
+func_L17_003A4740	func_L17_003A5BF8
+func_L17_003A4740__game	func_L17_003A5BF8__game
 func_L22_003A5018	func_L22_003A6448
 func_L23_0041DA48	func_L23_0041EF48

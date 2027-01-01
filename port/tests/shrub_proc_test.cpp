@@ -760,6 +760,7 @@ void test_later_tie_sway() {
     constexpr u32 kRecords = 0x1310000;   // the level's instance records
     constexpr u32 kBlocks = 0x1400000;    // the level's matrix blocks
     constexpr u32 kWords = 0x1500000;     // the globals
+
     const host::SwayAddresses words{
         .tie_classes = kTable, .tie_globals = kWords, .frames = kWords + 0x20, .eye = kWords + 0x30
     };
@@ -795,6 +796,10 @@ void test_later_tie_sway() {
         if (got[0].size() == 4 && want) {
             CHECK(got[0][3] == *want && got[0][2] == (std::array<float, 2>{}));
         }
+
+        // A class with more instances than the level is junk (the ship flight): nothing sways.
+        ram.put<std::uint16_t>(kTieClass + 0x3E, 5);
+        CHECK(host::scenery_sway(ram.bytes, words, layout)[0].empty());
     }
 }
 }  // namespace
@@ -806,5 +811,6 @@ int main() {
     test_sway_reads_the_frame_counter();
     test_tie_sway_finds_the_tie();
     test_later_tie_sway();
+
     return openrac::test::result();
 }

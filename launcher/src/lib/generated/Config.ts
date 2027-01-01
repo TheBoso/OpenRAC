@@ -66,6 +66,14 @@ lastVersion: string | null,
  */
 discordRpc: boolean, 
 /**
+ * "Playing online" was answered (OnlineIntro.svelte): asked once, on a new installation only.
+ */
+onlineAsked: boolean, 
+/**
+ * A profile made on this installation starts visible to friends, as the player answered.
+ */
+appearOnline: boolean, 
+/**
  * Look for a new launcher when it starts (default true). Off, it looks only when asked
  * (Settings, "Check now"); an update is never installed without the player's click.
  */
@@ -213,4 +221,9 @@ modsIntroSeen: boolean,
 /**
  * Show only mods OpenRAC checked (OpenRAC, Verified, Trusted author).
  */
-checkedOnly: boolean, };
+checkedOnly: boolean, 
+/**
+ * The games the player has unlocked (`rac5`): a game whose game.json says `"locked": true` is
+ * not playable until it is found (src/lib/unlock.ts). A game once unlocked stays so.
+ */
+gamesUnlocked: Array<string>, };

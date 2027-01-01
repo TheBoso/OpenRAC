@@ -66,6 +66,7 @@
 #include "openrac/sound_engine.h"
 #include "program/interface_runs.h"
 #include "program/program.h"
+#include "program/sound_places.h"
 
 #ifdef OPENRAC_FRONTEND
 #include <SDL3/SDL_misc.h>
@@ -78,6 +79,7 @@
 #include "frontend.h"
 #include "frontend/mod_media.h"
 #include "game/common/profile.h"
+#include "game/common/sound_host.h"
 #include "mod_menu.h"
 #include "options_menu.h"
 #include "platform/bindings.h"
@@ -358,12 +360,14 @@ const char* openrac_game_destination_dir(int index) {
 
 struct openrac_online_session openrac_online{};
 int openrac_game_language = 1;
+unsigned openrac_game_languages = 0;
 int openrac_game_no_card = 0;
 int openrac_game_start_level = -1;
 int openrac_game_direct_start = 0;
 void (*openrac_game_on_frame)(unsigned frame) = nullptr;
 int (*openrac_game_bolts)(void) = nullptr;
 int (*openrac_game_presence)(char* out, int size) = nullptr;
+int (*openrac_game_program_level)(void) = nullptr;
 int (*openrac_game_skip_buttons)(void) = nullptr;
 void (*openrac_game_skip)(void) = nullptr;
 int (*openrac_game_flight)(void) = nullptr;
@@ -416,6 +420,8 @@ namespace openrac::program {
 Options g_options;
 long g_frame = 0;
 gaddr g_chain = 0;
+std::uintptr_t g_game_stack = 0;
+std::uint32_t g_boundary_depth = 0;
 bool g_vsync_since_kick = true;
 PictureLists g_picture_lists;
 bool g_window = false;
@@ -475,8 +481,8 @@ void open_session(int argc, char** argv) {
         static_cast<long long>(std::time(nullptr)), offset, started, sizeof(started)
     );
 
-    // Five earlier runs' logs are kept; without a log file, messages still go to stderr.
-    if (!log::open_session(g_options.data, program_name(), 5)) {
+    // Copies inherit stderr and share this folder. Only the parent may rotate its logs.
+    if (!g_options.game_copy && !log::open_session(g_options.data, program_name(), 5)) {
         log::warn("the log cannot be written in {}", g_options.data.string());
     }
 
@@ -506,6 +512,13 @@ void open_session(int argc, char** argv) {
     log::header(std::format("command   {}", command_line(argc, argv)));
     log::header(std::format("log       {}", level));
     log::header("=========================");
+
+    // A debugging variable of another game's changes nothing here, which looks like a fault of it.
+    for (const env::Var var : env::ignored_by(openrac_game.game)) {
+        const env::Variable& row = env::variable(var);
+
+        log::warn("{} does nothing in this game, only in {}", row.name, row.games);
+    }
 }
 
 // The keyboard and mouse as a mod reads them (openrac_mod.h's openrac_input), from the frontend's
@@ -568,6 +581,14 @@ void apply_early_mod_input() {
 }
 #endif
 
+// Returns whether the player has control in a level now.
+bool player_has_control() {
+    std::int32_t level = -1;
+
+    return openrac_game_play_host != nullptr
+           && openrac_game_play_host->phase(&level) == OPENRAC_GAME_PHASE_PLAYING;
+}
+
 // The folder of the extracted levels: --levels, or the one in the data folder.
 fs::path extracted_levels() {
     return g_options.levels.empty() ? default_levels(g_options.data)
@@ -612,7 +633,7 @@ void load_mods() {
     }
 #endif
 
-    host.loaded_level = openrac_game_loaded_overlay;
+    host.loaded_level = openrac_game_loaded_level;
     host.pad_hook = &openrac_game_pad_report_hook;
     host.scripts = openrac_game_script_binding();  // generated (sdk/tools/gen_binding.py), or none
     host.input = mod_input;
@@ -635,8 +656,23 @@ void load_mods() {
     // The mods' own sounds (interface 1.12), on the window's sound output.
     host.sound_load = frontend::mod_sound_load;
     host.sound_play = frontend::mod_sound_play;
-    host.sound_set = frontend::mod_sound_set;
+    host.sound_set = mod_sound_set;
     host.sound_stop = frontend::mod_sound_stop;
+    // Those with a place, and the effects on them (interface 1.43).
+    host.sound_play_at =
+        [](int sound, const openrac_sound_place& place, float volume, float pitch, bool loop) {
+            return mod_sound_play_at(
+                sound,
+                {.position = {place.position[0], place.position[1], place.position[2]},
+                 .near = place.near_distance,
+                 .far = place.far_distance},
+                volume,
+                pitch,
+                loop
+            );
+        };
+    host.sound_move = mod_sound_move;
+    host.sound_effect = mod_sound_effect;
     // The mods' motor values (interface 1.37), played with the game's by the window's input.
     host.motors = [](const void* mod, int port, bool small_motor, std::uint8_t large_motor) {
         // Without a window there is no pad to rumble.
@@ -763,7 +799,20 @@ void load_mods() {
         state->reports_draws = program::g_reports_draws;
         state->vsync_since_kick = program::g_vsync_since_kick;
         state->overlay = openrac_game_loaded_overlay();
-        return true;
+        state->stack_depth = program::g_boundary_depth;
+        state->playing = player_has_control();
+        return openrac_game_snapshot_fits(state->overlay) != 0;
+    };
+    host.savestate_fits = [](const mods::SavestateRuntime* state) {
+        // No state.
+        if (state == nullptr) {
+            return false;
+        }
+
+        const bool same_loop = state->same_build ? state->stack_depth == program::g_boundary_depth
+                                                 : state->playing && player_has_control();
+
+        return same_loop && openrac_game_snapshot_fits(state->overlay) != 0;
     };
     // A mod's savestate load puts the program's frame state back and stops the old state's sounds.
     host.restore_savestate_runtime = [](const mods::SavestateRuntime* state) {
@@ -782,6 +831,7 @@ void load_mods() {
         openrac_game_restore_overlay(state->overlay);
         openrac_sound_stop_all();
         openrac_stream_stop(0);
+        openrac_game_snapshot_restored();
 #ifdef OPENRAC_FRONTEND
         frontend::savestate_restored(state->frame);
 #endif
@@ -903,7 +953,15 @@ namespace {
 int run_game_as_the_ee() {
     crash::prepare_thread();  // the game may run on a thread of its own (platform/pump.h)
     openrac_ee_float_mode(env::flag(env::Var::RoundNearest), env::flag(env::Var::Denormals));
-    return openrac_game_run();
+    // Aligned the same in every run, so that a savestate of one has the depths of another.
+    alignas(64) volatile char start[64];
+
+    start[0] = 0;
+    program::g_game_stack = reinterpret_cast<std::uintptr_t>(&start[0]);
+    const int result = openrac_game_run();
+
+    // The array stays in use past the call, which keeps this frame under the game's.
+    return result + start[0];
 }
 
 // Keep arena selection in step with lib/cdvd.c's virtual.tsv reader: only a usable row
@@ -1169,6 +1227,11 @@ void set_game_folders(const fs::path& iso) {
 // Reads the settings for a run with a window: the launcher's HDR over the file's, the game's
 // language, the detailed log, enhanced rendering and what comes with it.
 void load_settings() {
+    const host::GameProfile& profile = host::game_profile(openrac_game.id);
+
+    settings::set_camera_limits(
+        {.widest_fov = profile.widest_field_of_view(), .distance = profile.has_camera_distance()}
+    );
     settings::load(g_options.settings);
 
     // The launcher's HDR (Settings > HDR) for this run, over the file's.
@@ -1292,6 +1355,9 @@ void configure_texture_packs() {
 // The game's sounds (openrac/sound_engine.h), rendered on the output's thread; with
 // OPENRAC_AUDIO_TICKED, by the game's ticks instead (audio_tick).
 void start_sound() {
+    set_game_sound(host::game_profile(openrac_game.id).sound());
+    apply_sound_settings();
+
     // Ticked sound has no device: the game's ticks advance it.
     if (audio_ticked()) {
         openrac_stream_read_at_once(1);
@@ -1342,7 +1408,7 @@ bool open_window() {
         frontend::debug_overlay::request();
     }
 
-    // A play the launcher started opens with OpenRAC's logo while the launcher hides.
+    // A play the launcher started opens with OpenRAC's logo while the launcher minimises.
     frontend::play_intro();
     start_sound();
 
@@ -1357,6 +1423,7 @@ bool set_up_frontend() {
     // until the moby pool was full.
     scene::set_moby_anim_fields(host::game_profile(openrac_game.id).moby_anim_fields());
     scene::set_moby_layer_records(host::game_profile(openrac_game.id).moby_layer_records());
+    scene::set_moby_built_joints(host::game_profile(openrac_game.id).moby_built_joints());
     // The port's own region, which a mod's enemy copies keep their larger pvars in: their joint
     // modifiers and pose layers are read there, not at the RAM address its bits would mask to.
     scene::set_port_memory(GUEST_PORT, runtime::Memory::get().bytes(GUEST_PORT, GUEST_PORT_SIZE));

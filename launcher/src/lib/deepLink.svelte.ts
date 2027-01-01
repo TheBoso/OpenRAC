@@ -6,7 +6,6 @@
 // at a time, and one more may wait; a flood of links beyond that is dropped. Each link is read by
 // core/src/deeplink.rs (deeplink_parse), never fetched. The Browse view opens the same change set
 // with `openChangeSet`.
-import { account, receiveAccount } from "./account.svelte";
 import type { ModAction, ModError, WantedMod } from "./api";
 import {
   api,
@@ -77,9 +76,7 @@ export function receive(url: string | null | undefined): void {
   // A mod code's link is not an install link: modCodes.svelte.ts opens its review.
   if (!url || url.startsWith("openrac://modset/")) return;
 
-  if (receiveAccount(url)) return;
-
-  if (changeSet.link === null && !account.page && !account.waiting.length) {
+  if (changeSet.link === null) {
     void openLink(url);
   } else if (changeSet.queued === null && changeSet.link !== url) {
     changeSet.queued = url;

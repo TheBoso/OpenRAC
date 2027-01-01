@@ -73,11 +73,17 @@ typedef struct held_picture {
 
 static held_picture g_held[HELD];
 static uint32_t g_clock;
+/* The draw list asks again next frame for any art that was not ready. */
+static int g_read_picture;
 /* The pictures the disc could not give: not asked for again until the program changes. */
 static uint8_t g_missing[PICTURES + 1];
 static uint8_t g_missing_texture[TEXTURE_COUNT];
 /* The room's own map whose pictures are held (rac3_map_store_serial). */
 static uint32_t g_own_map;
+
+void rac3_front_picture_tick(void) {
+    g_read_picture = 0;
+}
 
 /* Reads picture `id` into `out`, its bytes to `at`. Returns 0 when the disc does not have it. */
 static int read_picture(int id, uint32_t at, openrac_game_ui_image* out) {
@@ -230,6 +236,16 @@ int rac3_front_picture(int id, openrac_game_ui_image* out) {
     /* The own map's come when it is ready, so one that is not there is asked for again. */
     if (!own && *missing(id)) {
         return 0;
+    }
+
+    /* Spread the disc reads and first 2D decodes over successive pictures of the menu. */
+    if (!own && !is_texture) {
+        /* A deferred picture is still available. Only a failed read marks it missing. */
+        if (g_read_picture) {
+            return 0;
+        }
+
+        g_read_picture = 1;
     }
 
     const uint32_t place = (uint32_t)(free_place - g_held);

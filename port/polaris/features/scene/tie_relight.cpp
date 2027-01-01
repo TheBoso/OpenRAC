@@ -407,6 +407,17 @@ void relight_tie(
         add_point_light(pass, light, sphere);
     }
 
+    // Deadlocked's brightness of each slot, once all its lights are in (0x00674160 of level 0,
+    // gc_tie_colours.vertex_colours).
+    for (std::size_t i = 0; i < std::min(count, cls.brightness.size()); ++i) {
+        // Its four channels.
+        for (std::size_t k = 0; k < 4; ++k) {
+            const int value = (lit[i][k] * cls.brightness[i]) >> 7;
+
+            lit[i][k] = (k == 3 ? std::max(value, 0x80) : value) & 0xFF;
+        }
+    }
+
     mix_vertices(cls, lit, out);
 }
 

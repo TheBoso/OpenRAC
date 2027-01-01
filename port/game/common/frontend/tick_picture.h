@@ -11,10 +11,21 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <memory>
+#include <optional>
 
 namespace openrac::frontend {
+
+// Retires both sets of model indices when the game thread replaces the scene. A skipped capture
+// can leave a held picture to present before the new level supplies its first tick.
+template <class Snapshot, class Prepared>
+void forget_level_ticks(std::shared_ptr<Snapshot>& kept, std::optional<Prepared>& prepared) {
+    prepared.reset();
+    kept = std::make_shared<Snapshot>();
+}
 
 // The world layers a tick can draw (sky, terrain, ties, shrubs, mobys: Kept::draws' bits 0 to 4).
 inline constexpr std::uint32_t kWorldLayers = 0x1Fu;
@@ -110,5 +121,14 @@ private:
     int m_level = kNoLevel;     // the level program of the tick before
     bool m_world_shown = true;  // the picture shown is a world drawn in that program
 };
+
+// Returns how many of the tick's `count` splices to draw before its world at `split`.
+[[nodiscard]] inline std::size_t background_splices(
+    std::uint32_t draws, std::size_t split, std::size_t count
+) {
+    // A menu's mobys need their background under them even when the level itself stays hidden.
+    // With no world layer at all, the whole list stays together in the HUD pass.
+    return (draws & kWorldLayers) != 0 ? std::min(split, count) : 0;
+}
 
 }  // namespace openrac::frontend

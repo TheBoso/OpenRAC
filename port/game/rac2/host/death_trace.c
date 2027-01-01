@@ -21,13 +21,13 @@
  * (func_002A6C58, enemy_copies.c's wrap) prints one line for each death of those classes, with the
  * moby whose update records it (the Zodiac's gun, the hero, or none: a mod's).
  *
- * The hero's sinking (hero_l00_update_ground_contact, func_L00_002B4900): his ground probe stores
+ * The hero's sinking (hero_update_ground_contact_l00, func_L00_002B4900): his ground probe stores
  * the surface's material at +0x1490 and its type at +0x149D of his record (D_00189E20); with
  * material 0 the sink height at +0x330 is the ground's height there (func_002A90F8), and while he is
  * below it the count at +0x338 runs from 1 up, every frame, until he is above it again. A line each
  * time the count starts, every 15 frames while it runs, and when it stops: his height (+0x88), the
  * sink height, the count, the material, the type, his state (+0x2294) and the moby the last
- * collision line hit (g_collision_result +0x18). */
+ * collision line hit (g_collision_hit_l00 +0x18). */
 #include "death_trace.h"
 
 #include <stdio.h>
@@ -68,7 +68,7 @@ enum {
 /* The hero's record (D_00189E20): g_heroPos is its +0x80. */
 #define HERO (OPENRAC_DATA(RAC2_g_heroPos) - 0x80u)
 /* The hero's height, sink height and count, ground material and type, and state (seen in game code:
- * hero_l00_update_ground_contact). */
+ * hero_update_ground_contact_l00). */
 #define HERO_Z 0x88u
 #define HERO_SINK_HEIGHT 0x330u
 #define HERO_SINK_COUNT 0x338u

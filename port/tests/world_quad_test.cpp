@@ -6,6 +6,7 @@
 // before it, and the quad that reaches the window. Each setting is checked against the renderer's
 // own reading of the same word (polaris/features/direct/direct.h).
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstring>
@@ -14,6 +15,7 @@
 
 #include "check.h"
 #include "game/common/frontend/effect_material.h"
+#include "game/common/lib/effect_texture.h"
 #include "game/common/lib/strip_state.h"
 #include "game/common/lib/ui_state.h"
 #include "game/common/lib/world_quad.h"
@@ -34,7 +36,7 @@ using openrac::test::depth_test_from_gs;
 using openrac::test::test_reg;
 
 // The settings by the game's names for them.
-constexpr std::uint32_t kTests = 0x47, kDepth = 0x4E, kTransfer = 0x50;
+constexpr std::uint32_t kTests = 0x47, kDepth = 0x4E, kFogColour = 0x3D, kTransfer = 0x50;
 
 // The draw callbacks' tests (alpha 0x60 or more, the rest colour only; near or nearer), a mask's
 // (every pixel fails and keeps its colour) and its blend, which keeps the picture's colour.
@@ -108,6 +110,90 @@ EffectState drawn_state() {
 
     CHECK(state.has_value());
     return state.value_or(EffectState{});
+}
+
+// A quad the strip program draws takes the fog a strip drawn now gets; the others have none.
+void test_the_strip_programs_fog() {
+    const float line[4] = {-0.5f, 255.0f, 100.0f, 200.0f};
+    openrac_world_quad quad;
+
+    put_record(alpha_reg(0, 1, 0, 1));
+    openrac_strip_state_set(kTests, kCallbackTests);
+    openrac_strip_state_set(kFogColour, 0x80102030u);
+    openrac_strip_state_fog(line);
+    openrac_world_quad_read(&quad, kRecord, 0);
+
+    // Not until its host says that the program draws it.
+    for (const int fogged : {0, 1}) {
+        g_quads.clear();
+        quad.fogged = fogged;
+        openrac_world_quad_draw(&quad, OPENRAC_STRIP_IMAGE);
+        CHECK(g_quads.size() == 1);
+        CHECK(((g_quads.back().flags & OPENRAC_QUAD_FOG) != 0) == (fogged != 0));
+    }
+
+    CHECK(std::equal(line, line + 4, g_quads.back().fog));
+    CHECK(g_quads.back().fog_colour == 0x102030u);
+}
+
+// How a quad follows its attachment is its host's to say: it reaches the window, and no other flag
+// left in the quad does.
+void test_the_hosts_attachment_flag_stays() {
+    openrac_world_quad quad;
+
+    put_record(alpha_reg(0, 1, 0, 1));
+    openrac_strip_state_set(kTests, kCallbackTests);
+    openrac_world_quad_read(&quad, kRecord, 0);
+    quad.quad.flags = OPENRAC_QUAD_ATTACHED_PLACE | OPENRAC_QUAD_FRAME_COPY;
+    g_quads.clear();
+    openrac_world_quad_draw(&quad, OPENRAC_STRIP_IMAGE);
+
+    CHECK(g_quads.size() == 1);
+    CHECK(g_quads.back().flags == (OPENRAC_QUAD_ATTACHED_PLACE | OPENRAC_QUAD_IMAGE));
+}
+
+// The Insomniac Museum's screen exhibit samples the last frame: the quad names the port picture that
+// keeps it, and its edge never goes on at the other side.
+void test_a_quad_of_a_kept_frame() {
+    constexpr std::uint32_t kPicture = 0x52320020;
+    Record r = put_record(alpha_reg(0, 2, 0, 1));
+
+    r.clamp = 0;  // repeats both ways
+    std::memcpy(g_ram.data() + kRecord, &r, sizeof r);
+    openrac_world_quad quad;
+
+    openrac_world_quad_read(&quad, kRecord, 0);
+    quad.quad.picture = kPicture;
+    g_quads.clear();
+    openrac_world_quad_draw(&quad, OPENRAC_STRIP_KEPT);
+    CHECK(g_quads.size() == 1);
+
+    // The checks below read it.
+    if (g_quads.empty()) {
+        return;
+    }
+
+    constexpr std::uint32_t kRepeat = OPENRAC_MATERIAL_REPEAT_S | OPENRAC_MATERIAL_REPEAT_T;
+    std::vector<EffectQuad> captured;
+    std::vector<UiImage> images;
+
+    CHECK(g_quads[0].flags == OPENRAC_QUAD_PICTURE && (g_quads[0].material.flags & kRepeat) == 0);
+    openrac::frontend::capture_quad(g_quads[0], {}, captured, images);
+    CHECK(captured.size() == 1 && captured[0].kept_picture == kPicture && images.empty());
+
+    // An image's quad still repeats, and names no picture.
+    const std::optional<openrac_game_quad> image = draw(OPENRAC_STRIP_IMAGE);
+
+    CHECK(image && (image->material.flags & kRepeat) == kRepeat);
+
+    // The exhibit's texture word, and those that are not the frame on the screen: the buffer that is
+    // drawn into, a frame copy and a texture of the disc's.
+    const std::uint64_t shown = openrac::test::tex0(0, 8, gs::kPsmct32, 9, 9, false);
+
+    CHECK(openrac_effect_last_frame(shown));
+    CHECK(!openrac_effect_last_frame(shown | 0x1E80));
+    CHECK(!openrac_effect_last_frame(openrac::test::tex0(0x3300, 4, gs::kPsmct16, 8, 8, true)));
+    CHECK(!openrac_effect_last_frame(openrac::test::tex0(0x123, 1, gs::kPsmt8, 5, 6, true)));
 }
 
 // The record reaches the window as it is, its corners through the matrix when there is one.
@@ -350,6 +436,9 @@ int openrac_frame_strip(const openrac_frame_strip_desc*) {
 
 // Runs each test in turn.
 int main() {
+    test_the_strip_programs_fog();
+    test_the_hosts_attachment_flag_stays();
+    test_a_quad_of_a_kept_frame();
     test_the_record_is_read_whole();
     test_the_settings_are_the_records_and_the_games();
     test_a_mask_writes_its_alpha_alone();

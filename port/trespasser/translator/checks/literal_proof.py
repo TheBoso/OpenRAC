@@ -83,6 +83,7 @@ class Compiler:
         import check
         import level_tree
         import memo
+        import srcnames
         sys.argv = arguments
         memo.enable()  # the catalogue and the sources are read once: they do not change here
         contexts: dict[str, tuple] = {}
@@ -95,6 +96,7 @@ class Compiler:
 
         level_tree.function_context = context
         self.check, self.level_tree, self.words = check, level_tree, None
+        self.canon = srcnames.canon  # a file's readable names as the address names the table has
         check.diff_object = self._keep
         check.subprocess = PatientSubprocess
 
@@ -146,7 +148,7 @@ class Compiler:
         bare = name.removesuffix("__frontbin")
         folder = "src/frontbin" if name != bare else "src/mp_core" if program == "mp_core" else "src/boot_elf"
         for path in sorted(Path(folder).rglob("*.c")):
-            text = path.read_text()
+            text = self.canon(path.read_text())
             if bare in text and (span := body_span(text, bare)):
                 start = text.rfind("\n}\n", 0, span[0])
                 start = text.find("\n", start + 1) + 1 if start >= 0 else 0

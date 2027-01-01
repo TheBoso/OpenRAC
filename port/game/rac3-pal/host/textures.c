@@ -410,26 +410,30 @@ static int effect_image(gaddr table, gaddr count, int n, openrac_game_ui_image* 
     return 1;
 }
 
-/* The multiplayer menus' and maps' effect textures, level 39's relocated to the program loaded. */
-#define MP_EFFECTS OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025DDC0u))
-#define MP_EFFECT_COUNT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BA00u))
+/* The multiplayer core's effect table and count. The image base follows the count
+ * (seen in game code: mp_begin_texture_chain and mp_effect_tex0). */
+#define MP_CORE_EFFECTS RAC3_MADDR(0x00246700u)
+#define MP_CORE_EFFECT_COUNT RAC3_MADDR(0x002441C0u)
 
-/* The effect texture whose handle the running multiplayer program's table keeps: its getters
- * (func_L39_00589890 and the maps' copies) are not wrapped. */
+/* Level 39's table and count, relocated to the loaded map (seen in game code: texture_tex0_get). */
+#define MAP_EFFECTS OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025DDC0u))
+#define MAP_EFFECT_COUNT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BA00u))
+
+/* Finds a menu or map effect by its full TEX0 when the handle cache no longer holds it. */
 static int mp_effect_image_of(unsigned long long handle, openrac_game_ui_image* out) {
-    /* The other programs' getters are wrapped. */
+    /* Only the multiplayer executable has this table. */
     if (rac3_exec_program() != RAC3_EXEC_MULTIPLAYER) {
         return 0;
     }
 
-    const gaddr table = MP_EFFECTS;
-    const int32_t entries = GREF(int32_t, MP_EFFECT_COUNT);
+    const gaddr table = MAP_EFFECTS;
+    const int32_t entries = GREF(int32_t, MAP_EFFECT_COUNT);
 
     /* The entry that handed the handle out. */
     for (int n = 0; handle != 0 && n < entries && n < 4096; ++n) {
         /* Its handle is its first word. */
         if (GREF(unsigned long long, table + 16u * (gaddr)n) == handle) {
-            return effect_image(table, MP_EFFECT_COUNT, n, out);
+            return effect_image(table, MAP_EFFECT_COUNT, n, out);
         }
     }
 
@@ -594,13 +598,27 @@ static void keep_picture(unsigned long long handle, gaddr header) {
 #define LEVEL_EFFECTS OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001E7C80u))
 #define LEVEL_EFFECT_COUNT OPENRAC_LDATA(1, RAC3_LADDR(1, 0x001DF980u))
 
-/* The multiplayer maps', at level 39's places (seen in game code: its GetEffectTex
- * func_L39_00589890 forms them where Veldin's 0x00404040 forms the levels'). */
-#define MAP_EFFECTS OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025DDC0u))
-#define MAP_EFFECT_COUNT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0024BA00u))
-
 int rac3_effect_image_of_map(int n, openrac_game_ui_image* out) {
     return effect_image(MAP_EFFECTS, MAP_EFFECT_COUNT, n, out);
+}
+
+/* The game's getters for the core and the menus (seen in game code: mp_effect_tex0 and
+ * texture_tex0_get). */
+long long mp_func_0027E360__game(int n);
+unsigned long long mp_func_L39_00589890__game(int n);
+
+/* Keeps the multiplayer core's effect image even when the game reuses a cached TEX0. */
+long long mp_func_0027E360(int n) {
+    const long long handle = mp_func_0027E360__game(n);
+    keep_effect((unsigned long long)handle, MP_CORE_EFFECTS, MP_CORE_EFFECT_COUNT, n);
+    return handle;
+}
+
+/* Replaces the core's image when level 39 hands out the same handle. */
+unsigned long long mp_func_L39_00589890(int n) {
+    const unsigned long long handle = mp_func_L39_00589890__game(n);
+    keep_effect(handle, MAP_EFFECTS, MAP_EFFECT_COUNT, n);
+    return handle;
 }
 
 /* Each multiplayer map's EffectTex0: the image kept against its handle, as the levels' below. */

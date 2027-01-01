@@ -58,7 +58,7 @@ void func_0027F640(
 #define CARD_ROWS RAC2_ADDR(0x00139410u)        /* the four slots' summaries, 28 bytes each */
 #define CARD_ROW_BYTES 28u
 #define CARD_ROW_EMPTY (-1)                /* a summary's first word for an empty slot */
-#define PAUSE_STATE RAC2_ADDR(0x001F2840u) /* g_pause_menu_state */
+#define PAUSE_STATE RAC2_ADDR(0x001F2840u) /* g_menu_system */
 #define PAUSE_OPEN_FRAMES 0x164u           /* the page's frames open: the slots show past 10 */
 
 /* The panel's layout (small data, as the draw reads it). */

@@ -1,6 +1,8 @@
 # The shared host C's function names (PAL v2.00's) and this release's. Written by
 # port/trespasser/translator/match/release_rac1.py (release_carry.json says how each rests); do not edit.
 func_00118D80	func_00118A80
+func_00119110	func_00118E10
+func_00119110__game	func_00118E10__game
 func_00122598	func_00122298
 func_001252C0	func_00125180
 func_00125328	func_001251E8
@@ -398,6 +400,7 @@ func_L00_002AE278	func_L00_002AC980
 func_L00_002AE278__game	func_L00_002AC980__game
 func_L00_002B0F58	func_L00_002AF618
 func_L00_002B0F58__game	func_L00_002AF618__game
+func_L00_002B4918	func_L00_002B2FD0
 func_L00_002B6FF0	func_L00_002B56A8
 func_L00_002C48C8	func_L00_002C2F68
 func_L00_002C4B90	func_L00_002C3230

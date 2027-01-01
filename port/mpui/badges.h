@@ -2,7 +2,8 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * One set of marks for the match, tables and settings. The first two rows come from
- * the front end's sheet, the third holds the eight team silhouettes. */
+ * the front end's sheet, the third holds the first eight teams' silhouettes, the last
+ * the extra teams after the row of accents. */
 #pragma once
 
 #include <stdint.h>
@@ -26,7 +27,9 @@ enum mpui_badge {
     MPUI_CHAT,
     MPUI_TEAM,
     MPUI_ACCENT = MPUI_TEAM + 8,
-    MPUI_BADGES = MPUI_ACCENT + 8,
+    MPUI_TEAM_MORE = MPUI_ACCENT + 8,
+    MPUI_TEAMS = 12,
+    MPUI_BADGES = MPUI_TEAM_MORE + MPUI_TEAMS - 8,
     MPUI_NONE = -1,
     MPUI_CELL = 32,
     MPUI_ACROSS = 8,
@@ -58,7 +61,15 @@ static inline mpui_card_marks mpui_marks(
     return marks;
 }
 
-/* The game's eight packed RGB entries. The native colour range ends at 128 alpha. */
+/* A team's mark, MPUI_NONE for a number no team has. */
+static inline int mpui_team_badge(int team) {
+    return (unsigned)team >= MPUI_TEAMS ? MPUI_NONE
+           : team < 8                   ? MPUI_TEAM + team
+                                        : MPUI_TEAM_MORE + team - 8;
+}
+
+/* Returns the disc palette shared by the first eight teams, plus Deadlocked's last two.
+ * The native colour range ends at 128 alpha. */
 static inline uint32_t mpui_team_ink(int team) {
     static const uint32_t colours[] =
         {0x80C02020u,
@@ -68,8 +79,10 @@ static inline uint32_t mpui_team_ink(int team) {
          0x8020C0B0u,
          0x80C02080u,
          0x80B07040u,
-         0x807030C0u};
-    return (unsigned)team < 8 ? colours[team] : 0;
+         0x807030C0u,
+         0x80264C4Cu,
+         0x8000004Cu};
+    return (unsigned)team < sizeof colours / sizeof colours[0] ? colours[team] : 0;
 }
 
 /* Four bars below 60 ms, then three, two and one. No sample leaves an empty scale. */
@@ -79,12 +92,30 @@ static inline int mpui_signal(int ms) {
 
 /* Inside a 32 pixel cell. Keep a border around each shape for font filtering. */
 static inline int mpui_team_pixel(int team, int x, int y) {
-    if ((unsigned)team >= 8 || (unsigned)x >= MPUI_CELL || (unsigned)y >= MPUI_CELL) {
+    if ((unsigned)team >= MPUI_TEAMS || (unsigned)x >= MPUI_CELL || (unsigned)y >= MPUI_CELL) {
         return 0;
     }
     const int dx = x < 16 ? 15 - x : x - 16;
     const int dy = y < 16 ? 15 - y : y - 16;
     const int radius = dx * dx + dy * dy;
+    if (team == 8) {
+        /* A cross. */
+        return (dx < 5 && dy < 13) || (dy < 5 && dx < 13);
+    }
+    if (team == 9) {
+        /* A triangle on its point. */
+        return y >= 4 && 2 * dx <= 28 - y;
+    }
+    /* Two six-pixel bars with a six-pixel gap. */
+    if (team == 10) {
+        return dx >= 3 && dx < 9 && dy < 13;
+    }
+
+    /* Cross the diagonals inside a 24-pixel square. */
+    if (team == 11) {
+        return dx < 12 && dy < 12 && dx - dy < 5 && dy - dx < 5;
+    }
+
     /* The triangle's centre of mass sits below the centre of its bounding box. */
     const int hole_y = (team & 3) == 2 ? y - 19 : y - 16;
     if (team >= 4 && dx * dx + hole_y * hole_y < 25) {

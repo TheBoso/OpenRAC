@@ -17,6 +17,9 @@
 namespace openrac::scene {
 namespace {
 
+// The rows of a direction table that any moby can use; a player's own come after them.
+constexpr std::uint32_t kSharedDirections = 4;
+
 // Returns the value of type T at `at` in `ram`, or a zero one when it does not fit in RAM.
 template <typename T>
 T read_ram(std::span<const std::uint8_t> ram, std::uint32_t at) {
@@ -88,11 +91,12 @@ std::array<float, 2> clip_heights(
 }
 
 // Returns the cast direction a shadow of `index` takes on the axis path: down the moby's `up`
-// axis for a negative index, the entry of the four-direction table at `directions` for 0 to 3.
-// Empty for any other index, or a table that does not fit in RAM.
+// axis for a negative index, else that row of `slab`'s table of directions at `directions`, or of the
+// port's own rows. Empty for an index past the table, or a table that does not fit in RAM.
 std::optional<renderer::Vec3> axis_direction(
     std::span<const std::uint8_t> ram,
     std::uint32_t directions,
+    const MobyShadowSlab& slab,
     std::int8_t index,
     renderer::Vec3 up
 ) {
@@ -101,12 +105,29 @@ std::optional<renderer::Vec3> axis_direction(
         return renderer::Vec3{-up[0], -up[1], -up[2]};
     }
 
-    // Indices 0 to 3 pick one of the four shadow directions, 16 bytes each.
-    if (index < 4 && directions <= ram.size() && ram.size() - directions >= 64) {
-        return read_ram<renderer::Vec3>(ram, directions + index * 16);
+    const auto row = static_cast<std::uint32_t>(index);
+
+    // The players' rows, where the port keeps them.
+    if (row >= kSharedDirections && !slab.player_directions.empty()) {
+        const std::uint32_t player = row - kSharedDirections;
+
+        // A row past the room's players has no direction.
+        if (player >= slab.player_directions.size()) {
+            return std::nullopt;
+        }
+
+        const auto& own = slab.player_directions[player];
+
+        return renderer::Vec3{own[0], own[1], own[2]};
     }
 
-    // Any other index, or a table that does not fit in RAM, casts no shadow.
+    // Any other index picks one of the shadow directions, 16 bytes each.
+    if (row < slab.direction_count && directions <= ram.size()
+        && ram.size() - directions >= slab.direction_count * 16) {
+        return read_ram<renderer::Vec3>(ram, directions + row * 16);
+    }
+
+    // An index past the table, or a table that does not fit in RAM, casts no shadow.
     return std::nullopt;
 }
 
@@ -286,22 +307,30 @@ MobyShadowState moby_shadow_state_on_axis(
     std::span<const std::uint8_t> ram,
     std::uint32_t moby,
     std::uint32_t directions,
-    const renderer::Mat4& view
+    const renderer::Mat4& view,
+    const MobyShadowSlab& slab
 ) {
     MobyShadowState state;
 
     // MobyProc queues a shadow only with mode bit 0x400 and a nonzero half thickness (the word);
     // bits 0x81 of the mode also keep the shadow off (seen in game code: MobyProc).
-    if (!record_casts(ram, moby, 0x81) || read_ram<std::uint32_t>(ram, moby + 0x74) == 0) {
+    if (!record_casts(ram, moby, 0x81) || read_ram<std::uint32_t>(ram, moby + slab.half) == 0) {
         return state;
     }
 
-    const auto up = read_ram<renderer::Vec3>(ram, moby + 0xe0);
+    auto up = read_ram<renderer::Vec3>(ram, moby + 0xe0);
     const auto position = read_ram<renderer::Vec3>(ram, moby + 0x10);
-    const float offset = read_ram<float>(ram, moby + 0x70);
-    const float half = read_ram<float>(ram, moby + 0x74);
-    const auto index = static_cast<std::int8_t>(ram[moby + 0xbd]);
-    const auto picked = axis_direction(ram, directions, index, up);
+    const float offset = read_ram<float>(ram, moby + slab.offset);
+    const float half = read_ram<float>(ram, moby + slab.half);
+    const auto index = static_cast<std::int8_t>(ram[moby + slab.direction]);
+    const bool own_axis = (read_ram<std::uint16_t>(ram, moby + 0x36) & 0x40) != 0;
+
+    // Without the flag Deadlocked reads its table by the byte as it is, and -1 is no row of it.
+    if (slab.axis_by_flag && !own_axis && index < 0) {
+        return state;
+    }
+
+    const auto picked = axis_direction(ram, directions, slab, index, up);
 
     // An index with no direction casts no shadow.
     if (!picked) {
@@ -309,6 +338,13 @@ MobyShadowState moby_shadow_state_on_axis(
     }
 
     const renderer::Vec3 direction = *picked;
+
+    // Deadlocked's slab: level, or across the cast itself.
+    if (slab.axis_by_flag && !own_axis) {
+        up = {0.0f, 0.0f, 1.0f};
+    } else if (slab.axis_by_flag && index >= 0) {
+        up = {-direction[0], -direction[1], -direction[2]};
+    }
 
     state.direction_index = static_cast<std::uint8_t>(index < 0 ? 3 : index);
     const float length2 = renderer::dot(direction, direction);
@@ -341,7 +377,7 @@ MobyShadowState moby_shadow_state_on_axis(
     }
 
     const int remaining =
-        static_cast<int>(static_cast<float>(ram[moby + 0x6f]) * 1024.0f - view_depth) >> 1;
+        static_cast<int>(static_cast<float>(ram[moby + slab.fade]) * 1024.0f - view_depth) >> 1;
     state.scale = static_cast<float>(std::clamp(remaining, 0, 4096)) / 4096.0f;
     extrude(state, direction);
 

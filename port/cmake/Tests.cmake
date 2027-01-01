@@ -11,7 +11,7 @@
 #
 #   openrac_add_c_test(<subject> [SOURCES <file>...] [INCLUDES <dir>...] [DEFINITIONS <def>...]
 #                      [LIBS <target>...] [NO_STRICT_ALIASING] [WRAPV] [NO_FP_CONTRACT] [MATH]
-#                      [NO_TEST])
+#                      [DISCARD_UNUSED] [NO_TEST])
 #     A test written in C, most often of the game-side C (the hand-written C, the shared host C),
 #     which it compiles with the options that C is built with:
 #       NO_STRICT_ALIASING  -fno-strict-aliasing: the game's C reads one memory as several types.
@@ -20,6 +20,8 @@
 #                           the console's multiply then add. openrac_warnings sets it too, but not
 #                           under clang-cl.
 #       MATH                links the C math library (libm), where there is one (UNIX).
+#       DISCARD_UNUSED      links only the parts the test uses, so other entry points in the
+#                           same source can call the rest of the game.
 #
 #   openrac_add_test_run(<test> <subject> [<arg>...])
 #     One more ctest test <test> that runs the program <subject>_test with the arguments given:
@@ -103,8 +105,9 @@ endfunction()
 # A test written in C, with the game C's options it names: the program <subject>_test, the ctest
 # test <subject>.
 function(openrac_add_c_test subject)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "NO_STRICT_ALIASING;WRAPV;NO_FP_CONTRACT;MATH;NO_TEST" ""
-                        "SOURCES;INCLUDES;DEFINITIONS;LIBS")
+  cmake_parse_arguments(PARSE_ARGV 1 arg
+    "NO_STRICT_ALIASING;WRAPV;NO_FP_CONTRACT;MATH;DISCARD_UNUSED;NO_TEST" ""
+    "SOURCES;INCLUDES;DEFINITIONS;LIBS")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR
             "openrac_add_c_test(${subject}): unknown arguments ${arg_UNPARSED_ARGUMENTS}")
@@ -123,6 +126,43 @@ function(openrac_add_c_test subject)
   _openrac_add_test_program(${subject} "tests/${subject}_test.c" "${arg_SOURCES}"
                             "${arg_INCLUDES}" "${arg_DEFINITIONS}" "${arg_LIBS}" "${options}"
                             ${arg_MATH} ${arg_NO_TEST})
+  if(arg_DISCARD_UNUSED)
+    if(MSVC)
+      target_compile_options(${subject}_test PRIVATE /Gy /Gw)
+      target_link_options(${subject}_test PRIVATE /OPT:REF)
+    elseif(WIN32 AND CMAKE_C_COMPILER_ID STREQUAL "Clang" AND CMAKE_C_SIMULATE_ID STREQUAL "MSVC")
+      # COFF resolves references even in unused functions before /OPT:REF.
+      # Let Clang import only the code reached by this test. References from
+      # live code still have to resolve at the normal link step.
+      set(parts ${subject}_test_parts)
+      list(POP_FRONT arg_SOURCES driver)
+      set_property(TARGET ${subject}_test PROPERTY SOURCES "${driver}")
+      add_library(${parts} OBJECT ${arg_SOURCES})
+      target_include_directories(${parts} PRIVATE ${arg_INCLUDES})
+      target_compile_definitions(${parts} PRIVATE ${arg_DEFINITIONS})
+      target_compile_options(${parts} PRIVATE ${options} -emit-llvm)
+      target_link_libraries(${parts} PRIVATE ${arg_LIBS})
+      openrac_warnings(${parts})
+
+      set(empty "${CMAKE_CURRENT_BINARY_DIR}/${parts}.c")
+      set(module "${CMAKE_CURRENT_BINARY_DIR}/${parts}.bc")
+      file(CONFIGURE OUTPUT "${empty}" CONTENT "/* Link the test's C modules. */\n")
+      set(link_arg "-Xclang;-mlink-bitcode-file;-Xclang")
+      add_custom_command(OUTPUT "${module}"
+        COMMAND "${CMAKE_C_COMPILER}" -emit-llvm -c "${empty}" -o "${module}"
+                "${link_arg};$<JOIN:$<TARGET_OBJECTS:${parts}>,;${link_arg};>"
+        DEPENDS ${parts} $<TARGET_OBJECTS:${parts}> "${empty}"
+        COMMAND_EXPAND_LISTS VERBATIM)
+      set_source_files_properties("${driver}" PROPERTIES OBJECT_DEPENDS "${module}")
+      target_sources(${subject}_test PRIVATE "${module}")
+      target_compile_options(${subject}_test PRIVATE "SHELL:-Xclang -mlink-builtin-bitcode -Xclang \"${module}\"")
+    elseif(APPLE)
+      target_link_options(${subject}_test PRIVATE -Wl,-dead_strip)
+    else()
+      target_compile_options(${subject}_test PRIVATE -ffunction-sections -fdata-sections)
+      target_link_options(${subject}_test PRIVATE -Wl,--gc-sections)
+    endif()
+  endif()
 endfunction()
 
 # One more run of the program <subject>_test, as the ctest test <test>, with the arguments given.

@@ -4,9 +4,9 @@
 // The scenery of a tick: what the game leaves out, where it moved it, and the log of both.
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdint>
-#include <cstring>
 #include <format>
 #include <optional>
 #include <span>
@@ -50,7 +50,7 @@ std::optional<std::vector<host::ShrubDraw>> shrub_draws(
 
     const profiling::Zone trace("Shrub draws");
 
-    return g->render.profile->shrub_draws(ram, openrac_game_loaded_overlay());
+    return g->render.profile->shrub_draws(ram, openrac_game_loaded_level());
 }
 
 namespace {
@@ -137,6 +137,33 @@ void log_scenery_left_out(
     }
 }
 
+// How many instances the game's table of scenery layer `k` (0 the ties, 1 the shrubs) holds: the
+// loaded ones, or the disc's when the list is edited.
+std::size_t game_count(std::size_t k, scene::Layer layer) {
+    const scene::EditedScenery& edited = g->render.level.edited[k];
+
+    return edited.records.empty()
+               ? g->render.level.instances[static_cast<std::size_t>(layer)].size()
+               : edited.game_count;
+}
+
+// Puts what the game says of an edited level's ties and shrubs in the loaded lists' order.
+void follow_edits(scene::GameScenery& scenery) {
+    constexpr std::array kLayers{scene::Layer::Ties, scene::Layer::Shrubs};
+
+    // Each scenery layer.
+    for (std::size_t k = 0; k < kLayers.size(); ++k) {
+        const auto& records = g->render.level.edited[k].records;
+
+        // The disc's own list is in the game's order already.
+        if (!records.empty()) {
+            order_as_loaded(
+                scenery, k, records, g->render.level.instances[static_cast<std::size_t>(kLayers[k])]
+            );
+        }
+    }
+}
+
 }  // namespace
 
 std::optional<scene::GameScenery> scenery_matrices(
@@ -149,7 +176,7 @@ std::optional<scene::GameScenery> scenery_matrices(
         return std::nullopt;
     }
 
-    auto sway = g->render.profile->scenery_sway(ram, openrac_game_loaded_overlay());
+    auto sway = g->render.profile->scenery_sway(ram, openrac_game_loaded_level());
 
     // A game that never moves its scenery gives the wind alone, when anything sways.
     if (words[0] == 0 && words[1] == 0) {
@@ -161,6 +188,7 @@ std::optional<scene::GameScenery> scenery_matrices(
         scene::GameScenery swaying;
 
         swaying.sway = std::move(sway);
+        follow_edits(swaying);
         return swaying;
     }
 
@@ -169,10 +197,12 @@ std::optional<scene::GameScenery> scenery_matrices(
         words,
         state,
         settings::get().draw_distance_scale(),
-        {g->render.level.instances[static_cast<std::size_t>(scene::Layer::Ties)].size(),
-         g->render.level.instances[static_cast<std::size_t>(scene::Layer::Shrubs)].size()},
+        {game_count(0, scene::Layer::Ties), game_count(1, scene::Layer::Shrubs)},
         g->render.profile->scenery_matrices_level(),
-        g->render.profile->tie_cap_after_records(),
+        {g->render.profile->tie_cap_after_records(),
+         g->render.profile->terrain_before_tie_records(),
+         g->render.profile->tie_class_table(),
+         g->render.profile},
         {g->render.level.tie_classes, g->render.profile->game_distance_ties()}
     );
 
@@ -180,23 +210,23 @@ std::optional<scene::GameScenery> scenery_matrices(
         captured.scenery, g->render.profile->near_terrain(), g->loaded, state.camera_position
     );
 
+    // A planet drawn whole shows what the game's own objects hide only because it is far.
+    if (whole_planet_drawn()) {
+        show_hidden(
+            captured.scenery,
+            g->render.profile->scenery_hidden_by_distance(ram, openrac_game_loaded_level())
+        );
+    }
+
     const auto& result = captured.scenery;
     const std::uint32_t tie_cap = captured.tie_cap;
     const float shrub_cap = captured.shrub_cap;
-    std::optional<scene::Pvs::Mask> mask;
-
-    // A game whose profile names an occlusion mask culls by it.
-    if (occlusion_address() != 0) {
-        // A mask past the end of the game's memory is not read.
-        if (const gaddr m = occlusion_in_ram(); m + sizeof(scene::Pvs::Mask) <= ram.size()) {
-            mask.emplace();
-            std::memcpy(mask->data(), ram.data() + m, mask->size());
-        }
-    }
+    const std::optional<scene::Pvs::Mask> mask = scene_occlusion(ram);
 
     log_scenery_culls(result, mask.has_value(), tie_cap, shrub_cap);
     log_scenery_left_out(result, mask, tie_cap, shrub_cap);
     captured.scenery.sway = std::move(sway);
+    follow_edits(captured.scenery);
 
     return std::move(captured.scenery);
 }

@@ -21,7 +21,8 @@
  *   player starts with the ones the admission gave it);
  * - READY: chosen in the front end (mp_front_drive.c), on any console; a joiner asks the host's room
  *   (RELAY_ROOM_REQUEST), whose answer every console gets in the room's state (RELAY_ROOM_STATE);
- *   a new player in the room clears every joiner's READY, as the game's own rule does;
+ *   a new player in a room of up to eight clears every joiner's READY, as the game's own rule
+ *   does; in a wider room the others stay ready, or a filling room would never start;
  * - START: the host's, when every joiner is ready; the room then writes the settings object for
  *   the match and the game's own START runs (its countdown, +0x174, is the room's countdown);
  * - PLAY AGAIN: after a match the room stays, and its host opens it again for everyone
@@ -37,9 +38,12 @@
  * answered here from the room (mp/libraries.tsv), for every admitted player. */
 #include <rac3_version.h>
 
+#include "../../common/lib/mp_text.h"
+#include "mp_bot.h"
+#include "mp_bot_link.h"
+#include "mp_bot_teams.h"
 #include "mp_custom_map.h"
 #include "mp_net_internal.h"
-#include "mp_text.h"
 #include "openrac/game_host.h"
 
 int32_t rac3_mp_net_session(void);
@@ -61,6 +65,7 @@ int rac3_mp_net_client_of(int32_t session);
 #define GS_PLAYERS 0x178u
 #define GS_MAP_START 0x170u
 #define GS_MATCH_START 0x174u
+#define GS_MODE 0x180u
 #define GS_TEAM_PLAY 0x19Du
 #define NET_CLOCK (RAC3_MADDR(0x001A5CD0u) + 0x128u)
 
@@ -78,6 +83,7 @@ int rac3_mp_net_client_of(int32_t session);
 #define SET_WORLD_STATUS 0x0019B728u
 #endif
 #define WORLD_STAGING 1
+#define GAME_SLOTS 8 /* the most players of the game's own rooms */
 
 #define MENU_PROGRAM 39 /* level 39: the lobby; 40-53 are the maps */
 
@@ -130,6 +136,7 @@ static struct {
     int sent_length, members_changed, since_sent;
     int results; /* 1 once the lobby shows the results of the match */
     int started_logged;
+    int bots_by_hand; /* The host chose a bot's team, so the others stay where they are too. */
 } stage;
 
 int rac3_room_active(void) {
@@ -270,16 +277,76 @@ static void write_slot(int slot, const player* p, int with_state) {
     }
 }
 
-/* func_00199C48 derives an individual Deathmatch team from the settings
- * slot. Siege and CTF have exactly two sides. */
-static int team_for(int slot, int team) {
-    const int mode = GREF(int32_t, gs() + 0x180);
+int rac3_room_teams(void) {
+    /* Before staging the server's move command has only its two original sides. */
+    if (!gs()) {
+        return 2;
+    }
 
-    if (mode == 2 && !rac3_room_team_play()) {
+    const int mode = GREF(int32_t, gs() + GS_MODE);
+    const int teams = rac3_team_count(mode, stage.width);
+
+    /* A client announces its colours before asking for a slot. Wait for that slot before
+     * reducing the host's choices, so a new arrival does not undo the players' picks. */
+    if (teams > kRac3DiscTeams) {
+        /* Each console announces both of its local players together. */
+        for (int i = 0; i < room.count; ++i) {
+            const member* peer = &room.m[i];
+
+            /* Older peers reject a settings object containing even one extra team. */
+            if (peer->id != srv.session && !peer->excluded && !peer->wide_teams
+                && (peer->id == room.host || slot_of(peer->index, 0) >= 0)) {
+                return kRac3DiscTeams;
+            }
+        }
+    }
+
+    return teams;
+}
+
+/* Returns the slot itself for individual Deathmatch (seen in game code: func_00199C48). */
+static int team_for(int slot, int team) {
+    /* The game derives an individual player's colour from the slot. */
+    if (GREF(int32_t, gs() + GS_MODE) == kRac3Deathmatch && !rac3_room_team_play()) {
         return slot;
     }
 
-    return team >= 0 && team < (mode == 2 ? 8 : 2) ? team : 0;
+    /* A stale edit cannot name a team the room no longer offers. */
+    return (unsigned)team < (unsigned)rac3_room_teams() ? team : 0;
+}
+
+/* Returns whether the host can move this player when it balances the bots. */
+static int movable_bot(const player* p) {
+    return mp_bot_link_owns(p->p.session) || (p->p.session == srv.session && mp_bots_watch());
+}
+
+/* Fills the smallest side first. The original room starts people on blue and red. */
+static int starting_team(int seat, const player* newcomer) {
+    const int teams = rac3_room_teams();
+    const player* first = &stage.players[stage.slot_client[seat]][0];
+
+    /* Both pads share a screen. Keep them together when their old colour disappears too. */
+    if (newcomer != first && first->admitted && (unsigned)first->p.team < (unsigned)teams) {
+        return first->p.team;
+    }
+
+    const int wide = stage.width > kRac3DiscTeams;
+    int sizes[kRac3MaxTeams] = {0};
+
+    /* Movable bots will fill the gaps after the last person has a seat. */
+    for (int slot = 0; slot < stage.width; ++slot) {
+        const player* other = player_at(slot);
+
+        /* Count only occupied seats with a colour the room still offers. */
+        if (other && other != newcomer && other->admitted
+            && (unsigned)other->p.team < (unsigned)teams
+            && !(wide && !stage.bots_by_hand && mp_bots_run() && movable_bot(other))) {
+            sizes[other->p.team]++;
+        }
+    }
+
+    /* Preserve blue and red as the starting sides in small rooms. */
+    return mp_smallest_team(sizes, wide ? teams : 2, 0);
 }
 
 static int staging(void) {
@@ -300,8 +367,8 @@ static void take_clan(player* p, const char* tag) {
     }
 }
 
-/* Take each initial name, tag, team and skin from its own retail admission. With `balance` the
- * room chooses the team: the smaller side, or the team of the other player on that console. */
+/* Takes the name, tag, team and skin from the game. With `balance`, a new player joins a
+ * smallest team or the team of the other player on that console. */
 static void admit(int slot, player* p, int balance) {
     char name[RAC3_ROOM_NAME] = {0};
 
@@ -317,24 +384,9 @@ static void admit(int slot, player* p, int balance) {
     p->p.team = team_for(slot, GREF(int16_t, at(GS_TEAM, slot)));
     p->p.ready = GREF(int16_t, at(GS_STATE, slot)) == STATE_READY;
 
-    const player* first = &stage.players[stage.slot_client[slot]][0];
-
-    /* Two players of one console see each other's screen, so the second starts in the first's
-     * team. */
-    if (balance && rac3_room_team_play() && p != first && first->admitted) {
-        p->p.team = first->p.team;
-    } else if (balance && rac3_room_team_play()) {
-        int sides[2] = {0};
-
-        for (int s = 0; s < stage.width; s++) {
-            const player* other = player_at(s);
-
-            if (other && other != p && other->admitted && (unsigned)other->p.team < 2) {
-                sides[other->p.team]++;
-            }
-        }
-
-        p->p.team = sides[1] < sides[0];
+    /* A host taking over an existing room keeps the players' choices. */
+    if (balance && rac3_room_team_play()) {
+        p->p.team = (int16_t)starting_team(slot, p);
     }
 
     p->admitted = 1;
@@ -349,6 +401,64 @@ static void admit(int slot, player* p, int balance) {
             p->p.team,
             p->p.skin
         );
+    }
+}
+
+/* Recounts the host's seats after admissions, departures and edits, before publishing READY. */
+static void balance_bots(void) {
+    struct mp_bot_seat seats[RAC3_ROOM_MAX];
+
+    /* Free for all keeps the game's individual teams. */
+    if (!mp_bots_run() || !rac3_room_team_play()) {
+        return;
+    }
+
+    /* A split screen has two settings slots. A departing client can leave a hole. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        const player* p = player_at(slot);
+
+        seats[slot].team = p ? team_for(slot, p->p.team) : -1;
+        seats[slot].bot = p && movable_bot(p);
+    }
+
+    /* Only Deathmatch has more than two sides (seen in game code: func_00199C48). */
+    const int teams = rac3_room_teams();
+
+    /* A team chosen by hand would not last past this update. */
+    if (!stage.bots_by_hand) {
+        mp_bot_balance(seats, stage.width, teams);
+    }
+
+    int totals[kRac3MaxTeams] = {0}, assigned[kRac3MaxTeams] = {0};
+
+    /* Each side needs its own attackers and defenders, even with humans on only one side. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        /* Only copies and the optional host pad take orders. */
+        if (seats[slot].bot) {
+            totals[seats[slot].team]++;
+        }
+    }
+
+    /* The regular slot writer publishes these changes with the rest of the roster. */
+    for (int slot = 0; slot < stage.width; slot++) {
+        player* p = player_at(slot);
+
+        /* Never touch an unconfirmed seat. */
+        if (!p || !seats[slot].bot) {
+            continue;
+        }
+
+        const int team = seats[slot].team;
+
+        mp_bot_link_assign(p->p.session, assigned[team]++, totals[team]);
+
+        /* Moving a bot does not invalidate a person's vote. */
+        if (p->p.team != team) {
+            p->p.team = (int16_t)team;
+            rac3_mp_log(
+                "[info] rac3: bot session=%d slot=%d team=%d\n", p->p.session, slot, p->p.team
+            );
+        }
     }
 }
 
@@ -370,11 +480,27 @@ static void host_frame(void) {
         }
     }
 
+    /* A mixed room must publish a complete set of disc colours before anyone starts. */
+    const int teams = rac3_room_teams();
+
+    /* Individual Deathmatch keeps the slot numbers even when the picker shrinks. */
+    for (int slot = 0; slot < stage.width && rac3_room_team_play(); ++slot) {
+        player* p = player_at(slot);
+
+        /* Redistribute displaced players instead of putting them all on blue. */
+        if (p && p->admitted && (unsigned)p->p.team >= (unsigned)teams) {
+            p->p.team = (int16_t)starting_team(slot, p);
+            p->p.ready = 0;
+        }
+    }
+
+    balance_bots();
+
     for (int s = 0; s < stage.width; s++) {
         player* p = player_at(s);
 
         if (p) {
-            if (fresh) {
+            if (fresh && stage.width <= GAME_SLOTS) {
                 p->p.ready = 0;
             }
 
@@ -641,6 +767,18 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
         return 0;
     }
 
+    /* Acknowledge a choice that crossed an older player's arrival. The next roster replaces
+     * the guest's pending colour with the one the host kept. */
+    if ((mask & EDIT_TEAM) && rac3_room_team_play()
+        && (unsigned)edit->team >= (unsigned)rac3_room_teams()) {
+        /* Local edits and legacy requests have no sequence. */
+        if (seq) {
+            p->ack = seq;
+        }
+
+        return 0;
+    }
+
     const rac3_room_player before = p->p;
 
     if (mask & EDIT_TEAM) {
@@ -656,10 +794,20 @@ static int apply_slot(int client, int local, const rac3_room_player* edit, int m
         take_clan(p, edit->clan);
     }
 
+    const int bot = mp_bot_link_owns(p->p.session);
+
+    /* A bot asks for a team only when somebody moved it. Its slot update after the join carries
+     * other fields as well. */
+    if (bot && mask == EDIT_TEAM && p->p.team != before.team) {
+        stage.bots_by_hand = 1;
+    }
+
     /* A legacy request carries the entire tuple. A simultaneous change
-     * takes precedence over READY, as in func_L39_006C1730. */
-    if (p->p.team != before.team || p->p.skin != before.skin || strcmp(p->p.name, before.name)
-        || strcmp(p->p.clan, before.clan)) {
+     * takes precedence over READY, as in func_L39_006C1730. A bot has nothing to look over, so
+     * its vote stays. */
+    if (!bot
+        && (p->p.team != before.team || p->p.skin != before.skin || strcmp(p->p.name, before.name)
+            || strcmp(p->p.clan, before.clan))) {
         p->p.ready = 0;
     } else if (mask & EDIT_READY) {
         p->p.ready = edit->ready;
@@ -862,13 +1010,27 @@ int rac3_room_toggle_ready(void) {
 void rac3_room_team_local(int local, int team) {
     const rac3_room_player* p = local_choice(local);
 
-    if (p && rac3_room_team_play()) {
+    /* A stale picker can outlive a change in room membership. */
+    if (p && rac3_room_team_play() && (unsigned)team < (unsigned)rac3_room_teams()) {
         rac3_room_player edit = *p;
 
         edit.team = (int16_t)team;
         edit.ready = 0;
         request_slot(local, edit, EDIT_TEAM);
     }
+}
+
+int rac3_room_bot_team(int32_t session, int team) {
+    const int client = mp_net_room_index_of(session);
+
+    /* Only the host's own copies take orders without the server. */
+    if (!rac3_room_is_host() || !mp_bot_link_owns(session) || !rac3_room_team_play()) {
+        return 0;
+    }
+
+    const rac3_room_player edit = {.team = (int16_t)team};
+
+    return apply_slot(client, 0, &edit, EDIT_TEAM, 0);
 }
 
 void rac3_room_skin_local(int local, int skin) {
@@ -901,6 +1063,11 @@ int rac3_room_ready_count(void) {
  * deadline. */
 int rac3_room_start(void) {
     if (!rac3_room_is_host() || !staging() || !mp_net_party_ready() || !mp_custom_all_ready()) {
+        return 0;
+    }
+
+    /* A ticket or a copy still loading has no READY slot yet. */
+    if (mp_bots_waiting()) {
         return 0;
     }
 

@@ -55,6 +55,9 @@ public:
     // Returns how wide `text` (UTF-8) prints in `style`.
     virtual float text_width(std::string_view text, TextStyle style) const = 0;
 
+    // Returns the visible bounds relative to the line origin, excluding spacing and shadows.
+    [[nodiscard]] virtual Area text_ink(std::string_view text, TextStyle style) const = 0;
+
     // Prints `text` (UTF-8) with the top left of its line at `at`.
     virtual void text(Point at, std::string_view text, TextStyle style, Colour colour) = 0;
 
@@ -69,6 +72,13 @@ public:
     virtual bool shape(
         int id, float pose, Colour colour, const std::function<Point(Point)>& place
     ) = 0;
+
+    // Draws the skin `skin` in 3D, fitted into `area` and in the colour of `team`, between what was
+    // drawn before and what comes after. `slot` tells the few a screen may show at once apart.
+    // Returns false where the game has none.
+    virtual bool hero(int /*slot*/, int /*skin*/, int /*team*/, const Area& /*area*/) {
+        return false;
+    }
 
     // Cuts what is drawn next to `area`; null draws to the whole window.
     virtual void clip(const Area* area) = 0;

@@ -1,18 +1,18 @@
 //! The player chooses a ranking hub independently of game and home addresses.
-//! Replays require an explicit launcher action. The game can only read ladders.
-use super::{history, lookup, profile, Device, Hub, Result, INVALID};
+//! The game can only read ladders.
+use super::{lookup, profile, Device, Hub, Result, INVALID};
 use crate::multiplayer::endpoint;
+use crate::online::OnlineGame;
 
-pub(super) fn check(address: &str, d: &Device) -> Result<u64> {
-    let (host, port) = endpoint(address)?;
-    let info = lookup(&Hub { host: &host, port }, &d.root)?;
+fn time(hub: &Hub<'_>, d: &Device) -> Result<u64> {
+    let info = lookup(hub, &d.root)?;
     if info.features & 2 == 0 || info.id == 0 {
         return Err("Choose a ranking hub that knows this player key.".into());
     }
     Ok(info.now)
 }
 
-pub(super) fn rank(address: &str, d: &Device, fields: &str) -> Result<String> {
+pub(super) fn rank(address: &str, d: &Device, fields: &str, game: OnlineGame) -> Result<String> {
     if fields.len() > 48 || !fields.bytes().all(|b| b == b' ' || b.is_ascii_digit()) {
         return Err(INVALID.into());
     }
@@ -32,8 +32,11 @@ pub(super) fn rank(address: &str, d: &Device, fields: &str) -> Result<String> {
         return Err(INVALID.into());
     }
     let (host, port) = endpoint(address)?;
-    let command = profile::command(d, "rank", check(address, d)?, fields)?;
-    let reply = Hub { host: &host, port }.ask(&format!("home:{command}"), "")?;
+    // Hubs from before Deadlocked know one ladder and no name for it.
+    let named = if game == OnlineGame::Rac3 { fields.into() } else { format!("{fields} {}", game.id()) };
+    let hub = Hub::new(&host, port);
+    let command = profile::command(d, "rank", time(&hub, d)?, &named)?;
+    let reply = hub.ask(&format!("home:{command}"), "")?;
     let bytes = hex::decode(&reply).map_err(|_| INVALID)?;
     if !valid(&bytes, op, count as usize) {
         return Err(INVALID.into());
@@ -71,30 +74,6 @@ fn valid(mut data: &[u8], op: u32, limit: usize) -> bool {
         data = &data[15 + length + values * 4..];
     }
     data.is_empty()
-}
-
-pub(super) fn replay(address: &str, d: &Device) -> Result<String> {
-    let now = check(address, d)?;
-    let at = std::time::Instant::now();
-    let (host, port) = endpoint(address)?;
-    let hub = Hub { host: &host, port };
-    let (mut stored, mut duplicate, mut refused) = (0, 0, 0);
-    for file in history::files() {
-        let Some(bytes) = history::receipt(&file) else {
-            continue;
-        };
-        if history::parse(&bytes, &d.root).is_none() {
-            continue;
-        }
-        let command = profile::command(d, "receipt", now + at.elapsed().as_secs(), &hex::encode(bytes))?;
-        match hub.ask(&format!("home:{command}"), "")?.as_str() {
-            "STORED" => stored += 1,
-            "DUPLICATE" => duplicate += 1,
-            "REJECTED" | "UNTRUSTED" | "DELETED" | "CONFLICT" => refused += 1,
-            _ => return Err(INVALID.into()),
-        }
-    }
-    Ok(format!("{stored} added, {duplicate} already ranked, {refused} refused."))
 }
 
 #[test]

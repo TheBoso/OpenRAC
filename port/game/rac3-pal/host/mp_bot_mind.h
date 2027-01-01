@@ -15,6 +15,11 @@
 #include "mp_bot.h"
 #include "mp_bot_nav.h"
 
+/* Not every system's math.h has it. */
+#ifndef M_PI
+#define M_PI 3.14159265358979323846
+#endif
+
 /* The room's most slots. */
 #define MIND_SLOTS 24
 /* The ticks of a second. */
@@ -25,7 +30,8 @@
 /* The modes (seen in game code: mp_match_update). */
 enum {
     MODE_SIEGE = 0,
-    MODE_CTF = 1
+    MODE_CTF = 1,
+    MODE_DEATHMATCH = 2
 };
 
 /* The most turrets of a map that are kept. */
@@ -33,14 +39,28 @@ enum {
 /* The height of a hero's chest and eyes over its place, in units (measured). */
 #define MIND_CHEST 0.9f
 #define MIND_EYES 1.5f
+/* The farthest a foe or a vehicle away from its pad is noticed (assumed). */
+#define MIND_SIGHT 110.0f
 /* Half a turn, in radians. <math.h>'s M_PI is missing on Windows. */
 #define MIND_PI 3.1415927f
 
 /* Who is bolder than this goes for the other team's flag, whoever is on the way. */
 #define MIND_RAID 0.35f
 
+/* Last attacker and source kind (seen in game code: hero_record_attacker_mp). */
+#define HERO_ATTACKER 0x24CCu
+#define HERO_SOURCE 0x24D0u
 /* The flag a hero carries, 0 for none (seen in game code: hero_attack_input_mp). */
 #define HERO_FLAG 0x251Cu
+/* The moby under the hero's feet (seen in game code: vehicle_pad_update). */
+#define HERO_GROUND 0x2CCu
+/* The seat record shared by driver and gunner (seen in game code: vehicle_update_seats). */
+#define HERO_VEHICLE 0x2528u
+
+/* A trip into a base sets this byte (seen in game code: vehicle_pad_net_event). */
+enum {
+    kHeroInBase = 0x1A15u
+};
 
 /* The game's numbers of the weapons (seen in game code: hero_ammo_use_mp). */
 enum mind_weapon {
@@ -80,7 +100,8 @@ struct mind_traits {
 
 /* One other player, as this bot knows it. */
 struct mind_foe {
-    gaddr hero;    /* Null for an empty slot or a friend. */
+    gaddr hero;    /* Null for an empty slot or the bot itself. */
+    gaddr seat;    /* The moby of the vehicle or manned turret it sits in, 0 on foot. */
     int friend_of; /* 1 for a player of the bot's own team. */
     int alive;
     int visible;                /* In view with nothing between. */
@@ -121,6 +142,9 @@ struct mind {
     /* The bot itself. */
     gaddr hero;
     int slot, team, mode, teams_play;
+    int rank, team_size; /* This team's bots in staging order, from zero. */
+    int nodes;           /* This match allows captures. */
+    int variant;         /* Attrition or Chaos. */
     float at[3];
     float health, health_before;
     int held;
@@ -130,6 +154,13 @@ struct mind {
     uint32_t whims; /* What it likes in this life (mind_whim). */
 
     struct mind_foe foes[MIND_SLOTS];
+
+    /* Remember losses across respawns, while the rest of the radar is cleared. */
+    struct {
+        float place[3];
+        unsigned tick;
+    } fallen[MIND_SLOTS];
+
     int foe;       /* The slot it fights, -1 for none. */
     unsigned hurt; /* The last tick it lost health. */
     int hurt_by;   /* The slot of the player who hit it last, -1 for none. */
@@ -151,6 +182,9 @@ struct mind {
     float goal[3];
     gaddr object; /* The task's moby, 0 for none. */
     unsigned task_until;
+    struct mp_nav_route route; /* The approach to the enemy flag or generator. */
+    int carrying, captures;    /* Last flag and scoreboard readings. */
+    unsigned dropped;          /* Wait briefly for a score after losing the flag. */
 
     enum mind_hunt hunt;
     unsigned hunt_until;
@@ -163,12 +197,30 @@ struct mind {
     int look_tense;   /* 1 while it aims, 0 while it looks around. */
     float off_target; /* The angle from the view to the place. */
 
+    /* What happened on the way to a vehicle and since getting in. */
+    struct {
+        gaddr seat, current;              /* Approaching, then seated. */
+        unsigned try_until, again;        /* Deadline to board and next attempt. */
+        unsigned since, progress, action; /* Entry, last headway and last target. */
+        float health, last[3], distance;  /* Health on entry and travel since. */
+        int index, type, driver;
+        const char* reason;
+        unsigned reverse_until; /* Zero until the first stall. */
+        float passed[3];        /* Last place the ride made headway. */
+        struct mp_nav_point way[MP_NAV_POINTS];
+        int at, length;
+        unsigned searched;
+        float rx, ry; /* Right stick for turning and aiming. */
+    } ride;
+
     /* What the pad does this tick. */
     float move[2]; /* The way on the ground, its length 0 to 1. */
     int jump, fire, wrench, crouch;
-    int leap;   /* The jump is a step of the way, over a gap or up a ledge. */
-    int charge; /* 1 to start the Charge Boots. */
-    int use;    /* 1 to press the button that uses a thing. */
+    int leap;      /* The jump is a step of the way, over a gap or up a ledge. */
+    int climb;     /* The way goes up a wall for magneboots, where a jump leads nowhere. */
+    int held_fast; /* Magneboots hold the hero to a wall now. */
+    int charge;    /* 1 to start the Charge Boots. */
+    int use;       /* 1 to press the button that uses a thing. */
 };
 
 /* The one bot of this game. */
@@ -195,16 +247,18 @@ float mind_distance(const float a[3], const float b[3]);
 /* Reads a place from the game's memory. */
 void mind_read_place(gaddr from, float out[3]);
 
+/* Returns 1 for the class of a turret or a Ranger. */
+int mind_turret_class(int kind);
 /* Returns 1 for a turret or a Ranger of the other team, or of nobody, that still stands. */
 int mind_turret_hostile(gaddr turret);
 
 /* Returns 1 for a Ranger. */
 int mind_turret_walks(gaddr turret);
-/* Returns how near a hero wakes a node's small turret, 0 for any other turret. */
+/* Returns the range at which a small turret keeps its target, 0 for any other turret. */
 float mind_turret_reach(gaddr turret);
 /* Returns 1 for a node's small turret that sleeps: it takes no harm until somebody is near. */
 int mind_turret_sleeps(gaddr turret);
-/* Returns 1 for a node's small turret. */
+/* Returns 1 for a small turret that can shoot players on foot. */
 int mind_turret_small(gaddr turret);
 
 /* Writes where to aim at a turret or a Ranger. */
@@ -226,10 +280,24 @@ void mind_judge(int slot, float ahead, float out[3]);
 void mind_goal_reset(void);
 /* Chooses the task and walks its way: sets the pad's `move` and `jump`. */
 void mind_goal(void);
+/* Sends a free Siege raider to an open generator. With nearby set, only the final approach
+ * can interrupt the current task. Returns 1 for the raid or a health pickup on the way. */
+int mind_choose_raid(int nearby);
 /* Makes a hurt bot run away from `from`, to health when some is near. */
 void mind_flee(const float from[3]);
 /* Goes to `place` by the known floors. Returns 1 when it is there. */
 int mind_walk(const float place[3], float near_enough);
+
+/* Returns 1 for a node within a short walk of a known hovership pad. */
+int mind_near_ship_pad(const float place[3]);
+/* Returns 1 while taking a route to a seat or pressing Triangle to board. */
+int mind_board(void);
+/* Records a dismount even when death or the end of the match interrupts the ride. */
+void mind_dismount(const char* reason);
+/* Logs changes of possession, including a drop on death. */
+void mind_flag_events(void);
+/* Drives through the pad. Returns 1 while the game owns the seat. */
+int mind_drive(void);
 
 /* Forgets the fight. */
 void mind_fight_reset(void);
@@ -239,6 +307,8 @@ int mind_spawn_node(void);
 
 /* Returns 1 for a bold bot near the other team's flag: it takes it or dies there. */
 int mind_commits(void);
+/* Returns 1 for a Siege raider on the final approach or inside the generator room. */
+int mind_raids_core(void);
 
 /* Lays a mine where the bot looks, when it has one and nobody is about. */
 void mind_lay_mine(void);

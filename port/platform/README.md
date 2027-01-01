@@ -1,10 +1,11 @@
 # platform
 
-The port's platform layer on SDL3: what the game's Sony libraries did for the screen, the pads,
-sound and time, replaced at the game's library calls
+The port's platform layer on SDL3: what the game's Sony libraries did for the screen, the pads
+and time, replaced at the game's library calls
 ([docs/port/DESIGN.md](../../docs/port/DESIGN.md), section 2), and the system services around them
 (the event pump, the graphics card and driver, the menu bar, the file browser, performance hints).
-Library `openrac_platform`. It is not the replacements themselves (`scePadRead`, 989snd,
+Library `openrac_platform`. The sound's output is Taunter's
+([taunter/](../taunter/README.md)). It is not the replacements themselves (`scePadRead`, 989snd,
 `sceGsSyncV`): those belong to the game's build and call this layer. The display's settings are the
 program's ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)).
 
@@ -15,8 +16,6 @@ program's ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md)).
 | `window.h` | `Platform` (SDL for the life of the program) and `Window`: with a Vulkan context, windowed or borderless full screen on a chosen display, vsync on, off or adaptive, HDR output and low-latency frames; the fast graphics card of two asked for, a software rasteriser refused when the program says so, a message box when Vulkan is missing; the displays, the app's name and id, the macOS menus; SDL's offscreen driver for headless checks; an outside maker of the Vulkan instance and device, and the open context's handles |
 | `launcher_session.h` | a play the launcher started ([docs/port/LAUNCHER_SESSION.md](../../docs/port/LAUNCHER_SESSION.md)): the "shown" and "leaving" lines on stderr, the focus handed back on quit, SIGPIPE ignored so a closed launcher does not end the game |
 | `pump.h` | `run_pumped` and `poll_event`: the program beside the window's event pump on one thread (a fiber on Windows), so it goes on drawing while Windows holds the pump in its own loop (the window dragged by its title bar, sized, a menu open); on iOS, the GPU drained on the way to the background |
-| `audio.h` | `AudioOutput`: one SDL audio stream, 48 kHz stereo signed 16-bit, pulled by a callback (on SDL's thread, or on a mixer thread of its own that keeps frames ready ahead of the device) or pushed by `queue()`; a silent device opened again; the health of the device's requests |
-| `audio_ring.h` | `AudioRing`: the frames mixed ahead, between the mixer and SDL's thread, without a lock |
 | `clock.h` | a monotonic clock and `FramePacer`, which holds the loop to the rate it is given (the games run at 60 Hz) |
 | `pad.h` | `Pad`: one DualShock 2 as the game's pad library reports it, and the 32-byte read buffer; stick shaping |
 | `input.h` | `Input`: the keyboard, the mouse and SDL's gamepads into the two pad ports, rumble, gyro aiming |
@@ -74,9 +73,6 @@ Vulkan renderer (`polaris/backends/vulkan/vk.h`). On Android, libadrenotools whe
 - `Platform` owns SDL: one at a time.
 - `Window` owns the SDL window and its context. The thread that opened it calls it, but for the
   Vulkan calls that say otherwise.
-- `AudioOutput` is owned by its caller and called from the game's thread. The callback runs on
-  SDL's audio thread or on the output's mixer thread; a silent device is opened again on a thread
-  of its own. The stream is under a mutex; the counts the threads share are atomic.
 - `pump.cpp` keeps the two fibers' state for the thread that made the window.
 - `performance_hint.cpp` keeps one session, used by the window thread; the render thread adds
   itself under a mutex and reports its time through an atomic.
@@ -85,10 +81,10 @@ Vulkan renderer (`polaris/backends/vulkan/vk.h`). On Android, libadrenotools whe
 
 ## Errors
 
-`Platform::ok()` and `error()` say whether SDL started. `Window::open` and `AudioOutput::open`
-return null with the reason in their `error` argument; a missing Vulkan or a refused software
-rasteriser also shows a message box, unless the window is hidden. `AudioOutput::watch` returns
-false with the reason while the device cannot be opened. `set_display_mode`,
+`Platform::ok()` and `error()` say whether SDL started. `Window::open`
+returns null with the reason in its `error` argument; a missing Vulkan or a refused software
+rasteriser also shows a message box, unless the window is hidden.
+`set_display_mode`,
 `show_folder` and `raw_mouse::start` return false when they could not. The log names the graphics
 card, its driver and context, the Vulkan library, the performance hint session and the GPU driver;
 a software rasteriser is a warning.
@@ -115,7 +111,7 @@ settings ([docs/port/SETTINGS.md](../../docs/port/SETTINGS.md),
 ## Tests
 
 - `platform`: the pad's state and read buffer, the keyboard table, the conversions from SDL's
-  ranges, the frame pacer on a fake clock, and the audio output on SDL's dummy driver.
+  ranges, and the frame pacer on a fake clock.
 - `bindings`: what the player bound each pad button to.
 - `shortcut_keys`: a shortcut's keys as the controls file writes them.
 - `show_folder`: what the desktop is given to open a folder.

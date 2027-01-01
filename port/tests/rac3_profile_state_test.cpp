@@ -7,9 +7,12 @@
 // behaviour (section 24.2 of CODING_CONVENTIONS.md): the defaults of host::GameState, and the
 // numbers this test writes.
 
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "game/common/profile.h"
@@ -21,6 +24,12 @@ extern "C" int openrac_guest_overlay(void) {
     return -1;
 }
 
+// The players' shadow directions (host/mp_wide.c): a room of eight has none here.
+extern "C" const float* rac3_mp_wide_shadow_directions(int* slots) {
+    *slots = 0;
+    return nullptr;
+}
+
 // The loading scene playing (host/tools.c): the ship's.
 extern "C" int rac3_loading_scene(void) {
     return 5;
@@ -28,6 +37,19 @@ extern "C" int rac3_loading_scene(void) {
 
 extern "C" std::uint32_t openrac_relocate_level_data(int /*from*/, std::uint32_t address) {
     return address;
+}
+
+namespace {
+
+// The game fix's flag, which a test sets.
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): read by the C entry point below, which carries no user pointer (11.4)
+unsigned char g_fix = 1;
+
+}  // namespace
+
+// The one game fix the profile reads.
+extern "C" const unsigned char* openrac_game_fix(const char* /*key*/) {
+    return &g_fix;
 }
 
 namespace {
@@ -187,6 +209,90 @@ void test_a_moby_with_the_sign_bit_set_is_skipped() {
     }
 }
 
+// His ship (class 3412) is drawn as the hull ship_load loaded over its class: hull 0 the class's
+// own, 1 and 2 the export's 6031 and 6032. Any other moby keeps its class.
+void test_the_ship_is_drawn_with_the_loaded_hull() {
+    constexpr std::uint32_t kShipHull = 0x0016C598;
+    constexpr std::int16_t kShip = 3412;
+
+    auto ram = memory(0.5f, 400.0f, 0, kTable, kTable + 2 * kMobyBytes);
+
+    put_moby(ram, kTable);
+    std::memcpy(ram.data() + kTable + 0xAA, &kShip, sizeof(kShip));
+    put_moby(ram, kTable + kMobyBytes);
+
+    // Each hull number and the class it is drawn as, -1 for the ship's own.
+    constexpr std::array<std::pair<std::uint32_t, int>, 5> kHulls = {
+        {{0, -1}, {1, 6031}, {2, 6032}, {3, -1}, {0xFFFFFFFF, -1}}
+    };
+
+    // The three hulls of the disc, then numbers it does not have.
+    for (const auto& [hull, drawn] : kHulls) {
+        put_word(ram, kShipHull, hull);
+
+        const host::GameState s = read(ram);
+
+        CHECK(s.mobys.size() == 2u);
+
+        // The ship is the first moby, the other class the second.
+        if (s.mobys.size() == 2u) {
+            CHECK(s.mobys[0].model_class == drawn);
+            CHECK(s.mobys[1].model_class == -1);
+        }
+    }
+}
+
+// Returns how far the profile moves the joints of Marcadia's turret back along their x axis, each
+// in the model's units, in a view `wider` times the game's.
+std::vector<float> turret_pull(std::int16_t oclass, std::uint8_t state, float wider) {
+    std::vector<std::uint8_t> moby(kMobyBytes);
+    std::vector<assets::rac1::JointMatrix> pose(12, assets::rac1::kIdentityJoint);
+    std::vector<float> back;
+
+    std::memcpy(moby.data() + 0xAA, &oclass, sizeof(oclass));
+    moby[0x20] = state;
+    host::game_profile("rac3-pal").fit_pose_to_view(moby.data(), wider, pose);
+
+    // Each joint's translation, which started at 0.
+    for (const assets::rac1::JointMatrix& joint : pose) {
+        CHECK(joint[3][1] == 0.0f);
+        CHECK(joint[3][2] == 0.0f);
+        back.push_back(-joint[3][0] / 1024.0f);
+    }
+
+    return back;
+}
+
+// The ridden turret's guns (joints 4 to 11) move back in a wider view only, the rest of it never.
+void test_the_ridden_turrets_guns_follow_the_wider_view() {
+    constexpr std::int16_t kTurret = 0x1AD5;
+    constexpr std::uint8_t kRidden = 2;
+    const std::vector<float> still(12, 0.0f);
+
+    const std::vector<float> wide = turret_pull(kTurret, kRidden, 2.0f);
+
+    // Twice as wide a view cuts the guns at half the distance: 9.1 / 0.63 / 2.
+    for (std::size_t j = 0; j < wide.size(); ++j) {
+        CHECK(std::abs(wide[j] - (j >= 4 ? 7.222f : 0.0f)) < 0.001f);
+    }
+
+    CHECK(turret_pull(kTurret, kRidden, 1.0f) == still);
+    CHECK(turret_pull(kTurret, 1, 2.0f) == still);
+    CHECK(turret_pull(7, kRidden, 2.0f) == still);
+
+    g_fix = 0;
+    CHECK(turret_pull(kTurret, kRidden, 2.0f) == still);
+    g_fix = 1;
+}
+
+// The cockpit glass of the ship in Ship Upgrades is a menu's glass; the hull is not.
+void test_the_ships_cockpit_is_a_menus_glass() {
+    const auto& profile = host::game_profile("rac3-pal");
+
+    CHECK(profile.menu_glass(0x10E3));
+    CHECK(!profile.menu_glass(3412));
+}
+
 }  // namespace
 
 int main() {
@@ -195,6 +301,9 @@ int main() {
     test_the_table_starts_at_the_word_before_only_when_aligned();
     test_a_bad_table_gives_no_mobys();
     test_a_moby_with_the_sign_bit_set_is_skipped();
+    test_the_ship_is_drawn_with_the_loaded_hull();
+    test_the_ridden_turrets_guns_follow_the_wider_view();
+    test_the_ships_cockpit_is_a_menus_glass();
 
     return openrac::test::result();
 }

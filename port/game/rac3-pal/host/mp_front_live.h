@@ -70,6 +70,9 @@ void rac3_front_describe_rules(char* out, size_t size, const front_rules* rules)
 /* Copies `text` to `out`, cut between characters. */
 void rac3_front_copy(char* out, size_t size, const char* text);
 
+/* Formats a game title or a joining message from the host label in the listing. */
+void rac3_front_host_text(char* out, size_t size, const char* key, const char* host);
+
 /* Lists the filters of FIND GAME. */
 void rac3_front_fill_filters(openrac_front_state* state);
 
@@ -96,8 +99,9 @@ int rac3_front_seats(void);
  * come. */
 void rac3_front_seats_step(void);
 
-/* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in. */
-int rac3_front_create(void);
+/* Hosts the game and enters its room: draws frames until the server answers. Returns 1 when in.
+ * The bots chosen for it come only `with_bots`. */
+int rac3_front_create(int with_bots);
 
 /* The same in local play: writes the game to the disc's Local Create Game, whose object is `screen`,
  * for its own Circle to take. */
@@ -116,6 +120,8 @@ int rac3_front_waits(void);
 
 /* Shows the message `text` (English, shown in the game's language) with one button. */
 void rac3_front_tell(const char* title, const char* text);
+/* Shows what the launcher answered to an edit of the friends, blocks or clan. Once a frame. */
+void rac3_front_social_tick(void);
 
 /* Keeps a command for the next manager update; what cannot wait for one is done at once. */
 void rac3_front_command(const openrac_front_command* command);

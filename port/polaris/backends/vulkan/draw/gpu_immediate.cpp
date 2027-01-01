@@ -178,6 +178,8 @@ void VulkanBackend::set_draw_state(const DrawState& wanted) {
     set(state.cull_face,
         wanted.cull == Cull::Front ? VK_CULL_MODE_FRONT_BIT : VK_CULL_MODE_BACK_BIT);
     set(state.stencil_test, false);
+    // No key or recorded state has it, so it needs no note of a change.
+    state.may_wait = wanted.may_wait;
 }
 
 void VulkanBackend::set_depth_clamp(bool on) {
@@ -285,16 +287,20 @@ void VulkanBackend::prepare_enhanced(bool on) {
     vk::prewarm_enhanced(on);
 }
 
+void VulkanBackend::expect_frame(int samples, bool float_colour) {
+    vk::expect_frame(static_cast<std::uint32_t>(samples), float_colour);
+}
+
 float VulkanBackend::prepare_draws(double seconds, Prepare wanted) {
     return vk::finish_pipelines(seconds, wanted == Prepare::Everything);
 }
 
-bool VulkanBackend::wants_programs() const {
-    return vk::detail::programs_wait();
+bool VulkanBackend::wants_programs(bool enhanced) const {
+    return vk::detail::programs_wait(enhanced);
 }
 
-void VulkanBackend::programs_made() {
-    vk::detail::settle_programs();
+void VulkanBackend::programs_made(bool enhanced) {
+    vk::detail::settle_programs(enhanced);
 }
 
 }  // namespace openrac::renderer::gpu::vulkan

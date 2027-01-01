@@ -303,7 +303,7 @@ void func_L01_0036E578(u8* self) {
                             && (0.0f < *(f32*)mi || func_003C4B50(m) != 0)) {
                             t = *(u8**)(m + 0x24);
                             if (t == 0 || t[0x46] != 5) {
-                                target = D_L01_001EAA00.hit;
+                                target = (u8 *)D_L01_001EAA00.moby;
                                 v->target = target;
                                 break;
                             }

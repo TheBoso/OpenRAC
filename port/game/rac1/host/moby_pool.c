@@ -42,6 +42,7 @@
  */
 #include <string.h>
 
+#include "openrac/ps2float.h"
 #include "rac1.h"
 #include "sim_digest.h"
 
@@ -494,15 +495,16 @@ gaddr func_0020E6B8(void) {
 
         /* Not drawn last tick and with an update distance (0xFF: always): run only within it. */
         if (drawn == 0 && dist != 0xFF) {
-            const float dx = GREF(float, m + MOBY_POS) - GREF(float, cam);
-            const float dy = GREF(float, m + MOBY_POS + 4) - GREF(float, cam + 4);
-            const float dz = GREF(float, m + MOBY_POS + 8) - GREF(float, cam + 8);
+            /* In the console's arithmetic: the sign decides whether the moby runs. */
+            const float dx = openrac_ps2_sub(GREF(float, m + MOBY_POS), GREF(float, cam));
+            const float dy = openrac_ps2_sub(GREF(float, m + MOBY_POS + 4), GREF(float, cam + 4));
+            const float dz = openrac_ps2_sub(GREF(float, m + MOBY_POS + 8), GREF(float, cam + 8));
             const float d = (float)dist;
             float t = d * d;
 
-            t = t - dx * dx;
-            t = t - dy * dy;
-            t = t - dz * dz;
+            t = openrac_ps2_sub(t, openrac_ps2_mul(dx, dx));
+            t = openrac_ps2_sub(t, openrac_ps2_mul(dy, dy));
+            t = openrac_ps2_sub(t, openrac_ps2_mul(dz, dz));
 
             /* Farther than its update distance from the camera, and from every eye a mod set
              * (world.c: other players, in the game that runs the world). */

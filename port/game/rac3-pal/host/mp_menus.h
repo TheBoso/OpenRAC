@@ -47,6 +47,14 @@
 #define MGR_NO_REQUEST 0x2D
 #define MGR_BACK 0x2C
 
+/* The pages between LOGIN and the hub (seen in game code: mp_license_input). */
+#define SCREEN_NEWS 2
+#define SCREEN_LICENCE 0x14
+#define LICENCE_ACCEPT 8
+
+/* Returns a button for a covered intermediate screen, or zero for normal input. */
+int rac3_way_in_press(int screen, gaddr object);
+
 /* The screens' ids (docs/port/MULTIPLAYER_LOBBY.md lists them all). */
 #define SCREEN_CREATE 0x0C
 #define SCREEN_FIND 0x0F
@@ -108,6 +116,10 @@ int rac3_mp_ui_start(void);
 /* Returns 0 while this console plays online with two players and the second has nothing to play
  * with yet, 1 otherwise. */
 int rac3_mp_ui_pads_ready(void);
+
+/* Gives the first player of this console the pad the menus follow, and the second another one. Does
+ * nothing once the match has them. */
+void rac3_mp_ui_share_pads(void);
 
 /* mp_maps.c: says how many players share the screen this frame. */
 void rac3_local_players_want(int count);

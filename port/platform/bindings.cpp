@@ -1160,9 +1160,9 @@ float read_sticks(
 }
 
 // Sets `pad`'s sticks from each target's `push` (0 to 1): each axis is how far it is pushed one
-// way less how far the other, through `dead_zone`.
+// way less how far the other, through its own of `dead_zones`.
 void sticks_from_push(
-    const std::array<float, kTargetCount>& push, const StickDeadZone& dead_zone, Pad& pad
+    const std::array<float, kTargetCount>& push, const StickDeadZones& dead_zones, Pad& pad
 ) {
     const auto axis = [&push](Target negative, Target positive) {
         return push[static_cast<std::size_t>(positive)] - push[static_cast<std::size_t>(negative)];
@@ -1170,14 +1170,14 @@ void sticks_from_push(
     stick_pair_bytes(
         axis(Target::LeftStickLeft, Target::LeftStickRight),
         axis(Target::LeftStickUp, Target::LeftStickDown),
-        dead_zone,
+        dead_zones.left,
         pad.left_x,
         pad.left_y
     );
     stick_pair_bytes(
         axis(Target::RightStickLeft, Target::RightStickRight),
         axis(Target::RightStickUp, Target::RightStickDown),
-        dead_zone,
+        dead_zones.right,
         pad.right_x,
         pad.right_y
     );
@@ -1221,7 +1221,7 @@ void apply_pad(
     const PadInputs& inputs,
     std::array<StickGate, 2>& gates,
     Pad& pad,
-    const StickDeadZone& dead_zone
+    const StickDeadZones& dead_zones
 ) {
     // The gamepad's own sticks, squared as the DualShock 2's (pad.h): a round stick pushed to a
     // diagonal runs. Everything below reads them from here.
@@ -1253,7 +1253,7 @@ void apply_pad(
     }
 
     // Each stick's axis: how far it is pushed one way less how far the other.
-    sticks_from_push(push, dead_zone, pad);
+    sticks_from_push(push, dead_zones, pad);
 
     // Faster camera only for the right stick itself, pushed all the way, with default binding.
     if (right_past_full > 1.0f) {

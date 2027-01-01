@@ -10,6 +10,7 @@
  * index changes (seen in game code). */
 #include "mp_ray.h"
 
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -32,6 +33,7 @@
 #define HIT_MATERIAL 0x1Cu /* its low five bits (seen in game code: collision_hit_material) */
 #define MATERIAL_BITS 0x1Fu
 #define HIT_PLACE 0x20u
+#define HIT_NORMAL 0x40u /* of any length (seen in game code: hero_l39_ground_probe_mp) */
 #define HIT_BYTES 0x80u
 #define CACHE_BYTES 0x4000u /* eight entries of 2 KiB */
 #define TAGS_BYTES 0x40u
@@ -133,6 +135,20 @@ int mp_ray_cast(const float from[3], const float to[3], int skip, float hit[3]) 
 
 int mp_ray_material(void) {
     return (int)(GREF(uint32_t, kept.hit + HIT_MATERIAL) & MATERIAL_BITS);
+}
+
+void mp_ray_normal(float out[3]) {
+    float normal[3];
+
+    memcpy(normal, G(kept.hit + HIT_NORMAL), sizeof normal);
+
+    const float length =
+        sqrtf(normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+
+    /* A face without a size has no direction, and none divides by zero. */
+    for (int k = 0; k < 3; k++) {
+        out[k] = length > 0 ? normal[k] / length : 0;
+    }
 }
 
 uint64_t mp_ray_map_mark(void) {

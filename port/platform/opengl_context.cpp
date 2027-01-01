@@ -149,8 +149,12 @@ OpenGlContext::~OpenGlContext() {
 }
 
 int OpenGlContext::set_swap_interval(int interval) {
+    // OpenGL has no non-blocking tear-free mailbox mode, and an interval of 2 would wait two
+    // refreshes (half the display's rate): fall back to immediate so the tick is not held up.
+    const int wanted = interval > 1 ? 0 : interval;
+
     // Many drivers have no -1.
-    if (!SDL_GL_SetSwapInterval(interval) && interval < 0) {
+    if (!SDL_GL_SetSwapInterval(wanted) && wanted < 0) {
         SDL_GL_SetSwapInterval(1);
     }
 

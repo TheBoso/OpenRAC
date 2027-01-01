@@ -242,8 +242,7 @@ void main() {
         {
             t.a *= tex_alpha_scale;
         }
-#if !defined(OPENRAC_EFFECT_FIXED) && !defined(OPENRAC_EFFECT_PAIR) \
-    && !defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
+#if !defined(OPENRAC_EFFECT_FIXED) && !defined(OPENRAC_EFFECT_PAIR) && !defined(OPENRAC_UPSCALED_TEXTURE_COLOURS)
         if (sharpen_alpha != 0) {
             // Worked out for every pixel, as its derivatives need the neighbours' too.
             float sharpened = sharpen_glyph(v_stq.xy / v_stq.z, t.a / 128.0) * 128.0;
@@ -256,7 +255,9 @@ void main() {
             if (gs_colour) {
                 // Keep the GS's byte truncation between sampling, modulation and fog.
                 // Allow a small tolerance for sampler precision at integer texel values.
-                c.rgb = trunc(trunc(c.rgb) * trunc(t.rgb + 0.05) / 128.0);
+                // Dividing the interpolated colour by w can land just below an
+                // integer. Use the same allowance as the vertex alpha below.
+                c.rgb = trunc(trunc(c.rgb + 0.01) * trunc(t.rgb + 0.05) / 128.0);
             } else
 #endif
             {

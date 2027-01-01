@@ -16,6 +16,7 @@ namespace {
 using openrac::frontend::frame_pacing::frames_between_ticks;
 using openrac::frontend::frame_pacing::limit;
 using openrac::frontend::frame_pacing::next_due;
+using openrac::frontend::frame_pacing::swap_interval;
 
 // The cap follows the player's setting, the display's refresh and vsync.
 void test_limit_from_setting_and_refresh() {
@@ -35,6 +36,7 @@ void test_limit_from_setting_and_refresh() {
 void test_frames_between_ticks() {
     CHECK(!frames_between_ticks(60, 60));
     CHECK(!frames_between_ticks(59.94, 60));
+    CHECK(!frames_between_ticks(60, 60000.0 / 1001));
     CHECK(!frames_between_ticks(50, 50));
     CHECK(frames_between_ticks(60, 50));
     CHECK(frames_between_ticks(120, 60));
@@ -113,13 +115,61 @@ void test_next_due() {
     );
 }
 
+// Frames that are drawn before they are due, as a menu draws every tick under a cap below the tick
+// rate, do not push the schedule ahead: however long the menu was open, play is held back for a
+// frame or two. 59: a 60 Hz cap on a display that says 59.
+void test_early_frames_do_not_hold_the_next_ones() {
+    using namespace std::chrono;
+    const auto tick = microseconds(16683);
+
+    for (const double cap : {30.0, 59.0}) {
+        const auto step = duration_cast<steady_clock::duration>(duration<double>(1.0 / cap));
+
+        // A second in a menu and ten minutes: the wait after it does not grow with the time inside.
+        for (const int ticks : {60, 36000}) {
+            auto now = steady_clock::time_point{} + seconds(1);
+            steady_clock::time_point due{};
+
+            for (int i = 0; i < ticks; ++i) {
+                due = next_due(due, now, now + milliseconds(2), step);
+                now += tick;
+            }
+
+            CHECK(due <= now + 2 * step);
+        }
+    }
+}
+
 }  // namespace
+
+// One frame a tick with vsync on or adaptive asks for mailbox (tear-free, non-blocking);
+// vsync off and development switches stay immediate.
+void test_swap_interval() {
+    // Interpolating: follows the player's vsync setting directly.
+    CHECK(swap_interval(false, true, 0) == 0);
+    CHECK(swap_interval(false, true, 1) == 1);
+    CHECK(swap_interval(false, true, 2) == -1);
+
+    // One frame a tick (e.g. 60 Hz display for 59.94 Hz NTSC, or Original): mailbox when vsync is
+    // on or adaptive, immediate when vsync is off.
+    CHECK(swap_interval(false, false, 0) == 0);
+    CHECK(swap_interval(false, false, 1) == 2);
+    CHECK(swap_interval(false, false, 2) == 2);
+
+    // Development switches (OPENRAC_UNCAPPED, OPENRAC_NO_BLEND) always stay immediate.
+    CHECK(swap_interval(true, false, 0) == 0);
+    CHECK(swap_interval(true, false, 1) == 0);
+    CHECK(swap_interval(true, false, 2) == 0);
+    CHECK(swap_interval(true, true, 1) == 0);
+}
 
 int main() {
     test_limit_from_setting_and_refresh();
     test_frames_between_ticks();
     test_quick_presents_reach_the_cap();
     test_next_due();
+    test_early_frames_do_not_hold_the_next_ones();
+    test_swap_interval();
 
     return openrac::test::result();
 }

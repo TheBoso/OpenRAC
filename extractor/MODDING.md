@@ -14,8 +14,8 @@ other's too (below, [Packs and discs](#packs-and-discs)).
 
 Going Commando, Up Your Arsenal and Deadlocked work the same way: export, edit
 and import their textures and models into packs of their own (`"game": "rac2"`,
-`"rac3"`, `"rac4"`). Going Commando plays, so its packs can be used now; the
-other two wait in Your mods until those games are playable. A pack is used only with its own game's
+`"rac3"`, `"rac4"`). Going Commando and Up Your Arsenal play, so their packs can
+be used now. Deadlocked's wait in Your mods until it is playable. A pack is used only with its own game's
 levels ([README.md](README.md)).
 
 Moving objects, editing their values, volumes, paths, cameras and the

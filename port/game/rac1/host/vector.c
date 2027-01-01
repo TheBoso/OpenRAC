@@ -6,10 +6,9 @@
  * (game/common/lib/vu0.c) do not have yet, written from what each retail routine does
  * (hostgen.json, "host_functions").
  */
-#include <float.h>
-#include <math.h>
 #include <string.h>
 
+#include "game/common/lib/vu_ops.h"
 #include "rac1.h"
 
 /* sceVu0Normalize (func_001252C0, an entry inside the library object at 0x1252A0): out.xyz = v.xyz
@@ -19,9 +18,9 @@ void func_001252C0(gaddr out, gaddr v) {
     float in[3];
 
     memcpy(in, G(v), sizeof in);
-    const float len = sqrtf((in[0] * in[0] + in[1] * in[1]) + in[2] * in[2]);
-    const float q = len == 0.0f ? FLT_MAX : 1.0f / len;
-    const float r[4] = {in[0] * q, in[1] * q, in[2] * q, 0.0f};
+    float r[4] = {0.0f};
+
+    vu_normalize(r, in);
 
     memcpy(G(out), r, sizeof r);
 }
@@ -34,7 +33,7 @@ void func_00125328(gaddr out, gaddr v, float s) {
     float in[4];
 
     memcpy(in, G(v), sizeof in);
-    const float r[4] = {in[0] * s, in[1] * s, in[2] * s, in[3] * s};
+    const float r[4] = {vu_mul(in[0], s), vu_mul(in[1], s), vu_mul(in[2], s), vu_mul(in[3], s)};
 
     memcpy(G(out), r, sizeof r);
 }

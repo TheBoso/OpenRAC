@@ -43,6 +43,9 @@ What the game does with it at run time:
 | [SHADOWS.md](systems/SHADOWS.md) | Shadows |
 | [WORLD_ANIMATION.md](systems/WORLD_ANIMATION.md) | World animation: water, liquids, scrolling surfaces |
 
+One game has an engine of its own, which none of these pages describes:
+[SIZE_MATTERS.md](SIZE_MATTERS.md) says what is known of it.
+
 ## 1. How to read this page
 
 Each claim names the game it was measured on, using these keys:

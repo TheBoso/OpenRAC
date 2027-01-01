@@ -526,6 +526,27 @@ void test_metadata_load_takes_a_whole_map() {
     saved.restore();
 }
 
+// A static that has another size than in the map (an older build's) starts over at a new place, and
+// keeps that one; the others stay.
+void test_metadata_load_lets_a_static_change_its_size() {
+    const SavedMap saved;
+    Map map;
+    int fresh = -1;
+
+    map.site(7, GUEST_STATICS + GUEST_STATICS_SIZE - 0x100u, 16);
+    map.site(8, GUEST_STATICS + GUEST_STATICS_SIZE - 0xF0u, 16);
+    CHECK(map.load() == 0);
+
+    const gaddr moved = openrac_guest_static_site(48, 7, &fresh);
+
+    CHECK(fresh == 1 && moved == GUEST_STATICS + GUEST_STATICS_SIZE - 0x130u);
+    CHECK(openrac_guest_static_site(48, 7, &fresh) == moved);
+    CHECK(fresh == 0);
+    CHECK(openrac_guest_static_site(16, 8, &fresh) == GUEST_STATICS + GUEST_STATICS_SIZE - 0xF0u);
+    CHECK(fresh == 0);
+    saved.restore();
+}
+
 // A map past 4 MiB is not saved, even into a buffer that would hold it: 262'000 statics of 16
 // bytes take 4'192'000 bytes of records, and a literal of 3'000 bytes takes the map past
 // 4 * 1'024 * 1'024.
@@ -1940,6 +1961,8 @@ void test_a_search_finds_the_code_that_forms_an_address() {
 
     std::memcpy(exe_image().data() + (end - 32 - kExeBase), last.begin(), last.size() * 4);
     program_code(0x0036'0000u, search_code(true));
+    // The same piece once more, as when a level paired from the disc is entered: still one match.
+    program_code(0x0036'0000u, search_code(true));
     std::vector<std::uint32_t> both = twice;
 
     both.insert(both.end(), twice.begin(), twice.end());
@@ -2447,6 +2470,7 @@ void run_all() {
     test_metadata_load_refuses_a_bad_block();
     test_metadata_load_takes_the_blocks();
     test_metadata_load_takes_a_whole_map();
+    test_metadata_load_lets_a_static_change_its_size();
     test_a_folded_wrapper_goes_to_its_target();
     test_wrappers_across_programs_and_in_a_row();
     test_a_wrapper_in_two_programs_needs_sd();

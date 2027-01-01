@@ -50,8 +50,8 @@ public:
 
     // Records `vkCmdBeginDebugUtilsLabelEXT`, or keeps it when the buffer is a tape.
     void begin_debug_utils_label(const VkDebugUtilsLabelEXT* p_label_info);
-    // Records `vkCmdBeginQuery` with no tape check, so the buffer must be a real one.
-    void begin_query(VkQueryPool query_pool, std::uint32_t query);
+    // Records `vkCmdBeginQuery`, or keeps it when the buffer is a tape.
+    void begin_query(VkQueryPool query_pool, std::uint32_t query, VkQueryControlFlags flags = 0);
     // True when the driver has `vkCmdBeginDebugUtilsLabelEXT`.
     [[nodiscard]] static bool supports_begin_debug_utils_label();
     // Records `vkCmdBeginRendering`. A tape cannot keep it: on one it logs an error and records
@@ -184,7 +184,7 @@ public:
     );
     // Records `vkCmdEndDebugUtilsLabelEXT`, or keeps it when the buffer is a tape.
     void end_debug_utils_label();
-    // Records `vkCmdEndQuery` with no tape check, so the buffer must be a real one.
+    // Records `vkCmdEndQuery`, or keeps it when the buffer is a tape.
     void end_query(VkQueryPool query_pool, std::uint32_t query);
     // True when the driver has `vkCmdEndDebugUtilsLabelEXT`.
     [[nodiscard]] static bool supports_end_debug_utils_label();

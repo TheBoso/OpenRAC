@@ -559,6 +559,8 @@ VkPipeline create_graphics_pipeline(
         keep_part_state(library, state, info);
     }
 
+    // Free but for the shaders MoltenVK cannot take from two threads.
+    const SharedVariants::Hold turn = g->shared_variants.hold(vertex_module, fragment_module);
     const VkPipeline pipeline = make_graphics_pipeline(info);
 
     // With pipeline stats on, a whole pipeline's statistics are logged.
@@ -651,13 +653,12 @@ PipelineKey library_key(const PipelineKey& k, LibraryPart part) {
 }
 
 // Returns the key the parts of the pipeline of key `k` for program `p` are made for: one of any
-// modes, made ahead with the program. The clamped fragment stage has none made ahead, so its
-// parts take the exact modes.
+// modes, made ahead with the program.
 PipelineKey parts_key(const Program& p, const PipelineKey& k) {
     PipelineKey key = k;
 
     // Any modes: the parts read them from the uniforms.
-    if (!p.modes.empty() && k.clamp_colour == 0) {
+    if (!p.modes.empty()) {
         key.mode_count = kLiveModes;
         std::ranges::fill(key.mode, 0);
     }
@@ -1057,9 +1058,8 @@ VkPipeline link_pipeline(Program& p, const PipelineKey& k, VkShaderModule fragme
 }  // namespace
 
 void record_manifest_key(const Program& p, const PipelineKey& k) {
-    // A program linked before the manifest knew it; or a key of the clamped stage (an HDR frame's),
-    // which the pre-warm worker cannot make.
-    if (p.identity == 0 || k.clamp_colour != 0) {
+    // A program linked before the manifest knew it.
+    if (p.identity == 0) {
         return;
     }
 
@@ -1190,6 +1190,18 @@ bool fixed_state_dynamic() {
                || libraries_enabled());
 }
 
+VkShaderModule fragment_stage(Program& p, const PipelineKey& k) {
+    // A key that clamps its colour uses the program's clamped fragment stage if it has one.
+    if (k.clamp_colour != 0) {
+        // Without a clamped stage the program's own fragment stage is used.
+        if (const VkShaderModule clamped = clamped_fragment(p); clamped != VK_NULL_HANDLE) {
+            return clamped;
+        }
+    }
+
+    return p.fragment;
+}
+
 FixedState fixed_state(const Target& t) {
     const State& s = g->state;
     FixedState f{};
@@ -1262,18 +1274,76 @@ VkPipeline find_pipeline(const PipelineKey& k, std::uint64_t hash) {
     return made != nullptr ? *made : VK_NULL_HANDLE;
 }
 
-// Returns the fragment stage of key `k` of program `p`: into a float frame that stands in for an
-// 8-bit one, the stage that clamps its colour.
-VkShaderModule fragment_stage(Program& p, const PipelineKey& k) {
-    // A key that clamps its colour uses the program's clamped fragment stage if it has one.
-    if (k.clamp_colour != 0) {
-        // Without a clamped stage the program's own fragment stage is used.
-        if (const VkShaderModule clamped = clamped_fragment(p); clamped != VK_NULL_HANDLE) {
-            return clamped;
+// Whether the two shader parts of the pipeline of key `k` for program `p` are made, so that a draw
+// only links it.
+bool shader_parts_made(const Program& p, const PipelineKey& k) {
+    const PipelineKey from = parts_key(p, k);
+
+    return std::ranges::all_of(
+        std::array{LibraryPart::PreRaster, LibraryPart::Fragment}, [&from](LibraryPart part) {
+            return library_table(part).contains(key_bytes(library_key(from, part)));
         }
+    );
+}
+
+// What a draw in play takes instead of waiting for the driver (pipeline-stand-in).
+struct Meanwhile {
+    bool waits = true;                     // Whether the draw makes its pipeline after all.
+    VkPipeline pipeline = VK_NULL_HANDLE;  // What it draws with; null: it is left out this frame.
+    bool live_modes = false;               // Whether that reads its modes from the uniforms.
+};
+
+// Finds what the draw of key `k` (whose hash_key is `hash`) of program `p` takes while a worker
+// makes its pipeline: one of any modes, made at the load, or nothing for a draw that may be left
+// out.
+Meanwhile draw_meanwhile(Program& p, const PipelineKey& k, std::uint64_t hash) {
+    PipelinePrewarm& w = g->prewarm;
+
+    // Behind a loading screen a draw waits: nobody sees it, and the picture must be whole.
+    if (!prewarm_enabled() || !w.level_loaded
+        || !renderer::render_opt::enabled(renderer::render_opt::Opt::PipelineStandIn)) {
+        return {};
     }
 
-    return p.fragment;
+    const std::unique_lock taking(w.mutex);
+
+    take_ready(w);
+
+    // Made since the last frame.
+    if (const VkPipeline* made = g->pipelines.find(k, hash)) {
+        note_seed_drawn(*made);
+        return {.waits = false, .pipeline = *made};
+    }
+
+    VkPipeline standing = VK_NULL_HANDLE;
+
+    // Linked at once from parts that are made; else one of any modes stands in, if it was made.
+    if (libraries_enabled()) {
+        // Quick enough for a frame.
+        if (shader_parts_made(p, k)) {
+            return {};
+        }
+    } else if (!p.modes.empty()) {
+        const PipelineKey any = parts_key(p, k);
+        const VkPipeline* made = g->pipelines.find(any, hash_key(any));
+
+        standing = made != nullptr ? *made : VK_NULL_HANDLE;
+    }
+
+    // Nothing to draw with, and the picture needs the draw.
+    if (standing == VK_NULL_HANDLE && !g->state.may_wait) {
+        return {};
+    }
+
+    // A worker makes the exact one next, once.
+    if (!move_to_front(w.queue, k, PrewarmPart::Whole) && !is_making(w, k, PrewarmPart::Whole)) {
+        w.queue.push_front({k, p.vertex, fragment_stage(p, k), p.layout, PrewarmPart::Whole});
+        start_workers(w);
+        w.changed.notify_all();
+        record_manifest_key(p, k);
+    }
+
+    return {.waits = false, .pipeline = standing, .live_modes = standing != VK_NULL_HANDLE};
 }
 
 // Obtains the exact pipeline, using a warmed pipeline, library parts or a new direct compile.
@@ -1388,6 +1458,21 @@ VkPipeline pipeline_for(
         remember_pipeline(p, bytes, made);
         write_live_modes(p);
         return made;
+    }
+
+    // In play a draw does not wait for the driver.
+    if (const Meanwhile now = draw_meanwhile(p, k, hash); !now.waits) {
+        // The exact one is remembered; what stands in for it only until that is made.
+        if (now.pipeline != VK_NULL_HANDLE && !now.live_modes) {
+            remember_pipeline(p, bytes, now.pipeline);
+        } else {
+            p.last_pipeline = VK_NULL_HANDLE;
+            p.last_pipeline_key.clear();
+            p.last_live_modes = now.live_modes;
+        }
+
+        write_live_modes(p);
+        return now.pipeline;
     }
 
     // The first unseen variant is linked or compiled here; the manifest prewarms it on later runs.

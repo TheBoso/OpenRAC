@@ -20,8 +20,6 @@
   import JobProgress from "$components/JobProgress.svelte";
   import Menu from "$components/Menu.svelte";
   import ModsSwitch from "$components/ModsSwitch.svelte";
-  import PlayerNotice from "$components/PlayerNotice.svelte";
-  import PlayerProfile from "$components/PlayerProfile.svelte";
   import ProgressBar from "$components/ProgressBar.svelte";
   import RegionChip from "$components/RegionChip.svelte";
   import RendererChip from "$components/RendererChip.svelte";
@@ -36,7 +34,15 @@
   import { SITE_URL } from "$lib/links";
   import { gameArt, hideMissing } from "$lib/media";
   import { arrive, reduced } from "$lib/motion";
-  import { isBuilt, playerAct, playerState, playerVersion, updateStep } from "$lib/player.svelte";
+  import {
+    isBuilt,
+    OLD_FOLDER,
+    playerAct,
+    playerState,
+    playerVersion,
+    waitingUpdate,
+  } from "$lib/player.svelte";
+  import { deadlockedSaves } from "$lib/saves";
   import { fitName } from "$lib/sideList.svelte";
   import { themeStyle } from "$lib/themes";
 
@@ -68,8 +74,10 @@
 
   const next = $derived(v && game ? playerState(game, v) : null);
   /** Built by an OpenRAC from before an update that changed it (port_build.rs), and nothing runs. */
-  const update = $derived(v ? updateStep(v, app.config?.incrementalBuilds ?? false) : null);
-  const updateReady = $derived(!!v?.portOutdated && !!update && next?.kind === "play");
+  const update = $derived(v ? waitingUpdate(v) : null);
+  const updateReady = $derived(!!update && next?.kind === "play");
+  /** The main button brings the update itself, as more is to get ready (playerState): said, no button. */
+  const updateComes = $derived(!!update && next?.kind === "levels");
   const setUp = $derived(game?.install?.extracted ?? null);
   const built = $derived(!!v && !!game && isBuilt(game, v));
   /** The steps are shown while there is one left that the player can take. */
@@ -181,7 +189,6 @@
           </div>
         {/if}
 
-        <PlayerNotice />
         <FolderPrompt primary={false} />
         {#if app.library?.actionsError}
           <div class="panel notice">
@@ -214,6 +221,15 @@
             <button class="primary" onclick={() => void run(scope, update.action)}>
               {update.incremental ? "Build now" : "Rebuild now"}
             </button>
+          </div>
+        {/if}
+        {#if updateComes}
+          <div class="panel notice" role="status">
+            <Icon name="warn" />
+            <p class="grow">
+              An update is ready. {next.label} builds {v.title} again first, then gets the rest ready
+              and starts the latest version. It takes a few minutes, and your saves are kept.
+            </p>
           </div>
         {/if}
         {#if app.stopped?.game === v.game}
@@ -307,18 +323,6 @@
           {/if}
         </section>
 
-        {#if v.game === "rac3" && app.info?.platform !== "ios"}
-          <section class="panel">
-            <PlayerProfile>
-              {#if startsGame}
-                <button disabled={next.disabled} onclick={() => void playerAct(v, next, true)}>
-                  <Icon name="globe" />Play online
-                </button>
-              {/if}
-            </PlayerProfile>
-          </section>
-        {/if}
-
         {#if developer}
           <!-- A contributor's facts about this disc, as chips; the rest is in Develop. -->
           <div class="chips" aria-label="Developer details" in:fly|global={arrive(60)}>
@@ -339,12 +343,16 @@
           <!-- Every game has this page; one without a port yet says so, and how far it is. -->
           <section class="panel coming" aria-labelledby="coming-title" in:fly|global={arrive(90)}>
             <h2 id="coming-title">Not playable yet</h2>
-            <p class="muted">
-              OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
-              when it is ready{setUp
-                ? "; your setup is already done."
-                : ". You can run Setup now, so it is ready too."}
-            </p>
+            {#if action("play")?.oldFolder}
+              <p>{OLD_FOLDER}</p>
+            {:else}
+              <p class="muted">
+                OpenRAC is rebuilding {v.title} so it runs natively on your computer. Play appears here
+                when it is ready{setUp
+                  ? "; your setup is already done."
+                  : ". You can run Setup now, so it is ready too."}
+              </p>
+            {/if}
             {#if v.progress}
               <div class="progress">
                 <span class="grow">Code rebuilt so far</span>
@@ -364,8 +372,8 @@
           <div class="below" in:fly|global={arrive(90)}>
             <GameTiles version={v} program={choice ? programOf(v.key) : null} bind:tab={tile} />
           </div>
-        {:else if portReady}
-          <!-- Not set up yet, but playable: the saves alone. -->
+        {:else if portReady || deadlockedSaves(v.serial)}
+          <!-- The save editor works before setup, even on a disc still waiting for Play. -->
           <div class="below" in:fly|global={arrive(90)}>
             <SaveManagerBlock version={v} />
           </div>

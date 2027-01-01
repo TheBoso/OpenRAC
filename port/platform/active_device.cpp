@@ -36,18 +36,21 @@ void DeviceSwitch::use(ActiveDevice device) {
     m_motion = 0.0f;
 }
 
-void DeviceSwitch::key(int scancode, std::uint64_t) {
+void DeviceSwitch::key(int scancode, std::uint64_t ns) {
     // Keys the player does not play with (Alt, the system key) leave the device as it is.
     if (plays_with_key(scancode)) {
+        m_keyboard_mouse_used = ns;
         use(ActiveDevice::KeyboardMouse);
     }
 }
 
-void DeviceSwitch::mouse_button(std::uint64_t) {
+void DeviceSwitch::mouse_button(std::uint64_t ns) {
+    m_keyboard_mouse_used = ns;
     use(ActiveDevice::KeyboardMouse);
 }
 
-void DeviceSwitch::wheel(std::uint64_t) {
+void DeviceSwitch::wheel(std::uint64_t ns) {
+    m_keyboard_mouse_used = ns;
     use(ActiveDevice::KeyboardMouse);
 }
 
@@ -59,8 +62,9 @@ void DeviceSwitch::mouse_motion(float dx, float dy, std::uint64_t ns) {
 
     m_last_motion = ns;
 
-    // Already on the keyboard and mouse: nothing to switch.
+    // Already on the keyboard and mouse: nothing to switch, but they are in use.
     if (m_active == ActiveDevice::KeyboardMouse) {
+        m_keyboard_mouse_used = ns;
         return;
     }
 
@@ -74,11 +78,25 @@ void DeviceSwitch::mouse_motion(float dx, float dy, std::uint64_t ns) {
 
     // Moved far enough within the window: the player has taken up the mouse.
     if (m_motion >= kMotionPixels) {
+        m_keyboard_mouse_used = ns;
         use(ActiveDevice::KeyboardMouse);
     }
 }
 
-void DeviceSwitch::gamepad(std::uint64_t) {
+void DeviceSwitch::gamepad(std::uint64_t ns) {
+    // Taken from the keyboard and mouse while they are still used, or after they rested.
+    if (m_active == ActiveDevice::KeyboardMouse) {
+        // They rested: the count of switches back and forth starts again.
+        if (ns >= m_keyboard_mouse_used + kRestNs) {
+            m_back_and_forth = 0;
+        } else if (m_back_and_forth >= kBackAndForth) {
+            // The player uses both at once: it stays with the keyboard and mouse.
+            return;
+        } else {
+            ++m_back_and_forth;
+        }
+    }
+
     use(ActiveDevice::Gamepad);
 }
 

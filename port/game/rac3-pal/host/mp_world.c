@@ -122,15 +122,17 @@ static void add_record(struct output* out, int type, const uint8_t* fields, size
 #define MOBY_STATE_TIME 0x96u
 #define MOBY_STATE_OLD 0x94u
 #define MOBY_COLLISION 0x98u
-#define MOBY_VISIBLE 0xA8u
+#define MOBY_HIT 0xA8u
 #define MOBY_CLASS 0xAAu
 #define MOBY_ACTION 0xBCu
+#define MOBY_PENDING 0xBEu
 #define MOBY_ANGLES 0xF0u
 #define MODEL_COLLISION 0x10u
+#define MODEL_FLAGS 0x44u
 
-/* The flags that hide a moby and stop its collision, and the one an open crate has not
- * (seen in game code: pickup_event_handler). */
+/* Hiding, collision and auto-aim (seen in game code: pickup_event_handler, node_turret_reset). */
 #define FLAGS_HIDDEN 0x41u
+#define FLAGS_TARGETABLE 0x1000u
 
 #define VEC4 16u
 #define VEC3 12u
@@ -140,6 +142,9 @@ static void set_state(gaddr moby, int state) {
     GREF(uint8_t, moby + MOBY_STATE_OLD) = GREF(uint8_t, moby + MOBY_STATE);
     GREF(uint8_t, moby + MOBY_STATE) = (uint8_t)state;
     GREF(int16_t, moby + MOBY_STATE_TIME) = 0;
+
+    /* Let the next update run the entry code (seen in game code: moby_state_entered). */
+    GREF(uint8_t, moby + MOBY_PENDING) &= (uint8_t)~1u;
 }
 
 /* Hides a moby, or shows it, with its collision. */
@@ -155,7 +160,7 @@ static void set_hidden(gaddr moby, int hidden) {
 
     GREF(uint32_t, moby + MOBY_COLLISION) = model ? GREF(uint32_t, model + MODEL_COLLISION) : 0;
     GREF(uint16_t, moby + MOBY_FLAGS) &= (uint16_t)~FLAGS_HIDDEN;
-    GREF(uint8_t, moby + MOBY_VISIBLE) = 0xFF;
+    GREF(uint8_t, moby + MOBY_HIT) = 0xFF; /* No pending hit. */
 }
 
 /* ---- Events ---- */
@@ -227,11 +232,13 @@ static void run_event(gaddr object, int kind, const int32_t* words, int count) {
 
 /* How a kind of object takes the host's state. */
 enum {
-    TAKE_STATE,  /* Its state and fields are copied. */
-    TAKE_NODE,   /* Its owner takes it by the game's capture event. */
-    TAKE_FIELDS, /* Only its fields are copied. */
-    TAKE_FLAG,   /* The pickup and drop events. */
-    TAKE_PICKUP  /* The open and taken events. */
+    TAKE_STATE,   /* Its state and fields are copied. */
+    TAKE_NODE,    /* Its owner takes it by the game's capture event. */
+    TAKE_TURRET,  /* The turret and its separate head. */
+    TAKE_GATLING, /* A base gun with linked parts. */
+    TAKE_FIELDS,  /* Only its fields are copied. */
+    TAKE_FLAG,    /* The pickup and drop events. */
+    TAKE_PICKUP   /* The open, taken and revive events. */
 };
 
 /* One class's rule: how, and which of its variables are its state. */
@@ -255,9 +262,13 @@ enum {
     FLAG_EVENT_PICKUP = 0,
     FLAG_EVENT_DROP = 2,
     PICKUP_CLOSED = 1,
+    PICKUP_OPENING = 3,
     PICKUP_TAKEN = 6,
     PICKUP_EVENT_OPEN = 0,
     PICKUP_EVENT_TAKE = 1,
+    PICKUP_EVENT_REVIVE = 2,
+    AMMO_READY = 1,
+    AMMO_PENDING = 2,
     AMMO_TAKEN = 3
 };
 
@@ -270,10 +281,10 @@ static const struct object_rule rules[] = {
     /* The crank of a node: how far it is turned. */
     {0x1A27, TAKE_FIELDS, {{0x00, 8}}},
     /* Turrets and the bases' cores: their health. */
-    {0x1A63, TAKE_STATE, {{0x30, 4}}},
-    {0x1BBD, TAKE_STATE, {{0x30, 4}}},
-    {0x16FE, TAKE_STATE, {{0x30, 4}}},
-    {0x1AD6, TAKE_STATE, {{0x30, 4}}},
+    {0x1A63, TAKE_TURRET, {{0x30, 4}}},
+    {0x1BBD, TAKE_TURRET, {{0x30, 4}}},
+    {0x16FE, TAKE_TURRET, {{0x30, 4}}},
+    {0x1AD6, TAKE_GATLING, {{0x30, 4}}},
     {0x1C57, TAKE_STATE, {{0x30, 4}, {0x80, 4}}},
     /* A base's shield: whether it is up, since when, and its rebuilding. */
     {0x0CBE, TAKE_FIELDS, {{0x40, 4}, {0x68, 4}, {0xB8, 8}}},
@@ -341,6 +352,7 @@ static void rule_fields(const struct object_rule* rule, gaddr vars, struct bytes
 /* Adds the object at `object` to the match. */
 static void write_object(struct output* out, int map, gaddr object) {
     uint8_t fields[RECORD_MAX];
+
     struct bytes b = {fields, sizeof fields, 0};
     const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
     const int index = mp_map_moby_index(map, moby);
@@ -351,6 +363,7 @@ static void write_object(struct output* out, int map, gaddr object) {
     }
 
     const int moby_class = GREF(uint16_t, moby + MOBY_CLASS);
+
     const struct object_rule* rule = rule_of(moby_class);
     const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
 
@@ -428,18 +441,21 @@ static void apply_flag(gaddr object, gaddr moby, gaddr vars, int state, struct b
         return;
     }
 
-    /* A flag at home needs nothing. */
-    if (state == FLAG_HOME && memcmp(G(moby + MOBY_POSITION), place, VEC3) != 0) {
+    /* A drop also releases the carrier when the flag has not moved. */
+    if (state == FLAG_HOME
+        && (GREF(int32_t, vars + FLAG_CARRIER) >= 0
+            || memcmp(G(moby + MOBY_POSITION), place, VEC3) != 0)) {
         run_event(object, FLAG_EVENT_DROP, place, 4);
     }
 }
 
-/* Opens a crate, or takes away what was in it. */
+/* Revives, opens or empties a crate through pickup_event_handler. */
 static void apply_pickup(
     const struct object_rule* rule, gaddr object, gaddr vars, int state, struct bytes* b
 ) {
     const gaddr moby = GREF(gaddr, object + OBJECT_MOBY);
     const int here = GREF(uint8_t, moby + MOBY_STATE);
+
     struct bytes fields = *b;
     struct bytes rest = *b;
 
@@ -460,17 +476,150 @@ static void apply_pickup(
         /* An open crate would give its item to the event's player, a closed one does not. */
         set_state(moby, PICKUP_CLOSED);
         run_event(object, PICKUP_EVENT_TAKE, &nobody, 1);
-    } else if (state > PICKUP_CLOSED && state < PICKUP_TAKEN && here == PICKUP_CLOSED) {
-        run_event(object, PICKUP_EVENT_OPEN, &item, 1);
+    } else if (state >= PICKUP_CLOSED && state < PICKUP_TAKEN) {
+        /* A taken crate must respawn before opening (seen in game code: pickup_event_handler). */
+        const int revive = here == PICKUP_TAKEN || (state == PICKUP_CLOSED && here != state);
+
+        /* The game restores the model, collision and any attached child. */
+        if (revive) {
+            run_event(object, PICKUP_EVENT_REVIVE, &item, 0);
+        }
+
+        /* State 2 is a local prediction that can time out (seen in game code: pickup_update). */
+        if (state >= PICKUP_OPENING && (revive || here < PICKUP_OPENING)) {
+            run_event(object, PICKUP_EVENT_OPEN, &item, 1);
+        }
     }
 
     rule_fields(rule, vars, &fields, 1);
+}
+
+/* The turret's target and its two models (seen in game code: node_turret_reset,
+ * node_turret_event, node_turret_update). */
+#define TURRET_TARGET_UID 0x200u
+#define TURRET_DEAD 0x204u
+#define TURRET_TARGET 0x220u
+#define TURRET_HEAD 0x258u
+
+/* Turret states and the base gun's event (seen in game code: node_turret_update,
+ * gatling_turret_event). */
+enum {
+    TURRET_CLOSED = 1,
+    TURRET_RAISING = 2,
+    TURRET_RAISED = 3,
+    TURRET_AIMING = 4,
+    TURRET_FIRING = 5,
+    TURRET_HIDDEN = 6,
+    TURRET_DESTROYED = 7,
+    TURRET_BLOCKED = 9,
+    GATLING_DESTROYED = 5,
+    GATLING_EVENT_DESTROY = 1
+};
+
+/* Returns whether both parts stay out of play until a rebuild. */
+static int turret_down(int state) {
+    return state == TURRET_HIDDEN || state == TURRET_DESTROYED || state == TURRET_BLOCKED;
+}
+
+/* Restores one turret without resetting the health of the other turrets on its node. */
+static void apply_turret(gaddr moby, gaddr vars, int state) {
+    const int here = GREF(uint8_t, moby + MOBY_STATE);
+    const int down = turret_down(state);
+    const int aiming = state == TURRET_RAISING || state == TURRET_AIMING || state == TURRET_FIRING;
+
+    /* State zero creates another object and head (seen in game code: node_turret_update). */
+    if (!down && !aiming && state != TURRET_CLOSED && state != TURRET_RAISED) {
+        return;
+    }
+
+    /* The state can change before the destruction event sets the word that blocks targeting
+     * (seen in game code: node_turret_think, node_turret_event). */
+    const int was_down = GREF(int32_t, vars + TURRET_DEAD) || turret_down(here);
+
+    GREF(int32_t, vars + TURRET_DEAD) = down;
+
+    /* A closed turret normally shows only its head. Restore the body when both pieces are
+     * hidden (seen in game code: node_turret_reset, node_turret_update). */
+    const gaddr head = GREF(gaddr, vars + TURRET_HEAD);
+
+    const int both_hidden =
+        head && (GREF(uint16_t, head + MOBY_FLAGS) & GREF(uint16_t, moby + MOBY_FLAGS) & 1);
+    const int rebuild = !down && (was_down || both_hidden);
+
+    /* The site may have been occupied when the local node capture tried to rebuild it. */
+    if (rebuild) {
+        const gaddr model = GREF(gaddr, moby + MOBY_MODEL);
+
+        set_hidden(moby, 0);
+
+        /* Only classes with an aim point become targets again. */
+        if (model) {
+            GREF(uint16_t, moby + MOBY_FLAGS) |=
+                GREF(uint16_t, model + MODEL_FLAGS) & FLAGS_TARGETABLE;
+        }
+
+        /* The head takes over when the closing animation ends. */
+        if (head) {
+            set_hidden(head, 1);
+            GREF(uint16_t, head + MOBY_FLAGS) &= (uint16_t)~FLAGS_TARGETABLE;
+        }
+    }
+
+    /* Keep an aim in progress once the local target event has supplied the pointer
+     * (seen in game code: node_turret_event, node_turret_aim). */
+    if (aiming && !was_down && GREF(gaddr, vars + TURRET_TARGET)) {
+        return;
+    }
+
+    GREF(int32_t, vars + TURRET_TARGET_UID) = -1;
+    GREF(gaddr, vars + TURRET_TARGET) = 0;
+
+    /* The raised idle state shows the gun without dereferencing a missing target. */
+    const int next = aiming ? TURRET_RAISED : state;
+
+    /* The second snapshot must not restart an animation. */
+    if (here != next || rebuild) {
+        set_state(moby, next);
+    }
+}
+
+/* Hides a destroyed gun's linked parts (seen in game code: gatling_turret_event). */
+static void apply_gatling(gaddr object, gaddr moby, int state) {
+    /* Live aim and fire depend on the local target event. */
+    if (state != GATLING_DESTROYED || GREF(uint8_t, moby + MOBY_STATE) == GATLING_DESTROYED) {
+        return;
+    }
+
+    /* Enter the state first to skip the explosion. The eight player damage bytes are already
+     * counted in the score records. */
+    const int32_t no_damage[2] = {0};
+
+    set_state(moby, GATLING_DESTROYED);
+    run_event(object, GATLING_EVENT_DESTROY, no_damage, 2);
 }
 
 /* Returns whether a class is one of the ammo pickups. */
 static int is_ammo(int moby_class) {
     return (moby_class >= 0x189C && moby_class <= 0x189F)
            || (moby_class >= 0x1B02 && moby_class <= 0x1B05);
+}
+
+/* Restores a base core or ammo pickup without restarting an unchanged state. */
+static void apply_state(gaddr moby, int moby_class, int state) {
+    /* Ammo keeps its collision across a wait (seen in game code: ammo_pickup_update_mp). */
+    if (is_ammo(moby_class)) {
+        /* Both a predicted pickup and a confirmed one hide the ammo. */
+        if (state == AMMO_READY) {
+            GREF(uint16_t, moby + MOBY_FLAGS) &= (uint16_t)~FLAGS_HIDDEN;
+        } else if (state == AMMO_PENDING || state == AMMO_TAKEN) {
+            GREF(uint16_t, moby + MOBY_FLAGS) |= FLAGS_HIDDEN;
+        }
+    }
+
+    /* Only a change starts a new state timer. */
+    if (GREF(uint8_t, moby + MOBY_STATE) != state) {
+        set_state(moby, state);
+    }
 }
 
 /* Returns the network object of moby `moby`, or 0. */
@@ -490,7 +639,53 @@ static gaddr object_of(const struct mp_map_tables* map, gaddr moby) {
     return 0;
 }
 
-/* Puts one object of the record into the map. */
+/* Applies the fields and events of a map object after restoring its network identity. */
+static void apply_moby(
+    const struct object_rule* rule, gaddr object, gaddr moby, int state, struct bytes* b
+) {
+    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
+
+    /* Nothing here knows how to change this object. */
+    if (!rule || !vars) {
+        return;
+    }
+
+    /* Crates need their timestamp after the event, which sets it to the local time. */
+    if (rule->take == TAKE_PICKUP) {
+        apply_pickup(rule, object, vars, state, b);
+        return;
+    }
+
+    rule_fields(rule, vars, b, 1);
+
+    /* A short record cannot establish a new state. */
+    if (b->failed) {
+        return;
+    }
+
+    /* Each kind of object changes in its own way. */
+    switch (rule->take) {
+        case TAKE_NODE: /* Capture before applying the linked objects. */
+            apply_node(object, vars, b);
+            break;
+        case TAKE_FLAG: /* A carrier or a place on the ground. */
+            apply_flag(object, moby, vars, state, b);
+            break;
+        case TAKE_TURRET: /* The turret and its head share one life. */
+            apply_turret(moby, vars, state);
+            break;
+        case TAKE_GATLING: /* The base gun has its own destruction event. */
+            apply_gatling(object, moby, state);
+            break;
+        case TAKE_STATE: /* Base core or ammo. */
+            apply_state(moby, rule->moby_class, state);
+            break;
+        default: /* Cranks and base lights keep the state set by the map. */
+            break;
+    }
+}
+
+/* Restores the network object belonging to this map index and class. */
 static void apply_object(const struct mp_map_tables* map, struct bytes* b) {
     int32_t words[OBJECT_WORDS];
 
@@ -509,8 +704,6 @@ static void apply_object(const struct mp_map_tables* map, struct bytes* b) {
     }
 
     const int state = words[6] >> 8 & 0xFF;
-    const struct object_rule* rule = rule_of(moby_class);
-    const gaddr vars = GREF(gaddr, moby + MOBY_VARS);
 
     GREF(int32_t, object + OBJECT_UID) = words[1];
     GREF(int32_t, object + OBJECT_DECIDER) = words[2];
@@ -519,36 +712,7 @@ static void apply_object(const struct mp_map_tables* map, struct bytes* b) {
     GREF(int32_t, object + OBJECT_LAST_SEND) = words[5];
     GREF(uint8_t, object + OBJECT_SEQUENCE) = (uint8_t)words[6];
 
-    /* Nothing here knows how to change this object. */
-    if (!rule || !vars) {
-        return;
-    }
-
-    /* Each kind of object changes in its own way. */
-    switch (rule->take) {
-        case TAKE_NODE:
-            apply_node(object, vars, b);
-            break;
-        case TAKE_FLAG:
-            apply_flag(object, moby, vars, state, b);
-            break;
-        case TAKE_PICKUP:
-            apply_pickup(rule, object, vars, state, b);
-            break;
-        default:
-            rule_fields(rule, vars, b, 1);
-            break;
-    }
-
-    /* Any other kind only takes its new state. */
-    if (rule->take == TAKE_STATE && GREF(uint8_t, moby + MOBY_STATE) != state) {
-        set_state(moby, state);
-
-        /* Taken ammo is gone from the map until it comes back. */
-        if (is_ammo(moby_class) && state == AMMO_TAKEN) {
-            set_hidden(moby, 1);
-        }
-    }
+    apply_moby(rule_of(moby_class), object, moby, state, b);
 }
 
 /* Adds the map's network objects, those of `nodes` or all others. */
@@ -621,6 +785,7 @@ static int32_t rider_uid(gaddr player) {
 /* Adds vehicle `index` to the match. */
 static void write_vehicle(struct output* out, gaddr vehicle, int index) {
     uint8_t fields[RECORD_MAX];
+
     struct bytes b = {fields, sizeof fields, 0};
     const gaddr moby = GREF(gaddr, vehicle + VEHICLE_MOBY);
 
@@ -672,6 +837,7 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
     const int index = words[0] & 0xFFFF;
     const int action = words[0] >> 16;
     const gaddr vehicle = map->vehicles + VEHICLE_BYTES * (unsigned)index;
+
     const gaddr moby =
         b->failed || index >= GREF(int32_t, map->vcount) ? 0 : GREF(gaddr, vehicle + VEHICLE_MOBY);
 
@@ -702,8 +868,10 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
 
     GREF(int32_t, vehicle + VEHICLE_WRECK_TIME) = words[3];
     GREF(int32_t, vehicle + VEHICLE_WAIT) = words[4];
+    /* Only the pad's team flags travel in a snapshot. Preserve the local vehicle bits. */
     GREF(uint32_t, vehicle + VEHICLE_BITS) =
-        (GREF(uint32_t, vehicle + VEHICLE_BITS) & ~VEHICLE_TEAM_FLAGS) | (uint32_t)words[5];
+        (GREF(uint32_t, vehicle + VEHICLE_BITS) & ~VEHICLE_TEAM_FLAGS)
+        | ((uint32_t)words[5] & VEHICLE_TEAM_FLAGS);
     GREF(int32_t, vehicle + VEHICLE_HEALTH) = words[6];
     GREF(uint8_t, moby + MOBY_ACTION) = (uint8_t)action;
     set_hidden(moby, action == VEHICLE_COMES_BACK || action == VEHICLE_OUT_OF_PLAY);
@@ -722,8 +890,10 @@ static void apply_vehicle(const struct mp_map_tables* map, struct bytes* b) {
 #define UNIT_HEALTH 0x30u
 
 /* A message about units on channel 7: s32 operation and UID behind class and channel. */
+#define MESSAGE_CLIENT 6u
 #define MESSAGE_OPERATION 10u
 #define MESSAGE_UID 14u
+#define MESSAGE_CLASS 22u /* Class of a create, count of a group. */
 
 enum {
     MESSAGE_CREATE = 0,
@@ -844,6 +1014,7 @@ static void write_units(struct output* out, const struct mp_map_tables* map) {
     /* Then each unit's place, health and state. */
     for (unsigned i = 0; i < UNITS; i++) {
         uint8_t fields[RECORD_MAX];
+
         struct bytes b = {fields, sizeof fields, 0};
         const gaddr unit = map->units + UNIT_BYTES * i;
         const gaddr moby = GREF(uint8_t, unit + UNIT_ACTIVE) ? GREF(gaddr, unit + UNIT_MOBY) : 0;
@@ -866,10 +1037,23 @@ static void write_units(struct output* out, const struct mp_map_tables* map) {
 static void apply_message(const struct mp_map_tables* map, const uint8_t* bytes, size_t length) {
     const member* host = mp_net_room_member(room.host);
 
-    /* Only a message that the game itself would take from its host is used. */
+    /* The host replays other consoles' creates and groups. Check the original
+     * client with this room's UID layout, even if that console has left. */
     if (!host || length < MESSAGE_UID + 4 || length > NOTE_BYTES || bytes[0] != 2
         || bytes[1] != CHANNEL_UNIT_MESSAGE
-        || !mp_validate_body(RELAY_ROOM_PACKET, 0, bytes, length, RAC3_ROOM_MAX)) {
+        || !mp_validate_sender(
+            RELAY_ROOM_PACKET, bytes, length, get32(bytes + MESSAGE_CLIENT), 0
+        )) {
+        return;
+    }
+
+    const int operation = get32(bytes + MESSAGE_OPERATION);
+    const int overlay = openrac_game_loaded_overlay();
+
+    /* Only groups and creates survive in the log. Creates need a map constructor. */
+    if (operation != MESSAGE_GROUP
+        && (operation != MESSAGE_CREATE
+            || !mp_validate_unit_class(overlay, get32(bytes + MESSAGE_CLASS)))) {
         return;
     }
 
@@ -878,14 +1062,13 @@ static void apply_message(const struct mp_map_tables* map, const uint8_t* bytes,
     /* A create message in the log means that its unit was made, or is on its way. */
     for (int i = 0; i < made.count; i++) {
         /* The same unit is made only once. */
-        if (made.notes[i].uid == uid
-            && made.notes[i].operation == get32(bytes + MESSAGE_OPERATION)) {
+        if (made.notes[i].uid == uid && made.notes[i].operation == operation) {
             return;
         }
     }
 
     /* A unit that stands here already is not made twice. */
-    if (get32(bytes + MESSAGE_OPERATION) == MESSAGE_GROUP || !unit_moby(map, uid)) {
+    if (operation == MESSAGE_GROUP || !unit_moby(map, uid)) {
         mp_net_dme_replay(host->index, bytes, length);
     }
 }
@@ -953,9 +1136,10 @@ static const struct {
 
 /* Adds each player's score, then the clock and the captures. */
 static void write_scores(struct output* out) {
-    const gaddr match = rac3_mp_wide_mode();
-    const gaddr captures = GREF(gaddr, match + MATCH_CAPTURES);
+    const gaddr mode = rac3_mp_wide_mode();
+    const gaddr captures = GREF(gaddr, mode + MATCH_CAPTURES);
     uint8_t fields[RECORD_MAX] = {0};
+
     struct bytes b = {fields, sizeof fields, 0};
 
     /* Each player has a row of scores. */
@@ -976,7 +1160,7 @@ static void write_scores(struct output* out) {
         }
     }
 
-    field(&b, match, MATCH_CLOCK_BYTES, 0);
+    field(&b, mode, MATCH_CLOCK_BYTES, 0);
 
     /* Capture the Flag keeps its captures apart. */
     if (captures) {
@@ -1008,10 +1192,10 @@ static void apply_score(uint8_t* fields, size_t length) {
 
 /* Takes the clock and the captures. */
 static void apply_match(struct bytes* b) {
-    const gaddr match = rac3_mp_wide_mode();
-    const gaddr captures = GREF(gaddr, match + MATCH_CAPTURES);
+    const gaddr mode = rac3_mp_wide_mode();
+    const gaddr captures = GREF(gaddr, mode + MATCH_CAPTURES);
 
-    field(b, match, MATCH_CLOCK_BYTES, 1);
+    field(b, mode, MATCH_CLOCK_BYTES, 1);
 
     /* Capture the Flag keeps its captures apart. */
     if (captures) {

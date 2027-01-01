@@ -62,6 +62,33 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+/* One site's statics: its id and its address. */
+struct site {
+    uint64_t id;
+    gaddr at;
+};
+
+/* Hands out the statics of site `id`, the same ones each time it is asked for. */
+gaddr openrac_guest_static_site(uint32_t size, uint64_t id, int* fresh) {
+    static struct site sites[4];
+    size_t i = 0;
+
+    /* The site's own entry, or the first that is free. */
+    while (sites[i].id != 0 && sites[i].id != id) {
+        ++i;
+        CHECK(i < sizeof sites / sizeof sites[0]);
+    }
+
+    *fresh = sites[i].id == 0;
+
+    /* The first call takes the room. */
+    if (*fresh) {
+        sites[i] = (struct site){id, openrac_guest_static(size)};
+    }
+
+    return sites[i].at;
+}
+
 /* The value of the pool variable the test sets. */
 static const char* pool_env;
 
@@ -1092,6 +1119,19 @@ static void copy_pvars(void) {
     CHECK(rac2_copy_pvars(big, NULL) == 0);
 }
 
+/* A bad count must drop both the saved and the current copies. */
+static void check_copy_counts(int count, uint32_t room, uint32_t groups, int valid) {
+    static CopiesSnapshot state;
+
+    state.made.count = count;
+    state.made.room_used = room;
+    state.lists.used = groups;
+    CHECK(rac2_copies_snapshot(NULL, &state) == sizeof state);
+    CHECK(made.count == (valid ? count : 0));
+    CHECK(made.room_used == (valid ? room : 0));
+    CHECK(lists.used == (valid ? groups : 0));
+}
+
 /* Makes the guest's memory and runs each check; a failed check stops the program. */
 int main(void) {
     openrac_guest_base = calloc(1, openrac_guest_ram_size);
@@ -1110,6 +1150,11 @@ int main(void) {
     death();
     pool();
     pool_ceiling();
+    check_copy_counts(COPIES_MAX, ROOM_BYTES, GROUP_ROOM_BYTES, 1);
+    check_copy_counts(-1, 0, 0, 0);
+    check_copy_counts(COPIES_MAX + 1, 0, 0, 0);
+    check_copy_counts(1, UINT32_MAX, 0, 0);
+    check_copy_counts(1, 0, GROUP_ROOM_BYTES + 1, 0);
     puts("RAC2 enemy copies: OK");
 
     return 0;

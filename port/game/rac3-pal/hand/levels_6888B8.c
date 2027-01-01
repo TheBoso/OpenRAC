@@ -28,7 +28,7 @@ void func_L39_006888B8(void) {
     func_003E9138(D_L39_003D2880[5], 0, 0.5f, 0.5f, 1.999f, 1.0f, 0);
     func_003E87B8(D_L39_003D2880[5], 1, 10);
     func_003E8630(D_L39_0024737C, D_L39_003D2880[5]);
-    s = D_001F0A00.e[func_L39_005B43C8(0x41, 0x46)].off + D_001F0A00.base;
+    s = D_001F0A00.e[func_L39_005B43C8(0x41, 0x46)].offset + D_001F0A00.base;
     func_003A26F0(D_L39_00247520, s, D_001F0A00.e[func_L39_005B43C8(0x41, 0x46)].len);
     func_L39_005DBEE8(func_003B43B0(0), D_L39_00247520, 0);
     func_003E8710(D_L39_003D2880[4], func_003B43B0(0));

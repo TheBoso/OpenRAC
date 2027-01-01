@@ -29,6 +29,12 @@ LOST = 1.0            # units: this far from the path near the last delay, the p
 JUMP = 1.0            # units: more than the player's own way in that time by this much is a jump
 SETTLE_MS = 1500      # around a warp nothing is judged
 
+# What is no stop, though the picture stands while the player moves.
+DEAD_MS = 500         # they were dead this shortly before: a dead player's place changes and nobody shows that
+WARP_BEFORE_MS = 600  # a respawn or teleport this long before,
+WARP_AFTER_MS = 400   # or this soon after
+PAUSE_MS = 260        # or they were as slow themselves in this time, if only for one tick
+
 
 @dataclass
 class Track:
@@ -59,12 +65,14 @@ class Track:
 class View:
     """How well one console showed another's player."""
     delay: float = math.nan       # ms, median
+    delay_p90: float = math.nan
     delay_p95: float = math.nan
-    error_p95: float = math.nan   # units off the player's real path
+    error_p50: float = math.nan   # units off the player's real path, median
+    error_p95: float = math.nan   # and 95 % of the time
     error_mean: float = math.nan  # the same, all moments: steadier from run to run
     jumps: float = math.nan       # a minute
     biggest: float = 0            # units, the biggest jump
-    stopped: float = math.nan     # ms a minute shown standing while the player moved
+    stopped: float = math.nan     # ms a minute shown standing while the player moved (see excused)
     seconds: float = 0            # how long the player moved and was compared
     hp_wrong: float = 0           # ms, the longest time the hit points differed beyond the delay
 
@@ -120,6 +128,20 @@ def warps(track: Track) -> list[int]:
     return out
 
 
+def excused(real: Track, warped: list[int], now: int, own_step: float) -> bool:
+    """Whether a picture that stands at NOW, having gone OWN_STEP, is right to: the player was dead a moment
+    ago, was put somewhere else around now, or paused as briefly themselves."""
+    first, end = bisect.bisect_left(real.ms, now - DEAD_MS), bisect.bisect_right(real.ms, now)
+    if min(real.hp[first:end], default=1.0) <= 0:
+        return True
+    i = bisect.bisect_left(warped, now - WARP_BEFORE_MS)
+    if i < len(warped) and warped[i] < now + WARP_AFTER_MS:
+        return True
+    first = bisect.bisect_left(real.ms, now - PAUSE_MS)
+    least = min((math.dist(real.pos[x], real.pos[x - 1]) for x in range(max(1, first), end)), default=0.0)
+    return least <= own_step * 1.5 + 0.005
+
+
 def compare(real: Track, shown: Track) -> View:
     """How SHOWN, another console's track of a player, follows REAL, their own."""
     view = View()
@@ -170,7 +192,8 @@ def compare(real: Track, shown: Track) -> View:
             moved += gap
             # Nobody can show the first step at once, so a player who sets off is not judged. A player who is
             # already shown where they are now cannot be late.
-            if way < 0.1 * real_way and going(now - last) and math.dist(shown.pos[i], real.at(now)) > THERE:
+            if (way < 0.1 * real_way and going(now - last) and math.dist(shown.pos[i], real.at(now)) > THERE
+                    and not excused(real, bad, now, way)):
                 stopped += gap
         if way > real_way + JUMP:
             jumps += 1
@@ -179,6 +202,8 @@ def compare(real: Track, shown: Track) -> View:
         return view
     minutes = moved / 60000
     view.delay, view.delay_p95 = percentile(delays, 0.5), percentile(delays, 0.95)
+    view.delay_p90 = percentile(delays, 0.9)
+    view.error_p50 = percentile(errors, 0.5)
     view.error_p95, view.error_mean = percentile(errors, 0.95), sum(errors) / len(errors)
     view.jumps, view.stopped, view.seconds = jumps / minutes, stopped / minutes, moved / 1000
     view.hp_wrong = hp_wrong(real, shown)
@@ -263,6 +288,11 @@ def read_mines(log: Path) -> dict[tuple[int, int], dict]:
     return out
 
 
+def thrown(log: Path) -> int:
+    """The mines this console's own player threw, as this console showed them."""
+    return sum(mine["own"] for mine in read_mines(log).values())
+
+
 def mines(thrower: Path, other: Path) -> dict[str, float]:
     """How OTHER's console showed the mines thrown on THROWER's."""
     real = {key: mine for key, mine in read_mines(thrower).items() if mine["own"]}
@@ -283,6 +313,25 @@ def mines(thrower: Path, other: Path) -> dict[str, float]:
         out["stayed"] += late > MINE_LATE_MS
         if mine["place"] and copy["place"]:
             out["off"] = max(out["off"], math.dist(mine["place"], copy["place"]))
+    return out
+
+
+SHOT = re.compile(r"probe shot .*?gadget=(\d+) stamp=(-?\d+) lost=(\d)")
+
+
+def shots(log: Path) -> dict[int, dict[str, int]]:
+    """The others' shots that waited on this console, by weapon, and how many of them lost it."""
+    seen: dict[tuple[str, str], bool] = {}
+    with log.open(errors="replace") as lines:
+        for line in lines:
+            if m := SHOT.search(line):
+                # A shot that came after its weapon left has only the line that says it is lost.
+                seen[m[1], m[2]] = m[3] == "1"
+    out: dict[int, dict[str, int]] = {}
+    for (weapon, _), lost in seen.items():
+        counts = out.setdefault(int(weapon), {"seen": 0, "lost": 0})
+        counts["seen"] += 1
+        counts["lost"] += lost
     return out
 
 
@@ -371,14 +420,20 @@ def objects(log: Path) -> dict[int, dict[str, dict[str, str]]]:
     return out
 
 
-def world(one: Path, two: Path, near_ms: int = 600) -> dict[str, float]:
+def world(one: Path, two: Path, near_ms: int = 600, one_ahead: float = 0, two_ahead: float = 0) -> dict[str, float]:
     """How long, in looks a second apart, two consoles did not agree about an object: the longest run
-    in which it was on one only, had other hit points, or was in the charge of both."""
-    first, second = objects(one), objects(two)
+    in which it was on one only, had other hit points, or was in the charge of both. ONE_AHEAD and TWO_AHEAD
+    are how far each log's clock is ahead, in ms, for consoles on two computers."""
+    first = {int(ms - one_ahead): seen for ms, seen in objects(one).items()}
+    second = {int(ms - two_ahead): seen for ms, seen in objects(two).items()}
     times = sorted(second)
     runs: dict[tuple[str, str], int] = {}
     out = {"looks": 0, "missing": 0, "health": 0, "two_masters": 0, "unit_off": 0.0}
-    players = [track for log in (one, two) for track in read(log)[0].values()]
+    players = []
+    for log, ahead in ((one, one_ahead), (two, two_ahead)):
+        for track in read(log)[0].values():
+            track.ms = [int(ms - ahead) for ms in track.ms]
+            players.append(track)
     off: list[float] = []
     for ms in sorted(first):
         i = bisect.bisect_left(times, ms)
@@ -386,6 +441,8 @@ def world(one: Path, two: Path, near_ms: int = 600) -> dict[str, float]:
         if near is None or abs(near - ms) > near_ms:
             continue
         out["looks"] += 1
+        # An object missing on either or both consoles breaks a run of unequal hit points.
+        previous, runs = runs, {}
         a, b = first[ms], second[near]
         for uid in a.keys() | b.keys():
             x, y = a.get(uid), b.get(uid)
@@ -402,7 +459,8 @@ def world(one: Path, two: Path, near_ms: int = 600) -> dict[str, float]:
                     if all(math.dist(here, track.at(ms)) < NEAR for track in players):
                         off.append(math.dist(here, there))
             for what, wrong in faults.items():
-                runs[uid, what] = runs.get((uid, what), 0) + 1 if wrong else 0
-                out[what] = max(out[what], runs[uid, what])
+                if wrong:
+                    runs[uid, what] = previous.get((uid, what), 0) + 1
+                    out[what] = max(out[what], runs[uid, what])
     out["unit_off"] = percentile(off, 0.95) if off else 0.0
     return out

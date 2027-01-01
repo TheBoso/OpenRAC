@@ -59,6 +59,9 @@ void camera_pad_chord();
 // Start+Select opens the menu, taken from the game's pad (no pause, no map). Before the game's
 // read.
 void menu_pad_chord();
+// Installs the native settings rows and command handler on the window thread.
+void install_online_settings();
+
 // Opens the menu at its Multiplayer tab (openrac_game_multiplayer_menu).
 void open_multiplayer_menu();
 // Alt or right-click requests hidden-cursor freecam look while the window is focused.
@@ -168,19 +171,6 @@ struct Shown {
 
 // Draws the overlay over the frame in the window, if it is shown.
 void draw(const Shown& shown);
-
-// What the screen shown while shaders are made has on it (debug/compile_screen.cpp).
-struct CompileScreen {
-    std::string_view game;  // The game's id ("rac1-pal").
-    unsigned art = 0;       // The game's art as a texture, first row the top; 0 none.
-    int art_width = 0;
-    int art_height = 0;
-    float done = 0.0f;   // The share made.
-    float light = 1.0f;  // How far it has come out of black.
-};
-
-// Fills the window (`shown`'s) with `screen`.
-void draw_compile_screen(const Shown& shown, const CompileScreen& screen);
 
 // Screen-space diagnostics may be built before queuing a scene, while the frontend still owns
 // the last completed renderer state. A null result leaves the overlay on the presentation path.

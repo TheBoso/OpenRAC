@@ -31,9 +31,13 @@ extern uint32_t rac2_effect_quad_id;
 extern float rac2_effect_quad_wider;
 extern float rac2_effect_quad_taller;
 
-/* Returns the nanotech ball's position anchor while its body is drawn, otherwise 0.
- * Class +0xAA and state +0x20 are shared by the releases
- * (seen in game code: func_003136D0 and func_003146C0). */
+/* A Thruster-Pack flame's moby. Its draw callback (draw_joint_aligned_beam_effect) places it on the
+ * pack's engine, with the axes it lays the flame's quads and ribbon out along. */
+#define RAC2_THRUSTER_FLAME_CLASS 167
+
+/* Returns the moby whose move the callback's quads and strips follow: the nanotech ball's while its
+ * body is drawn (class +0xAA and state +0x20 are shared by the releases, seen in game code:
+ * func_003136D0 and func_003146C0), or a Thruster-Pack flame's; otherwise 0. */
 static inline gaddr rac2_effect_attachment(gaddr owner) {
     /* Callback arguments need not be mobys; reject addresses outside a complete RAM record. */
     if (owner == 0 || owner > 0x01FFFF00u) {
@@ -44,6 +48,11 @@ static inline gaddr rac2_effect_attachment(gaddr owner) {
 
     /* Non-moby callback arguments need not be aligned for a 16-bit load. */
     memcpy(&class_id, G(owner + 0xAAu), sizeof(class_id));
+
+    /* A live flame (state +0x20 under 0x80) carries all its callback draws. */
+    if (class_id == RAC2_THRUSTER_FLAME_CLASS && GREF(uint8_t, owner + 0x20u) < 0x80u) {
+        return owner;
+    }
 
     /* Only nanotech balls emit the matching body and outline (seen in game code: func_003146C0). */
     if (class_id != 806) {
@@ -66,23 +75,29 @@ static inline gaddr rac2_effect_attachment(gaddr owner) {
 #define RAC2_SHIELD_CHARGER_CLASS 2652
 #define RAC2_TESLA_BARRIER_CLASS 4498
 
-/* What a draw callback's strips follow between ticks: a moby, and whether only its position (its
- * world offset kept, not turned with it). */
+/* What a draw callback's strips and world quads follow between ticks: a moby, and whether
+ * only its position (its world offset kept, not turned with it). */
 typedef struct rac2_strip_anchor {
     gaddr moby;        /* The moby followed, 0 for none. */
     int position_only; /* 1 when only its position is followed, not its turn. */
 } rac2_strip_anchor;
 
+/* The running callback's anchor (rac2_strip_anchor_of), none outside the lists' runs. */
+extern rac2_strip_anchor rac2_draw_anchor;
+
 /* The anchor of the strips the callback given `owner` lays out, for the display list sent a tick
- * late (wide_view.c): the nanotech ball's (rac2_effect_attachment, turned with it), and those drawn
+ * late (wide_view.c): the nanotech ball's and the Thruster-Pack flame's (rac2_effect_attachment,
+ * turned with it), and those drawn
  * on the hero (`hero`, his moby), the weapon in his hand (`hand`, its moby) and his shield, which
  * follow their position only. Laid out a tick before the mobys drawn with them, they were left a
  * tick's travel behind the hero: on Siberius's cart the shield dragged behind him and his weapons'
- * beams started off the gun. Others (trails and beams in the world) stay where the tick has them. */
+ * beams started off the gun. The world quads they draw (render.c) are of the mobys' own tick; left
+ * there, a frame between ticks had the shield's ring and lightning ahead of the hero. Others
+ * (trails and beams in the world) stay where the tick has them. */
 static inline rac2_strip_anchor rac2_strip_anchor_of(gaddr owner, gaddr hero, gaddr hand) {
     rac2_strip_anchor anchor = {rac2_effect_attachment(owner), 0};
 
-    /* The ball's own anchor wins, and an argument that is no moby in RAM has none. */
+    /* The ball's or the flame's own anchor wins, and an argument that is no moby in RAM has none. */
     if (anchor.moby != 0 || owner == 0 || owner > 0x01FFFF00u) {
         return anchor;
     }

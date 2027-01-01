@@ -9,6 +9,7 @@
 #include "polaris/features/effects/effects.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -61,6 +62,17 @@ unsigned EffectRenderer::panel_texture(const EffectQuad& quad) {
     return 0;
 }
 
+namespace {
+
+// The texture of the frame the 2D path kept as `id`, 0 when there is none.
+unsigned kept_texture(std::uint32_t id) {
+    const auto found = std::ranges::find(g_kept_pictures, id, &KeptPicture::id);
+
+    return found != g_kept_pictures.end() ? found->texture : 0;
+}
+
+}  // namespace
+
 std::vector<TextureHandle> EffectRenderer::image_textures(
     const FrameInput& input, RenderState& state
 ) {
@@ -76,22 +88,40 @@ std::vector<TextureHandle> EffectRenderer::image_textures(
                           )
                         : 0
         );
+
+        // A shadow's picture is another one every tick.
+        if (image.image && image.passing) {
+            state.textures.set_passing(textures.back());
+        }
     }
 
     return textures;
 }
 
 EffectRenderer::EffectTexture EffectRenderer::quad_texture(
-    const EffectQuad& quad, std::span<const TextureHandle> images, RenderState& state
+    const EffectQuad& quad,
+    std::span<const TextureHandle> images,
+    RenderState& state,
+    Placement& last
 ) {
     // Nothing is sampled, or the snapshot the pass takes later.
     if (quad.untextured || quad.frame_copy) {
         return {};
     }
 
+    // A frame the 2D path kept.
+    if (quad.kept_picture != 0) {
+        return {.drawn = kept_texture(quad.kept_picture)};
+    }
+
     // A texture the window keeps.
     if (quad.key != 0) {
-        return {.image = state.textures.placed(quad.key).value_or(0)};
+        // Placements stay fixed during this walk. Only a change of key needs another lookup.
+        if (last.key != quad.key) {
+            last = {quad.key, state.textures.placed(quad.key).value_or(0)};
+        }
+
+        return {.image = last.image};
     }
 
     TextureHandle image =
@@ -315,10 +345,12 @@ void frame_copy_haze(
 StripLayers strip_layers(
     const EffectStrip& mask, const EffectStrip& light, std::span<const EffectVertex> vertices
 ) {
-    // One image of the game's under both, neither moved nor cut on its own.
+    // One image of the game's under both, neither moved nor cut on its own. One cut over the same
+    // corners leaves both the same triangles.
     if (light.image == 0 || mask.image != light.image || mask.untextured || light.untextured
         || mask.frame_copy || light.frame_copy || mask.surface != 0 || light.surface != 0
-        || mask.uv_motion.enabled || light.uv_motion.enabled || mask.cut || light.cut) {
+        || mask.uv_motion.enabled || light.uv_motion.enabled || mask.cut != light.cut
+        || (light.cut && mask.cut_matrix != light.cut_matrix)) {
         return StripLayers::None;
     }
 
@@ -337,11 +369,17 @@ StripLayers strip_layers(
 
     same.blend = blend;
 
+    // The mask writes the frame's alpha. The light may leave it as the mask did (Deadlocked's).
+    if (same.alpha_test.fail == FailWrites::Colour && state.alpha_test.fail == FailWrites::Rgb) {
+        same.alpha_test.fail = FailWrites::Rgb;
+    } else if (same.alpha_test.fail != FailWrites::Colour) {
+        return StripLayers::None;
+    }
+
     // Both write every colour channel of each pixel and no depth, with one state but the blend.
     if ((!add && !boost) || same != state || state.depth_write
         || state.colour_writes != kWriteColour || state.combine != TextureCombine::Modulate
-        || !state.texture_alpha || state.alpha_test.compare != Compare::Never
-        || state.alpha_test.fail != FailWrites::Colour) {
+        || !state.texture_alpha || state.alpha_test.compare != Compare::Never) {
         return StripLayers::None;
     }
 
@@ -377,7 +415,8 @@ bool tests_pixels(const AlphaTest& test) {
     return test.compare != Compare::Always && test.compare != Compare::Never;
 }
 
-// The minifying filter of a texture with mipmaps (`chain`) or without, `linear` or nearest.
+}  // namespace
+
 gpu::Filter minify_filter(bool chain, bool linear) {
     // With mipmaps: two levels blended, or the nearest level's nearest texel.
     if (chain) {
@@ -387,10 +426,14 @@ gpu::Filter minify_filter(bool chain, bool linear) {
     return linear ? gpu::Filter::Linear : gpu::Filter::Nearest;
 }
 
-}  // namespace
-
 bool opaque_effect_quad(const EffectQuad& quad) {
+    // Weather is translucent and may have different alpha on every flake.
+    if (quad.weather) {
+        return false;
+    }
+
     const EffectState& state = quad.state;
+
     const bool opaque_alpha =
         !state.texture_alpha && std::ranges::all_of(quad.rgba, [](std::uint32_t colour) {
             return (colour >> 24) == 0x80;
@@ -422,6 +465,10 @@ bool EffectRenderer::draws(const EffectStrip& strip) const {
     }
 
     return true;
+}
+
+bool EffectRenderer::accepts(const EffectStrip& strip, const FrameInput& input) const {
+    return strip_in_range(strip, input.strip_vertices) && draws(strip);
 }
 
 bool EffectRenderer::draws(const EffectQuad& quad, const FrameInput& input) const {
@@ -469,6 +516,7 @@ bool EffectRenderer::init(RenderState& state, std::string& error) {
     build_quad_shader(original_fragment, error);
     build_tested_shader(tested_fragment, error);
     build_untextured_shader(error);
+    m_liquid_frame.reset();
     m_stream.write({}, gpu::Usage::Stream);
     make_inputs(m_inputs, 0);
 
@@ -563,6 +611,40 @@ void EffectRenderer::build_layer_shader() {
         )) {
         log::warn("Layered effect strips are drawn one by one: {}", error);
         m_layer_shader.release();
+    }
+}
+
+void EffectRenderer::prepare_projected(const FrameInput& input) {
+    const auto mine = [this](const EffectStrip& strip) {
+        return strip.projected && draws(strip);
+    };
+
+    // One try a run, at the first such strip.
+    if (m_projected_tried || !std::ranges::any_of(input.strips, mine)) {
+        return;
+    }
+
+    m_projected_tried = true;
+    std::string fragment = effect_sources::base_fragment(false);
+    const auto plain = m_material ? m_material->quad_fragment_source() : std::nullopt;
+
+    // With a material the strips take its plain source.
+    if (plain) {
+        fragment = effect_sources::fragment(std::move(fragment), *plain);
+    }
+
+    std::string error;
+
+    if (!m_projected_shader.build(
+            "effect projected strips",
+            effect_sources::with_define(
+                std::string(shaders::effect_vert), "OPENRAC_EFFECT_PROJECTED"
+            ),
+            fragment,
+            error
+        )) {
+        log::warn("Projected effect strips are not drawn: {}", error);
+        m_projected_shader.release();
     }
 }
 
@@ -684,23 +766,26 @@ void EffectRenderer::build_untextured_shader(std::string& error) {
 }
 
 void EffectRenderer::make_inputs(
-    gpu::VertexInputs& inputs, std::size_t first, unsigned indices
-) const {
+    gpu::VertexInputs& inputs, const gpu::Buffer& stream, std::size_t first, unsigned indices
+) {
     // A material's vertex stage may take location 3 (the water's), so the pair byte, for the
     // shaders that read it, has the next one.
     static constexpr std::array kFields{
         gpu::VertexField{0, gpu::VertexFormat::Float3, offsetof(Vertex, x)},
         gpu::VertexField{1, gpu::VertexFormat::Float2, offsetof(Vertex, s)},
         gpu::VertexField{2, gpu::VertexFormat::UnitByte4, offsetof(Vertex, r)},
-        gpu::VertexField{kPairLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, pair)},
+        gpu::VertexField{kPairLocation, gpu::VertexFormat::UnitByte1, offsetof(Vertex, pair_or_q)},
+        gpu::VertexField{
+            kProjectionLocation, gpu::VertexFormat::Float1, offsetof(Vertex, pair_or_q)
+        },
     };
-    const gpu::VertexStream stream{
-        .buffer = m_stream.id(),
+    const gpu::VertexStream vertices{
+        .buffer = stream.id(),
         .layout = {kFields, sizeof(Vertex)},
         .start = first * sizeof(Vertex),
     };
 
-    inputs.make({&stream, 1}, indices);
+    inputs.make({&vertices, 1}, indices);
 }
 
 void EffectRenderer::make_layer_inputs(std::size_t mask, std::size_t light) {
@@ -846,57 +931,81 @@ EffectRenderer::Vertex EffectRenderer::vertex_of(const EffectVertex& e) {
         static_cast<std::uint8_t>(e.rgba & 0xFF),
         static_cast<std::uint8_t>((e.rgba >> 8) & 0xFF),
         static_cast<std::uint8_t>((e.rgba >> 16) & 0xFF),
-        static_cast<std::uint8_t>(e.rgba >> 24)
+        static_cast<std::uint8_t>(e.rgba >> 24),
+        std::bit_cast<std::uint32_t>(e.q)
     };
 }
 
-void EffectRenderer::append_strip_triangles(
-    const EffectStrip& strip, const FrameInput& input, const RenderState& state
+EffectRenderer::Vertex EffectRenderer::strip_vertex(
+    const EffectVertex& source, const EffectStrip& strip, const RenderState& state
 ) {
-    const bool cut = cut_strip(strip, input);
+    Vertex vertex = vertex_of(source);
 
-    // A strip the game cuts takes the triangles the cut left.
-    if (cut) {
-        // The cut triangles go in as they are.
-        for (const EffectVertex& e : m_cut_vertices) {
-            m_vertices.push_back(vertex_of(e));
-        }
+    // A frame-copy strip's place in the game's picture becomes its place in the target.
+    if (strip.frame_copy) {
+        const auto [s, t] = frame_copy_st(vertex.s, vertex.t, state.target.picture_scale_x);
+        vertex.s = s;
+        vertex.t = t;
     }
 
-    // An uncut strip is split into its triangles, three vertices each.
-    for (std::uint32_t k = 0; !cut && k + 2 < strip.count; ++k) {
-        // The three corners of triangle k.
-        for (std::uint32_t c = 0; c < 3; ++c) {
-            Vertex v = vertex_of(input.strip_vertices[strip.first + k + c]);
-
-            // A frame-copy strip's place in the game's picture becomes its place in the target.
-            if (strip.frame_copy) {
-                const auto [s, t] = frame_copy_st(v.s, v.t, state.target.picture_scale_x);
-                v.s = s;
-                v.t = t;
-            }
-
-            m_vertices.push_back(v);
-        }
-    }
+    return vertex;
 }
 
-void EffectRenderer::append_strips(
-    const FrameInput& input,
-    const RenderState& state,
-    std::vector<int>& strip_counts,
-    std::vector<std::optional<EffectMesh>>& material_meshes
+bool EffectRenderer::append_strip_triangles(
+    const EffectStrip& strip, const FrameInput& input, const RenderState& state
 ) {
+    const std::size_t first = m_vertices.size();
+
+    // A cut strip takes the triangles the cut left.
+    if (cut_strip(strip, input)) {
+        m_vertices.resize(first + m_cut_vertices.size());
+        std::ranges::transform(m_cut_vertices, m_vertices.begin() + first, vertex_of);
+        // The game's cut uses its captured matrix. A cut at the eye follows the current camera.
+        return strip.cut;
+    }
+
+    // Each corner after the first two completes a triangle in strip order.
+    constexpr std::size_t kShared = 2;
+    constexpr std::size_t kTriangle = 3;
+    const auto corners = input.strip_vertices.subspan(strip.first, strip.count);
+
+    m_vertices.resize(first + (corners.size() - kShared) * kTriangle);
+    auto next = m_vertices.begin() + first;
+
+    Vertex left = strip_vertex(corners.front(), strip, state);
+    Vertex middle = strip_vertex(corners[1], strip, state);
+
+    // The two shared vertices keep their order even on odd triangles.
+    for (const EffectVertex& source : corners.subspan(kShared)) {
+        const Vertex right = strip_vertex(source, strip, state);
+
+        *next++ = left;
+        *next++ = middle;
+        *next++ = right;
+        left = middle;
+        middle = right;
+    }
+
+    // A frame copy's texture coordinates depend on the current target.
+    return !strip.frame_copy;
+}
+
+bool EffectRenderer::append_strips(
+    const FrameInput& input, const RenderState& state, PreparedEffects& effects
+) {
+    // Only liquids have a stream of their own without any quads. Materials can replace meshes.
+    bool reusable = m_part == EffectPart::Liquids && !m_material && input.captured_strips;
+
     // Each strip in range that this part draws goes into the shared buffer as triangles.
     for (const EffectStrip& strip : input.strips) {
         // A strip with too few vertices, past the vertex list, or drawn by another part is skipped.
-        if (strip.count < 3
-            || static_cast<std::size_t>(strip.first) + strip.count > input.strip_vertices.size()
-            || !draws(strip)) {
+        if (!accepts(strip, input)) {
             continue;
         }
 
-        const auto start = m_vertices.size();
+        // A frame copy must precede even a strip replaced by a material mesh.
+        effects.strips_copy |= strip.frame_copy;
+        const std::size_t start = m_vertices.size();
 
         auto mesh =
             m_material
@@ -907,12 +1016,34 @@ void EffectRenderer::append_strips(
 
         // Resident material meshes never enter the core's expanded vertex upload.
         if (!mesh) {
-            append_strip_triangles(strip, input, state);
+            reusable &= append_strip_triangles(strip, input, state);
         }
 
-        material_meshes.push_back(mesh);
-        strip_counts.push_back(static_cast<int>(m_vertices.size() - start));
+        effects.meshes.push_back(mesh);
+        effects.strip_counts.push_back(static_cast<int>(m_vertices.size() - start));
     }
+
+    return reusable;
+}
+
+bool EffectRenderer::reuse_liquids(const FrameInput& input) const {
+    // New ticks, filtered lists and moved vertices need fresh geometry.
+    if (!m_liquid_frame || !input.captured_strips || *m_liquid_frame != input.frame) {
+        return false;
+    }
+
+    const Mat4 clip = multiply(input.camera.projection, input.camera.view);
+
+    // A new camera can cut a previously whole strip. The game's own cuts keep their matrix.
+    for (const EffectStrip& strip : input.strips) {
+        // A single crossing changes the offsets of all following strips.
+        if (!strip.cut && accepts(strip, input)
+            && strip_crosses_eye(clip, input.strip_vertices.subspan(strip.first, strip.count))) {
+            return false;
+        }
+    }
+
+    return true;
 }
 
 namespace {
@@ -969,81 +1100,89 @@ bool quad_covers_sample(const EffectQuad& q, const Mat4& clip, const RenderTarge
 }
 }  // namespace
 
-void EffectRenderer::push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair) {
-    constexpr std::array kCorners{0, 1, 2, 1, 2, 3};
-    constexpr std::array kIndexedCorners{0, 1, 2, 3};
+std::array<EffectVertex, 4> EffectRenderer::quad_corners(
+    const EffectQuad& quad, EffectTexture texture, float picture_scale_x
+) {
+    std::array<EffectVertex, 4> corners{};
 
-    const std::span<const int> order = m_quad_indices.id() != 0
-                                           ? std::span<const int>(kIndexedCorners)
-                                           : std::span<const int>(kCorners);
+    // Each corner with the ST it samples at.
+    for (std::size_t n = 0; n < corners.size(); ++n) {
+        std::array<float, 2> st{quad.st[n][0], quad.st[n][1]};
 
-    // The strip's two triangles, 0-1-2 and 1-2-3 (the faces are not culled).
-    for (const int k : order) {
-        const EffectVertex& v = corners[static_cast<std::size_t>(k)];
+        // A copy of the frame and a panel are read at places of their own.
+        if (quad.frame_copy || quad.kept_picture != 0) {
+            st = frame_copy_st(st[0], st[1], picture_scale_x);
+        } else if (texture.drawn != 0) {
+            // A panel occupies part of the offscreen target.
+            st = offscreen_target_st(quad.texture, st[0], st[1]);
+        }
 
-        m_vertices.push_back(
-            {v.x,
-             v.y,
-             v.z,
-             v.s,
-             v.t,
-             static_cast<std::uint8_t>(v.rgba & 0xFF),
-             static_cast<std::uint8_t>((v.rgba >> 8) & 0xFF),
-             static_cast<std::uint8_t>((v.rgba >> 16) & 0xFF),
-             static_cast<std::uint8_t>(v.rgba >> 24),
-             pair}
-        );
+        const auto& position = quad.corner[n];
+
+        corners[n] = {position[0], position[1], position[2], st[0], st[1], quad.rgba[n]};
     }
+
+    return corners;
+}
+
+void EffectRenderer::append_quad_triangles(const std::array<Vertex, 4>& piece) {
+    // The strip's two triangles, 0-1-2 and 1-2-3 (the faces are not culled).
+    m_vertices
+        .insert(m_vertices.end(), {piece[0], piece[1], piece[2], piece[1], piece[2], piece[3]});
+}
+
+void EffectRenderer::push_quad_piece(std::span<const EffectVertex, 4> corners, std::uint8_t pair) {
+    std::array<Vertex, 4> piece{};
+
+    std::ranges::transform(corners, piece.begin(), vertex_of);
+
+    // The quad shader reads the pair byte where projected strips carry q.
+    for (Vertex& vertex : piece) {
+        vertex.pair_or_q = pair;
+    }
+
+    // The index buffer supplies the repeated corners of the second triangle.
+    if (m_quad_indices.id() != 0) {
+        m_vertices.insert(m_vertices.end(), piece.begin(), piece.end());
+        return;
+    }
+
+    append_quad_triangles(piece);
 }
 
 void EffectRenderer::append_quads(
-    const FrameInput& input,
-    const RenderState& state,
-    std::span<const EffectTexture> quad_textures,
-    const std::vector<QuadPair>& quad_pairs,
-    const std::vector<bool>& quad_visible
+    const FrameInput& input, const RenderState& state, const PreparedEffects& effects
 ) {
     const Mat4 clip = multiply(input.camera.projection, input.camera.view);
     // A material that moves vertices in the shader is cut by the GPU, as the CPU cannot see the move.
     const bool cut = !m_material || m_material->vertex_source().empty();
+    const auto& quad_pairs = effects.quad_pairs;
+    const auto& quad_textures = effects.quad_textures;
 
     m_quad_pieces.assign(input.effects.size(), 1);
     m_quad_piece_total = 0;
 
     // Each quad this part draws goes into the buffer after the strips.
-    for (std::size_t i = 0; i < input.effects.size(); ++i) {
-        const EffectQuad& q = input.effects[i];
+    for (const std::size_t n : effects.quad_order) {
+        const EffectQuad& q = input.effects[n];
 
-        // A quad drawn by another part, or with no visible sample, is skipped.
-        if (!draws(q, input) || (!quad_visible.empty() && !quad_visible[i])) {
+        // Weather has its own stream and the GPU cuts its flat colour at the near plane.
+        if (q.weather) {
             continue;
         }
 
         // A quad on its pair run's second texture samples it (Vertex::pair).
-        const bool second = !quad_pairs.empty() && quad_pairs[i].second != 0
-                            && quad_textures[i].image == quad_pairs[i].second;
-        const std::uint8_t pair = second ? 0xFF : 0;
-        std::array<EffectVertex, 4> corners{};
-
-        // Each corner with the ST it samples at.
-        for (std::size_t k = 0; k < 4; ++k) {
-            std::array<float, 2> st{q.st[k][0], q.st[k][1]};
-
-            // A frame copy and a panel are read at places of their own.
-            if (q.frame_copy) {
-                st = frame_copy_st(q.st[k][0], q.st[k][1], state.target.picture_scale_x);
-            } else if (quad_textures[i].drawn != 0) {
-                st = offscreen_target_st(q.texture, q.st[k][0], q.st[k][1]);
-            }
-
-            corners[k] = {q.corner[k][0], q.corner[k][1], q.corner[k][2], st[0], st[1], q.rgba[k]};
-        }
+        const bool second = !quad_pairs.empty() && quad_pairs[n].second != 0
+                            && quad_textures[n].image == quad_pairs[n].second;
+        // The normalised pair byte selects the second texture at full scale.
+        const std::uint8_t pair = second ? 0xFFu : 0;
+        const auto corners = quad_corners(q, quad_textures[n], state.target.picture_scale_x);
 
         m_cut_quad.clear();
 
         // A quad with only some corners behind the eye is cut here, else it goes in whole.
         if (cut && clip_quad_near(clip, corners, m_cut_quad)) {
-            m_quad_pieces[i] = static_cast<std::uint8_t>(m_cut_quad.size() / 4);
+            m_quad_pieces[n] = static_cast<std::uint8_t>(m_cut_quad.size() / corners.size());
 
             // Each piece of the cut quad.
             for (std::size_t at = 0; at < m_cut_quad.size(); at += 4) {
@@ -1053,11 +1192,13 @@ void EffectRenderer::append_quads(
             push_quad_piece(corners, pair);
         }
 
-        m_quad_piece_total += m_quad_pieces[i];
+        m_quad_piece_total += m_quad_pieces[n];
     }
 }
 
 void EffectRenderer::upload_vertices(bool quads) {
+    const stats::Scope timing("Effect vertex upload");
+
     m_stream.write(gpu::bytes_of(m_vertices), gpu::Usage::Stream);
 
     // The index buffer must cover every quad before the quads are drawn indexed.
@@ -1066,37 +1207,37 @@ void EffectRenderer::upload_vertices(bool quads) {
     }
 }
 
-EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
-    const FrameInput& input, RenderState& state, bool quads
+void EffectRenderer::prepare_quads(
+    const FrameInput& input, RenderState& state, PreparedEffects& effects
 ) {
-    m_vertices.clear();
-    std::vector<int> strip_counts;
-    std::vector<std::optional<EffectMesh>> material_meshes;
+    const stats::Scope timing("Effect quad textures and pairs");
 
-    append_strips(input, state, strip_counts, material_meshes);
-
-    // The material uploads its meshes, then the core shader is bound again.
-    if (m_material) {
-        m_material->upload_meshes();
-        m_shader.use();
-    }
-
-    const std::size_t quads_from = m_vertices.size();
-
-    std::vector<TextureHandle> images = image_textures(input, state);
-    std::vector<EffectTexture> quad_textures(quads ? input.effects.size() : 0);
+    effects.quad_textures.resize(input.effects.size());
+    effects.quad_order.reserve(input.effects.size());
+    Placement last;
 
     // What each quad this part draws samples.
-    for (std::size_t i = 0; i < quad_textures.size(); ++i) {
-        // A quad of another part is not looked up.
-        if (draws(input.effects[i], input)) {
-            quad_textures[i] = quad_texture(input.effects[i], images, state);
+    for (std::size_t n = 0; n < input.effects.size(); ++n) {
+        const EffectQuad& quad = input.effects[n];
+
+        // A quad this pass does not draw does not end a batch either.
+        if (!draws(quad, input)) {
+            continue;
+        }
+
+        effects.quad_order.push_back(n);
+        effects.quads_copy |= quad.frame_copy;
+        effects.quad_textures[n] = quad_texture(quad, effects.images, state, last);
+
+        // Resolve the same crop as ordinary quads, including panels and frame copies.
+        if (quad.weather) {
+            effects.weather.push_back(prepare_weather(
+                quad, effects.quad_textures[n], state.target.picture_scale_x, input.weather_alpha
+            ));
         }
     }
 
-    std::vector<QuadPair> quad_pairs =
-        quads ? pair_quads(input, state, quad_textures) : std::vector<QuadPair>{};
-    std::vector<bool> quad_visible;
+    pair_quads(input, state, effects);
 
     // Enhanced world depth is a single-sample attachment. Only cull the translucent
     // particle part; opaque prepass coverage and sky/frame-copy effects stay on their own path.
@@ -1105,51 +1246,89 @@ EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
         || (m_quad_shader.id() && render_opt::enabled(render_opt::Opt::EffectQuadShader)
             && (!m_test_shader.id() || m_test_plain));
 
-    if (quads && m_part == EffectPart::Rest && renderer::enhanced_rendering_available()
-        && plain_quads && state.target.depth_texture && !state.target.resolve_framebuffer
-        && state.target.width > 0 && state.target.height > 0) {
-        quad_visible.assign(input.effects.size(), true);
-        const auto clip = multiply(input.camera.projection, input.camera.view);
-        unsigned rejected = 0;
+    // Other targets can have covered samples outside the centre of a pixel.
+    if (m_part == EffectPart::Rest && renderer::enhanced_rendering_available() && plain_quads
+        && state.target.depth_texture && !state.target.resolve_framebuffer && state.target.width > 0
+        && state.target.height > 0) {
+        const Mat4 clip = multiply(input.camera.projection, input.camera.view);
 
-        for (std::size_t i = 0; i < input.effects.size(); ++i) {
-            const auto& q = input.effects[i];
+        // The render thread keeps untextured quads a material may move in its shader.
+        const std::size_t rejected = std::erase_if(effects.quad_order, [&](std::size_t n) {
+            const EffectQuad& q = input.effects[n];
+            // An entire field cannot be culled by the first flake.
+            return !q.weather && !q.sky && !q.frame_copy
+                   && !(m_effect_vertices_deformed && q.untextured)
+                   && !quad_covers_sample(q, clip, state.target);
+        });
 
-            // A material's untextured shader may still move its vertices.
-            if (!q.sky && !q.frame_copy && !(m_effect_vertices_deformed && q.untextured)
-                && draws(q, input) && !quad_covers_sample(q, clip, state.target)) {
-                quad_visible[i] = false;
-                ++rejected;
-            }
-        }
-
-        stats::gauge("effect quads zero coverage", double(rejected));
+        stats::gauge("effect quads zero coverage", static_cast<double>(rejected));
     }
+}
+
+EffectRenderer::PreparedEffects EffectRenderer::prepare_geometry(
+    const FrameInput& input, RenderState& state, bool quads
+) {
+    m_vertices.clear();
+    PreparedEffects effects;
+
+    // The texture pool still resolves the current pictures, including passing images.
+    if (reuse_liquids(input)) {
+        effects.strip_counts = m_liquid_counts;
+        effects.meshes.resize(m_liquid_counts.size());
+        effects.quads_from = m_stream.size() / sizeof(Vertex);
+        effects.images = image_textures(input, state);
+        return effects;
+    }
+
+    m_liquid_frame.reset();
+    const bool reusable = append_strips(input, state, effects);
+
+    // The material uploads its meshes, then the core shader is bound again.
+    if (m_material) {
+        m_material->upload_meshes();
+        m_shader.use();
+    }
+
+    effects.quads_from = m_vertices.size();
+    effects.quads = quads;
+    effects.images = image_textures(input, state);
 
     // The quads go in after the strips, when this part draws any.
     if (quads) {
-        append_quads(input, state, quad_textures, quad_pairs, quad_visible);
-        stats::gauge(
-            "effect quad vertex bytes", double((m_vertices.size() - quads_from) * sizeof(Vertex))
-        );
+        prepare_quads(input, state, effects);
+        const stats::Scope timing("Effect quad clipping and packing");
+
+        append_quads(input, state, effects);
+        const std::size_t bytes = (m_vertices.size() - effects.quads_from) * sizeof(Vertex);
+
+        std::size_t uploaded = 0;
+
+        // Only the first presentation of each field writes vertices.
+        for (const WeatherDraw& draw : effects.weather) {
+            // Held fields reuse their buffer.
+            if (draw.uploaded) {
+                uploaded += draw.vertices.size;
+            }
+        }
+
+        stats::gauge("weather vertex bytes", static_cast<double>(uploaded));
+        stats::gauge("effect quad vertex bytes", static_cast<double>(bytes + uploaded));
     }
 
     upload_vertices(quads);
 
-    return PreparedEffects{
-        std::move(strip_counts),
-        std::move(material_meshes),
-        quads_from,
-        quads,
-        std::move(images),
-        std::move(quad_textures),
-        std::move(quad_pairs),
-        std::move(quad_visible),
-        {}
-    };
+    // The capture owns these ranges only once its triangles have reached the stream.
+    if (reusable) {
+        m_liquid_counts = effects.strip_counts;
+        m_liquid_frame = input.frame;
+    }
+
+    return effects;
 }
 
 void EffectRenderer::render(const FrameInput& input, RenderState& state) {
+    // A view with no colour draws must never reuse the previous view's ranges.
+    m_glow_strip_counts.clear();
     const bool quads = draws_quads(input);
 
     const bool any = quads || std::ranges::any_of(input.strips, [&](const EffectStrip& strip) {
@@ -1171,16 +1350,28 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 
     std::vector<StripLayers> layers = pair_layers(input);
 
+    prepare_projected(input);
     begin_colour_pass(input, state);
 
     // Every strip and quad as triangles in one buffer, sent once; consecutive ones with the same
     // state are then one draw. A frame has hundreds to thousands of them (particles, glows), and
     // a draw each, with its own buffer and state, cost more than the rest of the frame on a phone.
     // The triangles keep their order, so what is blended over what does not change.
-    std::optional<profiling::Zone> geometry;
+    std::optional<stats::Scope> geometry;
 
     geometry.emplace("Effects geometry setup");
     PreparedEffects effects = prepare_geometry(input, state, quads);
+
+    // The render thread can reuse the stream only if every strip has a range in it.
+    const auto resident = [](const std::optional<EffectMesh>& mesh) {
+        return mesh.has_value();
+    };
+
+    // The glow shader reads the same strip triangles. A resident mesh has no such range.
+    if (input.world_glow.strength != 0 && !effects.strip_counts.empty()
+        && std::ranges::none_of(effects.meshes, resident)) {
+        m_glow_strip_counts = effects.strip_counts;
+    }
 
     effects.layers = std::move(layers);
 
@@ -1192,12 +1383,25 @@ void EffectRenderer::render(const FrameInput& input, RenderState& state) {
 }
 
 bool EffectRenderer::cut_strip(const EffectStrip& strip, const FrameInput& input) {
-    // Only a strip the game cuts, and no frame copy, is cut here.
-    if (!strip.cut || strip.frame_copy) {
+    // A frame copy is not cut here: its ST are places in the picture.
+    if (strip.frame_copy) {
         return false;
     }
 
     m_cut_vertices.clear();
+
+    // A strip the game does not cut is only cut where it passes the camera.
+    if (!strip.cut) {
+        // A water surface's vertices move in the material's shader, which the CPU cannot see.
+        const bool moves = strip.surface != 0 && m_material && !m_material->vertex_source().empty();
+
+        return !moves
+               && clip_strip_near(
+                   multiply(input.camera.projection, input.camera.view),
+                   input.strip_vertices.subspan(strip.first, strip.count),
+                   m_cut_vertices
+               );
+    }
 
     // Each triangle of the strip is cut at the edges of the game's view.
     for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
@@ -1218,7 +1422,7 @@ void EffectRenderer::append_depth_strips(const FrameInput& input) {
         }
 
         // The same triangles as the colour pass: a depth the game never draws hides the rest.
-        // A strip the game cuts gives the triangles the cut left.
+        // A cut strip gives the triangles the cut left.
         if (cut_strip(strip, input)) {
             // The cut triangles go in with only a position.
             for (const EffectVertex& v : m_cut_vertices) {
@@ -1240,6 +1444,7 @@ void EffectRenderer::append_depth_strips(const FrameInput& input) {
 
 void EffectRenderer::append_depth_quads(const FrameInput& input, RenderState& state) {
     const std::vector<TextureHandle> images = image_textures(input, state);
+    Placement last;
 
     // The quads this part draws, after the strips.
     for (const EffectQuad& q : input.effects) {
@@ -1249,7 +1454,7 @@ void EffectRenderer::append_depth_quads(const FrameInput& input, RenderState& st
         }
 
         // The colour pass leaves out a quad whose texture is not there.
-        if (!q.untextured && quad_texture(q, images, state) == EffectTexture{}) {
+        if (!q.untextured && quad_texture(q, images, state, last) == EffectTexture{}) {
             continue;
         }
 
@@ -1268,7 +1473,11 @@ void EffectRenderer::bind_depth_pass(const FrameInput& input, const RenderState&
     m_depth_shader.use();
     m_depth_shader.set("view_projection", view_projection);
     m_depth_shader.set("view", input.camera.view);
-    gpu::set_draw_state(state.prepass_normals ? gpu::kOpaque : gpu::kDepthOnly);
+    gpu::DrawState how = state.prepass_normals ? gpu::kOpaque : gpu::kDepthOnly;
+
+    // As the effect's own colour (DrawPass::begin).
+    how.may_wait = true;
+    gpu::set_draw_state(how);
     gpu::use_inputs(m_inputs.id());
     m_stream.write(gpu::bytes_of(m_vertices), gpu::Usage::Stream);
 }
@@ -1338,26 +1547,13 @@ void EffectRenderer::render_depth(const FrameInput& input, RenderState& state) {
     draw_depth(input, state, quad_start);
 }
 
-bool EffectRenderer::draws_frame_copy(const FrameInput& input) const {
-    const auto strip_copy = [&](const EffectStrip& strip) {
-        return strip.frame_copy && strip.count >= 3
-               && static_cast<std::size_t>(strip.first) + strip.count <= input.strip_vertices.size()
-               && draws(strip);
-    };
-    const auto quad_copy = [&](const EffectQuad& quad) {
-        return quad.frame_copy && draws(quad, input);
-    };
-    return std::ranges::any_of(input.strips, strip_copy)
-           || std::ranges::any_of(input.effects, quad_copy);
-}
-
 unsigned EffectRenderer::snapshot_frame_copy(const RenderTarget& target) {
     // An empty target has nothing to copy.
     if (target.width <= 0 || target.height <= 0) {
         return 0;
     }
 
-    // The chip copied the frame as drawn when the first strip asked for it (GetEffectTex -1),
+    // The chip copied the frame as drawn when the first strip or quad asked for it (GetEffectTex -1),
     // the world and what the callbacks drew before: the target as drawn so far, at its own size.
     if (m_frame_copy.width() != target.width || m_frame_copy.height() != target.height) {
         std::string error;
@@ -1408,92 +1604,84 @@ bool EffectRenderer::pairs_allowed(const FrameInput& input, RenderState& state) 
 }
 
 bool EffectRenderer::may_pair(
-    const EffectQuad& q, const EffectTexture& texture, RenderState& state
+    const EffectQuad& q, EffectTexture texture, const TexturePool& textures
 ) {
     // An alpha-tested quad is drawn by m_test_shader, and an animated texture changes under a run.
-    return texture.image != 0 && !tests_pixels(q.state.alpha_test)
-           && !state.textures.animated(texture.image);
+    return !q.weather && texture.image != 0 && !tests_pixels(q.state.alpha_test)
+           && !textures.animated(texture.image);
 }
 
-void EffectRenderer::close_pair_run(PairRun& run) {
-    // A run with two textures becomes a pair run; a run of one keeps its plain draws.
-    if (run.textures.second != 0) {
-        // Every quad of the run gets the run's two textures.
-        for (const std::size_t i : run.quads) {
-            run.pairs[i] = run.textures;
-        }
+std::size_t EffectRenderer::pair_run(
+    const FrameInput& input,
+    const TexturePool& textures,
+    std::span<const std::size_t> order,
+    PreparedEffects& effects
+) {
+    const EffectQuad& first = input.effects[order.front()];
+    const EffectTexture texture = effects.quad_textures[order.front()];
+
+    // A quad that cannot pair ends the run and joins none.
+    if (!may_pair(first, texture, textures)) {
+        return 1;
     }
 
-    run.quads.clear();
-    run.textures = {};
-}
-
-bool EffectRenderer::grow_pair_runs(
-    const FrameInput& input,
-    RenderState& state,
-    std::span<const EffectTexture> textures,
-    PairRun& run
-) const {
-    bool any = false;
+    QuadPair pair{texture.image};
+    std::size_t count = 1;
 
     // Grow runs of quads in draw order, each with at most two textures and one state.
-    for (std::size_t i = 0; i < input.effects.size(); ++i) {
-        const EffectQuad& q = input.effects[i];
+    for (const std::size_t n : order.subspan(1)) {
+        const EffectQuad& quad = input.effects[n];
+        const EffectTexture next = effects.quad_textures[n];
 
-        // A quad this pass does not draw does not end a batch either.
-        if (!draws(q, input)) {
-            continue;
+        // Each quad uses the same material and a still picture.
+        if (quad.state != first.state || !may_pair(quad, next, textures)) {
+            break;
         }
 
-        // A quad that cannot pair ends the run and joins none.
-        if (!may_pair(q, textures[i], state)) {
-            close_pair_run(run);
-            continue;
+        // The run's second texture is the first other texture to join it.
+        if (next.image != pair.first && next.image != pair.second) {
+            // Both textures share one alpha scale. A third image starts another run.
+            if (pair.second != 0
+                || textures.alpha_scale(next.image) != textures.alpha_scale(pair.first)) {
+                break;
+            }
+
+            pair.second = next.image;
         }
 
-        const TextureHandle image = textures[i].image;
-        const bool joins =
-            !run.quads.empty() && input.effects[run.quads.front()].state == q.state
-            && (image == run.textures.first || image == run.textures.second
-                || (run.textures.second == 0 && state.textures.alpha_scale(image) == run.scale));
-
-        // A quad that cannot join starts a new run with its texture first.
-        if (!joins) {
-            close_pair_run(run);
-            run.textures.first = image;
-            run.scale = state.textures.alpha_scale(image);
-        } else if (image != run.textures.first && run.textures.second == 0) {
-            // The run's second texture is the first other texture to join it.
-            run.textures.second = image;
-            any = true;
-        }
-
-        run.quads.push_back(i);
+        ++count;
     }
 
-    close_pair_run(run);
+    // A run with two textures becomes a pair run; a run of one keeps its plain draws.
+    if (pair.second != 0) {
+        // Frames with no pairs need no table.
+        if (effects.quad_pairs.empty()) {
+            effects.quad_pairs.resize(input.effects.size());
+        }
 
-    return any;
+        // Every quad of the run gets the run's two textures.
+        for (const std::size_t n : order.first(count)) {
+            effects.quad_pairs[n] = pair;
+        }
+    }
+
+    return count;
 }
 
-std::vector<EffectRenderer::QuadPair> EffectRenderer::pair_quads(
-    const FrameInput& input, RenderState& state, std::span<const EffectTexture> textures
+void EffectRenderer::pair_quads(
+    const FrameInput& input, RenderState& state, PreparedEffects& effects
 ) const {
     // A frame that cannot pair draws its quads as they are.
     if (!pairs_allowed(input, state)) {
-        return {};
+        return;
     }
 
-    PairRun run;
+    std::span<const std::size_t> order = effects.quad_order;
 
-    run.pairs.resize(input.effects.size());
-
-    // No run had two textures: no pair runs this frame.
-    if (!grow_pair_runs(input, state, textures, run)) {
-        return {};
+    // Each run consumes at least its first quad, including one that cannot pair.
+    while (!order.empty()) {
+        order = order.subspan(pair_run(input, state.textures, order, effects));
     }
-
-    return std::move(run.pairs);
 }
 
 void EffectRenderer::set_blend(const GpuBlend& blend) {
@@ -1519,6 +1707,7 @@ float EffectRenderer::bind_image(
     const EffectGpuState& wanted, TextureHandle image, RenderState& state
 ) {
     const EffectGpuState& set = m_applied.sampling;
+
     // The filter and the wrap are the bound texture's own state: set for each texture bound, not
     // only when they change.
     const bool rebound = image != m_applied.texture.image || wanted.repeat_s != set.repeat_s
@@ -1634,9 +1823,26 @@ void EffectRenderer::release() {
     m_untextured_shader.release();
     m_layer_shader.release();
     m_layer_tried = false;
+    m_projected_shader.release();
+    m_projected_tried = false;
     m_layer_inputs.release();
+    m_glow_shader.release();
+    m_glow_tried = false;
+    m_glow_inputs.release();
+    m_glow_stream.release();
+    m_glow_marks.clear();
+    m_glow_strip_counts.clear();
+    m_liquid_frame.reset();
+    m_liquid_counts.clear();
     m_active_shader = nullptr;
 
+    // The device still owns the buffers and input layouts until this renderer closes.
+    for (auto& stream : m_weather) {
+        stream.inputs.release();
+        stream.vertices.release();
+    }
+
+    m_weather.clear();
     m_quad_inputs.release();
     m_quad_indices.release();
     m_quad_capacity = 0;

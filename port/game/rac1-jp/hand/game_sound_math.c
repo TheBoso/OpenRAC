@@ -42,7 +42,7 @@ int func_001FAF80(float *out, float *a, float longest) {
     float y = a[1];
     float z = a[2];
     unsigned w = ((unsigned *)a)[3];
-    float length = openrac_sqrt(x * x + y * y + z * z);
+    float length = openrac_sqrt(x * x + y * y + 1.0f * (z * z));
     float scale;
 
     if (length == 0.0f || length < longest) {

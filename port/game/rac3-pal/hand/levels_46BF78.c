@@ -6,12 +6,12 @@
 
 extern s32 func_0038DBD8(s32, s32, f32);
 extern void func_003C4C18(void *, f32);
-extern u8 *func_L01_0046BD88(void *, u8, u8, u8, u8, u8, s32, f32, f32);
+extern Particle *func_L01_0046BD88(void *, u8, u8, u8, u8, u8, s32, f32, f32);
 extern f32 func_0038CF38(void *, void *);
 extern void func_0038CF68(void *, void *, f32);
 extern void func_L01_00446A70(s32, s32, s32, void *, void *, f32);
 extern s32 func_0013D3E0(void);
-extern Vec4 D_001A4C60;
+extern vu0_v4 D_001A4C60;
 extern u8 *D_L01_00221180[];
 extern u8 *D_L01_001E0278;
 
@@ -33,7 +33,7 @@ void func_L01_0046BF78(u8 *o)
             return;
         }
         if (c[0x10] == 1) {
-            func_003CD250((Obj *)o);
+            func_003CD250((Particle *)o);
             return;
         }
         c[0x14] = 1;
@@ -54,7 +54,7 @@ void func_L01_0046BF78(u8 *o)
             } while (i < c[0x13]);
         }
         if (func_0038CB00((s16 *)(o + 0xA)) != 0) {
-            func_003CD250((Obj *)o);
+            func_003CD250((Particle *)o);
         }
         if (func_0038CF38(o + 0x10, (u8 *)&D_001A4C60) < 0.3f) {
             hp = (u8 *)&D_001A4C60;
@@ -84,7 +84,7 @@ void func_L01_0046BF78(u8 *o)
             o[8] = o[8] - 1;
         }
         if (func_0038CB00((s16 *)(o + 0xA)) != 0) {
-            func_003CD250((Obj *)o);
+            func_003CD250((Particle *)o);
         }
         return;
     }

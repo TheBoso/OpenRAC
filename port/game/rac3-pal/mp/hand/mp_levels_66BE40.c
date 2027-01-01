@@ -11,7 +11,15 @@
 #define SEND_MOST_0066BE40 5
 #define ANIMATED_0066BE40 0x109D /* the class of object whose animation goes on here */
 
-typedef void (*UnitCallback_0066BE40)(NetUnitMoby*);
+/* The unit tests these two moby pointers as signed words. */
+typedef struct {
+    /* 0x00 */ u8 pad[0x68];
+    /* 0x68 */ s32 w68;
+    /* 0x6C */ u8 pad6C[0x24];
+    /* 0x90 */ s32 w90;
+} UnitMobyWords_0066BE40;
+
+typedef void (*UnitCallback_0066BE40)(struct Moby*);
 
 /* A unit past the edges of the map, on one axis. */
 static __inline__ s32 outside_0066BE40(f32 at) {
@@ -19,19 +27,19 @@ static __inline__ s32 outside_0066BE40(f32 at) {
 }
 
 static __inline__ void update_0066BE40(NetUnit* unit) {
-    if (unit->b30 && unit->f2C) {
-        ((UnitCallback_0066BE40)unit->f2C)(unit->obj); /* only on the console the unit is of */
+    if (unit->unk_30 && unit->unk_2C) {
+        ((UnitCallback_0066BE40)unit->unk_2C)(unit->obj); /* only on the console the unit is of */
     }
-    if (unit->f28) {
-        unit->f28(unit->obj);
+    if (unit->unk_28) {
+        unit->unk_28(unit->obj);
     }
-    if (unit->obj && unit->obj->hAA == ANIMATED_0066BE40) {
+    if (unit->obj && unit->obj->oclass == ANIMATED_0066BE40) {
         func_003C6FE0(unit->obj);
         func_003C7C38(unit->obj);
     }
-    if (outside_0066BE40(unit->obj->f10) || outside_0066BE40(unit->obj->f14)
-        || outside_0066BE40(unit->obj->f18)) {
-        func_L39_0066C470(unit->w0);
+    if (outside_0066BE40(unit->obj->position.x) || outside_0066BE40(unit->obj->position.y)
+        || outside_0066BE40(unit->obj->position.z)) {
+        func_L39_0066C470(unit->uid);
     }
 }
 
@@ -48,7 +56,8 @@ void func_L39_0066BE40(void) {
     for (i = 0; i < UNITS_0066BE40; i++) {
         NetUnit* unit = &D_L39_0033ABA0[i];
 
-        if (unit->b31 == 1 && unit->obj && unit->obj->w90 && unit->obj->w68) {
+        if (unit->unk_31 == 1 && unit->obj && ((UnitMobyWords_0066BE40*)unit->obj)->w90
+            && ((UnitMobyWords_0066BE40*)unit->obj)->w68) {
             update_0066BE40(unit);
         }
     }

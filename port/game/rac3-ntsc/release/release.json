@@ -20,7 +20,7 @@
     "arguments_left_out": {
       "func_L03_003951E8": {
         "func_L01_004435E8": [
-          "s->fB4"
+          "(struct Moby *)s->walker.contact_moby"
         ]
       }
     },
@@ -110,6 +110,7 @@
         "func_003EF368": null,
         "func_003F0940": null,
         "func_L01_00301F58": null,
+        "func_L01_0033C9F8": null,
         "func_L01_00340DD0": null,
         "func_L01_0034DAA0": null,
         "func_L01_0036CBC0": null,
@@ -171,12 +172,85 @@
         "func_L39_006D9680": null,
         "func_L39_006DEAE8": null,
         "func_0038B448": null,
-        "func_L01_004D3998": "int (void)",
+        "func_L01_003FB1D0": null,
+        "func_L01_003F8448": null,
+        "func_L01_0044ED60": null,
+        "func_L01_004C1C68": null,
+        "func_L01_004C1CB0": null,
+        "func_L18_00351750": null,
+        "func_L01_0041D750": null,
+        "func_L01_004752B8": null,
+        "func_L01_00519598": null,
+        "func_L01_003282D8": null,
+        "func_L09_003179E0": null,
+        "func_L28_003095F8": null,
+        "func_L01_004336E0": null,
+        "func_L01_004B7948": null,
+        "func_L01_004D4688": null,
+        "func_L01_004D33B0": null,
+        "func_L01_004C25F8": null,
+        "func_L01_004D3E20": null,
+        "func_L01_004C1FE8": null,
+        "func_L01_004010D0": null,
+        "func_L01_004051B8": null,
+        "func_L01_004066DC": null,
+        "func_L01_004A9D48": null,
+        "func_L01_004ACA98": null,
+        "func_L01_00412E30": null,
+        "func_L01_00413258": null,
+        "func_L01_00412CA8": null,
+        "func_L01_00429740": null,
+        "func_L01_004ABC38": null,
+        "func_L01_0041EE90": null,
+        "func_L01_0041D950": null,
+        "func_L01_00401CD0": null,
+        "func_L01_0042AA88": null,
+        "func_L01_0042ABB0": null,
+        "func_L01_00419A68": null,
+        "func_L01_0042BDE0": null,
+        "func_L10_003B2340": null,
+        "func_L01_00402438": null,
+        "func_L01_004C0310": null,
+        "func_L01_004C20A8": null,
+        "func_L01_0040DBE0": null,
+        "func_L01_0040E470": null,
+        "func_L01_004040D8": null,
+        "func_L01_004042B8": null,
+        "func_L01_00404498": null,
+        "func_L01_00403CA8": null,
+        "func_L01_00403E40": null,
+        "func_L01_00413408": null,
+        "func_L01_0041F008": null,
+        "func_L01_0041E750": null,
+        "func_L01_004038F8": null,
+        "func_L01_00404740": null,
+        "func_L01_00404BA0": null,
+        "func_L01_004C9208": null,
+        "func_L01_0051B110": null,
+        "func_L01_00404CB0": null,
+        "func_L01_00403708": null,
+        "func_L01_003E98A0": null,
+        "func_L01_003EACA8": null,
+        "func_L01_00345D48": null,
+        "func_L01_004035F8": null,
+        "func_L01_004018D8": null,
+        "func_L01_00403120": null,
+        "func_L01_004C7FF0": null,
+        "func_L01_0041E3B8": null,
+        "func_L01_0041EB48": null,
+        "func_L01_0040D0C0": null,
+        "func_L01_003FE7B0": null,
+        "func_L32_00354638": null,
         "func_L39_005187A0": "int (int, int, int, float)",
         "func_001369D0": "float (float)",
         "func_0013A100": "int (int, int)",
         "func_003DFE10": "int (int, int, int, int, int, int, int, int)",
         "func_L02_0042D0D0": "int (int, int, float)",
+        "func_003869E8__frontbin": null
+      },
+      "c_signatures": {
+        "func_003A2F98": null,
+        "func_L01_004D3998": "int (void)",
         "func_L03_0043BF68": "int (int, int, float)",
         "func_L39_004B4008": "int (int, int, int, int, int, int, int)",
         "func_L39_004B5548": "int (int, int, int, int, int, int, int, int)",
@@ -187,7 +261,6 @@
         "func_L39_004D8AB0": "int (int, int, int, int, int, int)",
         "func_L39_0059F650": "int (int, int, int, int, int, int)",
         "func_L39_004CFD30": "int (int)",
-        "func_003869E8__frontbin": null,
         "func_L39_005A2628": "int (int, int, int, int, int, int)",
         "func_L01_00511508": "int (int)"
       },
@@ -274,33 +347,6 @@
       "func_003932B0__frontbin"
     ],
     "roots_why": "func_003932B0__frontbin: NTSC-U's twin of PAL's func_00397B10 (one constant changed, so map.tsv has no pair), whose address func_00391E78 stores; reached only through it.",
-    "ps2_float": [
-      "func_00382458__frontbin",
-      "func_L01_003FEE38",
-      "func_L03_00397D10",
-      "func_L23_003A2110",
-      "func_L28_0039C960",
-      "func_L01_0037D7D8",
-      "func_L03_00371BD0",
-      "func_L04_0038E0D0",
-      "func_L05_00389EE0",
-      "func_L09_00385020",
-      "func_L31_0037C940",
-      "func_L33_0037EAB0",
-      "func_L01_004681E8",
-      "func_L01_00474038",
-      "func_L01_00447650",
-      "func_L23_00446600",
-      "func_L03_003C3B00",
-      "func_L20_003EE048",
-      "func_L20_003FCCB0",
-      "func_L12_003D1D30",
-      "func_L03_003A3018",
-      "func_L05_0036ADE0",
-      "func_L11_003A2678",
-      "func_L11_003B2968"
-    ],
-    "ps2_float_why": "NTSC-U's own rows, beside rac3-pal's: func_00382458 and the levels' copy of it cut an angle to a picture's number, and the console's adder gives the sides it is worked out from another last bit than the host's (discdiff.py: 1 trial in 500). The other three (two enemies' steps in the Phoenix and the sewers, and a step of Holostar Studios) hand on or keep a number with the last bit off by one the same way: 1 trial in 500, 3 in 260, 3 in 10. func_L16_00398500's list (PAL's func_L09_003861F8) is one level's routine: the same search for the best thing to aim at in seven more levels hands its angles on a last bit off in most trials. So do four that call the routines NTSC-U took from the disc before (func_L01_00474030_004681E8, func_L01_0040BE90), and the callee of the first. func_L03_003C3B00 puts an object half a unit up: 2 trials in 500. func_L20_003EE048, func_L20_003FCCB0, func_L12_003D1D30 and the last four keep a number with the last bit off by one in a few trials.",
     "from_assembly_why": "func_L39_006B6528 (PAL func_L39_006B9008): its C reads D_001DDC90_sda, which NTSC-U's tables do not place; it was a stub that did nothing.",
     "skip_why": "rac3-pal's (its hostgen.json), and one file of NTSC-U's own that Clang cannot read (func_L39_0054D478.c declares pos twice): its functions are translated from the disc's level code (places_are_functions). Three that lack a line of the C compiled before them in their unit (config/us/joins.txt) get it from prep.py (_UNIT_HEADS). The other src/us files are those of the functions \"hand_over\" names, whose C is rac3-pal's hand C.",
     "retail_patches": null,
@@ -1624,11 +1670,11 @@
     },
     "L39:0024BA00": {
       "is": "0024BB00",
-      "why": "level 39's effect texture count D_L39_0024BA00 (config/us/levels/names.tsv)"
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
     },
     "L39:0025DDC0": {
       "is": "0025DEC0",
-      "why": "level 39's effect texture table D_L39_0025DDC0 (config/us/levels/names.tsv)"
+      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree"
     },
     "L39:0025D9C0": {
       "is": "0025DAC0",
@@ -1842,6 +1888,66 @@
       "is": "003602A0",
       "why": "the same instruction of the same code: func_L39_0055E2E0 (NTSC-U func_L39_0055D868) +0x138, 31 of 31 places agree"
     },
+    "L39:00310900": {
+      "is": "00310A00",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L40:00315040": {
+      "is": "003151C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L41:00315180": {
+      "is": "00315300",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L42:0030D080": {
+      "is": "0030D200",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L43:0030CF00": {
+      "is": "0030D080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L44:0030CF40": {
+      "is": "0030D0C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L45:0030CF00": {
+      "is": "0030D080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L46:0031DAC0": {
+      "is": "0031DC40",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L47:0031DC00": {
+      "is": "0031DD80",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L48:0031DC40": {
+      "is": "0031DDC0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L49:0031DBC0": {
+      "is": "0031DD40",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L50:00326040": {
+      "is": "003261C0",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L51:00326180": {
+      "is": "00326300",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L52:0031E080": {
+      "is": "0031E200",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
+    "L53:0031DF00": {
+      "is": "0031E080",
+      "why": "the same instruction of the same code: func_L39_00666518 (NTSC-U func_L39_00663C40) +0x48, 1 of 1 places agree"
+    },
     "L01:001EAA00": {
       "is": "001EAA80",
       "why": "the same instruction of the same code: func_L01_0031DFD8 (NTSC-U func_L01_0031DB28) +0x4C, 42 of 42 places agree"
@@ -1849,6 +1955,10 @@
     "L39:002410F8": {
       "is": "00241278",
       "why": "the same instruction of the same code: func_L39_005EAE70 (NTSC-U func_L39_005E8900) +0x80, 1 of 1 places agree"
+    },
+    "L39:0024111C": {
+      "is": "0024129C",
+      "why": "the same instruction of the same code: func_L39_0056E140 (NTSC-U func_L39_0056D448) +0xA4, 8 of 8 places agree"
     },
     "L39:001A5810": {
       "is": "001A5990",
@@ -2274,6 +2384,74 @@
       "is": "0024DFE0",
       "why": "the same instruction of the same code: func_L01_003E4428 (NTSC-U func_L01_003E2638) +0x14, 7 of 7 places agree"
     },
+    "L39:002461F0": {
+      "is": "00246370",
+      "why": "the same instruction of the same code: func_L39_00662528 (NTSC-U func_L39_0065FC50) +0x74, 5 of 5 places agree"
+    },
+    "L39:002461F4": {
+      "is": "00246374",
+      "why": "the same instruction of the same code: func_L39_00662678 (NTSC-U func_L39_0065FDA0) +0x0, 5 of 5 places agree"
+    },
+    "L39:002C2840": {
+      "is": "002C2940",
+      "why": "the same instruction of the same code: func_L39_00554D98 (NTSC-U func_L39_00554440) +0x8, 5 of 5 places agree"
+    },
+    "L39:002FB000": {
+      "is": "002FB100",
+      "why": "the same instruction of the same code: func_L39_005D72E8 (NTSC-U func_L39_005D4D78) +0x8, 3 of 3 places agree"
+    },
+    "L39:00387240": {
+      "is": "00387340",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:00396C40": {
+      "is": "00396D40",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:0039B240": {
+      "is": "0039B340",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00522328 (NTSC-U func_L39_00521E88)"
+    },
+    "L39:003B5140": {
+      "is": "003B5240",
+      "why": "the same instruction of the same code: func_L39_00526280 (NTSC-U func_L39_00525DD8) +0x5C, 2 of 2 places agree"
+    },
+    "L39:003B5740": {
+      "is": "003B5840",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:003B5D40": {
+      "is": "003B5E40",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:003B6340": {
+      "is": "003B6440",
+      "why": "the lui and addiu of the paired function, whose code differs elsewhere: func_L39_00526FC0 (NTSC-U func_L39_00526B18)"
+    },
+    "L39:00480760": {
+      "is": "00480820",
+      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x210, 30 of 30 places agree"
+    },
+    "L39:004814A8": {
+      "is": "00481568",
+      "why": "the same instruction of the same code: func_L39_00635DE8 (NTSC-U func_L39_006335A0) +0x1F4, 22 of 22 places agree"
+    },
+    "L39:00483A00": {
+      "is": "00483AC0",
+      "why": "the same instruction of the same code: func_L39_00560330 (NTSC-U func_L39_0055F880) +0x17C, 88 of 88 places agree"
+    },
+    "L39:004997E0": {
+      "is": "004998A0",
+      "why": "the same instruction of the same code: func_L39_00524E00 (NTSC-U func_L39_00524958) +0xAC, 188 of 188 places agree"
+    },
+    "L39:0049AAC0": {
+      "is": "0049AB80",
+      "why": "the same instruction of the same code: func_L39_00628760 (NTSC-U func_L39_00625F88) +0x520, 3 of 3 places agree"
+    },
+    "L39:0049C340": {
+      "is": "0049C400",
+      "why": "the same instruction of the same code: func_L39_005DAEB8 (NTSC-U func_L39_005D8910) +0x134, 11 of 11 places agree"
+    },
     "L39:00246674": {
       "is": "002467F4",
       "why": "the same instruction of the same code: func_L39_006793D8 (NTSC-U func_L39_006769E0) +0xE8, 5 of 5 places agree"
@@ -2310,10 +2488,6 @@
       "is": "0024BB04",
       "why": "between the same code's 0x0024BA00 and 0x0024BA08, both moved by +0x100 (NTSC-U 0x0024BB00, 0x0024BB08)"
     },
-    "L39:0025DDC0": {
-      "is": "0025DEC0",
-      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x4C, 1 of 1 places agree"
-    },
     "L39:0024667C": {
       "is": "002467FC",
       "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x68, 8 of 8 places agree"
@@ -2330,9 +2504,237 @@
       "is": "0024D114",
       "why": "the same instruction of the same code: func_L39_00679630 (NTSC-U func_L39_00676C38) +0x38, 2 of 2 places agree"
     },
-    "L39:0024BA00": {
-      "is": "0024BB00",
-      "why": "the same instruction of the same code: func_L39_00589538 (NTSC-U func_L39_005883C8) +0x24, 1 of 1 places agree"
+    "L39:0024BF40": {
+      "is": "0024C040",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0x5C, 6 of 6 places agree"
+    },
+    "L39:0024BF44": {
+      "is": "0024C044",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0x34, 4 of 4 places agree"
+    },
+    "L39:00271B40": {
+      "is": "00271C40",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0x90, 5 of 5 places agree"
+    },
+    "L39:00271F00": {
+      "is": "00272000",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xA8, 1 of 1 places agree"
+    },
+    "L39:002722C0": {
+      "is": "002723C0",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xB0, 3 of 3 places agree"
+    },
+    "L39:002723B0": {
+      "is": "002724B0",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0x80, 2 of 2 places agree"
+    },
+    "L39:00272590": {
+      "is": "00272690",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0x40, 8 of 8 places agree"
+    },
+    "L39:00274590": {
+      "is": "00274690",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0x74, 1 of 1 places agree"
+    },
+    "L39:00274790": {
+      "is": "00274890",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0x80, 1 of 1 places agree"
+    },
+    "L39:00275030": {
+      "is": "00275130",
+      "why": "the same instruction of the same code: func_00399D68 (NTSC-U func_00394F78) +0xA4, 3 of 3 places agree"
+    },
+    "L39:004B2500": {
+      "is": "004B2300",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L39:004B2920": {
+      "is": "004B2720",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0x58, 5 of 5 places agree"
+    },
+    "L39:005A0330": {
+      "is": "0059E6C8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L40:003C3F00": {
+      "is": "003C4080",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L40:003C4560": {
+      "is": "003C46E0",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0x58, 5 of 5 places agree"
+    },
+    "L40:0046CAE0": {
+      "is": "0046AF78",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L41:003C3580": {
+      "is": "003C3680",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L41:003C3BE0": {
+      "is": "003C3CE0",
+      "why": "between the same code's 0x003C3580 and 0x003C3C94, both moved by +0x100 (NTSC-U 0x003C3680, 0x003C3D94)"
+    },
+    "L41:0046E690": {
+      "is": "0046CA68",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L42:003BB480": {
+      "is": "003BB580",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L42:003BBAE0": {
+      "is": "003BBBE0",
+      "why": "between the same code's 0x003BB480 and 0x003BBB10, both moved by +0x100 (NTSC-U 0x003BB580, 0x003BBC10)"
+    },
+    "L42:00465490": {
+      "is": "004638A8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L43:003BB200": {
+      "is": "003BB380",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L43:003BB860": {
+      "is": "003BB9E0",
+      "why": "between the same code's 0x003BB848 and 0x003BC280, both moved by +0x180 (NTSC-U 0x003BB9C8, 0x003BC400)"
+    },
+    "L43:00463020": {
+      "is": "004614B8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L44:003BAF80": {
+      "is": "003BB100",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L44:003BB5E0": {
+      "is": "003BB760",
+      "why": "between the same code's 0x003BAF80 and 0x003BB5F8, both moved by +0x180 (NTSC-U 0x003BB100, 0x003BB778)"
+    },
+    "L44:00462360": {
+      "is": "004607F8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L45:003BB200": {
+      "is": "003BB300",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L45:003BB860": {
+      "is": "003BB960",
+      "why": "between the same code's 0x003BB854 and 0x003BC300, both moved by +0x100 (NTSC-U 0x003BB954, 0x003BC400)"
+    },
+    "L45:0045FB90": {
+      "is": "0045DFA8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L46:003CB780": {
+      "is": "003CB880",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L46:003CBDE0": {
+      "is": "003CBEE0",
+      "why": "between the same code's 0x003CBC78 and 0x003CC500, both moved by +0x100 (NTSC-U 0x003CBD78, 0x003CC600)"
+    },
+    "L46:00460488": {
+      "is": "0045EA60",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L47:003CBB80": {
+      "is": "003CBC80",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L47:003CC1E0": {
+      "is": "003CC2E0",
+      "why": "between the same code's 0x003CC09C and 0x003CC900, both moved by +0x100 (NTSC-U 0x003CC19C, 0x003CCA00)"
+    },
+    "L47:00462D08": {
+      "is": "004612A0",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L48:003CC300": {
+      "is": "003CC400",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L48:003CC960": {
+      "is": "003CCA60",
+      "why": "between the same code's 0x003CC804 and 0x003CD080, both moved by +0x100 (NTSC-U 0x003CC904, 0x003CD180)"
+    },
+    "L48:00462008": {
+      "is": "004605E0",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L49:003CB880": {
+      "is": "003CB980",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L49:003CBEE0": {
+      "is": "003CBFE0",
+      "why": "between the same code's 0x003CBD9C and 0x003CC600, both moved by +0x100 (NTSC-U 0x003CBE9C, 0x003CC700)"
+    },
+    "L49:00461988": {
+      "is": "0045FF20",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L50:003D4F00": {
+      "is": "003D5080",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L50:003D5560": {
+      "is": "003D56E0",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0x58, 5 of 5 places agree"
+    },
+    "L50:0047DAE0": {
+      "is": "0047BF78",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L51:003D4580": {
+      "is": "003D4680",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L51:003D4BE0": {
+      "is": "003D4CE0",
+      "why": "between the same code's 0x003D4580 and 0x003D4C94, both moved by +0x100 (NTSC-U 0x003D4680, 0x003D4D94)"
+    },
+    "L51:0047F690": {
+      "is": "0047DA68",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L52:003CC480": {
+      "is": "003CC580",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L52:003CCAE0": {
+      "is": "003CCBE0",
+      "why": "between the same code's 0x003CC480 and 0x003CCB10, both moved by +0x100 (NTSC-U 0x003CC580, 0x003CCC10)"
+    },
+    "L52:00476490": {
+      "is": "004748A8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L53:003CC200": {
+      "is": "003CC380",
+      "why": "the same instruction of the same code: func_003CCF60 (NTSC-U func_003C79F0) +0xC, 3 of 3 places agree"
+    },
+    "L53:003CC860": {
+      "is": "003CC9E0",
+      "why": "between the same code's 0x003CC848 and 0x003CD280, both moved by +0x180 (NTSC-U 0x003CC9C8, 0x003CD400)"
+    },
+    "L53:00474020": {
+      "is": "004724B8",
+      "why": "the start of the same code: func_00399D68 (NTSC-U func_00394F78)"
+    },
+    "L01:001E0FD0": {
+      "is": "001E1050",
+      "why": "the same instruction of the same code: func_L01_004BB4E0 (NTSC-U func_L01_004B7948) +0x80, 13 of 13 places agree"
+    },
+    "L01:001E11A4": {
+      "is": "001E1224",
+      "why": "the same instruction of the same code: func_00395478 (NTSC-U func_00390C18) +0x138, 35 of 35 places agree"
+    },
+    "L01:001E11A8": {
+      "is": "001E1228",
+      "why": "the same instruction of the same code: func_003AB398 (NTSC-U func_003A5DF0) +0x58, 1 of 1 places agree"
     }
   },
   "level_values": {
@@ -2812,6 +3214,8 @@
         "image": "baserom/SCUS_973.53.iso"
       },
       "signatures": {
+      },
+      "c_signatures": {
         "func_L39_004B3918": "void (void)",
         "func_L39_0058ABC0": "int (int, int, int, int, void *, long long, int, float, float, float, float)",
         "func_L39_0058B4A8": "void (void *, void *)",
@@ -2845,14 +3249,10 @@
     "own_units": "hand/units.tsv",
     "hand_shared": {"dir": "../../rac3-pal/mp/hand", "names": "hand/names.tsv"},
     "hand_why": "the port's C for this program's own library routines, in PAL's names (rac3-pal/mp/hand); a row ../../hand/ is a routine the boot program has too, whose C it takes",
-    "ps2_float": ["func_0012D9B8", "func_0013D528", "func_0013D590", "func_0013D7B0", "func_00184D50", "func_00184D70", "func_00185410", "func_00185570", "func_00280A60",
-      "func_L39_0051AC58", "func_L39_0051BFA8", "func_L39_00537208", "func_L39_00537398", "func_L39_0054C760", "func_L39_0056E670", "func_L39_005C5838", "func_L39_005F9EF0", "func_L39_0062A9B8", "func_L39_0062C118", "func_L39_00643980", "func_L39_00671A50", "func_L40_004314B0"],
-    "ps2_float_why": "added to PAL's: the voice codec's levels and sums, the twins of rac3-pal's func_00125578, func_00130130 and func_0038DF80, and NTSC-U's own C (src/us/levels) of the level functions in PAL's list that have no pair",
     "second_w": {"func_L39_00537398": [7]},
     "set_aside_c": {"except": ["src/mp_core/input/keyboard_lookup_key.c"]},
     "records_by_address": true,
     "variadic_thunks": true,
-    "ps2_float_helpers": true,
     "host_dir": "../host",
     "host_shared": [
       "../../rac3-pal/host"
@@ -2965,6 +3365,193 @@
       "why": "the block func_L39_005F3A08 hands to its first call: 0x001159B0 in the instructions of both discs"
     }
   },
+  "wide": {
+    "about": "The rooms past 8 players (release_wide.py): what of rac3-pal's mp/wide.json and mp/wide_c.tsv the two discs' code does not give by itself. \"twins\": a function's twin neither rac3-decomp's map nor the same code pairs; \"sites\": all the sites of a function NTSC-U has other code for, at NTSC-U's offsets; \"c\": its rows of wide_c.tsv, where its C is NTSC-U's own.",
+    "twins": {
+      "func_L40_00425BF0": {
+        "is": "func_L40_004252F8",
+        "why": "the HUD's update of a map (src/us/levels/shared: 3,924 bytes for 3,944): the only function of the maps 0.76 alike word for word, the same instructions but for the registers of its first half, between the same neighbours; the three loads of the team's colour are the same 34 instructions"
+      }
+    },
+    "sites": {
+      "func_L39_006D4ED8": {
+        "why": "a slot's change by its own console (func_L39_006D2750): NTSC-U's clears the clan's first byte before it looks for a tag (+0x128), PAL's only without one, so the clan's sites come in another order. Read from its code, against rac3-decomp's src/us/levels/39_multiplayer_menu/network/mp_room_slot_update.c.",
+        "sites": {
+          "+0x8C": "bound",
+          "+0xA4": "ea GS_CLIENT",
+          "+0x100": "arg GS_NAME r4",
+          "+0x114": "ea GS_NAME",
+          "+0x128": "ea GS_CLAN",
+          "+0x140": "arg GS_CLAN r4",
+          "+0x154": "ea GS_CLAN",
+          "+0x168": "ea GS_TEAM",
+          "+0x174": "ea GS_SKIN",
+          "+0x17C": "ea GS_STATE"
+        }
+      },
+      "func_L39_006761D0": {
+        "why": "the quick select's draw (func_L39_00673838): 0x1C times the hero's slot is added to 0x00484160 (SLOT_D) at 0x00673BE4 as PAL adds it to 0x004840A0 at 0x0067657C; the registers around it differ",
+        "sites": {
+          "+0x3AC": "value SLOT_D r3"
+        }
+      }
+    },
+    "c": {
+      "func_L39_00522328": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value LAVA_SPLATS", "D_L39_0039B340"],
+        ["value LAVA_TRAIL", "D_L39_00387340"],
+        ["value LAVA_POINTS", "D_L39_00396D40"]]},
+      "func_L39_00526340": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value MORPH_BEAMS", "D_L39_003B5240"],
+        ["value MORPH_STRAND_A", "D_L39_003B5840_00525E98"],
+        ["value MORPH_STRAND_B", "D_L39_003B5E40_00525E98"],
+        ["value MORPH_RINGS", "D_L39_003B6440"]]},
+      "func_L39_00526FC0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value MORPH_STRAND_A", "D_L39_003B5840"],
+        ["value MORPH_STRAND_B", "D_L39_003B5E40"],
+        ["value MORPH_RINGS", "D_L39_003B6300"]]},
+      "func_L39_0054AA20": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PROJECTILES", "D_L39_003BDE20"]]},
+      "func_L39_0054AC10": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PROJECTILES", "D_L39_003BDE20"]]},
+      "func_L39_005DF8F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value HUD_GROUPS", "arr @ func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_MEMBERS", "scratch @ func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_COUNT", "func_L39_005DCF68(arr, scratch)"],
+        ["value HUD_HEADERS", "D_L39_002417C0->options.team_play"],
+        ["ea HUD_ROW", "arr[i]"]]},
+      "func_L39_005E16D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TEAM_RGB", "D_L39_00246428.v"],
+        ["value TEAM_RGB", "D_L39_00246429.v"],
+        ["value TEAM_RGB", "D_L39_0024642A.v"],
+        ["value RADAR_LABEL", "0x30004 @ label = 0x30004"],
+        ["store RADAR_LABEL", "label++"],
+        ["store RADAR_NEXT", "i++ #2"]]},
+      "func_L39_00627EF8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PUSH_SLOT", "object->unk_2544"]]},
+      "func_L39_00635270": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value VISIBILITY", "D_L39_0024D018_00632A28"],
+        ["index VISIBILITY_ROW", "D_L39_0024D018_00632A28[D_L39_00241298]"]]},
+      "func_L39_0063C840": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SLOT_PHASE", "o->player_index @ ((D_L39_002412AC + 4) & 7) == o->player_index"]]},
+      "func_L39_0065F4B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SLOT_PHASE", "s->player_index @ s->player_index == (D_L39_002412AC & 7)"]]},
+      "func_L39_006618D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PUSH_SLOT", "object->unk_2544"]]},
+      "func_L39_00661988": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["rowptr", "&D_001A5A50[selection]"],
+        ["rowptr", "&D_001A5AB0[selection]"],
+        ["rowptr", "&D_001A5B10[selection]"]]},
+      "func_L39_006628F0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value EVENT_SENDER", "kind"],
+        ["value EVENT_RECEIVE", "func_L39_00660120()"]]},
+      "func_L39_006683F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value OWNER_NEXT", "selection + 1"]]},
+      "func_L39_0066C4D8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value OWNER_NEXT", "selection + 1"]]},
+      "func_L39_00670D90": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].count"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ratings[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].deviations[n]"],
+        ["ea TEAM_RETAIL", "D_L39_001FD968.teams[D_L39_0024CF20[i]->team].ids[n]"]]},
+      "func_L39_00672248": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PRESENCE_START", "seen @ func_0011D534(seen, 0, 8)"],
+        ["ea PRESENCE", "seen[D_L39_0024CF20[i]->team]"]]},
+      "func_L39_006A0540": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*p #1"],
+        ["value RELEASE_REPLY", "&s"]]},
+      "func_L39_006A5F30": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*p #1"],
+        ["value RELEASE_REPLY", "&s"]]},
+      "func_L39_006A74F8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea REMATCH", "D_L39_002417C0->account_ids[i]"]]},
+      "func_L39_006A83B8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value WINNER_NAME", "p->names[D_L39_001FD968.unk_1A8] @ func_001206F4(tmp, p->names[D_L39_001FD968.unk_1A8])"],
+        ["not bound", "i < 8"]]},
+      "func_L39_006C1730": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "w < 8"]]},
+      "func_L39_006C20B0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TALKING_READ", "D_L39_002417C0->talking"],
+        ["not bound", "i < 8"],
+        ["not bound", "n >= 8"],
+        ["not bound", "n < 8"]]},
+      "func_L39_006C30A0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "*e #1"],
+        ["value RELEASE_REPLY", "&s"],
+        ["not bound", "k < 8"]]},
+      "func_L39_006C3670": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "func_L39_006C9748(3, d->unk_5F4) >= 8"]]},
+      "func_L39_006C4448": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["not bound", "k = 7"]]},
+      "func_L39_006CC018": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["ea RELEASE_TARGET", "&D_001A5E50.request_clients[1][i] #1"],
+        ["value RELEASE_REPLY", "&st"]]},
+      "func_L40_003EEE80": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "v->unk_29C @ v->unk_29C >> 28"],
+        ["value UID_CREATOR", "v->unk_29C >> 28"]]},
+      "func_L40_0040B1D0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "v->player_uid @ v->player_uid >> 28"],
+        ["value UID_CREATOR", "v->player_uid >> 28"]]},
+      "func_L40_0040BCF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "w @ w >> 28"],
+        ["value UID_CREATOR", "w >> 28"]]},
+      "func_L40_00413978": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["also PUSH_CREATE", "v before v->sound = -1"],
+        ["also PUSH_VARS", "v before i = 0 #1"],
+        ["also PUSH_INDEX", "i * 4 before D_L40_002494B0[i]"],
+        ["value PUSH_BANK", "v @ v->owner[i]"],
+        ["value PUSH_BANK", "v @ v->push[i]"],
+        ["value PUSH_BANK", "v @ v->spot[i]"],
+        ["value PUSH_BANK", "v @ v->len[i]"],
+        ["value PUSH_BANK", "v @ v->camera_volume_active[i]"],
+        ["value PUSH_BANK", "v @ v->camera_volume[i]"],
+        ["value PUSH_BANK", "v @ v->step[i]"],
+        ["value SLOT_PHASE", "i @ v->owner[i]"],
+        ["value SLOT_PHASE", "i @ v->push[i]"],
+        ["value SLOT_PHASE", "i @ v->spot[i]"],
+        ["value SLOT_PHASE", "i @ v->len[i]"],
+        ["value SLOT_PHASE", "i @ v->camera_volume_active[i]"],
+        ["value SLOT_PHASE", "i @ v->camera_volume[i]"],
+        ["value SLOT_PHASE", "i @ v->step[i]"],
+        ["not bound", "j < 8"]]},
+      "func_L40_00423E90": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value UID_SEEN", "r->collector_uid @ r->collector_uid >> 28"],
+        ["value UID_CREATOR", "r->collector_uid >> 28"]]},
+      "func_L40_00425BF0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value TEAM_RGB", "D_L40_00246448.unk_00"],
+        ["value TEAM_RGB", "D_L40_00246449.unk_00"],
+        ["value TEAM_RGB", "D_L40_0024644A.unk_00"]]},
+      "func_L40_00431568": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value DAMAGE_APPLY", "packet @ func_L39_00660240(packet, bytes, 8)"]]},
+      "func_L40_00434270": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_CLEAR", "a0->pvar"],
+        ["ea SYNC_ENTRIES", "p->unk_58[i]"]]},
+      "func_L40_00434418": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_VARS", "m->pvar"],
+        ["store EVENT_CLIENT", "index &= 7"],
+        ["ea SYNC_ENTRIES", "p->entries[index]"],
+        ["index EVENT_CLIENT_WORD", "p->values[(msg[0] >> 10) & 7]"],
+        ["ea SYNC_VALUES", "p->values[(msg[0] >> 10) & 7]"],
+        ["value EVENT_CLIENT", "(msg[0] >> 10) & 7 @ p->flags[(msg[0] >> 10) & 7]"],
+        ["ea SYNC_FLAGS", "p->flags[(msg[0] >> 10) & 7]"]]},
+      "func_L40_004349A0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value SYNC_TURN", "q @ q == D_001A5E50[2]"],
+        ["bound", "lim > 8"],
+        ["bound", "lim = 8"],
+        ["bound", "q = 7"]]},
+      "func_L40_00434AB8": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["value PRESENCE_START", "mask @ func_0011D534(mask, 0, 8)"],
+        ["ea PRESENCE", "mask[*o->unk_2558]"],
+        ["ea PRESENCE", "mask[i]"],
+        ["value SYNC_VARS", "ctx->pvar"],
+        ["ea SYNC_ENTRIES", "rec->slot[idx]"],
+        ["ea SYNC_ENTRIES", "rec->slot[i]"],
+        ["ea SYNC_FLAGS", "rec->unk_50[i]"],
+        ["ea SYNC_VALUES", "rec->unk_30[i]"]]},
+      "func_L40_00434CD0": {"why": "its C is NTSC-U's own, with other names", "rows": [
+        ["also SYNC_START", "p before func_L39_00669F20(a0, -1, 1)"]]}
+    }
+  },
   "mp_addresses": {
     "about": "NTSC-U's address of a multiplayer executable global the host C writes as RAC3_MADDR(address) that rac3_mp_pairs.py does not pair: PAL's address, NTSC-U's, why.",
     "0x001A5815": {
@@ -3019,6 +3606,14 @@
       "is": "0x0024145C",
       "why": "the level whose program is loaded: read at $gp - 0x6CE4 in both cores (PAL 0x00199150, 0x002945BC, 0x00295534 with $gp 0x00247FC0; NTSC-U 0x00199290, 0x00295524 with $gp 0x00248140)"
     },
+    "0x002441C0": {
+      "is": "0x002443C0",
+      "why": "the core's effect count and the image base in the next word (rac3-decomp config/us/names.tsv, mp_core D_002441C0 and D_002441C4 at 0x002443C0 and 0x002443C4)"
+    },
+    "0x00246700": {
+      "is": "0x00246900",
+      "why": "the core's effect table indexed by mp_effect_tex0 (rac3-decomp config/us/names.tsv, mp_core D_00246700 at 0x00246900)"
+    },
     "0x0024D580": {
       "is": "0x0024D780",
       "why": "the particles' texture table: the same instruction of the same code, func_0028F0A8 (NTSC-U func_0028F068) +0x4C4, a lui and an addiu of $at"
@@ -3060,18 +3655,20 @@
       "why": "the same: level 39's copy (0x00518768) calls func_L39_00519860, which reads an IP address and returns whether it is one"
     },
     "func_003BF568": {
-      "c": "void func_003BF568(StreakParticleUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003CD4A0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.0027222224f; }",
+      "c": "void func_003BF568(StreakParticleUs *p) { f32 w = p->unk_30.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003CD4A0((s32)p); return; } p->unk_20.x += p->unk_30.x; p->unk_20.y += p->unk_30.y; p->unk_20.z += p->unk_30.z; p->unk_20.w = 0.0f; p->unk_10.x += p->unk_30.x; p->unk_10.y += p->unk_30.y; p->unk_10.z += p->unk_30.z; p->unk_30.z -= 0.0027222224f; }",
       "in": "src/us/boot_elf",
       "why": "the executable's own copy of the front end's func_003B9DA8, below"
     },
     "func_003B9DA8": {
-      "c": "void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003C7CE0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.00272222236f; }",
+      "c": "void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->velocity.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003C7CE0((s32)p); return; } p->unk_20.x += p->velocity.x; p->unk_20.y += p->velocity.y; p->unk_20.z += p->velocity.z; p->unk_20.w = 0.0f; p->unk_10.x += p->velocity.x; p->unk_10.y += p->velocity.y; p->unk_10.z += p->velocity.z; p->velocity.z -= 0.00272222236f; }",
       "in": "src/us/frontbin",
       "why": "rac3-pal's hand/frontbin_3BF2A0.c with NTSC-U's number: a drifting screen particle's trail takes the w of the speed, 0, as the disc's VU0 registers have it. The decompilation's inline assembly does not say which register the sum is in, and hostgen kept the trail's own w"
     }
   },
   "result_allow": {
-    "about": "Rows NTSC-U's checks/result_allow.tsv takes besides rac3-pal's: \"caller callee\": why 0 is right.",
+    "about": "Rows NTSC-U's checks/result_allow.tsv takes besides rac3-pal's: \"caller callee\": why 0 is right. null: a row of rac3-pal's it leaves out.",
+    "about_null": "func_L01_00420340 is in NTSC-U's tables/variant_callees.tsv (its copies call different functions), so its call goes by the level and hands back that callee's result; hostgen stops on a row for it. PAL's does not have it there.",
+    "func_L01_00420340 func_L01_003FC858": null,
     "func_L39_00519E98 func_1488A8": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, so the error code the multiplayer menu's C reads is 0, no error, as it was before this call's caller had its C",
     "func_L39_005C0100 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one",
     "func_L39_00606D90 func_00194B28": "the multiplayer executable's function (I5BOOTN.ELF), which NTSC-U's port does not translate (release_carry_rac3.py absent()): its stub hands back 0, a read from the disc that is over, and the stub of func_00194A60 never starts one"

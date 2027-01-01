@@ -21,6 +21,7 @@ import unittest
 import zlib
 from dataclasses import dataclass
 from pathlib import Path
+from types import SimpleNamespace
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(next(p for p in Path(__file__).resolve().parents if p.name == "trespasser")))
@@ -31,6 +32,7 @@ from translator.match import module_names  # noqa: E402
 from translator.catalogue import modules  # noqa: E402
 from translator.catalogue import shared_modules  # noqa: E402
 from translator.catalogue.modules import R_26, R_32, R_HI16, R_LO16  # noqa: E402
+from translator.lower.lower import Unit, Unsupported  # noqa: E402
 
 PACKED = {R_LO16: 0, R_HI16: 1, R_26: 2, R_32: 3}
 
@@ -402,6 +404,15 @@ class Names(Tree):
         self.assertIn("D_L02_00C80100[0]", (out / "modules/levels/02_next/000080.c").read_text())
         self.assertEqual(view.places(out)["looked_up"], {})
 
+    def test_one_that_the_port_answers_for_is_one_in_all_modules(self):
+        self.write_tables()
+        self.write_config(skip=["modules/levels/01_first/000080.c"])
+        name = "func_L01_00D00080"
+        self.assertEqual(self.view().copies(name), [name, "func_L02_00C800C0"])
+        answered = modules.configured(self.source, self.game, self.config, answered=frozenset({name}))
+        self.assertEqual(answered.copies(name), [name])
+        self.assertNotIn("modules/levels/01_first/000080.c", answered.units())
+
     def test_a_source_that_names_other_things_stops(self):
         self.write_tables()
         path = self.source / SECOND_AT
@@ -440,12 +451,108 @@ class Names(Tree):
         self.assertEqual(modules.retail_parts(self.view().retail_programs(), folder=self.source), {})
 
 
+class AnotherRelease(Tree):
+    """The tree's modules as another release's, of whose first release each thing was 0x10 lower: the C says that."""
+    OWN = "src/pal/levels/02_next/third.c"
+
+    def setUp(self):
+        super().setUp()
+        second = SECOND.replace("D_00018014", "D_00018004").replace("func_0000A0", "func_000090")
+        again = SECOND_AGAIN.replace("D_000100", "D_0000F0").replace("func_000080", "func_000070")
+        own = "int func_PAL_L02_0000A0(int value) { return 7; }\n"
+        there = "config/versions/pal"
+        pins = self.source / "config/levels/body_sources.tsv"
+        for path, text in {
+            SECOND_AT: second, AGAIN_AT: again, self.OWN: own,
+            "config/levels/body_sources.tsv": pins.read_text()
+            .replace(hashlib.sha256(SECOND.encode()).hexdigest(), hashlib.sha256(second.encode()).hexdigest())
+            .replace(hashlib.sha256(SECOND_AGAIN.encode()).hexdigest(), hashlib.sha256(again.encode()).hexdigest()),
+            "build/pal/levels/levels.json": json.dumps({"variants": {self.OWN: hashlib.sha256(own.encode()).hexdigest()}}),
+            f"{there}/modules.tsv": (self.source / "config/levels/modules.tsv").read_text(),
+            f"{there}/levels/bodies.tsv": (self.source / "config/levels/bodies.tsv").read_text().replace(THIRD_AT, self.OWN),
+            f"{there}/levels/addresses.tsv": "module\tus_start\tus_last\tpal_start\n" + "".join(
+                f"LEVEL_{n:02d}.REL\t0x70\t0x80\t0x80\nLEVEL_{n:02d}.REL\t0x90\t0x18004\t0xA0\n" for n in (1, 2)),
+        }.items():
+            (self.source / path).parent.mkdir(parents=True, exist_ok=True)
+            (self.source / path).write_text(text, encoding="utf-8", newline="\n")
+        (self.source / "baserom/LVL").rename(self.source / "LVL")
+        (self.source / "baserom/pal").mkdir()
+        (self.source / "LVL").rename(self.source / "baserom/pal/LVL")
+        for name, called, words, table in (("second", "func_000090", SECOND_WORDS, "D_00018004"),
+                                           ("again", "func_000070", SECOND_WORDS, "D_0000F0")):
+            (self.objects / f"body_{name}.o").write_bytes(object_file({called: 0}, words, [
+                (0, R_HI16, table), (4, R_LO16, table), (8, R_26, "print_number")]))
+        (self.objects / "body_third.o").unlink()
+        (self.objects / "pal_third.o").write_bytes(object_file({"func_PAL_L02_0000A0": 0}, THIRD_WORDS, []))
+        (self.game / "symbols.txt").write_text("// names\n" + "".join(f"{n} = 0x{a:08X};\n" for n, a in SYMBOLS.items()))
+        spec = self.config["modules"]
+        spec["release"] = {"tables": f"{there}/levels", "symbols": "symbols.txt"}
+        for program, level in zip(spec["programs"], (ONE, TWO)):
+            program["code_end"] = f"0x{level.code_end:X}"
+        self.write_config()
+
+    def test_a_name_goes_where_its_thing_went(self):
+        code, said = self.write_tables()
+        self.assertEqual(code, 0, said)
+        rows = [line.split("\t") for line in (self.game / "tables/functions.tsv").read_text().splitlines() if line[0] != "#"]
+        # The first body's source was written for a third module, so its names are listed as before.
+        self.assertEqual([(r[0], r[2:4]) for r in rows if r[0] != "01:000080"], [
+            ("01:0000A0", ["02:000080"]), ("02:0000A0", [])])
+        self.assertEqual(self.write_tables("--check")[0], 0)
+
+    def test_the_units_have_the_places_of_the_release(self):
+        self.write_tables()
+        out = Path(self.folder.name) / "out"
+        self.view().write(out, 1)
+        self.assertIn("func_L01_00D000A0(int value)", (out / "modules/levels/01_first/0000A0.c").read_text())
+        self.assertIn("func_L02_00C800A0(int value)", (out / "modules/levels/02_next/0000A0.c").read_text())
+        self.assertEqual(self.view().executable(), SYMBOLS)
+        self.assertEqual(self.view().code_ends(), {1: ONE.code_end, 2: TWO.code_end})
+
+    def test_a_module_of_which_the_tables_say_nothing(self):
+        path = self.source / "config/versions/pal/levels/addresses.tsv"
+        path.write_text("".join(line for line in path.read_text().splitlines(keepends=True) if "LEVEL_02" not in line))
+        with self.assertRaisesRegex(modules.ModuleError, "says nothing"):
+            self.view()
+
+
 @unittest.skipUnless(shutil.which("clang"), "needs Clang")
 class Translated(Tree):
     def arguments(self) -> list[str]:
         """hostgen's, for the tree."""
         return ["--game", str(self.game / "hostgen.json"), "--source", str(self.source),
                 "--out", str(Path(self.folder.name) / "gen"), "--jobs", "1", "--quiet"]
+
+    def test_module_forwarder_hands_on_unnamed_float(self):
+        self.write_tables()
+        self.write_config(module_forwarders={"func_L01_00D00080": ["int", "float"]})
+        self.assertEqual(hostgen.main(self.arguments()), 0)
+        out = Path(self.folder.name) / "gen"
+        body = (out / "modules/levels/01_first/000080.c").read_text()
+        self.assertIn("int amount, float pass_1", body)
+        self.assertIn("openrac_guest_call_regs(OPENRAC_PLACE(2)", body)
+        self.assertIn("(const float[8]){pass_1,", body)
+
+    def test_parameterless_dispatcher_uses_the_selected_wrappers_thunk(self):
+        source = self.source / "src/boot/main.c"
+        source.write_text("int func_01E00100(void) { int (*cb)(void) = (int (*)(void))0x1000; return cb(); }")
+        self.write_tables()
+        self.write_config(module_forwarders={"func_01E00100": []})
+        self.assertEqual(hostgen.main(self.arguments()), 0)
+        gen = Path(self.folder.name) / "gen"
+        body = (gen / "boot/main.c").read_text()
+        self.assertIn("openrac_guest_call_regs(", body)
+        self.assertIn("(const uint64_t[8]){0,", body)
+        other = (gen / "modules/levels/01_first/000080.c").read_text()
+        self.assertIn("GFN(int (*)(int), OPENRAC_PLACE(2))", other)
+
+    def test_module_forwarder_refuses_an_incompatible_register(self):
+        self.write_tables()
+        self.write_config(module_forwarders={"func_L01_00D00080": ["float"]})
+        said = io.StringIO()
+        with contextlib.redirect_stderr(said):
+            self.assertEqual(hostgen.main(self.arguments()), 1)
+        self.assertIn("incompatible signature", said.getvalue())
 
     def test_a_program_with_modules(self):
         self.write_tables()
@@ -501,6 +608,27 @@ class Translated(Tree):
         self.assertIn("func_L01_00D000A0 is in several modules and has no C", said.getvalue())
 
 
+class PlaceOfAShared(unittest.TestCase):
+    """Where a function's C finds a function that several modules have, when no table looks it up."""
+
+    def test_in_its_own_module(self):
+        places = {"in_second": [(2, 0xC80200)], "in_both": [(1, 0xD00100), (2, 0xC80100)], "shared": [(1, 0xD00080), (2, 0xC80080)],
+                  "boot": [(-1, 0x1F00000)]}
+        unit = object.__new__(Unit)
+        unit.unit = "modules/levels/02_next/000200.c"
+        unit.program = SimpleNamespace(looked_up={"other": {}}, looked_up_name=lambda name: None,
+                                       code_places=lambda name: places.get(name, []), unit_modules=lambda: {unit.unit: {2}})
+        unit.fn = SimpleNamespace(code="in_second")
+        self.assertEqual(unit._looked_up("shared"), "0x00C80080u")
+        self.assertIsNone(unit._looked_up("boot"))
+        # A helper of that function's file has no place itself.
+        unit.fn = SimpleNamespace(code="helper")
+        self.assertEqual(unit._looked_up("shared"), "0x00C80080u")
+        unit.fn = SimpleNamespace(code="in_both")
+        with self.assertRaises(Unsupported):
+            unit._looked_up("shared")
+
+
 class CxxAsC(unittest.TestCase):
     def convert(self, text: str) -> str:
         with tempfile.TemporaryDirectory() as folder:
@@ -526,10 +654,68 @@ class CxxAsC(unittest.TestCase):
     def test_what_it_does_not_know(self):
         for text, why in {"class A { int x; };": "class", "void f() { throw 1; }": "throw",
                           "struct S { S() { x = 1; } int x; };": "a constructor or destructor that does something",
-                          "int &f(int *p) { return *p; }": "a result by reference"}.items():
+                          "struct B : A { int x; };": "a base that is not a record above",
+                          "void g(int &v) { v = 1; }\nvoid f() { g(2); }": "a reference to a value"}.items():
             with self.assertRaises(cxx_c.NotC) as said:
                 self.convert(text)
             self.assertEqual(str(said.exception), why)
+
+    def flat(self, text: str) -> str:
+        return " ".join(self.convert(text).split())
+
+    def test_a_result_by_reference_is_a_pointer(self):
+        out = self.flat("struct Slot { float speed; };\nstatic float &Speed(Slot *s) { return s->speed; }\n"
+                        "float f(Slot *s) { Speed(s) = 2.0f; return Speed(s); }\n")
+        self.assertIn("static float *Speed(Slot *s) { return &( s->speed); }", out)
+        self.assertIn("(*Speed(s)) = 2.0f; return (*Speed(s));", out)
+
+    def test_a_local_reference_ends_with_its_block(self):
+        out = self.flat("int f(int *a, int v) { { int &v = a[1]; v += 2; } return v; }\n")
+        self.assertIn("{ int *v = &( a[1]); (*v) += 2; } return v; }", out)
+
+    def test_two_local_references(self):
+        out = self.flat("void f(int *a) { int &x = a[0]; int &y = a[1]; x = y; }\n")
+        self.assertIn("int *x = &( a[0]); int *y = &( a[1]); (*x) = (*y);", out)
+
+    def test_a_default_argument_is_given_by_the_call(self):
+        out = self.flat("static int Add(int a, int b = 1, int c = 2) { return a + b + c; }\n"
+                        "int f(void) { return Add(Add(5), 6); }\n")
+        self.assertIn("static int Add(int a, int b, int c)", out)
+        self.assertIn("return Add(Add(5, 1, 2), 6, 2);", out)
+
+    def test_a_records_functions_take_it_first(self):
+        out = self.flat("struct Box { int size; int Twice(int by) { return size * by + Size(); } int Size() { return size; } };\n"
+                        "int f(Box *b, Box c) { return b->Twice(2) + c.Size(); }\n")
+        self.assertIn("{ return openrac_this->size * by + Box__Size(openrac_this); }", out)
+        self.assertIn("return Box__Twice(b, 2) + Box__Size(&c);", out)
+
+    def test_a_constructor_with_a_value(self):
+        out = self.flat("struct Range { float value; Range(float v) { value = v; } };\n"
+                        "float f(void) { Range near(5.0f); return near.value; }\n")
+        self.assertIn("Range near; Range__Range(&near, 5.0f);", out)
+
+    def test_a_base_is_the_first_fields(self):
+        out = self.flat("struct Vec3 { float x, y, z; };\nstruct Vec4 : Vec3 { float w; };\n"
+                        "float f(Vec4 *v) { return v->x + v->w; }\n")
+        self.assertIn("struct Vec4 { struct { float x, y, z; }; float w; };", out)
+
+    def test_a_function_by_its_name_in_the_program(self):
+        symbols = {"Play__FP5SoundPC4VEC3fPP5VoiceUi", "Play__FP5VoiceUi", "Mix__FP4VEC3N20fUib", "Now__Fv", "Own__Fi"}
+        text = ("extern void Play(Sound *sound, const VEC3 *at, float delay, Voice **voice, unsigned int flags);\n"
+                "extern void Mix(VEC3 *, VEC3 *a, VEC3 *b, float t, unsigned int n, bool now);\n"
+                "extern int Now(void);\nextern int Other(int);\nextern \"C\" { extern int Own(int); }\n"
+                "void f(Sound *s) { Play(s, 0, 0.0f, 0, 1); Mix(0, 0, 0, 0.5f, Now(), true); Other(s->Now); Own(1); }\n")
+        out = " ".join(cxx_c.linker_names(text, symbols).split())
+        self.assertIn("{ Play__FP5SoundPC4VEC3fPP5VoiceUi(s, 0, 0.0f, 0, 1); Mix__FP4VEC3N20fUib(0, 0, 0, 0.5f, Now__Fv(), true); "
+                      "Other(s->Now); Own(1); }", out)
+        self.assertIn("extern int Now__Fv(void);", out)
+        self.assertEqual(cxx_c.linker_names(text, ()), text)
+
+    def test_a_constant_reference_to_a_number_is_the_number(self):
+        out = self.flat("typedef unsigned int u32;\nstatic u32 Min(const u32 &a, const u32 &b) { return a < b ? a : b; }\n"
+                        "u32 f(u32 n) { return Min(n, 2); }\n")
+        self.assertIn("Min(n, 2)", out)
+        self.assertNotIn("*", out)
 
     @unittest.skipUnless(shutil.which("clang"), "needs Clang")
     def test_a_template_is_the_functions_made_of_it(self):

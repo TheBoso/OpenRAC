@@ -10,6 +10,8 @@ import {
   KIND_HINT,
   KIND_LABEL,
   type Label,
+  needsGames,
+  needsGamesHint,
   rangeText,
   sharesWith,
   STATE_LABEL,
@@ -159,14 +161,20 @@ function groupTitle(id: string, list: PluginSetting[], count: number): string {
 /** Whether a mod's page has a choice to make: its settings, or a preset. */
 export const hasSettings = (mod: PluginView): boolean => mod.settings.length > 0;
 
-/** The one badge a mod's row shows, most pressing first: it cannot load, an update, what it runs. */
+/** The one badge a mod's row shows, most pressing first: it cannot load, a game it reads is not
+ *  installed (`games`, by name), an update, what it runs. */
 export function modBadge(
   mod: PluginView,
   update: string | null,
   purist: boolean,
+  games: string[] = [],
 ): Label & { hint: string } {
   if (mod.enabled && !purist && (mod.state === "refused" || mod.state === "failed")) {
     return { ...STATE_LABEL[mod.state], hint: mod.reason };
+  }
+
+  if (mod.enabled && !purist && games.length > 0) {
+    return { text: needsGames(games), tone: "warn", hint: needsGamesHint(mod.name, games) };
   }
 
   if (update) return { text: BADGE.update(update), tone: "warn", hint: BADGE.updateHint };

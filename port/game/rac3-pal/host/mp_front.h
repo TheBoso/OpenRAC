@@ -25,8 +25,17 @@ enum {
     RAC3_FRONT_TEXTURE = 0x100, /* a texture of the lobby's level */
 };
 
+/* Installs the current multiplayer program's fonts and native drawing hooks. */
+void rac3_front_install(void);
+
+/* Plays one menu sound in the lobby or on a map. */
+void rac3_front_play_sounds(uint32_t sounds);
+
 /* Returns 1 while the front end is drawn in place of the lobby's screens. */
 int rac3_front_shown(void);
+
+/* Shows the failed start on the online menu once it can take input again. */
+void rac3_front_start_error(const char* text);
 
 /* Draws a frame of the front end, from the lobby's 2D pass. Returns 1 when it drew: the game's own
  * elements are not drawn then. */
@@ -49,6 +58,9 @@ void rac3_front_spread(int on);
 /* Gives the front end the menu event the pad `pad` made (0 none); only the first player's counts.
  * Returns 1 when the front end has the input, so the lobby must see none. */
 int rac3_front_event(gaddr pad, int event);
+
+/* Gives this frame one cold picture read. Other misses can retry on the next draw. */
+void rac3_front_picture_tick(void);
 
 /* Fills `out` with the lobby's picture `id`, read from the disc when it is first shown. Returns 0
  * when there is none. */

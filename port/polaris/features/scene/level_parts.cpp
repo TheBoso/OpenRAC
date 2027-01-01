@@ -404,6 +404,7 @@ void read_gravity_centre(const fs::path& dir, LevelData& out) {
 void read_environment_transitions(const fs::path& dir, LevelData& out, std::string_view version) {
     const auto* disc = assets::find_version(out.game + "/" + std::string(version));
 
+    // Deadlocked has none (assets/world/gameplay.cpp).
     if (!disc || disc->game == assets::Game::Rac4) {
         return;
     }
@@ -469,12 +470,12 @@ bool read_destructible_scenery(LevelLoad& load) {
 }
 
 bool format_read(int format, const fs::path& dir, std::string& error) {
-    // Newer levels than the game: the game is the old part, and reading the levels again would not
-    // help.
+    // Newer levels than the program (a game, the viewer or the baker): the program is the old part,
+    // and reading the levels again would not help.
     if (format > kManifestFormatNewest) {
         error = std::format(
-            "{}: manifest format {}, newer than this game "
-            "reads ({}): build the game again",
+            "{}: manifest format {}, newer than this program "
+            "reads ({}): update OpenRAC, or build this program again",
             dir.string(),
             format,
             kManifestFormatNewest
@@ -482,12 +483,14 @@ bool format_read(int format, const fs::path& dir, std::string& error) {
         return false;
     }
 
-    // Older levels than this viewer reads.
+    // Older levels than this program reads.
     if (format < kManifestFormat) {
         error = std::format(
-            "{}: manifest format {} (this viewer reads {})",
+            "{}: manifest format {}, older than this program "
+            "reads ({} to {}): read the levels from the disc again",
             dir.string(),
             format,
+            kManifestFormat,
             kManifestFormatNewest
         );
         return false;
@@ -610,6 +613,11 @@ bool read_terrain(LevelLoad& load) {
     }
 
     auto model = model_at(load, load.manifest["terrain"]);
+    int edited_terrain = 0;
+
+    // A mod's terrain in place of the level's was not there when the visibility was baked.
+    override_of(load.dir / load.manifest["terrain"].string(), load.out, &edited_terrain);
+    load.out.pvs.edited = edited_terrain > 0;
 
     // A terrain that cannot be read fails the load.
     if (!model) {
@@ -693,6 +701,11 @@ void read_tie_relight(LevelLoad& load, int id, const json::Value& r) {
     // The position of each light slot.
     for (const json::Value& n : r["slot_positions"].items()) {
         relight.positions.push_back(static_cast<std::int16_t>(n.number(0)));
+    }
+
+    // The brightness of each light slot, in Deadlocked's classes that have one.
+    for (const json::Value& n : r["slot_brightness"].items()) {
+        relight.brightness.push_back(static_cast<std::uint8_t>(n.number(0)));
     }
 
     relight.scale = static_cast<float>(r["scale"].number(1.0));

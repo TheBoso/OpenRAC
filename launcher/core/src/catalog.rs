@@ -244,6 +244,54 @@ pub fn short_name(root: &Path, game: &str) -> String {
         .unwrap_or_else(|| game.to_string())
 }
 
+/// Why the port of version `key` ("rac4/pal") is not offered yet, in words (`unready` in its
+/// game.json, for the whole game or in that version's entry); none for a version that is ready,
+/// or whose manifest cannot be read.
+pub fn unready(root: &Path, key: &str) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Ready {
+        unready: Option<String>,
+        #[serde(default)]
+        versions: std::collections::BTreeMap<String, Version>,
+    }
+    #[derive(Deserialize)]
+    struct Version {
+        unready: Option<String>,
+    }
+    let (game, version) = key.split_once('/')?;
+    std::fs::read_to_string(root.join("games").join(game).join("game.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Ready>(&text).ok())
+        .and_then(|mut m| m.unready.or_else(|| m.versions.remove(version)?.unready))
+        .filter(|why| !why.trim().is_empty())
+}
+
+/// Whether version `key` ("rac5/pal") is there to be found: its game's game.json says `"locked": true`
+/// and it ships on `platform`. The launcher holds back its port (actions.rs, `lock`) until the player
+/// unlocks the game (config.rs, `games_unlocked`). Where it does not ship there is nothing to unlock.
+pub fn locked(root: &Path, key: &str, platform: crate::actions::Platform) -> bool {
+    #[derive(Deserialize)]
+    struct Lock {
+        #[serde(default)]
+        locked: bool,
+        #[serde(default)]
+        versions: BTreeMap<String, Version>,
+    }
+    #[derive(Deserialize)]
+    struct Version {
+        #[serde(default)]
+        ship: Vec<String>,
+    }
+    let Some((game, version)) = key.split_once('/') else { return false };
+    let Some(platform) = serde_json::to_value(platform).ok() else { return false };
+    std::fs::read_to_string(root.join("games").join(game).join("game.json"))
+        .ok()
+        .and_then(|text| serde_json::from_str::<Lock>(&text).ok())
+        .filter(|m| m.locked)
+        .and_then(|mut m| m.versions.remove(version))
+        .is_some_and(|v| v.ship.iter().any(|s| platform == s.as_str()))
+}
+
 /// The rows of a progress file: the ones that can be read. A row that is malformed (a figure
 /// of the wrong kind) is left out, not the whole file: one bad row must not take every game's
 /// figures away.

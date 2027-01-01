@@ -6,7 +6,15 @@
   // On Android the same places are a navigation rail on the left, or a bar at the bottom when
   // the window is narrow, as Android's own apps have them (Material's navigation rail and bar).
   import { api, inTauri, onAndroid } from "$lib/api";
-  import { app, jobs, openGames, type Page, pendingJobs, runningJob } from "$lib/app.svelte";
+  import {
+    app,
+    jobs,
+    logoClicked,
+    openGames,
+    type Page,
+    pendingJobs,
+    runningJob,
+  } from "$lib/app.svelte";
   import { supports } from "$lib/capabilities";
   import { DISCORD_URL, SITE_URL } from "$lib/links";
   import { barContextMenu, barKeyDown, barPointerDown } from "$lib/titleBar.svelte";
@@ -181,7 +189,10 @@
     <button
       class="brand"
       data-drag
-      onclick={openGames}
+      onclick={() => {
+        openGames();
+        logoClicked();
+      }}
       aria-label="OpenRAC: your games"
       title={app.info?.version
         ? `OpenRAC Launcher ${versionLabel(app.info.version, app.info.commit)}`

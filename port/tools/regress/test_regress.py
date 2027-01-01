@@ -347,7 +347,8 @@ class RouteSets(unittest.TestCase):
             routes.set_routes("nope", "rac1-pal", self.data)
 
     def test_the_wide_set_resolves_for_both_versions(self):
-        for game in (g for g in routes.GAMES if g != "rac3-pal"):  # its hero's words are not mapped
+        unmapped = ("rac3-pal", "rac4-ntsc", "rac5-ntsc")  # their heroes' words are not mapped
+        for game in (g for g in routes.GAMES if g not in unmapped):
             rs = routes.set_routes("wide", game)
             self.assertGreater(len(rs), 40)
             for r in rs:
@@ -414,6 +415,14 @@ class OtherRac1Versions(unittest.TestCase):
 
 
 class Card(unittest.TestCase):
+    @patch("sys.platform", "win32")
+    def test_windows_card_uses_the_profile_when_localappdata_is_missing(self):
+        import card
+        with patch.dict(card.os.environ, {"HOME": "other", "USERPROFILE": "profile"}, clear=True):
+            self.assertEqual(card.player_card("rac1-pal"), Path("profile/AppData/Local/openrac/memcard/SCES_509.16"))
+            card.os.environ["LOCALAPPDATA"] = "local"
+            self.assertEqual(card.player_card("rac1-pal"), Path("local/openrac/memcard/SCES_509.16"))
+
     def test_sections_round_trip_and_the_prepared_save(self):
         import card
         chunks = [[0, bytearray(struct.pack("<i", 1)), b""], [1, bytearray(4), b""], [5, bytearray(128), b""],
@@ -596,6 +605,53 @@ class Rac3(unittest.TestCase):
         for r in routes.set_routes("rac3-tour", "rac3-pal"):
             self.assertIn(r.level, names)
             self.assertEqual(r.name, "".join(c if c.isalnum() else "_" for c in names[r.level].lower()).strip("_"))
+
+
+class Rac4(unittest.TestCase):
+    """Deadlocked's tour and its missions."""
+
+    def test_the_tour_has_a_route_per_story_level(self):
+        tour = routes.set_routes("rac4-tour", "rac4-ntsc")
+        self.assertEqual([r.level for r in tour], list(routes.RAC4_LEVELS))
+        self.assertEqual(tour[0].env()["OPENRAC_DIRECT"], "1")
+        self.assertEqual(routes.load()["addresses"]["rac4-ntsc"], {})
+
+    def test_every_mission_start_is_named_by_its_level_and_number(self):
+        missions = routes.set_routes("rac4-missions", "rac4-ntsc")
+        self.assertEqual({r.level for r in missions}, set(routes.RAC4_LEVELS))
+        for r in missions:
+            frame, level, mission = r.env()["OPENRAC_RAC4_NEXT"].split(":")
+            self.assertEqual((r.key, int(level)), (f"{r.level:02d}-m{int(mission):02d}", r.level))
+            self.assertGreater(int(frame), 0)
+            self.assertEqual(r.env()["OPENRAC_STUCK"], "60:6000")
+        for level in routes.RAC4_LEVELS:
+            numbers = [int(r.key[-2:]) for r in missions if r.level == level]
+            self.assertEqual(numbers, list(range(len(numbers))))
+
+    def test_the_routes_are_named_after_the_disc_s_levels(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "extractor"))
+        import games
+        names = games.LEVEL_NAMES["rac4"]
+        for r in routes.set_routes("rac4-tour", "rac4-ntsc"):
+            self.assertEqual(r.name, "".join(c if c.isalnum() else "_" for c in names[r.level].lower()).strip("_"))
+
+
+class Rac5(unittest.TestCase):
+    """Size Matters' tour."""
+
+    def test_the_tour_has_a_route_per_level(self):
+        tour = routes.set_routes("rac5-tour", "rac5-ntsc")
+        self.assertEqual([r.level for r in tour], list(routes.levels_of("rac5-ntsc")))
+        self.assertTrue(tour[0].env()["OPENRAC_PRESS"].startswith("300:4000:5,"))
+        self.assertEqual(routes.load()["addresses"]["rac5-ntsc"], {})
+
+    def test_a_game_without_extracted_levels_is_given_none(self):
+        self.assertIsNone(runner.default_inputs("rac5-ntsc")[1])
+        with tempfile.TemporaryDirectory() as tmp:
+            first = routes.set_routes("rac5-tour", "rac5-ntsc")[0]
+            command = runner.run_command("rac5-ntsc", first, Path("game"), Path("data"), None, Path(tmp))
+        self.assertNotIn("--levels", command)
+        self.assertEqual(command[command.index("--level") + 1], "1")
 
 
 if __name__ == "__main__":

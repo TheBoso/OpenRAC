@@ -134,6 +134,11 @@ class Function:
     vu0_via: tuple = ()
     # the parameters that are records its callers pass by address (records_by_address): sig has them as pointers
     by_address: frozenset = frozenset()
+    # and those its callers pass in the register itself (records_by_value): sig has them as its integer type
+    by_value: frozenset = frozenset()
+    # how it gives back a record (records_by_value): "register", as sig's integer result, or "place", in the
+    # memory its first parameter in sig, which the C does not have, points to
+    record_result: str = ""
     # the ones that are records in a register (records_in_registers), RESULT for its result: sig has the register, a
     # 64-bit number
     in_register: frozenset = frozenset()
@@ -154,11 +159,14 @@ class Program:
     # the one that is loaded, name -> {overlay: address}, in the order of the table that functions.c has of it.
     looked_up: dict[str, dict[int, int]] = field(default_factory=dict)
     modules: list = field(default_factory=list)  # [overlay, where the game loads it] of each module
+    # Reviewed register contracts for small wrappers shared across modules.
+    module_forwarders: set[str] = field(default_factory=set)
     # Executable copies of level functions (release catalogue boot: places): symbol -> [address].
     boot_places: dict[str, list[int]] = field(default_factory=dict)
     # The units of hostgen.json "frontbin_copies": a copy with C of the decompilation's too runs the port's own.
     copy_units: set[str] = field(default_factory=set)
     splits: dict[str, list] = field(default_factory=dict)  # symbol -> places split off to variants
+    split_addresses_by_copy: bool = False  # one place per program: use the caller's address-forming instructions
     # hostgen.json "folded_wrappers": wrappers whose level copies call different functions; translated
     # from assembly, their calls go where the running copy's jal goes (asmc.py)
     folded_wrappers: set = field(default_factory=set)
@@ -176,12 +184,14 @@ class Program:
     # An address view restores symbol keys but keeps the source's local type names.
     # The part built later from the disc needs the same spellings as the port.
     address_view: bool = False
+    other_spelling_answers: bool = False  # hostgen.json: a name without C, its place answered by the C under another
     own_level_first: bool = False  # hostgen.json "own_level_first": a level's own function first at its address
     caller_aliases: bool = False  # hostgen.json "caller_aliases": per-caller declarations of wrapped functions are them
     from_assembly: set = field(default_factory=set)  # C left out for C from the instructions (hostgen.json "from_assembly")
     vu_flush: bool = False  # hostgen.json asm.vu_flush, for VU0 inline assembly written as C (vu0asm.py)
     wrap: set = field(default_factory=set)  # translated as <name>__game, called by a host <name>
     wrap_host: set = field(default_factory=set)  # with a `wrap` row: a hook point among them is <name>__hooked
+    wrap_results: set = field(default_factory=set)  # those whose row says they return something (hostgen.json)
     hook: dict = field(default_factory=dict)  # hook points (in wrap too): symbol -> its name for mods
     aliases: dict = field(default_factory=dict)  # (unit, name) -> symbol, from labels Clang refused
     # Functions a global's initializer names (a menu page's callbacks): symbol -> {"<global> (<unit>)"}.
@@ -193,6 +203,9 @@ class Program:
     # hostgen.json "place_levels": the levels whose programs this executable loads, or None for every
     # level the catalogue has (keep_place_levels).
     place_levels: frozenset | None = None
+    # hostgen.json "level_file_data": a D_XXXXXXXX of a level's file is that level's address.
+    level_file_data: bool = False
+    placed: dict = field(default_factory=dict)  # (overlay, address) -> the catalogue's function (index_places)
     by_place: dict = field(default_factory=dict)  # (overlay, address) -> the symbol defined there
     level_names: dict = field(default_factory=dict)  # a level's build's name -> (overlay, address)
     splits_keep_names: bool = False  # hostgen.json: a level's name of a split place is the variant
@@ -203,7 +216,23 @@ class Program:
     # hostgen.json "variadic_thunks": a variadic function called through its code address goes by
     # its thunk on every platform, not only where OPENRAC_REGS_THUNKS is on (functions.c)
     variadic_thunks: bool = False
+    # hostgen.json "folded_calls": (caller, function, k) -> call_copy_expr's row, for a call to a function at several
+    # places of one program that some copy of the caller makes to another one (copy_tables_rac4.py folded)
+    folded_rows: dict = field(default_factory=dict)
+    folded_jals: dict = field(default_factory=dict)  # (caller, function) -> the calls the disc's code has to it
+    # hostgen.json "helpers_data_copies": a static helper that names a global of "data_copies" is read as part of
+    # each caller, whose copy says where the global is (lower.py _inline_helpers)
+    helpers_data_copies: bool = False
+    # hostgen.json "stack_arguments": variadic function -> the arguments past the registers its callers pass on
+    # the stack, which its walk of the save area runs into (lower.py _area_args)
+    stack_arguments: dict = field(default_factory=dict)
+    # hostgen.json "quad_registers": a call with the EE's registers keeps all 128 bits of a vector
+    # passed or given back by value (lower.py _call_with_registers, hostgen.py thunk_text)
+    quad_registers: bool = False
     bare_names_in_level_0: bool = False  # hostgen.json: a C name with no level may be level 0's code
+    # hostgen.json "level_spellings": a level's name for a place the catalogue has under another function's name is
+    # that function, with all its places (code_places).
+    level_spellings: bool = False
     # hostgen.json "formed_as": a name to the address its code really forms, for an address no
     # instruction forms itself (the program's end, formed only rounded up). Relocated by that one.
     formed_as: dict[str, int] = field(default_factory=dict)
@@ -214,8 +243,14 @@ class Program:
     literals_apart: set = field(default_factory=set)
     # hostgen.json "ps2_float_helpers": the static helpers a "ps2_float" function reaches compute as the EE too.
     ps2_float_helpers: bool = False
+    # hostgen.json "ps2_double": doubles are worked out as the console's software did (openrac/ps2double.h).
+    ps2_double: bool = False
     # hostgen.json "records_by_address": a record of more than eight bytes is passed as the address of a copy.
     records_by_address: bool = False
+    # hostgen.json "records_by_value": a smaller one, or one that is a quadword, in the argument register.
+    records_by_value: bool = False
+    # hostgen.json "unit_data": (unit, a global's name of the unit's own) -> the name that has its address
+    unit_data: dict[tuple[str, str], str] = field(default_factory=dict)
     # hostgen.json "sda": {"story_gp": ..., "gp": ...}: a $gp slot named after its address under
     # another program's $gp (rac3-decomp's D_001E1B48_sda, $gp + 0x5298) is at this program's $gp
     # plus the same offset (data_address). None: the name's number is the address.
@@ -312,6 +347,13 @@ class Program:
             # Another spelling of the same function (func_L00_00256F14 for the catalogue's
             # FUN_L00_00256f14) has the catalogue's places in the other levels.
             other = self._place_owner().get(named[0])
+            if other is None and self.level_spellings and named[0][0] >= 0:
+                # C written under the name of a level's copy: Deadlocked's func_L01_003D2688 is the
+                # executable's func_004144E0. Known at level 1's place alone, its address was level 1's
+                # everywhere, and a piece broken off on Catacrom Four never moved nor went away.
+                other = self._any_place_owner().get(named[0])
+                if other is not None and other != symbol:
+                    return self.code_places(other)
             if other is not None and other != symbol:
                 exe = [p for p in named if p[0] < 0 and p not in self.places[other]]
                 return exe + self.places[other]
@@ -345,6 +387,17 @@ class Program:
             return symbol if self.looked_up else None
         base = _SECOND_NAME.sub("", symbol)
         return base if base in self.looked_up else None
+
+    def unit_modules(self) -> dict[str, set[int]]:
+        """The relocatable modules that the functions of each unit are in."""
+        modules = getattr(self, "_unit_modules", None)
+        if modules is None:
+            modules = self._unit_modules = {}
+            for name, function in self.functions.items():
+                inside = {overlay for overlay, _ in self.code_places(name) if overlay >= 0} if function.unit else set()
+                if inside:
+                    modules.setdefault(function.unit, set()).update(inside)
+        return modules
 
     def looked_up_number(self, name: str) -> int:
         """Where NAME is in the table of looked-up places."""
@@ -411,7 +464,7 @@ class Program:
     def _any_place_owner(self) -> dict:
         """The catalogue's functions by every place they have: (overlay, address) -> name."""
         owner = getattr(self, "_any_owner_cache", None)
-        if owner is None or len(owner) == 0 and self.places:
+        if owner is None or not owner and self.places:
             owner = {}
             for sym, places in self.places.items():
                 for place in places:
@@ -422,7 +475,7 @@ class Program:
     def _place_owner(self) -> dict:
         """The catalogue's functions by their own address: (overlay, address) of the name."""
         owner = getattr(self, "_owner_cache", None)
-        if owner is None or len(owner) == 0 and self.places:
+        if owner is None or not owner and self.places:
             owner = {}
             for sym in self.places:
                 for pattern in self.code_names:
@@ -519,6 +572,13 @@ class Program:
             if f.unit is not None:
                 for place in self.code_places(sym):
                     self.by_place.setdefault(place, sym)
+        # hostgen.json "short_names_without_c": a level's short name also reaches a function that has no C
+        # there (hand-written assembly, a wrapper split_places.tsv parted).
+        self.placed = {}
+        if getattr(self, "short_names_without_c", False):
+            for sym, places in sorted(self.places.items()):
+                for place in places:
+                    self.placed.setdefault(place, sym)
 
     def code_tables(self) -> dict[int, list[tuple[int, str]]]:
         """Every function with a code address, per overlay, as functions.c registers them for GFN:
@@ -556,6 +616,12 @@ class Program:
         taken = {(overlay, addr) for overlay, entries in tables.items() for addr, _ in entries}
         more = [(sym, (-1, addr)) for sym, addrs in sorted(self.boot_places.items()) for addr in addrs]
         more += [(sym, place) for sym in spare for place in self.code_places(sym)]
+        if self.other_spelling_answers:
+            # (Every name the catalogue has too: nothing need call a function by it.)
+            for sym in sorted({*spare, *self.places}):
+                f = self.functions.get(sym)
+                if f is None or f.unit is None:
+                    more += [(self.canonical(sym), place) for place in self.code_places(sym)]
         for sym, place in more:
             f = self.functions.get(sym)
             if f is None or f.unit is None or prototype(f, self.typedefs) is None or place in taken:
@@ -633,7 +699,12 @@ class Program:
         if own is None and len(sym) == 13 and sym.startswith("func_80") and address in self.executable_starts:
             # An uncached spelling of the address (func_80122B00, the double helpers L14 calls).
             return self.by_place.get((-1, address), f"func_{address:08X}")
-        return own or sym
+        placed = None if own else self.placed.get((int(found.group(1)), address))
+        if placed and placed not in self.functions:
+            # A wrapper parted from its folded function that nothing else calls: through the function it was
+            # parted from, whose calls the caller's own jal places (lower.py _folded_places).
+            placed = self.split_parent.get(placed, placed)
+        return own or placed or sym
 
     def level_short_miss(self, unit: str, sym: str, function: str = "") -> str | None:
         """Level 0's function a six-digit name in a level's file would call when its own level has
@@ -649,6 +720,18 @@ class Program:
         if found is None or address in self.executable_starts or self.by_place.get((int(found.group(1)), address)):
             return None
         return self.by_place.get((0, address))
+
+    def executable_place(self, symbol: str) -> int | None:
+        """Where the executable has the function whose C is SYMBOL's, by the catalogue's name for it, or None."""
+        found = getattr(self, "_executable_places", None)
+        if found is None:
+            found = {}
+            for name in self.places:
+                here = self.code_places(name)
+                if here and here[0][0] < 0 and (own := self.canonical(name)) != name:
+                    found.setdefault(own, here[0][1])
+            self._executable_places = found
+        return found.get(symbol)
 
     def canonical(self, symbol: str) -> str:
         """The symbol with C at the same place as symbol, or symbol: the port's own function
@@ -888,6 +971,7 @@ INTS32 = (WIDENABLE - {"gaddr"}) | {"short", "short int", "signed short", "unsig
                                     "signed char", "unsigned char", "char"}
 WIDE = {"long long", "long long int", "unsigned long long", "unsigned long long int", "signed long long",
         "signed long long int"}
+QUADS = {"__int128", "unsigned __int128"}
 
 
 def int_params(sig: Signature, typedefs: dict | None) -> list[tuple[int, str | None]]:
@@ -909,7 +993,8 @@ def params_from_declarations(program: Program) -> list[str]:
     arg). The longest such declaration's extra parameters are added to the signature (what callers are matched to)
     and to the definition (lower.py), so the definition's own short calls pass them through (lower.py's
     passthrough). Only where the declaration agrees with the definition on which of the shared parameters are
-    floats, and every extra one is a scalar. Not for the port's own host or wrapped functions. Returns
+    floats, and every extra one is a scalar. Not for the port's own host functions, nor its wrapped ones unless
+    "extra_params" names them: the port's C then takes them after its own and hands them to <name>__game. Returns
     "symbol: n parameter(s)" of each one."""
     changed = []
     # hostgen.json "params_from_declarations" as a list: only those functions (Up Your Arsenal's,
@@ -919,8 +1004,8 @@ def params_from_declarations(program: Program) -> list[str]:
         if only is not None and f.symbol not in only:
             continue
         listed = f.symbol in getattr(program, "extra_params", {})
-        if (f.unit is None or f.asm or f.static or f.symbol in program.host or f.symbol in program.wrap
-                or (f.symbol in getattr(program, "host_called", ()) and not listed)
+        if (f.unit is None or f.asm or f.static or f.symbol in program.host
+                or ((f.symbol in program.wrap or f.symbol in getattr(program, "host_called", ())) and not listed)
                 or not (f.sig.prototyped or listed) or f.sig.variadic):
             continue
         n = len(f.sig.params)
@@ -952,20 +1037,54 @@ def params_from_declarations(program: Program) -> list[str]:
     return changed
 
 
+def module_forwarders(program: Program, contracts: dict[str, list[str]]) -> list[str]:
+    """A shared module wrapper may have a different callee in every copy.
+    Name the minimum incoming registers those callees need. A newer source
+    that already names them must not acquire the same arguments twice.
+    """
+    errors = []
+    for name, types in contracts.items():
+        fn = program.functions.get(name)
+        if not fn or not fn.unit or fn.static or fn.asm or fn.sig.variadic or name in program.host:
+            errors.append(f"module_forwarders: {name} needs a translated definition")
+            continue
+        if (not isinstance(types, list) or len(types) > 8
+                or any(t not in ("int", "unsigned int", "void *", "float") for t in types)):
+            errors.append(f"module_forwarders: unsupported parameters for {name}")
+            continue
+        count = len(fn.sig.params)
+        existing = [canon(t, program.typedefs) for t in fn.sig.params]
+        if count > len(types) or any(actual != ("gaddr" if expected == "void *" else expected)
+                                     for actual, expected in zip(existing, types)):
+            errors.append(f"module_forwarders: incompatible signature for {name}")
+            continue
+        if count < len(types):
+            extra = tuple(ctype.parse(t) for t in types[count:])
+            fn.extra += extra
+            fn.sig = Signature(fn.sig.ret, fn.sig.params + extra)
+        program.module_forwarders.add(name)
+    return errors
+
+
 def widen_forwarded(program: Program) -> list[str]:
     """A parameter that a definition only passes on unchanged (forwarded_params) to callees whose parameter there is
     64-bit takes 64 bits itself: on the EE the register reaches the callee with all its bits, whatever type the C
     gives it in between (rac1: FontPrintCenter's `int c`, the colour, goes to FontPrint's u64; callers hand it a
     sign-extended int). Its type becomes the callee's (the first one's), in the program's signature (what callers
     are matched to) and in the definition (lower.py); through chains of such functions too. Not for the port's own
-    host or wrapped functions (their signatures are the port's). Returns "symbol: parameter index" of each one."""
+    host or wrapped functions (their signatures are the port's). With hostgen.json "quad_registers" the same for a
+    callee's 128-bit parameter, the widest of its callees' types: Deadlocked's func_L01_005AB208(s32, s32) hands a
+    vector on to func_0047F8A0, and lost its y and z. Returns "symbol: parameter index" of each one."""
     changed = []
     again = True
+    quads = QUADS if program.quad_registers else set()
     while again:
         again = False
         for f in program.functions.values():
             if not f.forwards or f.symbol in program.host or f.symbol in program.wrap or not f.sig.prototyped:
                 continue
+            if f.record_result == "place":
+                continue  # its parameters are one further on than its C's
             for i, targets in f.forwards.items():
                 if i in f.widened or i >= len(f.sig.params):
                     continue
@@ -973,17 +1092,19 @@ def widen_forwarded(program: Program) -> list[str]:
                 for sym, k in targets:
                     g = program.functions.get(sym)
                     ip = int_params(g.sig, program.typedefs) if g is not None and g.sig.prototyped else []
-                    if k >= len(ip) or ip[k][1] not in WIDE:
+                    k += g is not None and g.record_result == "place"
+                    if k >= len(ip) or ip[k][1] not in WIDE | quads:
                         types = []
                         break
                     types.append(ip[k][1])
                 if not types:
                     continue
                 params = list(f.sig.params)
-                params[i] = ctype.Base(types[0])
+                wide = next((t for t in types if t in quads), types[0])
+                params[i] = ctype.Base(wide)
                 f.sig = Signature(f.sig.ret, tuple(params), f.sig.variadic, f.sig.prototyped)
-                f.widened[i] = types[0]
-                changed.append(f"{f.symbol}: parameter {i + 1} ({types[0]})")
+                f.widened[i] = wide
+                changed.append(f"{f.symbol}: parameter {i + 1} ({wide})")
                 again = True
     return changed
 
@@ -1411,7 +1532,10 @@ def inherit_results(program: Program) -> list[str]:
             # point (a `hook` row, in program.wrap too) is the game's C under hooks.c's <name>, which
             # returns what that C returns: rac1's folded colour tween func_L00_00237B70 passes its
             # callee's colour on to callers that read it.
-            if f.symbol in program.wrap_host or f.symbol in program.host:
+            # A `wrap` row that declares a result (rac3's team name lookup, matched `void`, which its
+            # callers read) keeps the C's: the port's C calls it for that value.
+            if f.symbol in program.host or (f.symbol in program.wrap_host
+                                            and f.symbol not in program.wrap_results):
                 continue
             g = tail_callee(program, f)
             if g is None or g is f or (g.unit is None and g.symbol not in program.host
@@ -1515,6 +1639,120 @@ def record_sizes(ast: dict):
     return least
 
 
+def register_records(ast: dict):
+    """A function from a type of this unit to the integer type whose register the EE's compiler passes a record of
+    that type in ("unsigned long long", or "unsigned __int128" for a record that is one quadword), or None where the
+    type is no such record or its size is not known, for records_by_value."""
+    records: dict[str, dict] = {}
+    types: dict[str, str] = {}
+    for d in ast.get("inner", ()):
+        if d.get("kind") == "RecordDecl" and d.get("completeDefinition"):
+            records[d.get("id")] = d
+            if d.get("name"):
+                records[f"{d.get('tagUsed')} {d['name']}"] = d
+        elif d.get("kind") == "TypedefDecl":
+            types[d["name"]] = d["type"].get("desugaredQualType", d["type"]["qualType"])
+            for c in d.get("inner", ()):
+                owned = c.get("ownedTagDecl")
+                if owned and owned.get("id") in records:
+                    whole = records[owned["id"]]
+                    records[d["name"]] = whole
+                    # Clang 23 spells another typedef's desugared type by this one's name ("struct NetAddressWords").
+                    records.setdefault(f"{whole.get('tagUsed')} {d['name']}", whole)
+
+    def fields(d: dict) -> list[ctype.Type] | None:
+        out = []
+        for f in d.get("inner", ()):
+            if f.get("kind") == "FieldDecl":
+                try:
+                    out.append(ctype.parse(f["type"].get("desugaredQualType", f["type"]["qualType"])))
+                except ctype.TypeError_:
+                    return None
+        return out
+
+    def record(t: ctype.Type, depth: int = 0) -> dict | None:
+        """The record a type names, through its typedefs."""
+        if not isinstance(t, ctype.Base) or depth > 16:
+            return None
+        if t.name in records:
+            return records[t.name]
+        text = types.get(t.name)
+        try:
+            return record(ctype.parse(text), depth + 1) if text is not None and text != t.name else None
+        except ctype.TypeError_:
+            return None
+
+    def size(t: ctype.Type, depth: int = 0) -> tuple[int, int] | None:
+        """A type's size and alignment; None where it is not known."""
+        if depth > 16:
+            return None
+        if isinstance(t, ctype.Ptr):
+            return 4, 4
+        if isinstance(t, ctype.Arr):
+            of = size(t.of, depth + 1)
+            return (int(t.size) * of[0], of[1]) if of and str(t.size or "").isdigit() else None
+        if not isinstance(t, ctype.Base):
+            return None
+        if t.name in ("__int128", "unsigned __int128"):
+            return 16, 16
+        if t.name in _SIZES or t.name.startswith("enum "):
+            return (_SIZES.get(t.name, 4),) * 2
+        d = record(t)
+        if d is None:
+            try:
+                return size(ctype.parse(types[t.name]), depth + 1) if types.get(t.name, t.name) != t.name else None
+            except ctype.TypeError_:
+                return None
+        inner = fields(d)
+        parts = [size(f, depth + 1) for f in inner] if inner is not None else [None]
+        if None in parts:
+            return None
+        align, at = max((a for _s, a in parts), default=1), 0
+        for n, a in parts:
+            at = max(at, n) if d.get("tagUsed") == "union" else (at + a - 1) // a * a + n
+        return (at + align - 1) // align * align, align
+
+    def register(t: ctype.Type) -> str | None:
+        d = record(t)
+        whole = size(t) if d is not None else None
+        if whole is None or not whole[0]:
+            return None
+        if whole[0] <= 8:
+            return "unsigned long long"
+        only = fields(d)
+        return "unsigned __int128" if whole == (16, 16) and only is not None and len(only) == 1 else None
+
+    register.record = record
+    return register
+
+
+def record_result(program: Program, sig: Signature, register) -> tuple[Signature, str]:
+    """hostgen.json "records_by_value": SIG of a function that gives back a record, as the EE's compiler has it,
+    and which way that is (Function.record_result): in $v0 where a parameter of the type would be in a register,
+    otherwise in the place the caller hands over before the arguments, whose address is the result."""
+    if not program.records_by_value or not sig.prototyped or not isinstance(sig.ret, ctype.Base) \
+            or canon(sig.ret, program.typedefs) is not None or register.record(sig.ret) is None:
+        return sig, ""
+    if t := register(sig.ret):
+        return replace(sig, ret=ctype.Base(t)), "register"
+    place = ctype.Ptr(ctype.Base("void"))
+    return replace(sig, ret=place, params=(place, *sig.params)), "place"
+
+
+def by_value(program: Program, sig: Signature, register) -> tuple[Signature, frozenset]:
+    """hostgen.json "records_by_value": SIG with each parameter that is a record the EE passes in its argument
+    register (EABI: eight bytes or less, or one quadword) as the integer that register holds, and which those are.
+    REGISTER: register_records."""
+    if not program.records_by_value or not sig.prototyped:
+        return sig, frozenset()
+    types = {i: t for i, p in enumerate(sig.params)
+             if isinstance(p, ctype.Base) and canon(p, program.typedefs) is None and (t := register(p))}
+    if not types:
+        return sig, frozenset()
+    return replace(sig, params=tuple(ctype.Base(types[i]) if i in types else p
+                                     for i, p in enumerate(sig.params))), frozenset(types)
+
+
 def by_address(program: Program, sig: Signature, least) -> tuple[Signature, frozenset]:
     """hostgen.json "records_by_address": SIG with each parameter that is a record of more than eight bytes as the
     pointer the EE's callers pass (its ABI, EABI: a record that does not fit a register goes by its address, and
@@ -1593,6 +1831,7 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
 
     least = (record_sizes(ast) if getattr(program, "records_by_address", False)
              or getattr(program, "records_in_registers", False) else None)
+    register = register_records(ast) if program.records_by_value else None
     # The unit's static definitions by name: a definition's derived names include theirs (derived_uses).
     statics = {d.get("name", ""): d for d in by_id.values() if d.get("storageClass") == "static" and has_body(d)}
     for decl in ast.get("inner", ()):
@@ -1639,9 +1878,13 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
         sig = replace(sig, ret=own_type(sig.ret), params=tuple(own_type(p) for p in sig.params))
         static = decl.get("storageClass") == "static"
         addressed: frozenset = frozenset()
+        registered: frozenset = frozenset()
+        gives = ""
         registers: frozenset = frozenset()
         if not static:
+            sig, registered = by_value(program, sig, register)
             sig, addressed = by_address(program, sig, least)
+            sig, gives = record_result(program, sig, register)
             sig, registers = in_registers(program, sig, least)
         if has_body(decl) and not static:
             sym = program.grouped(unit, sym)
@@ -1669,6 +1912,7 @@ def index_unit(program: Program, unit: str, ast: dict) -> list[str]:
                                               derived=derived_uses(decl, statics),
                                               vu0_asm=vu0_assembly(decl, statics),
                                               vu0_via=vu0_helpers(decl, statics), by_address=addressed,
+                                              by_value=registered, record_result=gives,
                                               in_register=registers)
         else:
             f = program.functions.get(sym)
@@ -1886,10 +2130,25 @@ def call_copy(program: Program, caller: str | None, callee: str, exe_target: int
     if row is None and exe_target is None:
         row = _misnamed_call_copy(program, caller, callee)
     # C names its arguments; an assembly translation (exe_target given) hands every register on.
-    if row is not None and exe_target is None and getattr(program, "call_copies_same_shape", False) \
-            and not _copies_fit(program, caller, callee):
+    if (row is not None and exe_target is None and getattr(program, "call_copies_same_shape", False)
+            and not _copies_fit(program, caller, callee) and not call_copy_by_registers(program, caller, callee)):
         return None
     return row
+
+
+def call_copy_by_registers(program: Program, caller: str, callee: str) -> bool:
+    """hostgen.json "call_copies_same_shape": "registers": whether a call_copies.tsv row's call goes with the EE's
+    registers, since some copy's function takes more than the named one, or gives its result elsewhere. Deadlocked's
+    engine code calls empty functions of the executable that each level fills with its own, and one level's takes an
+    object: refused, the call ran the empty one in every level (func_0047EFA8 never opened the online menus)."""
+    return (getattr(program, "call_copies_same_shape", False) == "registers"
+            and _shape(program, callee) is not None and not _copies_fit(program, caller, callee))
+
+
+# The compiler's own functions, which it writes as instructions: no jal is theirs. Deadlocked's func_L00_0060F080 takes
+# abs() beside its one call, and got that call's function for it.
+COMPILER_NAMES = frozenset(("abs", "labs", "fabs", "fabsf"))
+ADDRESS_NAME = re.compile(r"func_(?:\w+_)?[0-9A-Fa-f]{8}")
 
 
 def _misnamed_call_copy(program: Program, caller: str, callee: str):
@@ -1903,9 +2162,21 @@ def _misnamed_call_copy(program: Program, caller: str, callee: str):
     listed = program.call_copy_callees.get(caller) if getattr(program, "call_copy_callees", None) else None
     if not listed or any(name == callee for name, _ in listed):
         return None
+    if callee in COMPILER_NAMES:
+        return None
     levels = {o for o, _ in program.run_places(caller)}
     callee_places = program.code_places(callee)
+    # Another level's function has an address in its name or a place in the catalogue. One with neither is the port's
+    # own, put in by an edit of the source (rac4_campaign.py's coop_bag): Deadlocked's func_L01_004AF358 then called
+    # its one listed jal, the weapon mask, with a pointer for the hero's number, and crashed as the level began.
+    if getattr(program, "misnamed_guard", False) and not callee_places and not ADDRESS_NAME.fullmatch(callee):
+        return None
     if not levels or levels & {o for o, _ in callee_places}:
+        return None
+    # A split can leave the name with level 0 alone. Deadlocked's callers still
+    # name that family, and the loaded level's jal selects its variant. Taking
+    # the caller's only varying call here ran state 5's handler in state 4 too.
+    if getattr(program, "misnamed_guard", False) and any(o in levels for o, _ in program.splits.get(callee, ())):
         return None
     if any(o < 0 for o, _ in callee_places):
         # A function of the executable (memset, in func_L01_004CDC38's two calls) is no other
@@ -2014,8 +2285,10 @@ def read_split_places(path: Path, program: Program) -> int:
     return count
 
 
-def merge(into: Program, part: Program) -> list[str]:
-    """Adds one unit's index (made in another process) to the program's."""
+def merge(into: Program, part: Program, later: dict[str, Function] | None = None) -> list[str]:
+    """Adds one unit's index (made in another process) to the program's. LATER collects the functions whose
+    signature is still to be taken from their declarations (settle_declared), for a caller with many units to
+    merge: a function that thousands declare had all of them read again for each."""
     problems = []
     for sym, f in part.functions.items():
         have = into.functions.get(sym)
@@ -2032,11 +2305,15 @@ def merge(into: Program, part: Program) -> list[str]:
                                            forwards=f.forwards, returns=f.returns, arg_area=f.arg_area,
                                            calls=f.calls, derived=f.derived, vu0_asm=f.vu0_asm,
                                            vu0_via=f.vu0_via, by_address=f.by_address,
+                                           by_value=f.by_value, record_result=f.record_result,
                                            in_register=f.in_register)
         else:
             have.declared.extend(f.declared)
             if have.unit is None and have.declared:
-                have.sig = best_declaration(have.declared)
+                if later is None:
+                    have.sig = best_declaration(have.declared)
+                else:
+                    later[sym] = have
     into.statics.update(part.statics)
     into.aliases.update(part.aliases)
     for sym, where in part.data_refs.items():
@@ -2046,6 +2323,13 @@ def merge(into: Program, part: Program) -> list[str]:
     for name, types in part.typedefs.items():
         into.typedefs.setdefault(name, set()).update(types)
     return problems
+
+
+def settle_declared(into: Program, later: dict[str, Function]) -> None:
+    """The signatures merge left for LATER, of the functions no unit turned out to define."""
+    for sym, f in later.items():
+        if into.functions.get(sym) is f and f.unit is None:
+            f.sig = best_declaration(f.declared)
 
 
 def canon(t: ctype.Type, typedefs: dict | None = None, depth: int = 0) -> str | None:

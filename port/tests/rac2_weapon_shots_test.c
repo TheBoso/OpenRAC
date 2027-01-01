@@ -76,6 +76,33 @@ gaddr openrac_guest_static(uint32_t size) {
     return at;
 }
 
+/* One site's statics: its id and its address. */
+struct site {
+    uint64_t id;
+    gaddr at;
+};
+
+/* Hands out the statics of site `id`, the same ones each time it is asked for. */
+gaddr openrac_guest_static_site(uint32_t size, uint64_t id, int* fresh) {
+    static struct site sites[4];
+    size_t i = 0;
+
+    /* The site's own entry, or the first that is free. */
+    while (sites[i].id != 0 && sites[i].id != id) {
+        ++i;
+        CHECK(i < sizeof sites / sizeof sites[0]);
+    }
+
+    *fresh = sites[i].id == 0;
+
+    /* The first call takes the room. */
+    if (*fresh) {
+        sites[i] = (struct site){id, openrac_guest_static(size)};
+    }
+
+    return sites[i].at;
+}
+
 /* The overlay the game has loaded; 4 is a level, others the menus. */
 static int overlay = 4;
 
@@ -296,7 +323,7 @@ static int trail_at(gaddr m, float x, float y, float z) {
     return 1;
 }
 
-/* moby_get_private_value_0, as the game's: its pvars' first word when +0x34 has 0x20, no record
+/* moby_get_target_info, as the game's: its pvars' first word when +0x34 has 0x20, no record
  * otherwise. It reads what it is given: pvars out of the test's RAM fault, as the port's did. */
 gaddr func_002AB1F0(gaddr moby) {
     CHECK(moby >= BASE && moby < END);

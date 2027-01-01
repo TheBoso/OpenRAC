@@ -38,7 +38,12 @@ class QueryPoints(unittest.TestCase):
                     self.assertNotIn("[33]==169",body)
                     self.assertNotIn("[40]&",body)
                 extras=next(body for body in bodies.values() if ".text_id = openrac_mod_play_query(16u" in body)
-                self.assertIn({"ntsc":"0x3202","pal":"0x1114","ntsc2":"0x3098"}[version],extras)
+                self.assertIn("(TEXT_SHORT_CUTS)",extras)
+                # Its number is each release's own.
+                texts=(source/{"ntsc":"include/enums/text_id.h","pal":"include/enums/text_id_pal.h",
+                               "ntsc2":"include/enums/text_id_us2.h"}[version]).read_text(encoding="utf-8")
+                number=re.search(r"\bTEXT_SHORT_CUTS = (0x[0-9A-Fa-f]+|[0-9]+)",texts)
+                self.assertEqual(int(number[1],0),{"ntsc":0x3202,"pal":0x1114,"ntsc2":0x3098}[version])
     def test_release_bodies_use_their_files_own_names(self):
         # A release file's own names (PAL Tabora's call to its hero_reset_position_and_direction copy) must
         # stay the release's: the primary's name has no function there, and the body would be left out.
@@ -66,9 +71,9 @@ class QueryPoints(unittest.TestCase):
             with self.subTest(version=version):
                 bodies=playqueries.build(source,catalogue,version)
                 # Feltzin's, Hrugis Cloud's and Gorn's menus: each its own copy, with its own records.
-                for key,records in (("SPACESHIP_MENU_FUNCS",("D_L05_001B1350_gp[0]","g_feltzin_challenge_data[1]","g_feltzin_challenge_data[2]")),
-                                    ("HRUGIS_SPACESHIP_MENU_FUNC",("D_L10_001B1390_gp[0]","g_mission_completion_counts[1]","g_mission_completion_counts[2]")),
-                                    ("GORN_SPACESHIP_MENU_FUNC",("D_L15_001B1520_gp[0]","g_challenge_completed_a[1]","g_challenge_completed_a[2]"))):
+                for key,records in (("SPACESHIP_MENU_FUNCS",("g_feltzin_challenge_data_gp[0]","g_feltzin_challenge_data[1]","g_feltzin_challenge_data[2]")),
+                                    ("HRUGIS_SPACESHIP_MENU_FUNC",("g_mission_completion_counts_gp[0]","g_feltzin_challenge_data_l10[1]","g_feltzin_challenge_data_l10[2]")),
+                                    ("GORN_SPACESHIP_MENU_FUNC",("g_challenge_completed_a_gp[0]","g_feltzin_challenge_data_l15[1]","g_feltzin_challenge_data_l15[2]"))):
                     body=bodies[data["points"][key][version]["symbol"]]
                     for record in records:
                         self.assertRegex(body,r"\w+ = " + re.escape(record) + ";")
@@ -79,7 +84,7 @@ class QueryPoints(unittest.TestCase):
         if compiler is None:self.skipTest("needs a native C compiler")
         for explicit in (False,True):
             with self.subTest(explicit_comparisons=explicit), tempfile.TemporaryDirectory() as folder:
-                a="D_L05_001B1350_gp[0]";b="g_feltzin_challenge_data[1]";c="g_feltzin_challenge_data[2]"
+                a="g_feltzin_challenge_data_gp[0]";b="g_feltzin_challenge_data[1]";c="g_feltzin_challenge_data[2]"
                 condition=lambda value:value+" != 0" if explicit else value
                 source=f"""int panel(unsigned int controller) {{
                     int index = {a}; int reward = rewards[index];
@@ -91,18 +96,18 @@ class QueryPoints(unittest.TestCase):
                 body,count=playqueries.instrument("SPACESHIP_MENU_FUNCS",source,"panel","ntsc")
                 self.assertEqual(count,6)
                 fixture="""#include <assert.h>
-                    int D_L05_001B1350_gp[1], g_feltzin_challenge_data[4];
+                    int g_feltzin_challenge_data_gp[1], g_feltzin_challenge_data[4];
                     int rewards[3]={100,200,300}; int allow;
                     int openrac_mod_play_query(unsigned int kind,unsigned int subject,int index,int original,int alternate) {
                         return allow ? alternate : original;
                     }
                 """+body+"""
                     int main(void) {
-                        D_L05_001B1350_gp[0]=2;
+                        g_feltzin_challenge_data_gp[0]=2;
                         g_feltzin_challenge_data[1]=g_feltzin_challenge_data[2]=g_feltzin_challenge_data[3]=2;
                         allow=0; assert(panel(0)==1200);
                         allow=1; assert(panel(0)==1200);
-                        D_L05_001B1350_gp[0]=0;
+                        g_feltzin_challenge_data_gp[0]=0;
                         allow=0; assert(panel(0)==100);
                         allow=1; assert(panel(0)==1000);
                         return 0;
@@ -128,7 +133,7 @@ class QueryPoints(unittest.TestCase):
                 playqueries.build(source,catalogue,"ntsc")
 
     def test_race_entry_query_preserves_the_enclosing_condition(self):
-        source="void sample(void *controller) { if ((g_race_challenge_table.entry[0].flags&0x10000000) || other()) done=1; }"
+        source="void sample(void *controller) { if ((g_race_challenge_table.entry[0].flags&RACE_IS_OPEN) || other()) done=1; }"
         body,count=playqueries.instrument("START_HOVERBIKE_CHALLENGE_FUNCS",source,"sample","ntsc")
         self.assertEqual(count,1)
         self.assertIn("if ((openrac_mod_play_query(",body)

@@ -159,6 +159,8 @@ std::vector<UiPageCallback> g_ui_pages;
 std::vector<UiMainItem> g_ui_main;
 std::vector<UiPauseItem> g_ui_pause;
 std::vector<UiPauseItem> g_ui_specials;
+int g_ui_pause_list_page = -1;
+bool g_ui_pause_list_up = false;
 int g_ui_shown = -1;
 bool g_ui_question = false;
 bool g_ui_main_menu = false;
@@ -214,31 +216,64 @@ struct SnapshotHeader {
     bool reports_draws;
     bool vsync_since_kick;
     std::int32_t overlay;
-    // The game, the disc and the build that saved it: another of any is refused.
+    std::uint32_t stack_depth;
+    bool playing;
+    // The game, the disc and the build that saved it: another game or disc is refused.
     char game[16];
     char disc[16];
     char build[32];
 };
 
-// The first bytes and the layout version of a snapshot; a change of SnapshotHeader moves the
-// version on.
+// The first bytes and the version of a snapshot. A build loads the snapshots of older builds of its
+// version. What they could not go on from moves it on: a change of SnapshotHeader, of what a payload
+// means (kernel.c, snd.c, the games' openrac_game_snapshot_state), or of how the port uses game
+// memory in a level. A payload's new size does by itself (snapshot_format).
 constexpr char kSnapshotMagic[8] = {'O', 'R', 'A', 'C', 'S', 'T', '1', '\0'};
-constexpr std::uint32_t kSnapshotVersion = 6;
+constexpr std::uint32_t kSnapshotVersion = 8;
 
 // Returns the bytes of a snapshot of the running game; 0 where it has none.
 std::size_t snapshot_size() {
-    // Only rac1's PAL and NTSC discs have snapshots, and only with every host call to make one.
-    if (g_host == nullptr || g_host->game != "rac1"
-        || (g_host->version != "pal" && g_host->version != "ntsc")
+    // Only these games have snapshots, and only with every host call to make one.
+    if (g_host == nullptr
+        || (g_host->game != "rac1" && g_host->game != "rac2" && g_host->game != "rac3")
         || g_host->capture_savestate_runtime == nullptr
-        || g_host->restore_savestate_runtime == nullptr || g_host->savestate_extra_size == nullptr
-        || g_host->savestate_extra_save == nullptr || g_host->savestate_extra_load == nullptr
-        || g_host->prepare_cold_savestate == nullptr) {
+        || g_host->restore_savestate_runtime == nullptr || g_host->savestate_fits == nullptr
+        || g_host->savestate_extra_size == nullptr || g_host->savestate_extra_save == nullptr
+        || g_host->savestate_extra_load == nullptr || g_host->prepare_cold_savestate == nullptr) {
         return 0;
     }
 
     return sizeof(SnapshotHeader) + runtime::Memory::snapshot_size()
            + openrac_guest_snapshot_metadata_capacity() + g_host->savestate_extra_size();
+}
+
+// Returns the number a snapshot of this build is kept under (openrac_api.savestate_format): another
+// for each game, disc, version and size. Returns 0 where the game has none.
+std::uint32_t snapshot_format() {
+    const std::uint64_t size = snapshot_size();
+
+    // No snapshots.
+    if (size == 0) {
+        return 0;
+    }
+
+    constexpr std::uint64_t kPrime = 0x100000001B3ull;  // FNV-1a multiplier.
+    std::uint64_t mixed = (size * kPrime) ^ kSnapshotVersion;
+    const std::string_view ids[] = {g_host->game, g_host->version};
+
+    // Mix the same identities the loader compares, separated by a zero byte. The build may vary.
+    for (std::string_view id : ids) {
+        // Treat each byte as unsigned on every host.
+        for (char byte : id) {
+            mixed = (mixed ^ static_cast<unsigned char>(byte)) * kPrime;
+        }
+
+        mixed *= kPrime;
+    }
+
+    const auto format = static_cast<std::uint32_t>(mixed ^ (mixed >> 32));
+
+    return format != 0 ? format : 1;
 }
 
 // Writes a snapshot of the running game into `output` of `size` bytes. 0 when done, -1 when not.
@@ -271,6 +306,8 @@ int snapshot_save(void* output, std::size_t size) {
     header.reports_draws = state.reports_draws;
     header.vsync_since_kick = state.vsync_since_kick;
     header.overlay = state.overlay;
+    header.stack_depth = state.stack_depth;
+    header.playing = state.playing;
     std::snprintf(header.game, sizeof(header.game), "%s", g_host->game.c_str());
     std::snprintf(header.disc, sizeof(header.disc), "%s", g_host->version.c_str());
     std::snprintf(header.build, sizeof(header.build), "%s", build_info::commit());
@@ -320,15 +357,14 @@ bool can_load_snapshot(const void* input, std::size_t size) {
     return true;
 }
 
-// True when `header` is of this layout, game, disc and build, its values can be restored, and the
+// True when `header` is of this layout, game and disc, its values can be restored, and the
 // snapshot's `size` is the one it says.
 bool snapshot_header_fits(const SnapshotHeader& header, std::size_t size) {
-    // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
+    // Refuse another layout, game or disc, and a header whose values cannot be restored.
     if (std::memcmp(header.magic, kSnapshotMagic, sizeof(kSnapshotMagic)) != 0
         || header.version != kSnapshotVersion || header.header_size != sizeof(header)
         || std::strncmp(header.game, g_host->game.c_str(), sizeof(header.game)) != 0
         || std::strncmp(header.disc, g_host->version.c_str(), sizeof(header.disc)) != 0
-        || std::strncmp(header.build, build_info::commit(), sizeof(header.build)) != 0
         || header.metadata_size < sizeof(std::uint32_t)
         || header.metadata_size > openrac_guest_snapshot_metadata_capacity()
         || size
@@ -353,6 +389,11 @@ bool prepare_cold_load(SnapshotHeader& header, const std::uint8_t* allocation_me
         )
         != 0) {
         return false;
+    }
+
+    // The level that is loaded has its programs already.
+    if (header.overlay >= 0 && header.overlay == g_host->loaded_level()) {
+        return true;
     }
 
     g_host->prepare_cold_savestate(header.overlay);
@@ -381,24 +422,78 @@ int snapshot_load(const void* input, std::size_t size) {
     SnapshotHeader header{};
 
     std::memcpy(&header, input, sizeof(header));
+    header.build[sizeof(header.build) - 1] = '\0';
 
-    // Refuse another layout, game, disc or build, and a header whose values cannot be restored.
+    // Refuse another layout, game or disc, and a header whose values cannot be restored.
     if (!snapshot_header_fits(header, size)) {
         return -1;
     }
 
+    // A build cuts its commit to fit, as the header has it.
+    const bool same_build =
+        std::strncmp(header.build, build_info::commit(), sizeof(header.build) - 1) == 0;
+    const SavestateRuntime state{
+        header.frame,
+        header.display_chain,
+        header.draws,
+        header.reports_draws,
+        header.vsync_since_kick,
+        header.overlay,
+        header.stack_depth,
+        header.playing,
+        same_build,
+    };
+
+    // The game is somewhere the snapshot cannot go on from.
+    if (!g_host->savestate_fits(&state)) {
+        return -1;
+    }
+
     const auto* bytes = static_cast<const std::uint8_t*>(input);
+
     // A snapshot of another run, or of this one before another run's was loaded, has allocation
     // maps of its own.
+    // Translated statics made since the snapshot have to start over from their first values, which
+    // only a cold load gives them.
+    openrac_guest_allocation_state own{};
+
+    openrac_guest_get_allocation_state(&own);
+
     const bool cold = header.session != kSnapshotSession
-                      || header.cache_generation != openrac_guest_cache_generation();
+                      || header.cache_generation != openrac_guest_cache_generation()
+                      || header.allocations.static_sites_begin != own.static_sites_begin;
     const std::size_t memory_size = runtime::Memory::snapshot_size();
     const auto* allocation_metadata = bytes + sizeof(header) + memory_size;
     const std::size_t allocation_capacity = openrac_guest_snapshot_metadata_capacity();
     const auto* extra = allocation_metadata + allocation_capacity;
 
+    // The statics the port's own C took in this run stay as they are: it holds their addresses, and
+    // another run gave them out in another order. What game memory points at has a static site.
+    std::vector<std::uint8_t> own_statics;
+    // The frames of the functions the game is in: another build lays them out in its own way.
+    const gaddr own_sp = openrac_guest_sp;
+    std::vector<std::uint8_t> own_frames;
+
+    // Kept before game memory is replaced.
+    if (!same_build) {
+        const auto frames = runtime::Memory::get().bytes(own_sp, GUEST_STACK_TOP - own_sp);
+
+        own_frames.assign(frames.begin(), frames.end());
+        log::info("savestate: made by another build ({})", header.build);
+    }
+
     // A cold load needs the level programs of its overlay set up first.
     if (cold) {
+        // They would reach the snapshot's static sites.
+        if (own.statics_end > header.allocations.static_sites_begin) {
+            return -1;
+        }
+
+        const auto held =
+            runtime::Memory::get().bytes(GUEST_STATICS, own.statics_end - GUEST_STATICS);
+
+        own_statics.assign(held.begin(), held.end());
+
         // The overlay's level programs would not be set up or restored.
         if (!prepare_cold_load(header, allocation_metadata)) {
             return -1;
@@ -412,20 +507,33 @@ int snapshot_load(const void* input, std::size_t size) {
         return -1;
     }
 
+    // This run's statics go back over the snapshot's, and stay allocated.
+    if (cold) {
+        std::copy(
+            own_statics.begin(),
+            own_statics.end(),
+            runtime::Memory::get().bytes(GUEST_STATICS, own_statics.size()).begin()
+        );
+        openrac_guest_reserve_statics(own.statics_end);
+    }
+
     // The game refused its extra state.
     if (g_host->savestate_extra_load(extra, g_host->savestate_extra_size()) != 0) {
         return -1;
     }
 
     openrac_guest_sp = header.stack_pointer;
-    const SavestateRuntime state{
-        header.frame,
-        header.display_chain,
-        header.draws,
-        header.reports_draws,
-        header.vsync_since_kick,
-        header.overlay,
-    };
+
+    // The game goes on in the frames it has.
+    if (!same_build) {
+        std::copy(
+            own_frames.begin(),
+            own_frames.end(),
+            runtime::Memory::get().bytes(own_sp, own_frames.size()).begin()
+        );
+        openrac_guest_sp = own_sp;
+    }
+
     g_host->restore_savestate_runtime(&state);
     g_state_restored = true;
 
@@ -918,6 +1026,7 @@ void tell_setting_changes() {
             return loaded.get() == mod;
         });
         const auto& declared = mod->manifest.settings;
+
         const auto s = std::find_if(declared.begin(), declared.end(), [&](const Setting& d) {
             return d.key == key;
         });
@@ -1597,6 +1706,7 @@ void fill_api(const Host& host) {
     g_api.rac1_weapon_register = api_rac1_weapon_register;
     g_api.rac1_weapon_grant = api_rac1_weapon_grant;
     g_api.savestate_size = snapshot_size;
+    g_api.savestate_format = snapshot_format;
     g_api.savestate_save = snapshot_save;
     g_api.savestate_load = snapshot_load;
     g_api.ui_page = api_ui_page;
@@ -1666,6 +1776,14 @@ void fill_api(const Host& host) {
     g_api.menu_view = api_menu_view;
     g_api.menu_row = api_menu_row;
     g_api.menu_rows_take = api_menu_rows_take;
+    g_api.sound_play_at = api_sound_play_at;
+    g_api.sound_move = api_sound_move;
+    g_api.sound_effect_set = api_sound_effect_set;
+    g_api.vendor_paint_color_set = api_vendor_paint_color_set;
+    g_api.vendor_row_add = api_vendor_row_add;
+    g_api.ui_pause_list_take = api_ui_pause_list_take;
+    g_api.ui_pause_item_info = api_ui_pause_item_info;
+    g_api.ui_pause_item_open = api_ui_pause_item_open;
     g_api.moby_spawn_from = api_moby_spawn_from;
     g_api.hero_body_set = api_hero_body_set;
     g_api.moby_damage_set = api_moby_damage_set;
@@ -1970,6 +2088,12 @@ void undo(openrac_mod* mod) {
     std::erase_if(g_ui_specials, [&](const UiPauseItem& m) {
         return mod_page(mod, m.page) != nullptr;
     });
+
+    // OpenRAC's own list again.
+    if (mod_page(mod, g_ui_pause_list_page) != nullptr) {
+        g_ui_pause_list_page = -1;
+    }
+
     std::erase_if(g_ui_pages, [&](const UiPageCallback& c) { return c.mod == mod; });
     std::erase_if(g_tick_boundaries, [&](const TickBoundaryCallback& c) { return c.mod == mod; });
     drop_figures(mod);
@@ -2343,6 +2467,17 @@ bool load_built_in(const BuiltIn& b, std::unique_ptr<openrac_mod>& out, std::str
         || std::find(game->second.begin(), game->second.end(), g_host->version)
                == game->second.end()) {
         return false;  // not for this disc: nothing to say
+    }
+
+    // Apply the game's labels once, before the Controls tab takes pointers into the manifest.
+    for (const SettingText& row : b.setting_text) {
+        const auto setting = std::ranges::find(manifest.settings, row.key, &Setting::key);
+
+        // A removed setting has no row to relabel.
+        if (setting != manifest.settings.end()) {
+            setting->name = row.name;
+            setting->description = row.description;
+        }
     }
 
     auto mod = std::make_unique<openrac_mod>();
@@ -2813,6 +2948,45 @@ std::string session_line(const std::vector<Outcome>& outcomes, std::size_t built
     return line;
 }
 
+// A mod that did not load, as the player reads it.
+struct NotLoaded {
+    std::string name;    // Its manifest's name; its id when that did not read.
+    std::string reason;  // Why, as status.json says it.
+};
+
+// Tells the player which mods did not load: one card for all of them, over the first pictures.
+void show_not_loaded(const std::vector<NotLoaded>& mods) {
+    // Every mod loaded: nothing to say.
+    if (mods.empty()) {
+        return;
+    }
+
+    // Long enough to read a reason; the launcher's Mods page keeps it.
+    ModCard card{
+        .id = "mods.not_loaded",
+        .title = mods[0].name + " did not load",
+        .text = mods[0].reason,
+        .icon = OPENRAC_CARD_WARNING,
+        .seconds = 12.0,
+    };
+
+    // Several share the card: their names, as their reasons would not fit.
+    if (mods.size() > 1) {
+        card.title = std::format("{} mods did not load", mods.size());
+        card.text.clear();
+
+        // The names, a comma between each.
+        for (const NotLoaded& m : mods) {
+            card.text += (card.text.empty() ? "" : ", ") + m.name;
+        }
+    }
+
+    const std::lock_guard<std::mutex> lock(g_notice_lock);
+
+    g_cards_up.insert(card.id);
+    g_card_changes.push_back(std::move(card));
+}
+
 // Plans the `enabled` mods of `folder` for `host`'s game and loads those the plan lets through, in
 // the list's order. Adds what came of each to `outcomes`.
 void load_enabled(
@@ -2836,6 +3010,7 @@ void load_enabled(
             return fs::is_regular_file(folder / id / fs::path(path), e);
         });
     std::vector<std::string> not_loaded;  // refused or failed here: what requires them goes too
+    std::vector<NotLoaded> told;          // the same, for the player
 
     // In the list's order, where a mod's requirements come before it.
     for (std::size_t i = 0; i < enabled.size(); ++i) {
@@ -2845,10 +3020,15 @@ void load_enabled(
         if (o.state != "loaded") {
             not_loaded.push_back(o.id);
             log::warn("mod {} not loaded: {}", o.id, o.reason);
+            const std::string& name = enabled[i].manifest.name;
+
+            told.push_back({name.empty() ? o.id : name, o.reason});
         }
 
         outcomes.push_back(std::move(o));
     }
+
+    show_not_loaded(told);
 }
 
 }  // namespace
@@ -3145,6 +3325,43 @@ const UiPauseItem* ui_pause_item(int index) {
     return &g_ui_pause[static_cast<std::size_t>(index)];
 }
 
+int ui_pause_built_in_item() {
+    // The first one a built-in added.
+    for (int i = 0; i < ui_pause_item_count(); ++i) {
+        const int page = g_ui_pause[static_cast<std::size_t>(i)].page;
+
+        if (g_ui_pages[static_cast<std::size_t>(page)].mod->built_in) {
+            return i;
+        }
+    }
+
+    return -1;
+}
+
+std::vector<int> ui_pause_list() {
+    const int built_in = ui_pause_built_in_item();
+    std::vector<int> out;
+
+    // Every item but the one with a row of its own.
+    for (int i = 0; i < ui_pause_item_count(); ++i) {
+        if (i != built_in) {
+            out.push_back(i);
+        }
+    }
+
+    return out;
+}
+
+int ui_pause_list_page() {
+    return g_ui_pause_list_page;
+}
+
+bool ui_same_mod(int a, int b) {
+    return ui_page(a) != nullptr && ui_page(b) != nullptr
+           && g_ui_pages[static_cast<std::size_t>(a)].mod
+                  == g_ui_pages[static_cast<std::size_t>(b)].mod;
+}
+
 int ui_specials_item_count() {
     return static_cast<int>(g_ui_specials.size());
 }
@@ -3161,6 +3378,10 @@ const UiPauseItem* ui_specials_item(int index) {
 void ui_set_shown(int page, bool question_open) {
     g_ui_shown = page >= 0 && page < ui_page_count() ? page : -1;
     g_ui_question = g_ui_shown >= 0 && question_open;
+}
+
+void ui_set_pause_list_up(bool up) {
+    g_ui_pause_list_up = up;
 }
 
 void ui_set_main_menu(bool up) {
@@ -3417,6 +3638,8 @@ void clear_registrations() {
     g_ui_main.clear();
     g_ui_pause.clear();
     g_ui_specials.clear();
+    g_ui_pause_list_page = -1;
+    g_ui_pause_list_up = false;
     g_ui_shown = -1;
     g_ui_question = false;
     g_ui_main_menu = false;
@@ -3471,10 +3694,12 @@ openrac_online_mod openrac_game_online_mod(unsigned index) {
             return {mod->id.c_str(), mod->manifest.name.c_str()};
         }
     }
+
     if (g_host != nullptr && index < g_host->overrides.size()) {
         const auto& [id, name] = g_host->overrides[index];
         return {id.c_str(), name.c_str()};
     }
+
     return {};
 }
 

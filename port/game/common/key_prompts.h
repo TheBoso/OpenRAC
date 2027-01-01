@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -165,6 +166,9 @@ struct SheetLetters {
     std::array<Rect, 36> cells{};
     std::array<int, 36> down{};
 };
+
+// Returns the middle of a capital relative to the top of its cell, in texels, if it has ink.
+[[nodiscard]] std::optional<float> sheet_cap_middle(const SheetLetters& letters);
 
 // Where a key went: its cell, and whether it moved from the game's own (the caller points the
 // icon's glyph there, drawn with SheetFont::key_palette). `other`: it is over the game's own cell in

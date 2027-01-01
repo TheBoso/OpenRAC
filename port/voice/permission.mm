@@ -2,7 +2,9 @@
 // Copyright (c) 2026 the OpenRAC contributors
 
 // A declined request leaves playback enabled. Never touch the input until the grant is visible.
-#include "device.h"
+#include "permission.h"
+
+#include <atomic>
 
 #import <AVFoundation/AVFoundation.h>
 

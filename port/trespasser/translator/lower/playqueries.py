@@ -23,9 +23,9 @@ def query(kind, subject, index, original, alternate=0, boolean=False):
 # The spaceship challenge menus (Feltzin's, Hrugis Cloud's and Gorn's: APRac2's SPACESHIP_MENU_FUNCS),
 # each a copy of its own: the records that say which of the planet's challenges are won.
 SPACESHIP_MENUS = {
-    "SPACESHIP_MENU_FUNCS": r"(?:D_L05_001B1350_gp\[0\]|g_feltzin_challenge_data\[[12]\])",
-    "HRUGIS_SPACESHIP_MENU_FUNC": r"(?:D_L10_001B1390_gp\[0\]|g_mission_completion_counts\[[12]\])",
-    "GORN_SPACESHIP_MENU_FUNC": r"(?:D_L15_001B1520_gp\[0\]|g_challenge_completed_a\[[12]\])",
+    "SPACESHIP_MENU_FUNCS": r"(?:g_feltzin_challenge_data_gp\[0\]|g_feltzin_challenge_data\[[12]\])",
+    "HRUGIS_SPACESHIP_MENU_FUNC": r"(?:g_mission_completion_counts_gp\[0\]|g_feltzin_challenge_data_l10\[[12]\])",
+    "GORN_SPACESHIP_MENU_FUNC": r"(?:g_challenge_completed_a_gp\[0\]|g_feltzin_challenge_data_l15\[[12]\])",
 }
 
 def instrument(key, body, name, version):
@@ -38,12 +38,14 @@ def instrument(key, body, name, version):
     count = 0
     if key.endswith("CONTROLLER_FUNC") or key == "BARLOW_SPAWN_CONTROLLER_FUNC":
         predicates = {
-            "OOZLA_CONTROLLER_FUNC": "g_item_owned_flags[0x2e]",
-            "MAKTAR_CONTROLLER_FUNC": "g_frame_l02_counter<3 && g_item_owned_flags[0x26]",
-            "BARLOW_SPAWN_CONTROLLER_FUNC": "g_inventory_have_flags[0x1F] != 0 && g_game_flag_table[0x12] == 0 && g_game_tick_counter[0] < 5",
-            "JOBA_CONTROLLER_FUNC": "g_focus_lock_flag",
-            "TABORA_CONTROLLER_FUNC": "g_item_owned_flags[0x15]",
-            "DAMOSEL_CONTROLLER_FUNC": "TRIGGER(0xB4) && !TRIGGER(0xB8)",
+            "OOZLA_CONTROLLER_FUNC": "g_item_owned_flags[ITEM_TRACTOR_BEAM]",
+            "MAKTAR_CONTROLLER_FUNC": "g_level_frame_count_l02<3 && g_item_owned_flags[ITEM_ELECTROLYZER]",
+            "BARLOW_SPAWN_CONTROLLER_FUNC": "g_has_levitator[0x1F] != 0 && g_game_flag_table[PROGRESS_BARLOW_ITEM_ROOM_LEFT] == 0 && "
+                                            "g_level_frame_count_l04[0] < 5",
+            "JOBA_CONTROLLER_FUNC": "g_has_infiltrator",
+            "TABORA_CONTROLLER_FUNC": "g_item_owned_flags[ITEM_GLIDER]",
+            "DAMOSEL_CONTROLLER_FUNC": "MISSION_IS_DONE_ON(g_current_map_index[0], state->done_mission) && "
+                                       "!MISSION_IS_DONE_ON(g_current_map_index[0], state->group_flag)",
         }
         indices = dict(OOZLA_CONTROLLER_FUNC=46, MAKTAR_CONTROLLER_FUNC=38, BARLOW_SPAWN_CONTROLLER_FUNC=31,
                        JOBA_CONTROLLER_FUNC=-1, TABORA_CONTROLLER_FUNC=21, DAMOSEL_CONTROLLER_FUNC=-1)
@@ -51,13 +53,13 @@ def instrument(key, body, name, version):
         pattern = r"(if\s*\(\s*)" + re.escape(old)
         body, count = re.subn(pattern, lambda m: m[1] + query(2, subject, indices[key], old, 0, True), body, count=1)
     elif key == "SWAMP_MONSTER_GATE_FUNC":
-        old = "g_hero_override_flag[0]"
+        old = "g_has_box_breaker[0]"
         assert body.count(old) == 1
         body = body.replace(old, query(128, subject, 50, old, 0, True)); count = 1
     elif key == "RESET_MOBY_FUNCS":
-        for var, base, kind in [("bolts2", "bolts", 4), ("xp2", "xp", 8)]:
-            body, n = re.subn(var + r"\s*=\s*\*\(int\s*\*\)p;",
-                             var + " = " + query(kind, "0", "i", "*(int *)p", base) + ";", body)
+        for var, base, kind in [("bolts_after", "bolts", 4), ("xp_after", "xp", 8)]:
+            body, n = re.subn(r"TAKE\(int, " + var + r"\);",
+                             lambda m: m[0] + "\n            " + var + " = " + query(kind, "0", "i", var, base) + ";", body)
             count += n
         if count != 2: raise ValueError("Expected two revisit reward queries: " + str((key, count)))
     elif key == "SHORTCUT_MENU_FUNCS":
@@ -65,17 +67,17 @@ def instrument(key, body, name, version):
         body = body[:at] + "\n    if (!" + query(64, "0", 0, "1", 0) + ") return 0;\n" + body[at:]
         count = 1
     elif key == "SPECIAL_MENU_FUNCS":
-        bind = re.search(r"\btab_menu_set_tables(?:_pal|_us2)?\(", body)
+        bind = re.search(r"\btab_screen_set_tables(?:_pal|_us2)?\(", body)
         if bind is None: raise ValueError("No extras table binding")
         at = bind.start()
         lines = []
-        for i, data in enumerate(["g_extras_unlock_entry_a", "g_extras_unlock_entry_b"]):
-            labels = re.findall(r"menu->entries\[" + str(i) + r"\]\.text_id\s*=\s*(0x[0-9A-Fa-f]+)", body)
+        for i, data in enumerate(["g_page_short_cuts", "g_page_random_stuff"]):
+            labels = re.findall(r"g_special_rows\.entries\[" + str(i) + r"\]\.text_id\s*=\s*(\w+);", body)
             if len(labels) != 2: raise ValueError("No verified extras text pair")
             text = labels[-1]
-            prefix = f"g_extras_tab_table_c.entries[{i}]"
-            lines.append(prefix + ".text_id = " + query(16, "&g_extras_tab_table_c", i, prefix + ".text_id", text) + ";")
-            lines.append(prefix + ".data = (void *)" + query(32, "&g_extras_tab_table_c", i,
+            prefix = f"g_special_rows.entries[{i}]"
+            lines.append(prefix + ".text_id = " + query(16, "&g_special_rows", i, prefix + ".text_id", text) + ";")
+            lines.append(prefix + ".data = (void *)" + query(32, "&g_special_rows", i,
                          "(unsigned int)" + prefix + ".data", "(unsigned int)" + data) + ";")
         body = body[:at] + "\n        ".join(lines) + "\n        " + body[at:]; count = 4
     elif "ARENA" in key:
@@ -111,7 +113,7 @@ def instrument(key, body, name, version):
             return match[1] + re.sub(term, decision, match[2]) + match[3]
         body = re.sub(condition, prerequisite, body)
     else:
-        body, count = re.subn(r"(g_race_challenge_table(?:\.entry)?\[[^\]]+\]\.flags\s*&\s*0x10000000)",
+        body, count = re.subn(r"(g_race_challenge_table(?:\.entry)?\[[^\]]+\]\.flags\s*&\s*RACE_IS_OPEN)",
             lambda m: query(1, subject, 2, m[1], 1, True), body)
     if not count: raise ValueError("No verified gameplay query insertion: " + key + " " + name)
     first = body.index("{") + 1

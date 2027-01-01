@@ -36,6 +36,7 @@ Colour name_colour(std::uint32_t flags, bool focused) {
     if ((flags & OPENRAC_FRONT_BLOCKED) != 0) {
         return theme::kDisabled;
     }
+
     if ((flags & (OPENRAC_FRONT_SELF | OPENRAC_FRONT_IS_FRIEND)) != 0) {
         return focused ? mix(theme::kFriend, theme::kBright, 0.35f) : theme::kFriend;
     }
@@ -76,6 +77,7 @@ Icon input_icon(int input) {
 
 std::string describe_card(const openrac_front_person& person) {
     static constexpr std::array<const char*, 4> kPlatforms{"Windows", "Linux", "macOS", "Android"};
+
     static constexpr std::array<const char*, 6> kInputs{
         "Xbox pad", "PlayStation pad", "Switch pad", "controller", "keyboard and mouse", "touch"
     };
@@ -83,6 +85,7 @@ std::string describe_card(const openrac_front_person& person) {
     if (person.platform == OPENRAC_FRONT_HIDDEN_CARD) {
         return say("Card hidden");
     }
+
     if (person.platform == OPENRAC_FRONT_NO_CARD) {
         return say("Device not known");
     }
@@ -132,16 +135,19 @@ void draw_card_icons(Front& front, const Area& area, const openrac_front_person&
 
 void draw_name(Front& front, const Area& area, const openrac_front_person& person, Colour colour) {
     Painter& paint = front.paint();
-    const float name = paint.width(person.name, kBodyText);
+    // The shortest loading rows need space below the letters for their shadow.
+    const TextStyle style = area.h < theme::kRowSmall ? kSmallText : kBodyText;
+    const float name = paint.width(person.name, style);
     const std::string tag = person.tag[0] != 0 ? "#" + std::string(person.tag) : std::string();
     Area line = area;
 
+    // Give the name priority over its tag in a narrow column.
     if (!tag.empty() && name + 5.0f + paint.width(tag, kSmallText) <= area.w) {
-        paint.text(line.cut_left(name + 1.0f), person.name, kBodyText, colour);
+        paint.text(line.cut_left(name + 1.0f), person.name, style, colour);
         line.cut_left(4.0f);
         paint.text(line, tag, kSmallText, theme::kMuted);
     } else {
-        paint.text(line, person.name, kBodyText, colour);
+        paint.text(line, person.name, style, colour);
     }
 }
 
@@ -152,29 +158,36 @@ Icon person_mark(const openrac_front_person& person, Colour& colour) {
         colour = theme::kFriend;
         return Icon::TALKING;
     }
+
     // The crown leads this room or clan, the shield is staff of the server.
     if (has(person, OPENRAC_FRONT_HOST | OPENRAC_FRONT_LEADER)) {
         return Icon::CROWN;
     }
+
     if (has(person, OPENRAC_FRONT_ADMIN | OPENRAC_FRONT_HEAD_ADMIN)) {
         return Icon::SHIELD;
     }
+
     if (has(person, OPENRAC_FRONT_MODERATOR)) {
         colour = theme::kMuted;
         return Icon::SHIELD;
     }
+
     if (has(person, OPENRAC_FRONT_BLOCKED)) {
         colour = theme::kDisabled;
         return Icon::BLOCK;
     }
+
     if (has(person, OPENRAC_FRONT_MUTED_CHAT | OPENRAC_FRONT_MUTED_VOICE)) {
         colour = theme::kDisabled;
         return Icon::SPEAKER_OFF;
     }
+
     if (has(person, OPENRAC_FRONT_NO_VOICE)) {
         colour = theme::kDisabled;
         return Icon::MICROPHONE_OFF;
     }
+
     if (has(person, OPENRAC_FRONT_REQUESTED)) {
         colour = theme::kFriend;
         return Icon::FRIEND_ADD;
@@ -184,18 +197,51 @@ Icon person_mark(const openrac_front_person& person, Colour& colour) {
 }
 
 void draw_team(Front& front, Point centre, int team, float size) {
-    if (team < 0 || team > 7) {
+    if (team < 0 || team >= static_cast<int>(std::size(theme::kTeams))) {
         return;
     }
 
     Painter& paint = front.paint();
     const Colour colour = theme::kTeams[team];
     const float r = size * 0.5f;
+
     const auto at = [&](float x, float y) {
         return Point{centre.x + x * r, centre.y + y * r};
     };
 
-    // The first four teams each have a shape; the others repeat them with a dark middle.
+    // The shapes of badges.h: the first four teams each have one, the next four repeat them with a
+    // dark middle. The extra teams use a cross, a downward triangle, two bars and an X.
+    if (team == 8) {
+        paint.fill({centre.x - r * 0.38f, centre.y - r, r * 0.76f, r * 2.0f}, colour);
+        paint.fill({centre.x - r, centre.y - r * 0.38f, r * 2.0f, r * 0.76f}, colour);
+        return;
+    }
+    if (team == 9) {
+        const std::array<Point, 3> point{at(-1.1f, -0.85f), at(1.1f, -0.85f), at(0.0f, 1.1f)};
+        paint.shape(point, colour);
+        paint.line(point, 0.6f, colour, true);
+        return;
+    }
+
+    // Two vertical bars leave a gap visible on small badges.
+    if (team == 10) {
+        for (const float x : {-0.9f, 0.3f}) {
+            paint.fill({centre.x + x * r, centre.y - r, r * 0.6f, r * 2.0f}, colour);
+        }
+
+        return;
+    }
+
+    // Cross the diagonals for the last team.
+    if (team == 11) {
+        const std::array<Point, 2> down{at(-0.8f, -0.8f), at(0.8f, 0.8f)};
+        const std::array<Point, 2> up{at(-0.8f, 0.8f), at(0.8f, -0.8f)};
+
+        paint.line(down, r * 0.6f, colour, false);
+        paint.line(up, r * 0.6f, colour, false);
+        return;
+    }
+
     switch (team % 4) {
         case 0:
             paint.dot(centre, r, colour);
@@ -229,11 +275,22 @@ void draw_team(Front& front, Point centre, int team, float size) {
 }
 
 std::string_view team_name(const openrac_front_state& state, int team) {
-    static constexpr std::array<const char*, 8> kNames{
-        "Blue", "Red", "Green", "Orange", "Yellow", "Purple", "Aqua", "Pink"
+    static constexpr std::array<const char*, OPENRAC_FRONT_TEAMS> kNames{
+        "Blue",
+        "Red",
+        "Green",
+        "Orange",
+        "Yellow",
+        "Purple",
+        "Aqua",
+        "Pink",
+        "Olive",
+        "Maroon",
+        "Mint",
+        "Lilac"
     };
 
-    if (team < 0 || team > 7) {
+    if (team < 0 || team >= static_cast<int>(std::size(theme::kTeams))) {
         return "";
     }
 
@@ -261,6 +318,7 @@ void draw_sliding(
     const double there = std::clamp((at - kRest) / way, 0.0, 1.0);
     const double back = std::clamp((at - 2.0 * kRest - way) / way, 0.0, 1.0);
     Area moved = area;
+
     moved.x -= over * static_cast<float>(there - back);
     moved.w += over + 1.0f;
     paint.clip(area);
@@ -333,6 +391,7 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
         } else if (line.kind == OPENRAC_FRONT_LINE_TEAM) {
             sender = say("[Team] {0}", sender);
         }
+
         if (!sender.empty()) {
             sender += ':';
         }
@@ -360,6 +419,7 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
     if (over && input.wheel != 0.0f) {
         memory.chat_scroll += input.wheel * kChatPitch * 2.0f;
     }
+
     // L2 talks where there is voice chat. R2 then looks back on its own, and from the oldest lines
     // returns to the newest.
     const bool talks = front.state().can_talk != 0 || front.state().voice_off != 0;
@@ -367,9 +427,11 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
     if (ui.take(PRESS_PAGE_UP) || (!talks && ui.take(PRESS_L2))) {
         memory.chat_scroll += area.h * 0.7f;
     }
+
     if (ui.take(PRESS_PAGE_DOWN) || (!talks && ui.take(PRESS_R2))) {
         memory.chat_scroll -= area.h * 0.7f;
     }
+
     if (talks && ui.take(PRESS_R2)) {
         memory.chat_scroll = memory.chat_scroll >= most ? 0.0f : memory.chat_scroll + area.h * 0.7f;
     }
@@ -389,6 +451,7 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
 
     for (const Printed& each : printed) {
         const Area line{area.x + 2.0f, y, area.w - 10.0f, kChatPitch};
+
         y += kChatPitch;
 
         if (line.bottom() < area.y || line.y > area.bottom()) {
@@ -396,6 +459,7 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
         }
 
         const int kind = each.line->kind;
+
         const bool whisper =
             kind == OPENRAC_FRONT_LINE_WHISPER || kind == OPENRAC_FRONT_LINE_WHISPER_SENT;
         const Colour words = kind == OPENRAC_FRONT_LINE_SYSTEM ? theme::kMuted
@@ -409,10 +473,12 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
             const bool own =
                 (each.line->flags & (OPENRAC_FRONT_SELF | OPENRAC_FRONT_IS_FRIEND)) != 0;
             const int team = each.line->team;
-            const Colour sender = team >= 0 && team < 8 ? theme::kTeams[team]
-                                  : own                 ? theme::kFriend
-                                                        : theme::kBright;
+            const Colour sender = team >= 0 && team < static_cast<int>(std::size(theme::kTeams))
+                                      ? theme::kTeams[team]
+                                  : own ? theme::kFriend
+                                        : theme::kBright;
             const float wide = paint.text(line, each.sender, kSmallText, sender);
+
             const std::string_view rest = std::string_view(each.text).substr(
                 std::min(each.sender.size() + 1, each.text.size())
             );
@@ -430,6 +496,7 @@ void draw_chat_lines(Front& front, const Area& box, std::string_view name) {
     if (most > 0.0f) {
         const float thumb = std::max(area.h * area.h / high, 16.0f);
         const float top = area.y + (area.h - thumb) * (1.0f - shift / most);
+
         paint.fill({area.right() - 2.5f, area.y, 2.5f, area.h}, theme::kLine.faded(0.4f));
         paint.fill({area.right() - 2.5f, top, 2.5f, thumb}, theme::kLineHot.faded(0.75f));
     }
@@ -445,6 +512,7 @@ void draw_chat_entry(Front& front, const Area& area, std::string_view name) {
     Area line = area;
     const Area send = line.cut_right(24.0f);
     const Area left = line.cut_right(24.0f);
+
     line.cut_right(4.0f);
 
     if (front.state().can_chat == 0) {
@@ -459,6 +527,7 @@ void draw_chat_entry(Front& front, const Area& area, std::string_view name) {
 
     bool done = ui.text_field(line, name, memory.draft, say("Say something..."), kChatMost);
     const Item button = ui.item(make_id(name, 2), send, !memory.draft.empty());
+
     front.paint().icon(
         Icon::SEND,
         send,
@@ -516,6 +585,7 @@ OptionsResult draw_options(
     }
 
     ListSpec spec;
+
     spec.name = name;
     spec.count = static_cast<int>(shown.size() + commands.size());
     spec.lines = false;
@@ -571,6 +641,17 @@ OptionsResult draw_options(
                 );
                 paint.rule(row.area);
                 break;
+            // The last settings row opens the window's specialised editors.
+            case OPENRAC_FRONT_OPTION_ACTION:
+                paint.text(row.area, option.label, kHeadingText, theme::kGold, Align::CENTRE);
+                paint.rule(row.area);
+
+                // An arrow should never take the player out of the menu.
+                if (item.chosen && item.enabled) {
+                    send(option, 1, 0.0f);
+                }
+
+                break;
             case OPENRAC_FRONT_OPTION_TOGGLE: {
                 bool on = option.on != 0;
 
@@ -583,14 +664,28 @@ OptionsResult draw_options(
                 float share = option.share;
 
                 if (ui.slider(item, row.area, option.label, share, option.step, option.value)) {
-                    send(option, 0, share);
+                    // The window applies a drag live and writes the file on release.
+                    if (step == OPENRAC_FRONT_DO_SETTING && item.held) {
+                        front.memory().setting_drag = option.id;
+                        send(option, OPENRAC_FRONT_SLIDER_DRAG, share);
+                    } else {
+                        send(option, OPENRAC_FRONT_SLIDER_STEP, share);
+                    }
                 }
                 break;
             }
             case OPENRAC_FRONT_OPTION_TEXT:
             case OPENRAC_FRONT_OPTION_SECRET: {
                 const bool secret = option.kind == OPENRAC_FRONT_OPTION_SECRET;
-                const char* const value = option.value[0] != 0 ? option.value : say("None");
+                // The one text a room is made with is its name.
+                const bool names_room = !secret && text == OPENRAC_FRONT_DO_CREATE_TEXT;
+                const char* value = names_room ? say("No name") : say("None");
+
+                // Even a game that passes the password here must never put it on screen.
+                if (option.value[0] != 0) {
+                    value = secret ? "****" : option.value;
+                }
+
                 const float wants = paint.width(value, kBodyText) + 1.0f;
                 const Area line = ui.option_row(row.area, option.label, item, wants);
                 const Colour tone = !item.enabled  ? theme::kDisabled
@@ -631,6 +726,7 @@ OptionsResult draw_options(
     if (result.cursor >= 0 && static_cast<std::size_t>(result.cursor) < shown.size()) {
         out.selected = shown[static_cast<std::size_t>(result.cursor)];
     }
+
     if (result.chosen >= 0 && static_cast<std::size_t>(result.chosen) >= shown.size()) {
         out.command = result.chosen - static_cast<int>(shown.size());
     }
@@ -644,6 +740,7 @@ Area begin_popup(
     Front& front, std::string_view name, float width, float height, std::string_view title
 ) {
     Ui& ui = front.ui();
+
     ui.begin_layer(name, true);
     const Area whole = front.paint().picture();
     const float w = std::min(width, whole.w - 60.0f);
@@ -652,7 +749,11 @@ Area begin_popup(
     const float bands = kPopupBands + (title.empty() ? kPopupHeading : 0.0f);
     const float high = std::min(height + bands, kPopupBottom - 8.0f);
     // In the middle, unless a tall one would cover the commands below the panel.
-    const float top = std::min(224.0f - high * 0.5f, kPopupBottom - high);
+    float top = std::min(224.0f - high * 0.5f, kPopupBottom - high);
+
+    if (look().clear_keys && ui.keys_out()) {
+        top = std::min(top, std::max(theme::kKeysTop - 4.0f - high, 28.0f));
+    }
 
     return draw_popup_frame(ui, {whole.middle_x() - w * 0.5f, top, w, high}, title);
 }
@@ -661,6 +762,7 @@ Area begin_message(
     Front& front, std::string_view name, float width, float height, std::string_view title
 ) {
     const float edges = title.empty() ? kPopupEdges - kPopupHeading : kPopupEdges;
+
     Area area =
         begin_popup(front, name, width, height + edges + kMessageTop + kMessageBottom, title);
 
@@ -712,6 +814,7 @@ void draw_wait(Front& front, const Area& area) {
 
 Area cut_tabs(Ui& ui, Area& body) {
     const Area inside = draw_box(ui, body.cut_top(31.0f));
+
     body.cut_top(theme::kGap);
 
     return inside;
@@ -720,6 +823,7 @@ Area cut_tabs(Ui& ui, Area& body) {
 void draw_count(Front& front, Area& tabs, std::string_view text) {
     tabs.cut_right(theme::kPad * 0.5f);
     const float wide = front.paint().width(text, kSmallText) + 1.0f;
+
     front.paint().text(tabs.cut_right(wide), text, kSmallText, theme::kMuted, Align::RIGHT);
     tabs.cut_right(theme::kPad);
 }
@@ -744,6 +848,7 @@ void draw_pair(
 
     paint.text(box.cut_top(pitch), first, style, colour);
     const Area rest{box.x, box.y, box.w, std::min(3.0f * pitch, box.h)};
+
     box.cut_top(paint.wrapped(rest, second, style, colour, pitch));
 }
 
@@ -755,10 +860,12 @@ std::string place_text(Front& front, std::string_view where, float width) {
 
 void draw_map_photo(Front& front, const Area& area, std::string_view map, std::string_view mode) {
     Painter& paint = front.paint();
+
     draw_framed_picture(front, area, front.state().map_picture);
     constexpr float kHigh = 23.0f;
     constexpr float kBetween = 10.0f;  // The least space between two names on one line.
     const float room = area.w - 16.0f;
+
     const bool together =
         paint.width(map, kNameText) + paint.width(mode, kBodyText) + kBetween <= room;
     Area band{area.x + 1.0f, area.bottom() - 1.0f - kHigh, area.w - 2.0f, kHigh};
@@ -784,6 +891,7 @@ void draw_map_photo(Front& front, const Area& area, std::string_view map, std::s
 
 void draw_framed_picture(Front& front, const Area& area, int picture) {
     Painter& paint = front.paint();
+
     paint.picture({picture, 0.0f, 0.0f, 1.0f, 1.0f}, area, {255, 255, 255, 1.0f});
     paint.outline(area, theme::kLine);
 }

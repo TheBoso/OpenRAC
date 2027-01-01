@@ -27,6 +27,16 @@ enum MobyPass : int {
     kMobyMetal = 4
 };
 
+// Instance::blend of a blended moby that lays its own depth first (Going Commando's mode bit
+// 0x2000): MobyProc draws it whole with TEST 0x52001 (depth only, every texel), then whole again
+// with 0x51001 (colour only), so only its nearest faces blend over what is behind it.
+inline constexpr int kBlendDepthFirst = 7;
+
+// Instance::blend of a moby whose own later faces cover its texels below the alpha reference: the
+// GS writes those without depth, so an opaque face drawn after them paints them over. The port
+// draws them last, so they are left out.
+inline constexpr int kBlendCovered = 8;
+
 // One draw of the mobys' colour passes.
 struct MobyPassStep {
     int pass = kMobySolid;  // the MobyPass drawn
@@ -39,18 +49,39 @@ struct MobyPassStep {
     int opacity_split = 0;
 };
 
+// The static layers' passes: 0 the materials without a cutout, 1 the opaque texels of the cutout
+// ones, 2 their translucent texels, split as the mobys': the GS writes Z for those at or above the
+// layer's alpha reference, so what is drawn later behind a pane of glass stays hidden.
+inline constexpr int kStaticTranslucent = 2;
+inline constexpr std::array<MobyPassStep, 4> kStaticPassSteps{{
+    {0, 0, true},
+    {1, 0, true},
+    {kStaticTranslucent, 1, true},
+    {kStaticTranslucent, 2, false},
+}};
+
+// Whether `step` draws the mobys that lay their own depth first (kBlendDepthFirst): the one effects
+// step that writes depth and holds the part-transparent texels.
+constexpr bool draws_depth_first(const MobyPassStep& step) {
+    return step.pass == kMobyEffects && step.depth_write && step.opacity_split <= 0;
+}
+
+// The alpha from which mesh.frag takes a fragment as fully opaque: above the largest 8-bit alpha
+// below full (254/255), and under 1 because interpolating an alpha of 1 can round just below it.
+inline constexpr float kOpaqueAlpha = 0.998f;
+
 // Conservative coverage of the fragment shader's two alpha comparisons. Keep ambiguous
 // threshold boundaries, where interpolation and multiplication may round differently.
 constexpr bool effect_alpha_split_possible(
-    MobyPassStep step, float minimum, float maximum, float reference, bool exact_opaque_minimum
+    MobyPassStep step, float minimum, float maximum, float reference
 ) {
     constexpr float margin = 1e-4f;
 
     return !(
         (step.glow_split == 1 && maximum < reference - margin)
         || (step.glow_split == 2 && minimum > reference + margin)
-        || (step.opacity_split > 0 && maximum < 1.f - margin)
-        || (step.opacity_split < 0 && (minimum > 1.f + margin || exact_opaque_minimum))
+        || (step.opacity_split > 0 && maximum < kOpaqueAlpha - margin)
+        || (step.opacity_split < 0 && minimum > kOpaqueAlpha + margin)
     );
 }
 

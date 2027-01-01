@@ -359,6 +359,9 @@ pub struct Manifest {
     pub requires: Vec<Requirement>,
     #[serde(default)]
     pub conflicts: Vec<Conflict>,
+    /// The games whose data folders it reads (interface 1.33): ids (`rac2`), its own game's too.
+    #[serde(default)]
+    pub reads_games: Vec<String>,
     #[serde(default)]
     pub load: LoadHints,
     /// What the mod is to a multiplayer party (interface 1.14): `gameplay` (also when absent),
@@ -885,10 +888,32 @@ pub struct PluginView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub missing: Vec<String>,
+    /// The other games it reads files of that are not installed, by id (`rac2`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub missing_games: Vec<String>,
     /// Its own page in the launcher, inside its folder (mod_tools.rs): the Open button shows it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub tool: Option<String>,
+}
+
+/// The games `m` reads files of that are not installed beside `game`, whose mods are in `dir`. The
+/// port's rule (game_data_folder and holds_game_data, port/game/common/mods.cpp): a game is there
+/// when its data folder has `iso_data` or `port`. None when `dir` is not in the launcher's layout
+/// (`<install>/active/<game>/data/plugins`), where the other games' folders are not known.
+fn missing_games(dir: &Path, game: &str, m: &Manifest) -> Vec<String> {
+    let Some(install) = dir.ancestors().nth(4).filter(|install| self::dir(install, game) == dir) else {
+        return Vec::new();
+    };
+    let mut out: Vec<String> = Vec::new();
+    for g in m.reads_games.iter().filter(|g| *g != game) {
+        let data = crate::install::data_dir(install, g);
+        if !data.join("iso_data").is_dir() && !data.join("port").is_dir() && !out.contains(g) {
+            out.push(g.clone());
+        }
+    }
+    out
 }
 
 /// The mods of a game, in load order, for its disc `version` ("pal").
@@ -990,6 +1015,7 @@ pub fn list(dir: &Path, game: &str, version: &str) -> Result<Vec<PluginView>, St
             kind: m.kind_name().into(),
             path: folder.display().to_string(),
             missing: m.requires.iter().filter(|r| !mods.iter().any(|e| e.id == r.id)).map(|r| r.id.clone()).collect(),
+            missing_games: missing_games(dir, game, &m),
             tool: m.tool.as_ref().map(|t| t.page.clone()),
         });
     }
@@ -1862,6 +1888,32 @@ mod tests {
         assert_eq!(platform_key_for("android", "aarch64"), Some("android-arm64"));
         assert_eq!(platform_key_for("android", "x86_64"), None);
         assert!(platform_key().is_none() || PLATFORMS.contains(&platform_key().unwrap()));
+    }
+
+    #[test]
+    fn a_mod_names_the_games_it_reads_that_are_not_installed() {
+        let install = tempfile::tempdir().unwrap();
+        let mods = dir(install.path(), "rac1");
+        // As Giant Clank Unleashed: it reads its own game and Going Commando.
+        installed_mod(&mods, "giant-clank", json!({"api": "1.33", "reads_games": ["rac1", "rac2", "rac2"]}));
+        installed_mod(&mods, "plain", json!({}));
+        let missing = |id: &str| view(&list(&mods, "rac1", "pal").unwrap(), id).missing_games.clone();
+        assert_eq!(missing("giant-clank"), ["rac2"]);
+        assert!(missing("plain").is_empty());
+        // It can still be switched on: the manifest does not say the mod cannot run without it.
+        let (views, _) = turn_on(&mods, "rac1", "pal", "giant-clank").unwrap();
+        assert_eq!(view(&views, "giant-clank").state, "ready");
+        assert_eq!(view(&views, "giant-clank").missing_games, ["rac2"]);
+        // An empty data folder is no installed game; one with the disc's files is.
+        let rac2 = crate::install::data_dir(install.path(), "rac2");
+        std::fs::create_dir_all(&rac2).unwrap();
+        assert_eq!(missing("giant-clank"), ["rac2"]);
+        std::fs::create_dir(rac2.join("iso_data")).unwrap();
+        assert!(missing("giant-clank").is_empty());
+        // Outside the launcher's layout nothing is known of other games.
+        let loose = tempfile::tempdir().unwrap();
+        installed_mod(loose.path(), "giant-clank", json!({"reads_games": ["rac2"]}));
+        assert!(view(&list(loose.path(), "rac1", "pal").unwrap(), "giant-clank").missing_games.is_empty());
     }
 
     #[test]

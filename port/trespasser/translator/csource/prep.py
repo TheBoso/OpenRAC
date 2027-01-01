@@ -36,8 +36,8 @@ where it was:
   its file (use_overrides).
 - With aliases (hostgen.json "aliases"), a readable name the decompilation
   defines as a macro for an address name (`#define DrawFlare func_0022F258`)
-  is written as that address name, outside comments, strings and `#define`
-  lines (unalias): the same code for Clang, and the passes here, which know
+  is written as that address name, in code and macro bodies, outside comments
+  and literals (unalias): the same code for Clang, and the passes here, which know
   game symbols by their address names, see every definition and call.
 
 Not run on its own: hostgen.py prepares each C file with it before Clang reads it.
@@ -45,12 +45,15 @@ Not run on its own: hostgen.py prepares each C file with it before Clang reads i
 
 from __future__ import annotations
 
+import hashlib
 import json
+import math
 import re
 import textwrap
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
+from translator import reuse  # noqa: E402
 from translator.lower import vu0asm
 
 # A C token that can contain the word long without being the keyword.
@@ -252,6 +255,115 @@ def vu0_register_clobbers(text: str) -> str:
             at += 1
     out.append(text[last:])
     return "".join(out)
+
+
+_ANY_ASM = re.compile(r"\b(?:__asm__|__asm|asm)\b(?:\s*(?:__volatile__|volatile))*\s*\(")
+_GCC_ONLY = re.compile(r'"([=+]?)(&?)[jhla]"')
+_GIVEN_OPERAND = re.compile(r'(?<=, )"([=+]?)(&?)[jhla]"(?=\()')
+_PINNED = re.compile(r'(?m)^(?P<lead>[ \t]*)register[ \t]+(?P<type>\w+)[ \t]+(?P<name>\w+)[ \t]*__asm__\("(?P<reg>\$0|vf\d+|accum|hi|lo)"\);')
+_FLOAT_TIES = (("angle", "openrac_ti"), ("w", "int"))
+# What $0 and $vf0 hold.
+_CONSTANT = {"$0": "0", "vf0": "((openrac_uti)0x3F800000 << 96)"}
+
+
+def pinned_registers(text: str) -> str:
+    """Variables pinned to registers Clang does not know, for hostgen.json "vu0_state": "program"
+    (rac4-decomp's include/vu0*.h). One of $0 or $vf0 holds that register's constant. One of the
+    accumulator, HI or LO stands for a state no instruction names, and is a plain variable. One of
+    another $vfN is a plain variable too, since the instructions reach it as an operand, but where
+    nothing but the pin says what it holds: at file scope (vu0_vf15), and as the output a
+    microprogram leaves in its own register (`"=j"(x_)` with x_ in $vf27), where each later read
+    of it reads the register (openrac_vu0_register)."""
+    if "register" not in text:
+        return text
+    out, last, reads = [], 0, []
+    for m in _PINNED.finditer(text):
+        name, reg, kind = m["name"], m["reg"], m["type"]
+        after = text[m.end():text.find("\n", m.end())]
+        if m["lead"]:
+            value = _CONSTANT.get(reg)
+            new = f"{m['lead']}{kind} {name}{f' = {value}' if value else ''};"
+            if after.rstrip().endswith("\\") and reg.startswith("vf") and value is None:
+                reads.append((name, int(reg[2:]), m.end()))
+        else:
+            value = (f"(({kind}){_CONSTANT[reg]})" if reg in _CONSTANT
+                     else f"(*openrac_vu0_register({int(reg[2:])}))" if reg.startswith("vf")
+                     else f"((({kind}[1]){{0}})[0])")
+            new = f"#define {name} {value}"
+        out += [text[last:m.start()], new]
+        last = m.end()
+        reads = [(n, r, at) for n, r, at in reads]
+    out.append(text[last:])
+    text = "".join(out)
+    for name, number, _ in reads:
+        # In the macro that pins it: `(rows)[0] = x_;` behind the call of the program.
+        text = re.sub(rf"(\)\[\d\] = ){name};", rf"\g<1>*openrac_vu0_register({number});", text)
+    return text
+
+
+_REGISTER_MACRO = re.compile(r"^#define (\w+)\(([^()]*)\)((?:[^\n]*\\\n)*[^\n]*)", re.M)
+
+
+def named_register_macros(text: str) -> str:
+    """A macro that spells a vector register's number with a parameter (vu0.h's vu0_quat_row_by: `"... $vf" #row
+    "x"`), whose instructions cannot be read where they stand: one macro for each number instead, which the call's
+    literal picks (vu0_quat_row_by_vf27)."""
+    if '$vf" #' not in text:
+        return text
+
+    def split(m: re.Match) -> str:
+        name, params, body = m[1], [p.strip() for p in m[2].split(",")], m[3]
+        used = set(re.findall(r'\$vf" #(\w+)', body)) & set(params)
+        if len(used) != 1:
+            return m[0]
+        row = used.pop()
+        rest = ", ".join(p for p in params if p != row)
+        flat = re.sub(r"\s*\\\n\s*", " ", body)
+        lines = [f"#define {name}({m[2]}) {name}_vf##{row}({rest})"]
+        for n in range(1, 32):
+            lines.append(f"#define {name}_vf{n}({rest})" + re.sub(rf'\$vf" #{row} "', f"$vf{n}", flat))
+        return "\n".join(lines)
+
+    return _REGISTER_MACRO.sub(split, text)
+
+
+def gcc_only_constraints(text: str) -> str:
+    """The register classes Clang does not know ("j" a vector register, "h", "l" and "a" HI, LO and the
+    accumulator) in every asm statement: "m" for an output, "r" for an input, whose value lower.py
+    takes (hostgen.json "vu0_state": "program")."""
+    if "asm" not in text:
+        return text
+    # A float tied to an integer output (vu0.h's vu0_angle_word and vu0_pack_zw), which Clang refuses: its word.
+    for name, kind in _FLOAT_TIES:
+        text = text.replace(f'"0"({name})', f'"0"(({kind})(*(int *)&({name})))')
+    # A value where the statement loads a word from memory (vu0.h's vu0_load_pair and vu0_load_xy, given a
+    # literal), which GCC puts in the constant pool: a variable that holds it.
+    for declared, given, name in (("s32 hi_, lo_;", '"m"(lo), "m#X"(hi)', "hi"), ("s32 x_, y_;", '"m"(y)', "y")):
+        at = text.find(given)
+        before = text.rfind(declared, 0, max(at, 0))  # its own macro's, not another's of the same words
+        if before >= 0:
+            held, operand = f"__typeof__({name}) given_ = ({name});", '"m"(given_)'
+            if name == "hi":
+                held, operand = held + " __typeof__(lo) low_ = (lo);", '"m"(low_), "m"(given_)'
+            text = (text[:before] + f"{declared} {held}" + text[before + len(declared):at] + operand
+                    + text[at + len(given):])
+    text = named_register_macros(text)
+    out, last = [], 0
+    for m in _ANY_ASM.finditer(text):
+        if m.start() < last:
+            continue
+        end = _statement_end(text, m.start())
+        if end is None:
+            continue
+        stmt = text[m.start():end]
+        head = re.compile(r'(?:\s|\\\n|"(?:[^"\\]|\\.)*"|#\s*\w+)*').match(stmt, m.end() - m.start())
+        at = head.end() if head else m.end() - m.start()
+        fixed = _GCC_ONLY.sub(lambda c: f'"{c[1]}{"m" if c[1] else "r"}"' + " " * len(c[2]), stmt[at:])
+        out += [text[last:m.start()], stmt[:at], fixed]
+        last = end
+    out.append(text[last:])
+    # An operand handed to a macro that has the statement (L02_004CA368.c's turn_joint_chain).
+    return _GIVEN_OPERAND.sub(lambda c: f'"{c[1]}{"m" if c[1] else "r"}"' + " " * len(c[2]), "".join(out))
 
 
 def _skip_literal(text: str, i: int) -> int:
@@ -534,20 +646,40 @@ def name_wide_casts(text: str) -> str:
     return _WIDE_CAST.sub(lambda m: "openrac_uti" if m.group(1) == "unsigned" else "openrac_ti", text)
 
 
-# GCC's cast as an lvalue, written at a statement's start: "((u8 *)q->p[9]) = 0;".
-_LVALUE_CAST = re.compile(r"^(\s*)\(\(([\w ]+\*+)\)(.+)\) = (.*;)\s*$", re.M)
+# GCC's cast as an lvalue, written at a statement's start: "((u8 *)q->p[9]) = 0;", "((s8)p->spin) = v;".
+_LVALUE_CAST = re.compile(r"^([ \t]*)\(\(([\w ]+\*+|[su](?:8|16|32)|f32)\)[ \t]*(.+)\) = ([^;]*);", re.M)
+_COMPOUND_CAST = re.compile(r"^([ \t]*)\(u16\)(\w+(?:(?:->|\.)\w+)+) ([+^])= ([^;\n]+);", re.M)
+
+
+# The same stepped on: "*((unsigned char *)bundle.cursor)++".
+_LVALUE_CAST_STEP = re.compile(r"\(\(([\w ]+\*+)\)\s*([A-Za-z_]\w*(?:(?:\.|->)\w+)*)\)(\+\+|--)")
+
+
+# The same without the parentheses around it, assigned or added to: "(u8 *)cursor[0] += 16;".
+_LVALUE_CAST_BARE = re.compile(r"^(\s*)\(([\w ]+\*+)\)([A-Za-z_]\w*(?:\[\w+\]|(?:\.|->)\w+)*) ([+-]?=) ", re.M)
 
 
 def name_lvalue_casts(text: str) -> str:
-    """Clang refuses GCC's lvalue cast. It stores in the operand as the cast's type, which C says
-    with a pointer to that type."""
+    """Writes GCC lvalue casts as stores Clang accepts. A pointer cast names the storage.
+    A numeric cast converts the value before storing it in the original, possibly wider, operand."""
+    text = _LVALUE_CAST_STEP.sub(r"(*(\1 *)&\2)\3", text)
+    text = _LVALUE_CAST_BARE.sub(r"\1*(\2 *)&\3 \4 ", text)
+
     def write(m: re.Match) -> str:
         operand, depth = m.group(3), 0
         for c in operand:
             depth += (c == "(") - (c == ")")
             if depth < 0:
                 return m.group(0)  # the closing parenthesis was not the cast's
-        return f"{m.group(1)}*({m.group(2)} *)&({operand}) = {m.group(4)}"
+        if depth:
+            return m.group(0)
+        # A pointer's cast right inside names the same place: "((void *)(void *)p->target) = 0;".
+        operand = re.sub(r"^(?:\([\w ]+\*+\)\s*)+(?=[A-Za-z_])", "", operand)
+        if "*" not in m.group(2):
+            return f"{m.group(1)}{operand} = ({m.group(2)})({m.group(4)});"
+        return f"{m.group(1)}*({m.group(2)} *)&({operand}) = {m.group(4)};"
+    # A compound store converts both the old value and the result. Only repeat a plain field access.
+    text = _COMPOUND_CAST.sub(r"\1\2 = (u16)((u16)\2 \3 (\4));", text)
     return _LVALUE_CAST.sub(write, text)
 
 
@@ -613,7 +745,7 @@ def given_va_list(text: str) -> str:
     return _VA_ARG.sub(r"(*(\2 *)((\1 += 8) - 8))", _BUILTIN_VA_LIST.sub(r"\1char *\2", text))
 
 
-# What unalias leaves alone: comments, literals and preprocessor definitions; and the words it reads.
+# Read a definition as a whole so its parameters and operators apply across continued lines.
 _ALIAS_TOKEN = re.compile(
     r'"(?:\\.|[^"\\\n])*"'
     r"|'(?:\\.|[^'\\\n])*'"
@@ -657,35 +789,66 @@ def read_carried_aliases(text: str) -> dict[str, str]:
     return out
 
 
-def unalias(text: str, aliases: dict[str, str]) -> str:
-    """TEXT with each readable name of ALIASES written as its address name (see the top)."""
+_MACRO_HEAD = re.compile(r"([ \t]*#[ \t]*define[ \t]+)(\w+)(\([^)]*\))?")
+_BODY_TOKEN = re.compile(_SKIP.pattern + r"|\\\n|##|\w+|\S", re.S)
+
+
+def unalias(text: str, aliases: dict[str, str], *, macros_only: bool = False) -> str:
+    """Writes readable names as address names in C and in macro bodies (see the top).
+    MACROS_ONLY leaves code already handled by the source exporter alone."""
     if not aliases:
         return text
-    undone = {name for name in re.findall(r"^[ \t]*#[ \t]*undef[ \t]+(\w+)", text, re.M) if name in aliases}
+    undone = set(re.findall(r"^[ \t]*#[ \t]*undef[ \t]+(\w+)", text, re.M))
+    # So is one that the file defines over another address with no #undef: the last definition holds
+    # (rac2's `#define g_price_use_high_flag D_L17_001A7C88[7]`, for D_L17_001A7C8F, and
+    # `#define g_pad_stick_y g_hero.stick_y`).
+    for own in re.finditer(r"^[ \t]*#[ \t]*define[ \t]+(\w+)[ \t]((?:\\\n|[^\n])*)", text, re.M):
+        name, body = own.groups()
+        if (name in aliases and any(t in aliases or t.startswith(("D_", "func_")) for t in re.findall(r"\w+", body))
+                and not re.search(rf"\b(?:{name}|{aliases[name]})\b", body)):
+            undone.add(name)
+    defined = set(re.findall(r"^[ \t]*#[ \t]*define[ \t]+(\w+)", text, re.M))
+    if not macros_only:
+        defined -= undone
+
+    def in_body(body: str, params: str) -> str:
+        """Leaves parameters, local macros and operands of stringizing and pasting as written."""
+        keep = defined | set(re.findall(r"\w+", params))
+        tokens = [t for t in _BODY_TOKEN.finditer(body) if not t[0].startswith(("/*", "//", "\\\n"))]
+        parts, start = [], 0
+        for i, token in enumerate(tokens):
+            name = token[0]
+            if name not in aliases or name in keep:
+                continue
+            if i and tokens[i - 1][0] in ("#", "##"):
+                continue
+            if i + 1 < len(tokens) and tokens[i + 1][0] == "##":
+                continue
+            parts.extend((body[start:token.start()], aliases[name]))
+            start = token.end()
+        return "".join([*parts, body[start:]])
 
     def one(m: re.Match) -> str:
         word = m.group(0)
         if word.lstrip().startswith("#"):
-            # A carried name keeps its meaning inside a macro's body too (a `#define SIFCMD`
-            # over `r1_D_00158300`); readable names stay as they are there.
-            word = _CARRIED.sub(lambda c: aliases.get(c.group(0), c.group(0)), word)
-            # A readable name the file defines again as an expression (rac1's loaders.c,
-            # `#undef compressed_class_resources` then `#define compressed_class_resources
-            # ((int *)((char *)class_resource_ids + 0x60))`) is defined under its address name,
-            # as its #undef and its uses are written. Only after an #undef: a readable name the
-            # file defines over its own address (`#define is_point_inside_clip_volume ((int
-            # (*)(void *, int))func_00215570)`, a cast for the calls) stays a macro of that name.
-            own = re.match(r"([ \t]*#[ \t]*define[ \t]+)([A-Za-z_]\w*)(?=[ \t(])(.*)", word, re.S)
-            if own and own.group(2) in undone:
-                word = own.group(1) + aliases[own.group(2)] + own.group(3)
-            return word
-        return aliases.get(word, word)
+            own = _MACRO_HEAD.match(word)
+            if not own:
+                return word
+            prefix, name, params = own.groups("")
+            # A file that undefines a readable name defines it again under the address name
+            # used by its #undef and its calls. A local macro over its own address keeps its name.
+            if name in undone and not macros_only:
+                name = aliases.get(name, name)
+            return prefix + name + params + in_body(word[own.end():], params)
+        return word if macros_only else aliases.get(word, word)
     return _ALIAS_TOKEN.sub(one, text)
 
 
-def prepare(text: str) -> str:
+def prepare(text: str, shared_vu0: bool = False) -> str:
     """The decompilation's C text with every fix this module makes, in order, for Clang and
-    hostgen."""
+    hostgen. SHARED_VU0: hostgen.json "vu0_state" is "program"."""
+    if shared_vu0:
+        text = gcc_only_constraints(pinned_registers(text))
     text = vu0_register_operands(rename_va_builtins(given_va_list(own_va_list(name_lvalue_casts(name_wide_casts(name_cast_records(expand_cast_macros(widen_long(split_multiline_strings(blank_file_scope_asm(without_disc_values(text))))))))))))
     return vu0_register_clobbers(text)
 
@@ -980,7 +1143,41 @@ def without_if0(text: str) -> str:
     return "\n".join(out)
 
 
+_VERSION = re.compile(r"[ \t]*#[ \t]*(ifdef|ifndef)[ \t]+(VERSION_\w+)")
+
+
+def for_its_version(text: str, defined: set[str]) -> str:
+    """TEXT with only what its version of the game compiles of the parts under #ifdef and #ifndef VERSION_NAME, DEFINED
+    being the names the program defines; every line left out stays, empty. rac3-decomp has the Japanese and Korean
+    code beside the other, with a `{` in both at times: what counts a function's braces in the file as it is written
+    took all that follows for one more of its lines."""
+    out: list[str] = []
+    blocks: list[bool | None] = []  # each #if around the line: whether it is read, None for one that stays as it is
+    for line in text.split("\n"):
+        word = re.match(r"[ \t]*#[ \t]*(if|ifdef|ifndef|elif|else|endif)\b", line)
+        kind = word.group(1) if word else ""
+        if kind in ("if", "ifdef", "ifndef"):
+            m = _VERSION.match(line)
+            blocks.append((m.group(2) in defined) == (m.group(1) == "ifdef") if m else None)
+        own = bool(kind and blocks) and blocks[-1] is not None
+        if own and kind == "elif":
+            raise ValueError(f"an #elif after an #ifdef VERSION_: {line.strip()}")
+        if own and kind == "else":
+            blocks[-1] = not blocks[-1]
+        out.append("" if own or False in blocks else line)
+        if kind == "endif" and blocks:
+            blocks.pop()
+    return "\n".join(out)
+
+
 _ASM_BODY = re.compile(r'"\s*\.globl\s+(\w+)\s*\\n"')
+# rac4-decomp's ASM_FUNC has the instructions themselves (include/asm_func.h), nothing under M2CTX.
+_ASM_FUNC_BODY = re.compile(r'^ASM_FUNC\(\s*(\w+)\s*,\s*(?=")', re.M)
+
+
+def asm_body_names(text: str) -> list[str]:
+    """The functions a file has whole as assembly text."""
+    return _ASM_BODY.findall(text) + _ASM_FUNC_BODY.findall(text)
 
 
 def read_set_aside(text: str) -> str:
@@ -1060,15 +1257,36 @@ def pass_left_out(text: str, table: dict) -> str:
     return text
 
 
-def by_its_own_name(text: str) -> str:
-    """TEXT with a function the decompilation defines as NAME_probe, labelled with the assembler name NAME, defined as
-    NAME: what reads a file by the functions it defines finds it."""
-    label = re.compile(r'^([^\n;{}"]*\b(func_(?:L\d\d_)?[0-9A-F]{8})_probe\s*\([^;{}"]*\))\s*__asm__\s*\("\2"\)\s*;', re.M)
-    names = [m.group(2) for m in label.finditer(text)]
-    text = label.sub(r"\1;", text)
-    for name in names:
-        text = re.sub(rf"\b{name}_probe\b", name, text)
+def by_its_own_name(text: str, readable: dict[str, list[str]] | None = None) -> str:
+    """TEXT with a function the decompilation defines by another name (NAME_probe, or a readable one), labelled with the
+    assembler name NAME, defined as NAME: what reads a file by the functions it defines finds it.
+
+    A function with a readable name of its own (READABLE, see readable_names) keeps a label on any other name, but for
+    that name with the address after it: rac1-decomp's interpolate_vector_r takes its vectors by value, where the
+    header's interpolate_vector takes pointers, so it can't be defined by the header's name."""
+    label = re.compile(r'^([^\n;{}"]*\b)(\w+)(\s*\([^;{}"]*\))\s*__asm__\s*\("(func_(?:L\d\d_)?[0-9A-F]{8})"\)\s*;', re.M)
+    # Only one the file defines: a name for a function of another file keeps its label (and its own types).
+    names = {m.group(2): m.group(4) for m in label.finditer(text)
+             if re.search(rf"^\w[^\n;{{}}\"=()]*\b{m.group(2)}\s*\([^;{{}}\"()]*\)\s*\{{", text, re.M)}
+    known = {name: {n for n in (readable or {}).get(name, ()) if not n.startswith("func_")} for name in names.values()}
+    names = {own: name for own, name in names.items()
+             if own.startswith("func_") or not known[name] or own in known[name] | {f"{n}_{name[-8:]}" for n in known[name]}}
+    text = label.sub(lambda m: f"{m.group(1)}{m.group(2)}{m.group(3)};" if m.group(2) in names else m.group(0), text)
+    for alias, name in names.items():
+        text = re.sub(rf"\b{alias}\b", name, text)
     return text
+
+
+_LEAST = re.compile(r"(?<= = )([^;=]+?) <\? ([^;=]+)(?=;)")
+
+
+def without_linkage(text: str) -> str:
+    """TEXT of a C++ file of the decompilation (`-x c++` in its flags) as C: without its `extern "C" { ... }` around
+    declarations, whose linkage C has anyway, and with GCC's minimum `a <? b` written out (a and b have no effects)."""
+    if "-x c++" not in text[:200]:
+        return text
+    text = _LEAST.sub(r"((\1) < (\2) ? (\1) : (\2))", text)
+    return re.sub(r'^extern "C" \{\n(.*?)^\}\n', r"\1", text, flags=re.M | re.S)
 
 
 def use_candidates(text: str, candidates: dict[str, str], used: set[str],
@@ -1105,10 +1323,20 @@ def use_candidates(text: str, candidates: dict[str, str], used: set[str],
     # A whole function written as a file-scope asm body (rac3-decomp's FAKEMATCH asm bodies) is
     # not read at all under M2CTX, so it has no stub to blank: its candidate goes at the end too.
     # ASM_BODIES: the names, read before prepare blanked the file-scope asm statements.
-    for name in (_ASM_BODY.findall(text) if asm_bodies is None else asm_bodies):
+    for name in (asm_body_names(text) if asm_bodies is None else asm_bodies):
         if name in candidates and name not in matched:
             put(name)
     return text + "".join(tail)
+
+
+def first_unmatched_line(root: Path, unit: str) -> float:
+    """The line of the prepared file UNIT from which its C is candidates and the port's own (use_candidates,
+    use_overrides, hostgen.json "own_units"), not the decompilation's matched C; infinity when all of it is."""
+    if "/port_own/" in unit:
+        return 0
+    text = (root / unit).read_text(encoding="utf-8", errors="surrogateescape")
+    mark = re.search(r"^/\* hostgen: \w+ from (?:a candidate|the port's own C), not the matched C", text, re.M)
+    return text.count("\n", 0, mark.start()) + 1 if mark else math.inf
 
 
 def use_draft(text: str, guard: str) -> str:
@@ -1163,9 +1391,12 @@ def apply_decomp_workarounds(rel: str, text: str) -> str:
             r"extern \1 \2(void *a0, void *a1, const char *a2, float a3);",
             text,
         )
+        # The parameters by any name, and the call with or without a return: the decompilation has
+        # renamed them once, and the Hypnomatic's timer then stood right of its box.
         text = re.sub(
-            r"void (func_(?:US2_)?L18_00304470)\(void \*a0, void \*a1\) \{\s*(func_\w+)\(a0, a1, (D_\w+)\);",
-            r"void \1(void *a0, void *a1, float scale) {\n    \2(a0, a1, \3, scale);",
+            r"(void|int) (func_(?:US2_)?L18_00304470)\((\w+ \*?(\w+)), (\w+ \*?(\w+))\) \{"
+            r"\s*((?:return )?)(func_\w+)\(\4, \6, (D_\w+)\);",
+            r"\1 \2(\3, \5, float scale) {\n    \7\8(\4, \6, \9, scale);",
             text,
         )
     if re.search(r"src/pal/levels/[^/]+/L\d\d_[0-9A-F]+-hero\.c$", rel):
@@ -1260,11 +1491,20 @@ def apply_decomp_workarounds(rel: str, text: str) -> str:
     return text
 
 
+_READABLE: dict = {}  # readable_names of the aliases asked for last, without a release
+
+
 def readable_names(aliases: dict[str, str], release) -> dict[str, list[str]]:
     """The primary release's address name -> the readable names that stand for it (ALIASES' values
-    are the release's names; RELEASE names the primary's)."""
+    are the release's names; RELEASE, when there is one, names the primary's)."""
     if not aliases:
         return {}
+    if release is None:
+        if _READABLE.get("of") is not aliases:
+            _READABLE.update({"of": aliases, "names": {}})
+            for readable, address in aliases.items():
+                _READABLE["names"].setdefault(address, []).append(readable)
+        return _READABLE["names"]
     if getattr(release, "_readable", None) is None or release._readable[0] is not aliases:
         by_new: dict[str, list[str]] = {}
         for readable, address in aliases.items():
@@ -1283,7 +1523,8 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
               aliases: dict[str, str] | None = None, long_long_128: dict[str, tuple[str, ...]] | None = None,
               overrides: dict[str, str] | None = None, overridden: set[str] | None = None,
               release=None, jobs: int = 1, set_aside: dict | None = None, doubles: dict | None = None,
-              second_w: dict | None = None, left_out: dict | None = None) -> int:
+              second_w: dict | None = None, left_out: dict | None = None, shared_vu0: bool = False,
+              kept: dict | None = None, versions: set[str] | None = None) -> int:
     """Prepares every C file under src into dst; only rewrites what changed.
     aliases (readable name -> address name) are written as their address names first (unalias).
     candidates (function name -> C) replace their assembly stubs (use_candidates);
@@ -1297,19 +1538,30 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
     set_aside has the C a file sets aside for a function matched by an asm body read (read_set_aside), but in the
     files it has under "except". doubles has functions of doubles declared as such (declare_doubles), second_w
     the vector sums that keep the second vector's w (keep_the_seconds_w), left_out
-    the arguments that a call does not write (pass_left_out).
-    jobs > 1 prepares the files in that many processes: each file is prepared on its own."""
+    the arguments that a call does not write (pass_left_out). versions (the VERSION_ names the program defines)
+    leaves out the C of the other versions of the game (for_its_version).
+    jobs > 1 prepares the files in that many processes: each file is prepared on its own.
+    kept (what an earlier run left there, reuse.py) spares the files that would come out as they are."""
     options = {"src": src, "dst": dst, "prefix": prefix, "candidates": candidates, "drafts": drafts, "set_aside": set_aside,
                "aliases": aliases, "long_long_128": long_long_128, "overrides": overrides, "release": release,
-               "doubles": doubles, "second_w": second_w, "left_out": left_out}
+               "doubles": doubles, "second_w": second_w, "left_out": left_out, "shared_vu0": shared_vu0,
+               "versions": versions}
     # One file ("sources" may name a file) is itself: dst is then the copy's own path.
     paths = [src] if src.is_file() else [path for pattern in patterns for path in src.rglob(pattern)]
-    if jobs > 1 and len(paths) > 1:
+    todo, results = _to_prepare(paths, options, kept)
+    jobs = min(jobs, -(-len(todo) // 100))  # a process takes a while to start
+    if jobs > 1:
         with ProcessPoolExecutor(jobs, initializer=_set_copy_options, initargs=(options,)) as ex:
-            results = list(ex.map(_prepare_file, paths, chunksize=16))
+            fresh = list(ex.map(_prepare_file, todo, chunksize=16))
     else:
         _set_copy_options(options)
-        results = [_prepare_file(path) for path in paths]
+        fresh = [_prepare_file(path) for path in todo]
+    results += fresh
+    if kept is not None:
+        for path, (file_used, file_overridden) in zip(todo, fresh):
+            rel = path.relative_to(src).as_posix()
+            files = kept[str(dst)]["files"]
+            files[rel] = (files[rel][0], reuse.stamp(dst / rel), file_used, file_overridden)
     for file_used, file_overridden in results:
         if used is not None:
             used |= file_used
@@ -1325,7 +1577,60 @@ def copy_tree(src: Path, dst: Path, patterns=("*.c", "*.h", "*.inc"),
     return len(paths)
 
 
+def _to_prepare(paths: list[Path], options: dict, kept: dict | None) -> tuple[list[Path], list[tuple[set, set]]]:
+    """Of PATHS, those to prepare, and what the others used when they were (_prepare_file's result). A file is
+    left as it is when neither it nor its copy changed since, the options are the same, and it neither has nor
+    used any of the port's C that is other than it was. Another release's files are prepared every time."""
+    if kept is None:
+        return paths, []
+    src, dst = options["src"], options["dst"]
+    texts = {(kind, name): reuse.digest(text) for kind in ("candidates", "overrides")
+             for name, text in (options[kind] or {}).items()}
+    same = None if options["release"] is not None else reuse.digest(reuse.spelled(
+        {k: v for k, v in options.items() if k not in ("src", "dst", "candidates", "overrides", "release")}))
+    old = kept.get(str(dst), {})
+    files = old.get("files", {}) if same is not None and old.get("options") == same else {}
+    before = old.get("texts", {})
+    changed = {name for kind, name in before.keys() | texts.keys() if before.get((kind, name)) != texts.get((kind, name))}
+    if changed and (options["aliases"] or len(changed) > 100):
+        files = {}  # its name in the file can be another one; or as quick
+    # By what they hold: the copy by address (decomp_view.py) is written again each time, with its files' times.
+    held = reuse.read_all([str(p) for p in paths])
+    names = re.compile(b"|".join(re.escape(n.encode()) for n in sorted(changed))) if changed else None
+    todo, done, entries, now = [], [], {}, {}
+    for path in paths:
+        rel = path.relative_to(src).as_posix()
+        entry, text = files.get(rel), held.get(str(path), b"")
+        now[path] = hashlib.blake2b(text, digest_size=16).digest()
+        if (entry is None or entry[0] != now[path] or entry[1] != reuse.stamp(dst / rel)
+                or (names is not None and (entry[2] or entry[3] or names.search(text)))):
+            todo.append(path)
+        else:
+            done.append((entry[2], entry[3]))
+            entries[rel] = entry
+    kept[str(dst)] = {"options": same, "texts": texts, "files": entries}
+    for path in todo:  # what copy_tree completes
+        entries[path.relative_to(src).as_posix()] = (now[path], None, set(), set())
+    return todo, done
+
+
 _COPY: dict = {}
+
+
+def headers_say_the_units_names(text: str, own: dict[str, str], aliases: dict[str, str]) -> str:
+    """TEXT, a unit in another release's names, with the prototypes its headers give the functions it
+    has names of its own for (OWN, release.py "units"). The headers say such a function by the name every
+    other unit reads (ALIASES), so the unit's call had no prototype: a float result was read as an
+    int, and a 0 for a float parameter went in an integer register."""
+    lines = []
+    for word, new in sorted(own.items()):
+        old = aliases.get(word, word)
+        if (old == new or not re.fullmatch(r"func_\w+", old) or not re.search(rf"\b{new}\s*\(", text)
+                or re.search(rf"\b{old}\b", text)              # the unit calls the other function too
+                or re.search(rf"^\w.*\b{new}\s*\(", text, re.M)):  # it has a declaration of its own
+            continue
+        lines.append(f"#define {old} {new}\n")
+    return "".join(lines) + text
 
 
 def _set_copy_options(options: dict) -> None:
@@ -1343,13 +1648,15 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
     out = dst / path.relative_to(src)
     rel = (Path(o["prefix"]) / path.relative_to(src)).as_posix()
     text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    if o["versions"] is not None and path.suffix == ".c":
+        text = for_its_version(text, o["versions"])
     if release is not None and (release.splices.get(rel) or release.gone) and path.suffix == ".c":
         # The release's own definitions where its code differs (release.py), first: they are
         # the release's C, which every later step reads as it reads the shared C.
         text = release.splice(text, rel, readable_names(aliases or {}, release))
     if o["set_aside"] is not None and rel not in o["set_aside"].get("except", ()):
         text = read_set_aside(text)
-    text = by_its_own_name(text)
+    text = without_linkage(by_its_own_name(text, readable_names(aliases or {}, release)))
     if long_long_128 and rel in long_long_128:
         text = widen_long_long(text, long_long_128[rel])
     if release is not None:
@@ -1357,14 +1664,16 @@ def _prepare_file(path: Path) -> tuple[set[str], set[str]]:
         # them; the aliases' names are the release's already.
         text = release.text(text, rel)
     text = unalias(text, aliases or {})
+    if release is not None and path.suffix == ".c":
+        text = headers_say_the_units_names(text, release.units.get(rel, {}), aliases or {})
     if o["doubles"]:
         text = declare_doubles(text, o["doubles"])
     if o["second_w"] and path.suffix == ".c":
         text = keep_the_seconds_w(text, o["second_w"])
     if o["left_out"] and path.suffix == ".c":
         text = pass_left_out(text, o["left_out"])
-    asm_bodies = _ASM_BODY.findall(text)   # prepare blanks them (blank_file_scope_asm)
-    text = prepare(text)
+    asm_bodies = asm_body_names(text)   # prepare blanks them (blank_file_scope_asm)
+    text = prepare(text, o["shared_vu0"])
     if candidates and path.suffix == ".c":
         text = use_candidates(text, candidates, used, asm_bodies)
     if overrides and path.suffix == ".c":

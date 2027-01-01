@@ -16,8 +16,10 @@
 #include "draw_owner.h"
 #include "game/common/lib/world_quad.h"
 #include "game_protos.h"
+#include "last_frame.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
+#include "particle_ids.h"
 #include "rac2.h"
 #include "strips.h"
 #include "wide_board.h"
@@ -40,22 +42,48 @@
 /* The matrix a sky shell is drawn with (func_002E3548 builds it). */
 #define SKY_MATRIX RAC2_ADDR(0x001B20F0u)
 
+/* g_mode_change_flag: the level's loop (RunLevelLoop) starts its display list over after this frame. */
+#define MODE_CHANGE RAC2_ADDR(0x001B1694u)
+
+/* Whether the frame being drawn never reaches the screen: the game throws its display list away. The
+ * scene that enters the ship ends so (update_playback_scene): it draws one more frame, with the
+ * camera's width set back, and the menu that opens next keeps the picture before it as its
+ * background. */
+static int tick_is_thrown_away(void) {
+    return GREF(int, OPENRAC_DATA(MODE_CHANGE)) != 0;
+}
+
+/* The game draws `layer` of the world, in a frame that reaches the screen. */
+static void draw_layer(unsigned layer) {
+    /* Without its layers the tick has no world, and the last picture stays. */
+    if (!tick_is_thrown_away()) {
+        openrac_game_draw(layer);
+    }
+}
+
+/* VU1_initChain: the game starts its display list over. What the port recorded for the list thrown
+ * away goes with it: the next list takes the same buffer, and the old one's clear came out in it. */
+void func_002FC1D8(void) {
+    func_002FC1D8__game();
+    openrac_frame_begin();
+}
+
 /* DrawTfrag: the world's first native pass after the sky, so the world goes to the frame recorder
  * here (Ratchet & Clank's TfragProc says why). */
 void func_002EF3B0(void) {
-    openrac_game_draw(OPENRAC_DRAW_TERRAIN);
+    draw_layer(OPENRAC_DRAW_TERRAIN);
     rac2_anchor();
     openrac_frame_world(OPENRAC_DRAW_TERRAIN);
 }
 
 /* The tie pass of DrawWorld. */
 void func_002F0EF8(void) {
-    openrac_game_draw(OPENRAC_DRAW_TIES);
+    draw_layer(OPENRAC_DRAW_TIES);
 }
 
 /* The shrub pass of DrawWorld. */
 void func_002E11C0(void) {
-    openrac_game_draw(OPENRAC_DRAW_SHRUBS);
+    draw_layer(OPENRAC_DRAW_SHRUBS);
 }
 
 /* SkyDrawShell(shell): the window draws the shell with the matrix the sky code built for it. The sky
@@ -63,6 +91,10 @@ void func_002E11C0(void) {
  * 0's end), draws no terrain, and the camera the game holds at the frame's end is another view's (the
  * cockpit screen's). */
 void func_002E3940(int shell) {
+    if (tick_is_thrown_away()) {
+        return;
+    }
+
     openrac_game_world_view();
     float m[16];
 
@@ -189,7 +221,7 @@ int func_002A4E68(gaddr a0, gaddr a1, int a2, int a3) {
         openrac_frame_world_mobys();
     }
 
-    openrac_game_draw(OPENRAC_DRAW_MOBYS);
+    draw_layer(OPENRAC_DRAW_MOBYS);
     openrac_frame_mobys(a0, a2);
 
     return 0;
@@ -222,13 +254,13 @@ int func_002A4078(gaddr a0, gaddr a1) {
  * Lancer's chamber halo (type 89) went out on 42 of 666 ticks of a level 3 run, a flicker.
  */
 /*
- * What a particle is from one tick to the next, for the window to move it between ticks: its slot and
- * type; for an attached halo (type 89, ParticleUpdateAttachedHalo, func_002C6B80), which the game makes
- * in a new slot each tick, its texture (+0x02), parent moby (+0x20), joint (+0x24) and offset (+0x30)
- * instead. The Lancer's chamber halo is one: by its slot it was drawn at the latest tick between
- * ticks, ahead of the gun.
+ * What a particle is from one tick to the next, for the window to move it between ticks: the number
+ * it got when made (particle_ids.h); for an attached halo (type 89, ParticleUpdateAttachedHalo,
+ * func_002C6B80), which the game makes in a new slot each tick, its texture (+0x02), parent moby
+ * (+0x20), joint (+0x24) and offset (+0x30) instead. The Lancer's chamber halo is one: by its slot it
+ * was drawn at the latest tick between ticks, ahead of the gun.
  */
-static uint32_t particle_id(const uint8_t* r, gaddr at) {
+static uint32_t particle_id(const uint8_t* r, uint32_t slot) {
     /* An attached halo is made in a new slot each tick, so its id comes from what it is attached
      * to. */
     if (r[0] == 89) {
@@ -249,7 +281,7 @@ static uint32_t particle_id(const uint8_t* r, gaddr at) {
         return 0x40000000u | (h & 0x003FFFFFu) << 8 | r[0];
     }
 
-    return 0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0];
+    return rac2_particle_id(slot);
 }
 
 /* Hands each live particle to the window (PartProc), after the Electrolyzer board's sides. */
@@ -274,6 +306,8 @@ void func_002B9420(void) {
         return;
     }
 
+    rac2_match_remade_particles(G(pool));
+
     /* Slots 0 to the highest in use, at most 2048 (assumed to be the pool's size). */
     for (int i = 0; i <= highest && i < 2048; ++i) {
         const uint8_t* r = G(pool + (gaddr)i * 0x40);
@@ -291,7 +325,7 @@ void func_002B9420(void) {
             (uint32_t)(entry >> 32) >> 4,
             (uint32_t)entry >> 4,
             (int)((entry >> 32) & 0xF),
-            particle_id(r, pool + (gaddr)i * 0x40)
+            particle_id(r, (uint32_t)i)
         );
     }
 }
@@ -324,6 +358,9 @@ void func_0029FEE0(void) {}
 
 /* draw_owner.h: the running draw callback's argument (wide_view.c sets it). */
 gaddr rac2_draw_owner;
+
+/* draw_owner.h: what the running callback's drawing follows (wide_view.c sets it). */
+rac2_strip_anchor rac2_draw_anchor;
 
 /* draw_owner.h: the next world quad's id, 0 for none (ship_glass.c sets it). */
 uint32_t rac2_effect_quad_id;
@@ -377,23 +414,32 @@ static void world_quad(gaddr a0, gaddr a1) {
     q->id = rac2_effect_quad_id != 0 ? rac2_effect_quad_id++ : 0;
     q->parent = rac2_draw_owner;
     q->owner = rac2_draw_owner;
-    q->attachment = rac2_effect_attachment(rac2_draw_owner);
-    openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
+    q->attachment = rac2_draw_anchor.moby;
+
+    /* What sits around the hero keeps its place around him and is not turned with him. */
+    if (rac2_draw_anchor.position_only) {
+        q->flags |= OPENRAC_QUAD_ATTACHED_PLACE;
+    }
+
+    /* The last frame on a panel (last_frame.c), or an image. */
+    if (!rac2_last_frame_quad(&quad)) {
+        openrac_world_quad_draw(&quad, rac2_strip_image(quad.settings.texture, &q->image));
+    }
 }
 
 /* Draws the quad record `a0` in the world, through the matrix at `a1` when it is set. */
-void func_00280B90(gaddr a0, int a1, int a2) {
+void func_00280B90(gaddr a0, gaddr a1, int a2) {
     (void)a2;
-    world_quad(a0, (gaddr)a1);
+    world_quad(a0, a1);
 }
 
-/* Draws a quad as the routine's entry above does; this entry's `a1` is a pointer already. */
+/* Draws a quad as the routine's entry above does. */
 void func_00280B90_1(gaddr a0, gaddr a1, int a2) {
     (void)a2;
     world_quad(a0, a1);
 }
 
-/* Draws a quad as the routine's entry above does; this entry's `a1` is a pointer already. */
+/* Draws a quad as the routine's entry above does. */
 void func_00280B90_7(gaddr a0, gaddr a1, int a2) {
     (void)a2;
     world_quad(a0, a1);

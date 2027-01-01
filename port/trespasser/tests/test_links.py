@@ -11,6 +11,7 @@ from typing import ClassVar
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "CONTRIBUTING.md").is_file())
 sys.path.insert(0, str(ROOT / "port" / "trespasser"))
 
+from translator.checks.abicheck import read_module_places  # noqa: E402
 from translator.disc.retail import Part, Retail  # noqa: E402
 from translator.links import addresses, binder, facts, linkmap  # noqa: E402
 from translator.proof import link_proof  # noqa: E402
@@ -54,6 +55,40 @@ def game():
     disc = Retail(None, levels, LOW)
     disc.exe = exe
     return linkmap.build(FUNCTIONS, disc, None)
+
+
+class LevelsBelowTheExecutable(unittest.TestCase):
+    """A game that loads its levels, as modules, below its executable."""
+
+    def setUp(self):
+        self.exe = [part(EXE + 0x100000, [JR_RA, NOP])]
+        self.disc = Retail(None, {n: [part(base, program(base, EXE + 0x100000, n))] for n, base in LEVELS.items()}, LOW)
+        self.disc.exe = self.exe
+
+    def test_the_executable_is_there_whatever_level_is(self):
+        links = linkmap.build({"draw": (12, [(n, base + 0x40) for n, base in LEVELS.items()])}, self.disc, None)
+        self.assertEqual(self.disc.high, EXE + 0x100000)
+        self.assertEqual(links.place(1, EXE + 0x100000), (-1, EXE + 0x100000))
+        self.assertEqual(links.place(1, LEVELS[1]), (1, LEVELS[1]))
+        self.assertIn(self.exe[0], self.disc.program(0))
+
+    def test_among_the_levels_it_is_not(self):
+        disc = Retail(None, {0: [part(0x210000, [JR_RA, NOP])]}, LOW)
+        disc.exe = [part(EXE, [JR_RA, NOP])]
+        links = linkmap.build({}, disc, None)
+        self.assertEqual(links.place(0, 0x1F00000), (0, 0x1F00000))
+        # Nor are the registers of the hardware its own.
+        self.assertFalse(links.resident(0x10003000))
+
+    def test_a_place_that_is_looked_up(self):
+        with tempfile.TemporaryDirectory() as folder:
+            functions = Path(folder, "functions.c")
+            functions.write_text("static const gaddr k_places_00[] = {\n    0x00210040u, 0x00000000u,\n};\n\n"
+                                 "static const gaddr k_places_01[] = {\n    0x00220040u, 0x00220050u,\n};\n", encoding="utf-8")
+            reader = link_proof.Reader(linkmap.build({}, self.disc, None), {}, read_module_places(functions))
+        self.assertEqual(reader.value("OPENRAC_PLACE(0)", 1, 0), 0x220040)
+        self.assertEqual(reader.value("OPENRAC_PLACE(1)", 1, 0), 0x220050)
+        self.assertIsNone(reader.value("OPENRAC_PLACE(1)", 0, 0))
 
 
 class Links(unittest.TestCase):
@@ -182,11 +217,24 @@ class Links(unittest.TestCase):
         bodies = link_proof.read_bodies(self.folder)
         self.assertEqual(link_proof.calls_of(bodies, {"f": 1, "g": 1}, "game.c", "f"), [])
 
+    def test_the_prototypes_after_a_helper_of_one_line_are_no_calls(self):
+        (self.folder / "game.c").write_text("static int f(int a) { return a; }\nvoid g(int a0);\n\nvoid h(void)\n{\n    g(1);\n}\n",
+                                            encoding="utf-8")
+        bodies = link_proof.read_bodies(self.folder)
+        self.assertNotIn("g(", bodies["game.c", "f"])
+        self.assertIn("g(1)", bodies["game.c", "h"])
+
     def test_another_program_in_a_folder_of_its_own_is_left_out(self):
         (self.folder / "mp").mkdir()
         (self.folder / "mp/functions.c").write_text("")
         (self.folder / "mp/game.c").write_text("int f(void) {\n    return h();\n}\n")
         self.assertNotIn(("mp/game.c", "f"), link_proof.read_bodies(self.folder))
+
+    def test_the_ports_own_c_is_not_the_translation(self):
+        """The build renames the C that releases share into the translation's folder."""
+        (self.folder / "host_shared").mkdir()
+        (self.folder / "host_shared" / "own.c").write_text("int f(int a) {\n    return g(a);\n}\n", encoding="utf-8")
+        self.assertNotIn(("host_shared/own.c", "f"), link_proof.read_bodies(self.folder))
 
 
 class AddressRows(unittest.TestCase):

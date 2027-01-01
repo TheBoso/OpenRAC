@@ -40,6 +40,7 @@ void test_camera_lifecycle() {
     CHECK(input.camera.view == game.view);
     CHECK(!input.culling_camera);
     CHECK(input.keep_pvs_history);
+    CHECK(frontend::DebugCamera::drawn_view()->eye == game.position);
     frame.settings.enabled = true;
     frame.settings.mode = frontend::CameraDebugMode::CullingInspection;
     tools.apply(input, frame, 1);
@@ -59,6 +60,11 @@ void test_camera_lifecycle() {
     tools.apply(input, frame, 1);
     CHECK(input.camera.position[0] > game.position[0]);
     CHECK(input.camera.view != held.view);
+    // The game asks where the camera drawn is, a free one here, and which way it looks: along x.
+    const auto drawn = frontend::DebugCamera::drawn_view();
+
+    CHECK(drawn && drawn->eye == input.camera.position);
+    CHECK(drawn && std::abs(drawn->forward[0] - 1.0f) < 1e-4f);
     CHECK(input.camera.projection == game.projection);
     CHECK(input.culling_camera && input.culling_camera->view == held.view);
     CHECK(input.culling_inspection == 0);
@@ -860,6 +866,77 @@ void test_face_hero() {
     CHECK(distance(forward, {0, -1, 0}) < 1e-5f);
 }
 
+// A world with Y up is seen as the same world with Z up is: the picture and the way the camera
+// moves are the same.
+void test_photo_y_up() {
+    frontend::DebugCamera tools;
+    frontend::DebugCamera upright;
+    frontend::CameraDebugFrame frame;
+    renderer::FrameInput input;
+    renderer::FrameInput same;
+    // The same camera in a world with Y up and in one with Z up.
+    auto game = camera();
+
+    game.position = {9, 3, 7};
+    game.view = renderer::look_along(game.position, {0, 0, 1}, {0, 1, 0});
+    CHECK(frontend::to_camera_axes(game.position, true) == camera().position);
+    CHECK(frontend::from_camera_axes(camera().position, true) == game.position);
+    CHECK(frontend::to_camera_axes(game.position, false) == game.position);
+
+    frame.settings.enabled = true;
+    frame.settings.speed = 10;
+    frame.photo = frontend::PhotoView{
+        .orbit = true,
+        .pivot = {10, 9, 3},
+        .limit = 6,
+        .go_to = {},
+        .shot = {},
+        .pose = {},
+        .hidden_mobys = {},
+        .serial = 1
+    };
+    frame.controls.right = true;
+    frame.controls.look_y = 40;
+    frame.seconds = .1f;
+
+    // Both move alike: the picture is the same, whatever the world calls its axes.
+    for (int i = 0; i < 5; ++i) {
+        frame.up_is_y = true;
+        input.camera = game;
+        tools.apply(input, frame, 1);
+        // The game asks for the camera drawn in its own axes.
+        CHECK(frontend::DebugCamera::drawn_view()->eye == input.camera.position);
+        frame.up_is_y = false;
+        same.camera = camera();
+        upright.apply(same, frame, 1);
+        CHECK(
+            distance(frontend::to_camera_axes(input.camera.position, true), same.camera.position)
+            < 1e-4f
+        );
+    }
+
+    CHECK(same.camera.position[2] != 3);
+    const auto& turned = input.camera.view;
+    const auto& plain = same.camera.view;
+
+    // The game's x, y and z are the other's y, z and x.
+    for (std::size_t row = 0; row < 4; ++row) {
+        CHECK(std::abs(turned[row] - plain[4 + row]) < 1e-4f);
+        CHECK(std::abs(turned[4 + row] - plain[8 + row]) < 1e-4f);
+        CHECK(std::abs(turned[8 + row] - plain[row]) < 1e-4f);
+        CHECK(std::abs(turned[12 + row] - plain[12 + row]) < 1e-3f);
+    }
+
+    // Off again, without a glide, the game has its own camera.
+    frame.settings.enabled = false;
+    frame.settings.return_mode = frontend::CameraReturn::Jump;
+    frame.up_is_y = true;
+    frame.photo.reset();
+    input.camera = game;
+    tools.apply(input, frame, 1);
+    CHECK(input.camera.position == game.position && input.camera.view == game.view);
+}
+
 // Photo mode's orbit aims at the pivot, turns round it at one distance and keeps the limit; the
 // lens zoom and the roll change the picture, not the eye.
 void test_photo_orbit() {
@@ -1083,6 +1160,7 @@ int main() {
     test_glide_walls();
     test_face_hero();
     test_photo_orbit();
+    test_photo_y_up();
     test_photo_fine_turn();
     test_photo_free_flight_limit();
     test_photo_pan();

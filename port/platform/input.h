@@ -52,7 +52,7 @@ struct SDL_Sensor;
 namespace openrac::platform {
 
 // The game's pad ports.
-inline constexpr int kPadPorts = 2;
+inline constexpr int kPadPorts = 4;
 inline constexpr std::size_t kKeyCount = 512;  // SDL scancodes, which are USB HID usages
 
 // The keyboard and mouse for the tick about to run, as a mod reads them (openrac_mod.h's
@@ -231,7 +231,14 @@ public:
     // The players' choice of controllers, as set_players() last gave it.
     [[nodiscard]] const Players& players() const { return m_players; }
 
-    // How many players share the screen now, held to 1..kPadPorts; one at first. With two, each
+    // How many pad ports the game has, held to 1..kPadPorts: kUsualPlayers unless this is said. A port
+    // after them has no controller and no player.
+    void set_ports(int count);
+
+    // The game's pad ports, as set_ports() last gave them.
+    [[nodiscard]] int ports() const { return m_ports; }
+
+    // How many players share the screen now, held to 1..ports(); one at first. With two or more, each
     // keeps what they play with (players.h's Seats): no controller changes ports, one that leaves
     // comes back to its player, player 2 has the keyboard while they have no controller, and what
     // player 2 presses does not change which device player 1 uses. The same count again does
@@ -281,9 +288,12 @@ public:
     // False: the keyboard table no longer presses its player's buttons (a mod took the keyboard).
     void set_keyboard_table(bool on) { m_keyboard_table = on; }
 
-    // The game's dead zone on its sticks' axes (pad.h): the sticks are pushed out past it. None by
-    // default.
-    void set_stick_dead_zone(const StickDeadZone& dead_zone) { m_dead_zone = dead_zone; }
+    // True: the keyboard presses no player's buttons at all (an online room that takes none).
+    void set_keyboard_refused(bool on) { m_keyboard_refused = on; }
+
+    // The game's dead zones on its sticks' axes (pad.h): the sticks are pushed out past them. None
+    // by default.
+    void set_stick_dead_zones(const StickDeadZones& dead_zones) { m_dead_zones = dead_zones; }
 
     // Whether the cursor is captured now (the frontend sets it: SDL's relative mouse mode).
     void set_captured(bool captured);
@@ -482,6 +492,7 @@ private:
     std::vector<Connected> m_gamepads;                        // as m_devices, index for index
     std::size_t m_used = 0;                                   // gamepads pressed so far
     std::vector<Device> m_devices;                            // the controllers, for the menus
+    int m_ports = kUsualPlayers;                              // the game's pad ports
     Players m_players = default_players();                    // the players' choices
     Assignment m_assignment = assign(default_players(), {});  // who reads what now
     int m_local_players = 1;                                  // the players sharing the screen
@@ -498,7 +509,9 @@ private:
     // that showed it: another one on the port starts afresh.
     std::array<std::array<StickGate, 2>, kPadPorts> m_gates{};
     // What presses each control, by port.
-    std::array<Bindings, kPadPorts> m_bindings{default_bindings(), default_bindings()};
+    std::array<Bindings, kPadPorts> m_bindings{
+        default_bindings(), default_bindings(), default_bindings(), default_bindings()
+    };
     // What each port's gamepad and the keyboard held at the last read, and what was held back when
     // the bindings last changed.
     std::array<PadInputs, kPadPorts> m_last{};
@@ -511,12 +524,13 @@ private:
     std::array<MenuChord, kPadPorts> m_menu_chord{};   // each port's Start+Select
     KeyboardMouse m_km;                                // the keyboard and mouse for the mods
     bool m_keyboard_table = true;                      // the keyboard presses its player's pad
+    bool m_keyboard_refused = false;                   // it presses nobody's (an online room)
     // Typing (set_typing()): on, whether it was this that turned SDL's text input on, and the
     // codes typed and not taken yet.
     bool m_typing = false;
     bool m_started_text = false;
     std::vector<std::uint32_t> m_typed;
-    StickDeadZone m_dead_zone;  // the game's own stick dead zone
+    StickDeadZones m_dead_zones;  // the game's own stick dead zones
     // Gathered from the events between two update()s.
     std::array<std::uint8_t, kKeyCount> m_went_down{};
     // Keys held back from the mods' table (m_km) until let go, as m_key_latch holds them back from

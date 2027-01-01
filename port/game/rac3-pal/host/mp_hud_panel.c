@@ -33,6 +33,8 @@
 #define GUI_FLAGS 0x00611018u     /* func_L01_00516AA0: set or clear element flags */
 #define GUI_POSITION 0x00610908u  /* func_L01_00516470 */
 #define GUI_SIZE 0x00611BB8u      /* func_L01_00517538 */
+#define PAUSE_CURSOR 0x00243A18u  /* a word per local player: the pause menu's chosen entry */
+#define PAUSE_CONFIRM 0x00243A38u /* D_L39_00243A38: a byte each, while it asks about quitting */
 #define MENU_SOUND 0x005F3548u    /* func_L39_005F3548: level_sound_play_mp */
 #define FRAME 0x005A8CF8u         /* func_L01_00436020: a HUD frame model fitted to a box */
 #define KILL_FEED 0x00352940u     /* D_L39_00352940; +0x1A8 the kill lines up */
@@ -54,6 +56,8 @@
 #define GUI_FLAGS 0x0060E900u
 #define GUI_POSITION 0x0060E1F0u
 #define GUI_SIZE 0x0060F4A0u
+#define PAUSE_CURSOR 0x00243B80u
+#define PAUSE_CONFIRM 0x00243BA0u
 #define MENU_SOUND 0x005F0E48u
 #define FRAME 0x005A6EE0u
 #define KILL_FEED 0x00352A40u
@@ -80,6 +84,9 @@ enum {
     E_TITLE,
     E_ROW0
 };
+
+/* The list of the pause menu's entries (func_L39_005E3C18). */
+#define PAUSE_LIST 0xD0025
 
 /* The pause menu's places: its highlight at y 0.43 + 0.077 per entry (func_L39_005E3F08) inside a
  * body from 0.37 to 0.632. Four lines share it here: the player, then the three entries. */
@@ -272,6 +279,25 @@ uint32_t mp_panel_page(int local) {
     const gaddr page = page_slots();
     call_i(GUI_USE, (uint32_t)previous, 0, 0);
     return page;
+}
+
+int mp_panel_pause_entry(int local) {
+    if ((unsigned)local >= MP_PANEL_PAUSE_PLAYERS || !reachable()) {
+        return -1;
+    }
+
+    const int previous = (int)call_i(GUI_CONTEXT, 0, 0, 0);
+
+    call_i(GUI_USE, (uint32_t)local, 0, 0);
+
+    /* The question about quitting shares the menu's page. */
+    const gaddr page = page_slots();
+    const int asks = GREF(uint8_t, OPENRAC_LDATA(39, PAUSE_CONFIRM) + (unsigned)local);
+    const int up = page && !asks && mp_hud_element(page, PAUSE_LIST);
+
+    call_i(GUI_USE, (uint32_t)previous, 0, 0);
+
+    return up ? GREF(int32_t, OPENRAC_LDATA(39, PAUSE_CURSOR) + 4u * (unsigned)local) : -1;
 }
 
 /* The HUD's places in the player's page while the composer covers them (0: none taken). The

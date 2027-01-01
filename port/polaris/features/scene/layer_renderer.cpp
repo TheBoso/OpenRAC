@@ -96,6 +96,13 @@ void LayerRenderer::render(const renderer::FrameInput& input, renderer::RenderSt
     }
 }
 
+void LayerRenderer::mark_glow(const renderer::FrameInput& input, renderer::RenderState& state) {
+    // The sky's textures hold no alpha above 0x80.
+    if (m_layer != Layer::Sky) {
+        m_scene.mark_glow(m_layer, input, state);
+    }
+}
+
 void LayerRenderer::render_depth(const renderer::FrameInput& input, renderer::RenderState& state) {
     // The sky draws no depth.
     if (m_layer != Layer::Sky) {

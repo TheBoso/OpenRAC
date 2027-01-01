@@ -87,7 +87,19 @@ class MultiplayerTest(unittest.TestCase):
             for name, folder in menus.own_data_home(root / "home").items():
                 self.assertEqual(env[name], folder)
 
-    def test_the_rules_of_a_walkers_server_are_accepted_by_the_games_own_file(self):
+    @mock.patch("sys.platform", "win32")
+    def test_windows_server_list(self):
+        self.check_server_list(("LOCALAPPDATA", "HOME"), "openrac/rac3-servers.txt")
+
+    @mock.patch("sys.platform", "darwin")
+    def test_macos_server_list(self):
+        self.check_server_list(("HOME",), "Library/Application Support/OpenRAC/rac3-servers.txt")
+
+    @mock.patch("sys.platform", "linux")
+    def test_linux_server_list(self):
+        self.check_server_list(("XDG_DATA_HOME",), "openrac/rac3-servers.txt")
+
+    def check_server_list(self, variables, relative_path):
         def tlv(tag, *parts):
             body = b"".join(parts)
             return bytes([tag, len(body)]) + body
@@ -100,8 +112,12 @@ class MultiplayerTest(unittest.TestCase):
             (server / "data/tls/server/public/cert.pem").write_text(
                 f"-----BEGIN CERTIFICATE-----\n{base64.b64encode(der).decode()}\n-----END CERTIFICATE-----\n")
             (server / ".env.defaults").write_text("# rules\nSERVER_RULES=Be kind.\nSERVER_PRIVACY=None.\n")
-            menus.accept_rules(server, 7001, Path(temp) / "home")
-            version, line = next((Path(temp) / "home").rglob("rac3-servers.txt")).read_text().splitlines()
+            home = Path(temp) / "home"
+            self.assertEqual(menus.own_data_home(home), dict.fromkeys(variables, str(home)))
+            menus.accept_rules(server, 7001, home)
+            files = [p.relative_to(home).as_posix() for p in home.rglob("*") if p.is_file()]
+            self.assertEqual(files, [relative_path])
+            version, line = (home / relative_path).read_text().splitlines()
         self.assertEqual(version, "1")
         self.assertEqual(line.split("\t"), [
             "127.0.0.1", "7001", "0", hashlib.sha256(spki).hexdigest(),

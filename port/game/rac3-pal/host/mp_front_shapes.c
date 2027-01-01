@@ -195,7 +195,7 @@ void rac3_front_shapes_reset(void) {
 }
 
 void rac3_front_shapes_kept(int used) {
-    g_frame.used = used && g_frame.kept;
+    g_frame.used = used;
 }
 
 int rac3_front_shape(int id, float pose, openrac_front_shape* out) {
@@ -206,6 +206,11 @@ int rac3_front_shape(int id, float pose, openrac_front_shape* out) {
     memset(out, 0, sizeof *out);
 
     if (g_frame.used) {
+        /* A match entered without the lobby has no saved frame and no lobby archive. */
+        if (!g_frame.kept) {
+            return 0;
+        }
+
         shape = id >= FRAME_FIRST && id < FRAME_FIRST + FRAME_SHAPES
                     ? g_frame.shapes[id - FRAME_FIRST]
                     : 0;

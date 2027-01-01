@@ -20,7 +20,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import pickle
 import re
 import struct
 import sys
@@ -227,15 +226,18 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     config = json.loads(args.game.read_text(encoding="utf-8"))
-    asm = config["asm"]
-    asm["retail"] = {**asm.get("retail", {}), "image": str(args.image.resolve())}
-    program = pickle.loads(args.program.read_bytes())["program"]
+    program, asm = programs.read(args.game, args.program, args.image)
     disc = asmc.retail_source(asm, program, Path())
-    # hostgen.json "prefix": the generated C has it before every name, the report does not.
+    # The report has the program's own names. The generated C puts hostgen.json's "prefix" before every one, and
+    # game_ before one that is no address (program.cname).
     prefix = config.get("prefix", "")
-    at = {place: [name.removeprefix(prefix) for name in names]
+
+    def plain(name: str) -> str:
+        return name.removeprefix(prefix).removeprefix("game_")
+
+    at = {place: [plain(name) for name in names]
           for place, names in read_tables(args.generated / "functions.c")[0].items()}
-    prototypes = {name.removeprefix(prefix): f for name, f in read_prototypes(args.generated / "game_protos.h").items()}
+    prototypes = {plain(name): f for name, f in read_prototypes(args.generated / "game_protos.h").items()}
     result = compare(json.loads((args.generated / "report.json").read_text(encoding="utf-8")),
                      prototypes, Code(disc, at, program.sizes),
                      programs.loaded_elsewhere(args.game))

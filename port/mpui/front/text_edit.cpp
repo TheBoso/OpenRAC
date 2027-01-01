@@ -43,6 +43,18 @@ std::size_t count_characters(std::string_view text) {
     }));
 }
 
+void wipe_text(std::string& text) {
+    text.resize(text.capacity());
+    volatile char* bytes = text.data();
+
+    // Keep the writes even when the field is about to be destroyed.
+    for (std::size_t n = 0; n < text.size(); ++n) {
+        bytes[n] = 0;
+    }
+
+    text.clear();
+}
+
 void TextEdit::clamp() {
     caret = std::min(caret, text.size());
     anchor = std::min(anchor, text.size());

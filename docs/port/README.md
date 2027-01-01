@@ -71,6 +71,7 @@ in [port/](../../port/README.md).
 | [WIDE_SCENES.md](WIDE_SCENES.md) | cutscenes in a wide picture: the frame each game made them for, and how the port keeps it |
 | [rac3-pal/docs](../../port/game/rac3-pal/docs/MP_PROTOCOL.md) | Up Your Arsenal online: the [protocol](../../port/game/rac3-pal/docs/MP_PROTOCOL.md) and [rooms past 8 players](../../port/game/rac3-pal/docs/MP_ROOMS.md) |
 | [PROGRAMS.md](../../port/game/rac3-pal/docs/PROGRAMS.md) | Up Your Arsenal: which program is running, and pad start-up per program |
+| [rac5-ntsc/docs](../../port/game/rac5-ntsc/docs/DRAWING.md) | Size Matters: how its own engine [draws](../../port/game/rac5-ntsc/docs/DRAWING.md) and how the port hands that to the renderer; [two players](../../port/game/rac5-ntsc/docs/MULTIPLAYER.md) at one console and at two computers |
 
 ## Rendering and performance
 

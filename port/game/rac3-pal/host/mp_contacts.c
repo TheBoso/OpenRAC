@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
  * Copyright (c) 2026 the OpenRAC contributors
  *
- * Read the native social pipe projection on the game thread. Only blocked ids go on the wire.
+ * Read contacts on the pipe worker and publish them on the game thread. Only blocked ids go on the wire.
  */
 #include "mp_net_internal.h"
 #include "mp_rooms.h"
@@ -15,6 +15,8 @@
 static struct {
     int64_t friends[FRIENDS_MOST], ignored[BLOCKS_MOST], local[BLOCKS_MOST];
     int known, blocked, count;
+    int available;    /* Negative while waiting for the first buddy list. */
+    unsigned request; /* Only the latest refresh may publish. */
 } contacts;
 
 /* A zero id is never a friend or a block. */
@@ -58,7 +60,10 @@ static void contact_rows(const char* request, int64_t* ids, int most, int* count
 
 /* An explicit disconnect can switch users. */
 void mp_contacts_close(void) {
+    const unsigned request = contacts.request + 1;
+
     memset(&contacts, 0, sizeof contacts);
+    contacts.request = request;
 }
 
 int mp_room_friend(uint64_t account) {
@@ -91,11 +96,67 @@ static void contact_publish(void) {
     mp_net_srv_end();
 }
 
-void mp_room_refresh(void) {
-    contact_rows("buddies", contacts.friends, FRIENDS_MOST, &contacts.known);
-    contact_rows("ignored", contacts.ignored, BLOCKS_MOST, &contacts.blocked);
+/* The worker owns both replies until the game can swap the complete lists. */
+typedef struct {
+    unsigned request;              /* Retired when the player disconnects. */
+    int known;                     /* Negative when the launcher did not reply. */
+    int blocked;                   /* A failed read preserves the previous list. */
+    int64_t friends[FRIENDS_MOST]; /* Friends by account. */
+    int64_t ignored[BLOCKS_MOST];  /* Blocks by account. */
+} ContactRead;
+
+/* Reads both lists without accessing the game's live contacts. */
+static void read_contacts(void* record) {
+    ContactRead* next = record;
+
+    contact_rows("buddies", next->friends, FRIENDS_MOST, &next->known);
+    contact_rows("ignored", next->ignored, BLOCKS_MOST, &next->blocked);
+}
+
+/* Sends the new blocks only to the city that asked for them. */
+static void publish_contacts(void* record) {
+    const ContactRead* next = record;
+
+    /* An account change retires both lists. */
+    if (next->request != contacts.request) {
+        return;
+    }
+
+    contacts.available = next->known >= 0;
+
+    /* A failed refresh leaves the last good list on screen. */
+    if (contacts.available) {
+        memcpy(contacts.friends, next->friends, sizeof contacts.friends);
+        contacts.known = next->known;
+    }
+
+    /* A failed read cannot clear an existing block. */
+    if (next->blocked >= 0) {
+        memcpy(contacts.ignored, next->ignored, sizeof contacts.ignored);
+        contacts.blocked = next->blocked;
+    }
+
+    /* Only a logged-in game server understands room blocks. */
     if (srv.rooms && srv.stream && srv.login == LOGIN_READY) {
         contact_publish();
+    }
+}
+
+int mp_contacts_status(void) {
+    return contacts.available;
+}
+
+void mp_room_refresh(void) {
+    ContactRead next = {.request = ++contacts.request, .known = -1, .blocked = -1};
+
+    /* An existing buddy list remains usable during a refresh. */
+    if (!contacts.available) {
+        contacts.available = -1;
+    }
+
+    /* A rejected request has no later callback. */
+    if (!openrac_player_post(read_contacts, publish_contacts, &next, sizeof next)) {
+        publish_contacts(&next);
     }
 }
 

@@ -76,7 +76,8 @@ def generate_manifest(
                 platforms[f"windows-{arch}-{installer}"] = {"signature": sig_content, "url": asset_url}
             else:
                 installer = _linux_installer(rel + name)
-                platforms[f"linux-x86_64-{installer}"] = {"signature": sig_content, "url": asset_url}
+                arch = "aarch64" if _is_arm(name) else "x86_64"
+                platforms[f"linux-{arch}-{installer}"] = {"signature": sig_content, "url": asset_url}
 
     manifest = {
         "version": clean_version,

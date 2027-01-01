@@ -6,12 +6,16 @@
 // The values are made up; each check follows from the order the pump is documented to keep
 // (openrac/game_lib.h).
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <vector>
 
 #include "openrac/game_host.h"
 #include "openrac/game_lib.h"
 #include "tests/check.h"
+#include "tests/snd_client_ducking.h"
 
 // Returns 0 when the rac2 movie-audio wrappers keep their integer results (snd_client_rac2.c).
 extern "C" int snd_test_rac2_movie_results(void);
@@ -138,7 +142,109 @@ void test_empty_requests_and_reset() {
     CHECK(g_events.size() == before);
 }
 
+// The six words of the last ducker a game set, and how many were set.
+// NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): the recording fake writes them.
+std::array<std::int32_t, 6> g_ducker{};
+int g_duckers = 0;
+
+// NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
+
+// Both games send a ducker as their libraries' command 0x60 has it, copied from the caller's stack before the request
+// goes out; no block takes the ducker away.
+void test_duckers(void (*set)(int, std::uint32_t)) {
+    std::array<std::int32_t, 6> settings{6, 0x3B, 0x6666, 0x8000, 0x4000, 77};
+
+    openrac_guest_base = reinterpret_cast<std::uint8_t*>(settings.data()) - 0x100;
+    g_duckers = 0;
+    set(1, 0x100);
+    settings.fill(0);
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_duckers == 1);
+    CHECK((g_ducker == std::array<std::int32_t, 6>{1, 6, 0x3B, 0x6666, 0x8000, 0x4000}));
+    set(1, 0);
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_duckers == 2 && g_ducker[0] == 1 && g_ducker[1] == -1);
+    openrac_guest_base = nullptr;
+}
+
+// A savestate keeps the answers whose callbacks are still to run, and a load brings them back.
+void test_a_savestate_keeps_the_requests() {
+    const std::int32_t args[1] = {9};
+    std::vector<std::uint8_t> state(openrac_snd_snapshot(nullptr, nullptr));
+
+    openrac_snd_name_answer("answer", answer);
+    openrac_snd_client_reset();
+    openrac_snd_request(answer, args, 1, kCallback, kArgument);
+    CHECK(openrac_snd_snapshot(state.data(), nullptr) == state.size());
+
+    // The callback runs, and never again.
+    g_events.clear();
+    openrac_lib_snd_Pump();
+    openrac_lib_snd_Pump();
+    CHECK(g_events == std::vector<Event>({{true, 9, kArgument}}));
+
+    // Loaded, it is still to run.
+    openrac_snd_snapshot(nullptr, state.data());
+    openrac_lib_snd_Pump();
+    CHECK(g_events == std::vector<Event>({{true, 9, kArgument}, {true, 9, kArgument}}));
+    openrac_snd_client_reset();
+}
+
+// A bad count, group index or flag must leave a pending callback alone.
+void test_bad_request_snapshot_keeps_the_callback() {
+    begin();
+    const std::size_t size = openrac_snd_snapshot(nullptr, nullptr);
+    std::vector<int> state(size / sizeof(int));
+    const std::int32_t zero = 0;
+
+    // Each request sends a different group. Before the last four words only its count is set.
+    for (int group = 0; group < 2; ++group) {
+        openrac_snd_request(nullptr, &zero, 1, 0, 0);
+        CHECK(openrac_snd_snapshot(state.data(), nullptr) == size);
+        const auto count = std::find(state.begin(), state.end() - 4, 1);
+
+        CHECK(count != state.end() - 4);
+        *count = 256;
+        CHECK(openrac_snd_snapshot_valid(state.data()));
+        *count = 257;
+        CHECK(!openrac_snd_snapshot_valid(state.data()));
+        *count = -1;
+        CHECK(openrac_snd_snapshot(nullptr, state.data()) == 0);
+    }
+
+    std::fill(state.begin(), state.end(), 0);
+    openrac_snd_request(nullptr, nullptr, 0, kCallback, kArgument);
+
+    // The last four words are filling, answers_out, the disc callback and its pending flag.
+    for (unsigned offset : {4u, 3u, 1u}) {
+        int& field = state[state.size() - offset];
+
+        field = 2;
+        CHECK(!openrac_snd_snapshot_valid(state.data()));
+        field = -1;
+        CHECK(openrac_snd_snapshot(nullptr, state.data()) == 0);
+        field = 0;
+    }
+
+    CHECK(openrac_lib_snd_Pump() == 0);
+    CHECK(g_events == std::vector<Event>({{true, 0, kArgument}}));
+}
+
 }  // namespace
+
+// Keeps what a game asked for.
+void snd_test_record_ducker(
+    uint32_t index, int32_t source, uint32_t targets, int32_t level, int32_t down, int32_t up
+) {
+    const auto word = [](std::uint32_t value) {
+        return static_cast<std::int32_t>(value);
+    };
+
+    g_ducker = {word(index), source, word(targets), level, down, up};
+    ++g_duckers;
+}
 
 // Registers the callback at its guest address, runs the tests, then unregisters it.
 int main() {
@@ -150,7 +256,11 @@ int main() {
     test_taking_a_request_pumps_the_previous_one();
     test_synchronous_requests_wait_for_callbacks();
     test_empty_requests_and_reset();
+    test_a_savestate_keeps_the_requests();
+    test_bad_request_snapshot_keeps_the_callback();
     CHECK(snd_test_rac2_movie_results() == 0);
+    test_duckers(snd_test_rac2_ducker);
+    test_duckers(snd_test_rac3_ducker);
     openrac_snd_client_reset();
     openrac_guest_unregister_all();
 

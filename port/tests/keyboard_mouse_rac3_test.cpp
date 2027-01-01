@@ -20,13 +20,13 @@
 #include "game/common/frontend/mouse_turn.h"
 #include "game/common/keyboard_mouse/core.hpp"
 #include "game/common/keyboard_mouse/kbm.hpp"
+#include "game/common/keyboard_mouse/menus.hpp"
+#include "game/common/lib/menu_texts.h"
 #include "game/common/mods.h"
 #include "game/rac3-pal/host/menu_grids.h"
-#include "game/rac3-pal/host/menu_texts.h"
 #include "game/rac3-pal/host/mouse_cameras.h"
 #include "game/rac3/keyboard_mouse/grids.hpp"
 #include "game/rac3/keyboard_mouse/keyboard_mouse.h"
-#include "game/rac3/keyboard_mouse/menus.hpp"
 #include "game/rac3/keyboard_mouse/places.hpp"
 #include "openrac/game_host.h"
 #include "openrac/openrac_mod.h"
@@ -101,6 +101,8 @@ void set_mouse_turn(MouseTurnFn fn) {
 // The host C's side (mouse_cameras.h), as the game's build keeps it.
 extern "C" {
 // NOLINTBEGIN(cppcoreguidelines-avoid-non-const-global-variables): stubs get no context.
+// The test thread opens the online menus between pad reads.
+struct openrac_online_session openrac_online{};
 openrac_rac3_follow_mouse_fn g_follow_mouse = nullptr;  // the follow camera's hook
 openrac_rac3_fps_mouse_fn g_fps_mouse = nullptr;        // the free-look camera's hook
 std::vector<int> g_equipped;                            // the items asked for
@@ -125,9 +127,9 @@ int g_vehicle_left = 0;
 bool g_ship = false;
 std::array<float, 2> g_ship_stick = {0.0f, 0.0f};
 // What the game's menu draws, and whether it takes the mouse itself.
-std::vector<openrac_rac3_menu_text> g_menu_texts;
-std::vector<openrac_rac3_menu_icon> g_menu_icons;
-std::vector<openrac_rac3_menu_box> g_menu_boxes;
+std::vector<openrac_menu_text> g_menu_texts;
+std::vector<openrac_menu_icon> g_menu_icons;
+std::vector<openrac_menu_box> g_menu_boxes;
 bool g_menu_own_mouse = false;
 // The menus of pictures up.
 std::vector<openrac_rac3_menu_grid> g_menu_grids;
@@ -210,19 +212,19 @@ int openrac_rac3_ship_stick(float yaw, float down, float* x, float* y) {
 }
 
 // Gives the menu's texts.
-int openrac_rac3_take_menu_texts(openrac_rac3_menu_text* out) {
+int openrac_take_menu_texts(openrac_menu_text* out) {
     std::copy(g_menu_texts.begin(), g_menu_texts.end(), out);
     return static_cast<int>(g_menu_texts.size());
 }
 
 // Gives the menu's button icons.
-int openrac_rac3_take_menu_icons(openrac_rac3_menu_icon* out) {
+int openrac_take_menu_icons(openrac_menu_icon* out) {
     std::copy(g_menu_icons.begin(), g_menu_icons.end(), out);
     return static_cast<int>(g_menu_icons.size());
 }
 
 // Gives the menu's boxes.
-int openrac_rac3_take_menu_boxes(openrac_rac3_menu_box* out) {
+int openrac_take_menu_boxes(openrac_menu_box* out) {
     std::copy(g_menu_boxes.begin(), g_menu_boxes.end(), out);
     return static_cast<int>(g_menu_boxes.size());
 }
@@ -241,7 +243,7 @@ int openrac_rac3_menu_grids(openrac_rac3_menu_grid* out) {
 }
 
 // The tabs' icons are the host's to draw.
-void openrac_rac3_menu_tab_icons(int) {}
+void openrac_menu_tab_icons(int) {}
 
 // Gives the font table the test set.
 uint32_t openrac_rac3_kbm_fonts(void) {
@@ -568,6 +570,57 @@ void keys() {
     CHECK(g_capture == 0);
     CHECK(r.bytes[2] == 0x80);
     CHECK(r.held(kbm::kCross));
+}
+
+// The title's movie says "Press START" and ends on nothing else: Enter, Space, Escape and a click
+// are Start there, and Cross in the menu after it, where a key still held presses nothing.
+void test_a_movie_ends_on_the_keys() {
+    constexpr int kKeyEscape = 41;  // The key's HID usage.
+
+    // Each key that confirms or goes back.
+    for (const int key : {kKeyEnter, kKeySpace, kKeyEscape}) {
+        g_context = "front_end";
+        CHECK(load() == 0);
+        tick();
+        read_pad();
+        g_context = "cutscene";
+        tick();
+        CHECK(!read_pad().held(kbm::kStart));
+        tick();
+        g_input.keys[key] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+        Report r = read_pad();
+
+        CHECK(r.held(kbm::kStart) && !r.held(kbm::kCross));
+        g_context = "front_end";
+        tick();
+        g_input.keys[key] = OPENRAC_KEY_HELD;
+        r = read_pad();
+        CHECK(!r.held(kbm::kStart) && !r.held(kbm::kCross) && !r.held(kbm::kTriangle));
+    }
+
+    g_context = "cutscene";
+    tick();
+    read_pad();
+    tick();
+    g_input.pointer_inside = 1;
+    g_input.mouse_held = g_input.mouse_pressed = OPENRAC_MOUSE_LEFT;
+    CHECK(read_pad().held(kbm::kStart));
+}
+
+// Checks that opening the online menus stops even a cached Enter press from also pressing Cross.
+void test_online_menu_keys() {
+    g_context = "menu";
+    CHECK(load() == 0);
+    tick();
+    g_input.keys[kKeyEnter] = OPENRAC_KEY_HELD | OPENRAC_KEY_PRESSED;
+    CHECK(read_pad().held(kbm::kCross));
+    openrac_online.front_input = 1;
+    CHECK(!read_pad().held(kbm::kCross));
+    tick();
+    g_input.keys[kKeyW] = OPENRAC_KEY_HELD;
+    // Byte 5 is the left stick's vertical axis.
+    CHECK(read_pad().bytes[5] == kbm::kStickRestByte);
+    openrac_online.front_input = 0;
 }
 
 // In a text entry of the game's the keys are letters: E is not Circle nor Enter Cross. A click still
@@ -1147,7 +1200,7 @@ void menu_reads() {
     };
     CHECK(kbm3::slider_on(f, bar).there);
     CHECK(std::abs(kbm3::slider_on(f, bar).knob - 366.0f) < 0.5f);
-    CHECK(!kbm3::slider_on({{}, {}, {bar}}, bar).there);
+    CHECK(!kbm3::slider_on({{}, {}, {bar}, {}, {}}, bar).there);
 
     // "Select" and "Back" of the page, then the question's "Yes" and "No".
     f = {};
@@ -1334,6 +1387,8 @@ int main() {
     contexts();
     loading();
     keys();
+    test_a_movie_ends_on_the_keys();
+    test_online_menu_keys();
     typing_presses_nothing();
     follow_camera();
     free_look();

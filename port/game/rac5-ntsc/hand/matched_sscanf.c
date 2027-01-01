@@ -2,11 +2,16 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * sscanf (0x01EC7458). The matching C finds its arguments at a fixed distance from a local, which only
- * the console's compiler gives; here they start where the compiler says the arguments after `fmt` are,
- * less the six registers they came in. The declarations above it are the matching C's. */
+ * the console's compiler gives; here they are the host compiler's own list of arguments, which
+ * __svfscanf's C takes. The declarations above it are the matching C's. */
+extern int scan(struct _FILE* fp, const char* fmt, __builtin_va_list arguments) __asm__(
+    "__svfscanf"
+);
+
 int sscanf(const char* str, const char* fmt, ...) {
     struct _FILE f;
-    char* arguments = (char*)__builtin_next_arg(fmt) - 0x30;
+    __builtin_va_list arguments;
+    int found;
 
     f._flags = 4;
     f._bf._base = f._p = (unsigned char*)str;
@@ -16,5 +21,9 @@ int sscanf(const char* str, const char* fmt, ...) {
     f._lb._base = 0;
     f._data = _impure_ptr;
 
-    return __svfscanf(&f, fmt, arguments);
+    __builtin_va_start(arguments, fmt);
+    found = scan(&f, fmt, arguments);
+    __builtin_va_end(arguments);
+
+    return found;
 }

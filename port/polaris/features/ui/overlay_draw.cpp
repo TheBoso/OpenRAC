@@ -179,7 +179,8 @@ void OverlayDraw::draw(
              .blend = mix_of(batch.blend),
              .geometry = {.layout = &kLayout, .vertices = &m_vertices},
              .first = batch.first,
-             .count = batch.count}
+             .count = batch.count,
+             .may_wait = true}
         );
     }
 

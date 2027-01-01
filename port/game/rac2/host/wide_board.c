@@ -22,7 +22,7 @@
 #define RAC2_MOBY_TARGET_RECORD func_002AB1F0
 #include "moby_checks.h"
 
-/* The hero's camera in use (g_hero_state +0x1248) and the board's: the challenge controller
+/* The hero's camera in use (g_hero +0x1248) and the board's: the challenge controller
  * (class 2198) asks for camera 0x26 when Ratchet steps up and puts the old one back after. */
 #define HERO_CAMERA (RAC2_g_heroPos - 0x80u + 0x1248u)
 #define CAMERA_BOARD 0x26

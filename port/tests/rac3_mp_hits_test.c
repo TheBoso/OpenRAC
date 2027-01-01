@@ -26,6 +26,7 @@
 #define CAR_BODY 0x5800u
 #define UID(slot) (0x100 + (slot))
 #define RECORD 0x4000u
+#define LINE_RECORD 0x4800u
 #define MEMORY 0x20000u
 #define FRAME_MS (1000.0 / 60)
 
@@ -63,6 +64,13 @@ static struct {
 static int g_sent, g_read;
 static double g_way;
 
+/* The line query's record, the only level data the module reads. */
+gaddr openrac_relocate_level_data(int from, gaddr address) {
+    CHECK(from == 39 && address == RAC3_LADDR(39, 0x0025F740u));
+
+    return LINE_RECORD;
+}
+
 int mp_net_log(void) {
     return 0;
 }
@@ -81,6 +89,10 @@ gaddr mp_net_map_player(int slot) {
 
 member* mp_net_room_member_at(int index) {
     return &room.m[index];
+}
+
+void mp_net_fought(int client) {
+    (void)client;
 }
 
 void mp_net_send_claim(int32_t target, const uint8_t* claim, size_t length) {
@@ -169,16 +181,21 @@ static void place(double at_ms) {
     GREF(float, HERO(1) + HERO_POSITION + 8) = 50;
 }
 
-/* One hit of the shooter's weapon on this console. Returns what the game would do. */
-static int hit(void) {
-    const gaddr target = GREF(gaddr, HERO(0) + HERO_VEHICLE) ? CAR_BODY : BODY(0);
-
+/* The record of a hit of the shooter's weapon. */
+static void fill_record(void) {
     memset(G(RECORD), 0, RECORD_BYTES);
     GREF(float, RECORD + RECORD_PUSH) = 0.5f;
     GREF(int32_t, RECORD + RECORD_PUSHED) = 1;
     GREF(gaddr, RECORD + RECORD_SOURCE) = GUN;
     GREF(uint32_t, RECORD + RECORD_FLAGS) = 0x10001;
     GREF(float, RECORD + RECORD_DAMAGE) = 2;
+}
+
+/* One hit of the shooter's weapon on this console. Returns what the game would do. */
+static int hit(void) {
+    const gaddr target = GREF(gaddr, HERO(0) + HERO_VEHICLE) ? CAR_BODY : BODY(0);
+
+    fill_record();
 
     const int go_on = rac3_mp_hits_queue(&k_map, target, RECORD);
 
@@ -226,9 +243,9 @@ static void frames(int n, double behind) {
 
 /* The shooter hits, the target's own copy misses: every hit counts, once. */
 static void check_good_lines(void) {
-    static const int weapons[] = {HIT_BULLET, HIT_SHOTGUN, HIT_LAVA, HIT_WRENCH};
+    static const int weapons[] = {HIT_BULLET, HIT_SHOTGUN, HIT_FLUX, HIT_LAVA, HIT_WRENCH};
 
-    for (size_t w = 0; w < 4; w++) {
+    for (size_t w = 0; w < sizeof weapons / sizeof weapons[0]; w++) {
         for (int way = 0; way <= 150; way += 25) {
             begin("good line", way, weapons[w]);
             frames(100, way + 80);
@@ -277,6 +294,69 @@ static void check_older(void) {
     srv.state_repeat = 1;
 }
 
+/* A console that claims other hits but no Flux Rifle ones: the target's copy decides about those. */
+static void check_older_flux(void) {
+    begin("older shooter with a Flux Rifle", 50, HIT_BULLET);
+    frames(100, 130);
+    frame(130, 1, 0);
+    frames(40, 130);
+    CHECK(queued.hits == 1 && hits.from[1].claims);
+    turn_to(0);
+    GREF(int32_t, GUN) = HIT_FLUX;
+    frame(130, 0, 1);
+    CHECK(queued.hits == 2);
+}
+
+/* A line query that queues the record it is given for the target, as the maps' coll_line does. */
+static int line_mode = MOBY_TAKES_DAMAGE;
+static int line_runs;
+
+static int line_query(int from, int to, int flags, int skip, int record) {
+    CHECK(from == 1 && to == 2 && flags == 3 && skip == 4);
+    line_runs++;
+    GREF(gaddr, LINE_HIT + LINE_HIT_MOBY) = BODY(0);
+    GREF(uint16_t, BODY(0) + MOBY_MODE) = (uint16_t)line_mode;
+
+    if (record && line_mode && g_console == 0) {
+        queue(BODY(0), (gaddr)record);
+    }
+
+    return 1;
+}
+
+/* The Flux Rifle's shot is a line query with a damage record. */
+static void check_line(void) {
+    begin("line query", 50, HIT_FLUX);
+    frames(100, 130);
+
+    /* The shooter's console claims it. */
+    turn_to(1);
+    fill_record();
+    rac3_mp_hits_lines(&k_map);
+    CHECK(rac3_mp_hits_line(line_query, 1, 2, 3, 4, RECORD) == 1);
+    CHECK(g_sent == 1 && wire[0].claim.weapon == HIT_FLUX);
+    CHECK(rac3_mp_hits_line(line_query, 1, 2, 3, 4, 0) == 1 && g_sent == 1);
+    line_mode = 0;
+    CHECK(rac3_mp_hits_line(line_query, 1, 2, 3, 4, RECORD) == 1 && g_sent == 1);
+    line_mode = MOBY_TAKES_DAMAGE;
+
+    /* Without the fixes the game does it all in one query. */
+    rac3_mp_hits_lines(NULL);
+    line_runs = 0;
+    CHECK(rac3_mp_hits_line(line_query, 1, 2, 3, 4, RECORD) == 1 && line_runs == 1 && g_sent == 1);
+
+    /* The claim did the damage, so the target's own copy of the shot does none. */
+    begin("line query on the target", 50, HIT_FLUX);
+    frames(100, 130);
+    frame(130, 1, 0);
+    frames(40, 130);
+    CHECK(queued.hits == 1);
+    turn_to(0);
+    fill_record();
+    rac3_mp_hits_lines(&k_map);
+    CHECK(rac3_mp_hits_line(line_query, 1, 2, 3, 4, RECORD) == 1 && queued.hits == 1);
+}
+
 /* The shooter hits the vehicle the target drives. One the target has left is not hit any more. */
 static void check_vehicle(void) {
     begin("vehicle", 50, HIT_BULLET);
@@ -300,6 +380,21 @@ static void check_vehicle(void) {
     GREF(gaddr, HERO(0) + HERO_VEHICLE) = 0;
     frames(20, 130);
     CHECK(queued.hits == 10 && !hits.count);
+}
+
+/* Leaves a hit on an empty vehicle to the game on both consoles without sending a rider claim. */
+static void test_empty_vehicle_hit(void) {
+    begin("empty vehicle", 0, HIT_BULLET);
+
+    /* The shooter and the other console see the same bullet and no riders. */
+    for (int c = 0; c < 2; ++c) {
+        turn_to(c);
+        GREF(gaddr, CAR + VEHICLE_MOBY) = CAR_BODY;
+        GREF(gaddr, RECORD + RECORD_SOURCE) = GUN;
+        GREF(float, RECORD + RECORD_DAMAGE) = 1.0f;
+        CHECK(rac3_mp_hits_queue(&k_map, CAR_BODY, RECORD));
+        CHECK(!hits.count && !g_sent);
+    }
 }
 
 /* Two players of one console in a vehicle: a hit on it is one hit. */
@@ -590,7 +685,10 @@ int main(void) {
     check_good_lines();
     check_both();
     check_older();
+    check_older_flux();
+    check_line();
     check_vehicle();
+    test_empty_vehicle_hit();
     check_riders();
     check_changes();
     check_while_hurt();
@@ -599,5 +697,6 @@ int main(void) {
     check_refused();
     check_stream();
     check_forms();
+
     return 0;
 }

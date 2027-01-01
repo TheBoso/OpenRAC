@@ -92,10 +92,14 @@ void forget_ended_voices() {
 
 }  // namespace
 
-std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pitch, int loop) {
-    // No sound output, a sound that is not the mod's, or a volume or pitch not finite.
-    if (mod == nullptr || g_sound_play == nullptr || sound < 0
-        || sound >= static_cast<int>(g_sounds.size())
+namespace {
+
+// Plays the mod's sound `sound` by `play`, which is given the host's number for it and the volume and the pitch, and
+// keeps the voice as the mod's. Returns it, or 0.
+template <typename Play>
+std::uint32_t play_own(openrac_mod* mod, int sound, float volume, float pitch, const Play& play) {
+    // A sound that is not the mod's, or a volume or pitch not finite.
+    if (mod == nullptr || sound < 0 || sound >= static_cast<int>(g_sounds.size())
         || g_sounds[static_cast<std::size_t>(sound)].mod != mod || !std::isfinite(volume)
         || !std::isfinite(pitch)) {
         return 0;
@@ -109,11 +113,10 @@ std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pi
     }
 
     // A negative volume or pitch plays as 0.
-    const std::uint32_t voice = g_sound_play(
+    const std::uint32_t voice = play(
         g_sounds[static_cast<std::size_t>(sound)].host,
         std::max(volume, 0.0f),
-        std::max(pitch, 0.0f),
-        loop != 0
+        std::max(pitch, 0.0f)
     );
 
     // 0 is no voice: the host could not play it.
@@ -122,6 +125,19 @@ std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pi
     }
 
     return voice;
+}
+
+}  // namespace
+
+std::uint32_t api_sound_play(openrac_mod* mod, int sound, float volume, float pitch, int loop) {
+    // No sound output.
+    if (g_sound_play == nullptr) {
+        return 0;
+    }
+
+    return play_own(mod, sound, volume, pitch, [loop](int host, float loud, float speed) {
+        return g_sound_play(host, loud, speed, loop != 0);
+    });
 }
 
 namespace {
@@ -134,6 +150,50 @@ bool own_voice(const openrac_mod* mod, std::uint32_t voice) {
 }
 
 }  // namespace
+
+std::uint32_t api_sound_play_at(
+    openrac_mod* mod,
+    int sound,
+    const openrac_sound_place* place,
+    float volume,
+    float pitch,
+    int loop
+) {
+    // A place the mod's port does not know whole, or one that is none.
+    if (place == nullptr || place->size < sizeof(openrac_sound_place)
+        || !std::ranges::all_of(
+            place->position, [](float x) { return std::isfinite(x); }
+        )
+        || !(place->near_distance >= 0.0f) || !(place->far_distance > place->near_distance)
+        || !std::isfinite(place->far_distance) || g_sound_play_at == nullptr) {
+        return 0;
+    }
+
+    return play_own(mod, sound, volume, pitch, [&](int host, float loud, float speed) {
+        return g_sound_play_at(host, *place, loud, speed, loop != 0);
+    });
+}
+
+int api_sound_move(openrac_mod* mod, std::uint32_t voice, const float position[3]) {
+    // No sound output, a voice that is not the mod's, or no place.
+    if (g_sound_move == nullptr || position == nullptr || !own_voice(mod, voice)
+        || !std::all_of(position, position + 3, [](float x) { return std::isfinite(x); })) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    return g_sound_move(voice, position) != 0 ? OPENRAC_OK : OPENRAC_E_UNKNOWN;
+}
+
+int api_sound_effect_set(openrac_mod* mod, std::uint32_t voice, int effect, float amount) {
+    // No sound output, a voice that is not the mod's, or no such effect.
+    if (g_sound_effect == nullptr || !own_voice(mod, voice) || !std::isfinite(amount)
+        || effect < OPENRAC_SOUND_EFFECT_NONE || effect > OPENRAC_SOUND_EFFECT_RADIO) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    return g_sound_effect(voice, effect, std::clamp(amount, 0.0f, 1.0f)) != 0 ? OPENRAC_OK
+                                                                              : OPENRAC_E_UNKNOWN;
+}
 
 int api_sound_set(openrac_mod* mod, std::uint32_t voice, float volume, float pitch) {
     // No sound output, a voice that is not the mod's, or a volume or pitch not finite.
@@ -229,4 +289,7 @@ void api_moby_sound_stop(openrac_mod* mod, int voice) {
     g_play->moby_sound_stop(moby, voice);
 }
 
+// openrac_api.sound_play_at. Since 1.43.
+// openrac_api.sound_move. Since 1.43.
+// openrac_api.sound_effect_set. Since 1.43.
 }  // namespace openrac::mods::detail

@@ -21,6 +21,7 @@ OpenRAC/
 ├── launcher/               desktop app to set up, build and play every game (Tauri)
 ├── port/                   the native PC port: runtime, hostgen, materials, renderer, platform, the games' programs
 │   ├── polaris/            the renderer: interface, backends, scene, 2D, Enhanced
+│   ├── taunter/            the audio in one folder: engine, output, sound formats, the port's sounds
 │   └── tools/shader_compiler/ build-time Vulkan SPIR-V, reflection and variant recipes
 ├── sdk/                    the mod SDK: headers, CMake package, templates, tools, the generated catalogue
 ├── tools/                  repository-wide tools: openrac.py, extractor.py, sources.py
@@ -65,6 +66,7 @@ what readers see.
 | You are adding | Put it in |
 |---|---|
 | The native port's code | `port/` ([its README](../port/README.md)): a game's own part in `port/game/<game>/`, following [its coding conventions](CODING_CONVENTIONS.md) |
+| The port's sound: a format, an effect, the engine, the output | [`port/taunter/`](../port/taunter/README.md), its tests in `port/tests/taunter/`; what its rebuild, Taunter, measured and decided in `docs/taunter/` |
 | The port's shared TCP client | [`port/game/common/net/`](../port/game/common/net/README.md) for transport, with each game's packets under `port/game/<game>/` |
 | A study or decision for the native port | `docs/port/` ([its README](port/README.md)) |
 | Launcher code, or a game's actions in the launcher | `launcher/` (a game's actions: `launcher/actions.json`) |

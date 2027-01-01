@@ -84,6 +84,7 @@
 #define RAC2_ADDR_0x001B1618u 0x001B1618u /* versionmap: exact */
 #define RAC2_ADDR_0x001B1628u 0x001B1628u /* versionmap: exact */
 #define RAC2_ADDR_0x001B1638u 0x001B1638u /* versionmap: exact */
+#define RAC2_ADDR_0x001B1694u 0x001B1694u /* the same instruction of the paired function */
 #define RAC2_ADDR_0x001B187Cu 0x001B187Cu /* versionmap: exact */
 #define RAC2_ADDR_0x001B1890u 0x001B1890u /* versionmap: exact */
 #define RAC2_ADDR_0x001B1894u 0x001B1894u /* versionmap: exact */
@@ -126,7 +127,7 @@
 #define RAC2_ADDR_0x00263B50u 0x002638D0u /* the release's build */
 #define RAC2_ADDR_0x00263EF0u 0x00263C70u /* the release's build */
 #define RAC2_ADDR_0x00264290u 0x00264010u /* the release's build */
-#define RAC2_ADDR_0x002652B0u 0x00265030u /* versionmap: between */
+#define RAC2_ADDR_0x002652B0u 0x00265030u /* the release's build */
 #define RAC2_ADDR_0x0026EDE8u 0x0026EC50u /* code */
 #define RAC2_ADDR_0x002DC908u 0x002DD5F8u /* code */
 
@@ -186,6 +187,7 @@
 #define RAC2_K_PLANET_INFO_COUNT_WIDGET 0x470 /* v1.01 0x410; func_0033ED88 as func_00340D78: 1 instructions */
 #define RAC2_K_PLANET_INFO_TEXT_POINTER 0x40 /* v1.01 0x40; func_00336A38 as func_00338730: 1 instructions */
 #define RAC2_K_SEEKER_SPAWN_ARGS 0x4 /* v1.01 0x4; by hand: PAL's effect_spawn_owned_moby (func_PAL_L00_003ADC68, versionmap near, 572 bytes as v1.01's) takes v1.01's four arguments and stores the 5 at pvars +0x78 itself */
+#define RAC2_K_SHOWN_ROWS 0x200 /* v1.01 0x1C0; by hand: SetPalMode sets a shown buffer of 0x200 rows on PAL */
 #define RAC2_K_TEXT_CAMERA_ROW 0xBA9 /* v1.01 0x2D98; func_0033C468 as func_0033E338: 1 instructions */
 #define RAC2_K_TEXT_CAMERA_TITLE 0xBA9 /* v1.01 0x2D98; func_0033C468 as func_0033E338: 1 instructions */
 #define RAC2_K_TEXT_LEFT_RIGHT 0xBF2 /* v1.01 0x2DE1; func_0033C738 as func_0033E608: 1 instructions */

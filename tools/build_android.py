@@ -198,10 +198,14 @@ def baker_defines(ndk: Path) -> list[str]:
         return ["-DOPENRAC_PROBE_BAKER=OFF"]
 
 
-def build_port(games: list[str], ndk: Path, python_target: Path, baker: bool = True) -> bool:
-    """The port's libraries for GAMES; whether the probe baker is among them."""
+def build_port(games: list[str], ndk: Path, python_target: Path, baker: bool = True,
+               official: bool = False) -> bool:
+    """The port's libraries for GAMES; whether the probe baker is among them. OFFICIAL marks them as
+    an official build on the player's card."""
     env = dict(os.environ, ANDROID_NDK_HOME=str(ndk))
     defines = baker_defines(ndk) if baker else ["-DOPENRAC_PROBE_BAKER=OFF"]
+    # Always given: a build folder kept from a release must not mark the next build.
+    defines = [*defines, f"-DOPENRAC_OFFICIAL_BUILD={'ON' if official else 'OFF'}"]
     proc.run(["cmake", "--preset", "android-arm64", f"-DOPENRAC_ANDROID_PYTHON={python_target}", *defines],
              cwd=PORT, env=env, echo=True)
     targets = [t for g in games for t in (f"openrac-{g}", f"openrac-{g}-cli")]
@@ -308,13 +312,16 @@ def main() -> int:
     parser.add_argument("--no-apk", action="store_true", help="stop before Gradle (steps 1 to 4)")
     parser.add_argument("--no-probe-baker", action="store_true",
                         help="leave Enhanced graphics' probe baker (and Embree) out")
+    parser.add_argument("--official", action="store_true",
+                        help="mark the games as an official build on the player's card (release packaging only)")
     args = parser.parse_args()
     for game in args.games:
         if not (PORT / "game" / game / "hostgen.json").is_file():
             sys.exit(f"{game} is not one of the port's games (port/game/<id>/hostgen.json)")
     ndk = ndk_home()
     python_target, python_home = python()
-    baker = build_port(args.games, ndk, python_target, baker=not args.no_probe_baker)
+    baker = build_port(args.games, ndk, python_target, baker=not args.no_probe_baker,
+                       official=args.official)
     names = collect_libraries(args.games, ndk, python_target, args.keep_symbols, baker)
     print("native libraries:", ", ".join(names))
     bundle(python_home, baker, args.games)

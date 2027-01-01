@@ -9,18 +9,30 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <cerrno>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
 #include <cstdlib>
 #include <deque>
-#include <iostream>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#ifdef _WIN32
+#define NOMINMAX
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <io.h>
+#else
+#include <poll.h>
+#include <unistd.h>
+#endif
 
 #include "openrac/game_host.h"
 
@@ -352,6 +364,15 @@ double degrees(double radians) {
     return radians * 180.0 / 3.14159265358979323846;
 }
 
+// The pads of the other local players, by controller port from 1 on (kPadPorts less the first).
+constexpr std::size_t kOtherPads = 3;
+
+// The buttons (active high) and sticks a run holds on one of the others' pads.
+struct OtherPad {
+    std::uint16_t buttons = 0;
+    std::uint8_t analog[4] = {128, 128, 128, 128};  // As Run's.
+};
+
 // The command running ticks now.
 struct Run {
     bool on = false;            // True while the run goes on.
@@ -365,6 +386,8 @@ struct Run {
 
     // The sticks held: right x, y, left x, y; 128 is a stick at rest.
     std::uint8_t analog[4] = {128, 128, 128, 128};
+    std::array<OtherPad, kOtherPads> others;  // What the other players hold.
+    std::size_t other_count = 0;              // Only the pads named by this step.
     bool skip = false;  // wait: Start pressed now and then while a scene plays, to skip it
     long ran = 0;       // The ticks run so far.
 };
@@ -401,29 +424,105 @@ const openrac_game_play* play() {
     return openrac_game_play_host;
 }
 
-// The reader thread's body: queues each line of stdin that is not empty, and marks the end when
-// stdin closes. Detached; it runs until stdin ends.
-void reader() {
-    std::string line;
+// A read may cover part of a command or several commands.
+using InputBuffer = std::array<char, 4096>;
 
-    // One command a line, until the driving program closes stdin.
-    while (std::getline(std::cin, line)) {
-        // A blank line carries no command.
-        if (line.empty()) {
+// Reads input without holding the stream lock that exit needs. Returns zero on EOF or error.
+[[nodiscard]] std::size_t read_input(InputBuffer& buffer) {
+#ifdef _WIN32
+    // Descriptor zero follows redirection. ReadFile can wait on pipes, consoles and regular files.
+    const HANDLE input = reinterpret_cast<HANDLE>(_get_osfhandle(0));
+    DWORD count = 0;
+
+    // A closed pipe reports an error where a file would return zero bytes.
+    if (!ReadFile(input, buffer.data(), static_cast<DWORD>(buffer.size()), &count, nullptr)) {
+        return 0;
+    }
+
+    return count;
+#else
+    pollfd input{STDIN_FILENO, POLLIN, 0};
+
+    // Retry interruptions until bytes arrive or the driver leaves.
+    for (;;) {
+        const int ready = poll(&input, 1, -1);
+
+        // A signal can interrupt the wait without closing the pipe.
+        if (ready < 0 && errno == EINTR) {
             continue;
         }
 
-        // The game's thread may be held, waiting for this line.
-        const std::lock_guard hold(g_control.lock);
+        // A hung-up pipe can still hold the driver's last command.
+        constexpr unsigned kReadable = POLLIN | POLLHUP;
 
-        g_control.lines.push_back(line);
-        g_control.more.notify_one();
+        // An invalid descriptor or a pipe error alone leaves nothing to read.
+        if (ready <= 0 || !(static_cast<unsigned>(input.revents) & kReadable)) {
+            return 0;
+        }
+
+        const ssize_t count = read(input.fd, buffer.data(), buffer.size());
+
+        // A nonblocking descriptor may have lost readiness since the poll.
+        if (count < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+            continue;
+        }
+
+        // A permanent read error ends the channel like EOF.
+        return count > 0 ? static_cast<std::size_t>(count) : 0;
+    }
+#endif
+}
+
+// Moves one complete command into the game's queue, accepting both LF and CRLF.
+void queue_line(std::string& line) {
+    // Raw reads retain the carriage return even on Windows.
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
     }
 
-    // The end of stdin is the driving program gone; the game's thread wakes to see it.
-    const std::lock_guard hold(g_control.lock);
+    // A blank line carries no command.
+    if (line.empty()) {
+        return;
+    }
 
-    g_control.closed = true;
+    // Publish the command before waking the game's thread.
+    {
+        const std::lock_guard hold(g_control.lock);
+
+        g_control.lines.push_back(std::move(line));
+    }
+
+    line.clear();
+    g_control.more.notify_one();
+}
+
+// Queues stdin commands on the reader thread until the driver closes its end.
+void reader() {
+    InputBuffer buffer;
+    std::string line;
+
+    // Keep the unfinished line across reads, however long it gets.
+    while (const std::size_t count = read_input(buffer)) {
+        // One driver write may contain several commands.
+        for (const char c : std::string_view(buffer.data(), count)) {
+            // Only a newline or EOF completes the command.
+            if (c == '\n') {
+                queue_line(line);
+            } else {
+                line.push_back(c);
+            }
+        }
+    }
+
+    queue_line(line);
+
+    // Publish EOF after the final command so a held game can quit.
+    {
+        const std::lock_guard hold(g_control.lock);
+
+        g_control.closed = true;
+    }
+
     g_control.more.notify_one();
 }
 
@@ -572,11 +671,11 @@ bool waited(const Run& r) {
     return true;
 }
 
-// The distance from the moby `m` to the point `near`, in the game's units.
-double distance_to(const openrac_game_moby_state& m, const float near[3]) {
-    const double dx = m.position[0] - near[0];
-    const double dy = m.position[1] - near[1];
-    const double dz = m.position[2] - near[2];
+// The distance from the moby `m` to the point `place`, in the game's units.
+double distance_to(const openrac_game_moby_state& m, const float place[3]) {
+    const double dx = m.position[0] - place[0];
+    const double dy = m.position[1] - place[1];
+    const double dz = m.position[2] - place[2];
 
     return std::sqrt(dx * dx + dy * dy + dz * dz);
 }
@@ -598,7 +697,7 @@ std::string moby_json(const openrac_game_moby_state& m, bool by_place, double di
 
 // One moby's answer, and its distance from the place asked about (0 when none was).
 struct MobyRow {
-    double distance;   // The distance from `near`, in the game's units.
+    double distance;   // The distance from `place`, in the game's units.
     std::string text;  // The moby as a JSON object.
 };
 
@@ -614,8 +713,8 @@ std::string mobys(const Value& c) {
     std::vector<openrac_game_moby_state> all(4096);
 
     all.resize(static_cast<std::size_t>(play()->mobys(all.data(), 4096)));
-    float near[3];
-    const bool by_place = c["near"].vec3(near);
+    float place[3];
+    const bool by_place = c["near"].vec3(place);
     const double radius = c["radius"].num(0.0);
     const int only = static_cast<int>(c["class"].num(-1));
     const std::size_t limit = static_cast<std::size_t>(c["limit"].num(100));
@@ -629,7 +728,7 @@ std::string mobys(const Value& c) {
         }
 
         // Near a place, the distance decides the order, and a radius leaves out the mobys past it.
-        const double distance = by_place ? distance_to(m, near) : 0.0;
+        const double distance = by_place ? distance_to(m, place) : 0.0;
 
         // No radius, or 0, keeps the mobys at any distance.
         if (by_place && radius > 0.0 && distance > radius) {
@@ -943,7 +1042,7 @@ std::string review_view(const Value& command) {
 #endif
 }
 
-// Starts the run of a `step` or a `wait` (`cmd`) with the command's ticks, buttons and sticks.
+// Starts a step or wait with the command's ticks, buttons, sticks and any extra pads.
 // True when it runs ticks; false for a wait already over, which is answered now.
 bool start_run(const Value& c, const Value& id, const std::string& cmd) {
     Run& run = g_control.run;
@@ -967,6 +1066,16 @@ bool start_run(const Value& c, const Value& id, const std::string& cmd) {
         run.sticks = true;
         stick(c["right"], run.analog[0], run.analog[1]);
         stick(c["left"], run.analog[2], run.analog[3]);
+    }
+
+    // The other players' pads, in the ports' order.
+    const std::vector<Value>& others = c["others"].items;
+    run.other_count = std::min(others.size(), kOtherPads);
+
+    for (std::size_t i = 0; i < run.other_count; i++) {
+        run.others[i].buttons = buttons_of(others[i]);
+        stick(others[i]["right"], run.others[i].analog[0], run.others[i].analog[1]);
+        stick(others[i]["left"], run.others[i].analog[2], run.others[i].analog[3]);
     }
 
     // A wait already over is answered now, with no tick run.
@@ -1360,6 +1469,22 @@ void pad(std::uint16_t& buttons, std::uint8_t analog[4]) {
             analog[i] = run.analog[i];
         }
     }
+}
+
+void other_pad(int port, std::uint16_t& buttons, std::uint8_t analog[4]) {
+    const Run& run = g_control.run;
+
+    // A step leaves the player's own input alone on any port it did not name.
+    if (!g_control.on || !run.on || run.kind != "step" || port < 1
+        || static_cast<std::size_t>(port) > run.other_count) {
+        return;
+    }
+
+    const OtherPad& held = run.others[static_cast<std::size_t>(port) - 1];
+
+    // Active low, as in pad().
+    buttons = static_cast<std::uint16_t>(buttons & ~held.buttons);
+    std::copy(std::begin(held.analog), std::end(held.analog), analog);
 }
 
 std::string take_shot() {

@@ -39,6 +39,7 @@
 
 #include "common/png_text.h"
 #include "debug/object_viewer.h"
+#include "debug/online_settings.h"
 #include "debug_overlay.h"
 #include "frontend/shortcuts.h"
 #include "game/common/frontend/photo_output.h"
@@ -70,6 +71,9 @@ constexpr std::array<const char*, kSectionCount> kSectionNames =
 // Puts the freecam in front of the hero, looking at him (a review's start; photo mode has its own).
 // False with no hero now.
 bool face_the_hero();
+// The hero's feet in the freecam's axes, and the way he faces: radians about their Z, 0 along +X.
+// False with no hero now.
+bool hero_for_camera(scene::Vec3& feet, float& yaw);
 // Where an eye `distance` in front of the hero and `height` above his feet is, and the way it
 // looks back at him (face_hero). False with no hero.
 bool hero_face(float distance, float height, scene::Vec3& eye, scene::Vec3& forward);
@@ -93,8 +97,9 @@ bool photo_shoulders_set_speed(SDL_Gamepad* pad);
 // Once a frame: draws the bar, the grid or the hint, and takes the photo when asked.
 void photo_mode_frame(const Shown& shown);
 // Draws photo mode's look over the picture in the window (polaris/features/ui/photo_look.h), before the
-// overlay. Once photo mode is off it fades out, then draws nothing.
-void photo_mode_look(const Shown& shown);
+// overlay. Once photo mode is off it fades out, then draws nothing. `float_colour`: the window's
+// picture is in half floats (HDR).
+void photo_mode_look(const Shown& shown, bool float_colour);
 
 // Photo mode's last photo and gallery (debug/photo_gallery.cpp). taken: a photo was written to
 // `path`, its pixels `rgba` (top row first). event: true when the event was the gallery's (G
@@ -184,7 +189,7 @@ enum class ScriptedAction {
 // One action of the OPENRAC_KEYS script: what it does, at which frame, and whether it was sent.
 struct ScriptedInput {
     std::uint64_t frame = 0;  // the window frame it happens at
-    int held = 0;             // and that many held pictures later, while paused there
+    int held = 0;             // and that many held pictures into the pause there or next after
     ScriptedAction action = ScriptedAction::Stroke;  // what it does
     std::uint8_t button = SDL_BUTTON_LEFT;           // the mouse button of a click or button action
     SDL_Keycode key = 0;                             // 0: a pointer or wheel action
@@ -342,6 +347,8 @@ struct State {
     std::filesystem::path script_file;            // the @file the script is polled from; empty none
     std::filesystem::file_time_type script_file_time{};  // its write time when last read
     std::uint64_t script_poll_at = 0;                    // OPENRAC_KEYS, in order
+    std::uint64_t script_pause = 0;                      // the script frame this pause takes
+    bool script_noted = false;                           // the log said why the keys wait
     SDL_Window* window = nullptr;                        // as last drawn into
     int held_pictures = 0;                               // pictures of the tick held now
     bool wanted = false;                                 // shown from the start
@@ -390,6 +397,7 @@ struct State {
     bool enhanced_settings = false;           // Independent Enhanced Settings window.
     bool meat_proxy_review = false;           // the Meat Proxy Review window is open
     bool enhanced_developer_session = false;  // the developer window used this level
+    OnlineSettings online_settings;           // The rows lent to the multiplayer front end.
     ControlsMenu controls;                    // the menu's Controls tab
     bool inspector = false;                   // the moby inspector window is open
     bool labels = false;                      // the mobys' classes written in the picture
@@ -444,6 +452,8 @@ struct State {
     bool slider_held = false;  // a finger moving a slider sideways: the rows do not scroll
     bool shot_when_shut =
         false;  // a screenshot asked for in it, taken once it is out of the picture
+    bool audio_delay_test = false;    // The light and the click of the menu's Audio delay test go
+    bool sound_more = false;          // More sound settings is unfolded in the menu
     bool menu_confirm_reset = false;  // Enhanced "Reset" pressed once; pressed again, it resets
     bool quit_asked = false;          // Quit pressed in the drawer: its confirmation is shown
     bool quit_focus = false;          // the confirmation's first row takes the focus once
@@ -683,6 +693,8 @@ void reset_enhanced();
 // tuning, diagnostics and water sections; disabled where the level has no compatible probe data. A
 // change is saved and marked for the window to apply. Defined in debug/controls.cpp.
 void enhanced_settings_window(const Shown& shown);
+// Draws the light of the menu's Audio delay test, and has it click, while it is on (debug/menu_sound.cpp).
+void audio_delay_light();
 
 // ---- The performance capture (common/perf_capture.h) ----
 
@@ -701,11 +713,6 @@ double settings_sweep_seconds();
 // Whether Enhanced graphics are drawn now: built, started with Vulkan, the level's lighting
 // prepared and the main switch on. Defined in debug/menu_items.cpp.
 bool enhanced_graphics_on();
-
-// ---- compile_screen.cpp ----
-
-// Draws `screen` over the whole of `window`, inside ImGui's frame.
-void compile_screen(const CompileScreen& screen, SDL_Window* window);
 
 // The capture's length as the drawer shows it ("30 s", "Until stopped"), and moved on by `by`.
 const char* capture_length_name();
@@ -750,6 +757,10 @@ void run_script(std::uint64_t frame, int held);
 void release_scripted_pointer(const SDL_Event& event);
 // Initial inline actions, or an explicit @file whose append-only actions are polled only in diagnostics.
 void configure_scripted_input(std::string_view text);
+// Whether the match's keys are the game's: its window has the keyboard. A scripted run
+// (OPENRAC_KEYS) drives a window that may never get the focus (a hidden test client), so its
+// keys count as the focused window's.
+bool has_keyboard();
 // Inspect the click selection without borrowing game graphics objects or moving its camera.
 void select_object_viewer(const Shown& shown);
 // Draw the developer-only studio after the picker has updated its selection.

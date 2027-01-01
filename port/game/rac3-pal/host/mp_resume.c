@@ -137,8 +137,14 @@ void mp_resume_complete(int party) {
     }
 }
 
-/* Preserve the game clock, seats, mutes and chat across unexpected link losses. */
+/* Preserves the game clock, seats, mutes and chat across unexpected link losses. */
 int mp_resume_drop(void) {
+    /* A terminal server reply leaves no seat to reclaim if the link closes in the same poll. */
+    if (dme.start.failure) {
+        mp_resume_clear();
+        return 0;
+    }
+
     if (!reconnect.until) {
         if (!reconnect.armed || srv.login != LOGIN_READY || !openrac_online.active
             || !openrac_online.count || lobby.join_waiting || lobby.create_waiting) {

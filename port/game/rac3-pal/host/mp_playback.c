@@ -118,13 +118,14 @@
 #define REPORT_BYTES 20
 #define QUEUE_MOST 16
 #define PLAYERS 24
-#define LATE_CHANGE 30  /* packets, 2 s: an older state change is of no use */
-#define TOO_HIGH 1.0f   /* units above the place that was sent */
-#define FLIGHT 12       /* packets, 0.8 s: as long as a jump takes to be over on every console */
-#define FLAT 0.25f      /* units a player on the ground rises or falls in a packet */
-#define PLACES 8        /* own places kept, more than the longest input delay */
-#define PART_BITS 72    /* of buttons, more than three ticks can have */
-#define MEASURED_TICK 2 /* after this tick of a packet the game notes the player's place */
+#define LATE_CHANGE 30   /* packets, 2 s: an older state change is of no use */
+#define EARLY_CHANGE 100 /* packets: no state change comes further ahead of its packet */
+#define TOO_HIGH 1.0f    /* units above the place that was sent */
+#define FLIGHT 12        /* packets, 0.8 s: as long as a jump takes to be over on every console */
+#define FLAT 0.25f       /* units a player on the ground rises or falls in a packet */
+#define PLACES 8         /* own places kept, more than the longest input delay */
+#define PART_BITS 72     /* of buttons, more than three ticks can have */
+#define MEASURED_TICK 2  /* after this tick of a packet the game notes the player's place */
 #define CORRECTION_GAME 0.15f /* units a tick, the most by which the game moves it */
 #define CORRECTION_MOST 0.5f  /* the same here: four times as fast as a player runs */
 #define GUESS_FULL 4          /* ticks of a guess at full speed */
@@ -289,7 +290,8 @@ static int pass(struct playback* p, int ticks) {
     return passed;
 }
 
-/* A state change that came after its packet was played would wait for ever. It counts now. */
+/* A state change that came after its packet was played would wait until the packet's one-byte number
+ * comes round again. It counts now, and one that is too old never. */
 static void late_change(gaddr player, gaddr net) {
     const int tick = GREF(uint8_t, player + PLAYER_CHANGE_TICK);
     const gaddr packet = GREF(gaddr, net + QUEUE_CURRENT);
@@ -304,6 +306,8 @@ static void late_change(gaddr player, gaddr net) {
     if (late > 0 && late <= LATE_CHANGE) {
         GREF(uint8_t, player + PLAYER_CHANGE_PACKET) = now;
         GREF(uint8_t, player + PLAYER_CHANGE_TICK) = 0;
+    } else if (late > LATE_CHANGE && late < 256 - EARLY_CHANGE) {
+        GREF(uint8_t, player + PLAYER_CHANGE_TICK) = NO_CHANGE;
     }
 }
 

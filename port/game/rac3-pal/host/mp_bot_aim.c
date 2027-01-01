@@ -13,6 +13,13 @@
 #define BODY_PITCH 0x60u
 #define BODY_PITCH_UP 0xB4u
 #define BODY_PITCH_DOWN 0xB8u
+/* On a slope or a magneboot wall the angles count from the floor under the hero, and the game takes
+ * them anew from the look each tick (fps_cam_update_mp in rac3-decomp). */
+#define BODY_FLAGS 0xE0u
+#define FLAG_LEVEL 2u
+#define BODY_FRAME 0xE8u
+#define FRAME_UP 0x20u
+#define BODY_LOOK 0xF0u
 
 /* The share of the way that is left which one tick turns, in a fight and while looking around. */
 #define TENSE_PULL 0.24f
@@ -56,9 +63,21 @@ static float shake_now(void) {
     return more * mind.traits->shake;
 }
 
+/* Turns `v` by the smallest turn that brings the direction `from` to `to`, two unit vectors. */
+static void tilt(const float from[3], const float to[3], float v[3]) {
+    const float both[3] = {from[0] + to[0], from[1] + to[1], from[2] + to[2]};
+    const float along = 2.0f * (v[0] * from[0] + v[1] * from[1] + v[2] * from[2]);
+    const float share = 2.0f * (v[0] * both[0] + v[1] * both[1] + v[2] * both[2])
+                        / fmaxf(0.01f, both[0] * both[0] + both[1] * both[1] + both[2] * both[2]);
+
+    for (int i = 0; i < 3; i++) {
+        v[i] += along * to[i] - share * both[i];
+    }
+}
+
 int mp_bot_steer(gaddr body) {
     /* A player turns their own view. */
-    if (!mp_bot()) {
+    if (!mp_bot_driving() || mind.ride.current) {
         return 0;
     }
 
@@ -67,9 +86,35 @@ int mp_bot_steer(gaddr body) {
         return 1;
     }
 
-    const float x = mind.look[0] - mind.at[0], y = mind.look[1] - mind.at[1];
-    const float down = mind.at[2] + MIND_EYES - mind.look[2];
-    const float yaw = GREF(float, body + BODY_YAW), pitch = GREF(float, body + BODY_PITCH);
+    static const float sky[3] = {0, 0, 1};
+    const gaddr frame = GREF(gaddr, body + BODY_FRAME);
+    const int tilted = frame != 0 && !(GREF(uint16_t, body + BODY_FLAGS) & FLAG_LEVEL);
+    float yaw = GREF(float, body + BODY_YAW), pitch = GREF(float, body + BODY_PITCH);
+    float up[3] = {0, 0, 1};
+
+    float to[3] = {
+        mind.look[0] - mind.at[0], mind.look[1] - mind.at[1], mind.look[2] - mind.at[2] - MIND_EYES
+    };
+
+    /* The bot thinks as if the floor were level: the wall is laid down for its angles. */
+    if (tilted) {
+        float now[3];
+
+        for (int i = 0; i < 3; i++) {
+            up[i] = GREF(float, frame + FRAME_UP + 4 * (gaddr)i);
+            now[i] = GREF(float, body + BODY_LOOK + 4 * (gaddr)i);
+        }
+
+        tilt(up, sky, now);
+        yaw = atan2f(now[1], now[0]);
+        pitch = atan2f(-now[2], hypotf(now[0], now[1]));
+
+        /* A target is where it is; a way is followed along the wall. */
+        if (mind.look_tense) {
+            tilt(up, sky, to);
+        }
+    }
+
     const float size = mind.look_tense ? shake_now() : 0.0f;
     const float pull = mind.look_tense ? TENSE_PULL : CALM_PULL;
     const float fastest = mind.traits->turn_fastest * (mind.look_tense ? 1.0f : CALM_SPEED);
@@ -77,8 +122,8 @@ int mp_bot_steer(gaddr body) {
     mind.shake_yaw = shake_on(mind.shake_yaw, size);
     mind.shake_pitch = shake_on(mind.shake_pitch, size * 0.5f);
 
-    const float yaw_left = mind_wrap(atan2f(y, x) - yaw);
-    const float pitch_left = atan2f(down, hypotf(x, y)) - pitch;
+    const float yaw_left = mind_wrap(atan2f(to[1], to[0]) - yaw);
+    const float pitch_left = atan2f(-to[2], hypotf(to[0], to[1])) - pitch;
 
     mind.off_target = hypotf(yaw_left, pitch_left);
     mind.yaw_speed = turn_speed(mind.yaw_speed, yaw_left + mind.shake_yaw, pull, fastest);
@@ -86,11 +131,23 @@ int mp_bot_steer(gaddr body) {
     mind.yaw = mind_wrap(yaw + mind.yaw_speed);
     mind.pitch = pitch + mind.pitch_speed;
 
-    const float up = GREF(float, body + BODY_PITCH_UP), low = GREF(float, body + BODY_PITCH_DOWN);
+    const float high = GREF(float, body + BODY_PITCH_UP), low = GREF(float, body + BODY_PITCH_DOWN);
 
-    mind.pitch = fmaxf(fminf(up, low), fminf(fmaxf(up, low), mind.pitch));
+    mind.pitch = fmaxf(fminf(high, low), fminf(fmaxf(high, low), mind.pitch));
     GREF(float, body + BODY_YAW) = mind.yaw;
     GREF(float, body + BODY_PITCH) = mind.pitch;
+
+    /* On a tilted floor the game only reads the look. */
+    if (tilted) {
+        const float flat = cosf(mind.pitch);
+        float look[3] = {flat * cosf(mind.yaw), flat * sinf(mind.yaw), -sinf(mind.pitch)};
+
+        tilt(sky, up, look);
+
+        for (int i = 0; i < 3; i++) {
+            GREF(float, body + BODY_LOOK + 4 * (gaddr)i) = look[i];
+        }
+    }
 
     return 1;
 }

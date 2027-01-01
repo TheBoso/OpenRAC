@@ -4,6 +4,7 @@
 // The debug overlay's game section: the level, the camera, the pad, the functions without C that
 // were called, and the probes (debug/overlay.h).
 
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -13,8 +14,12 @@
 
 #include "common/stats.h"
 #include "debug/overlay.h"
+#include "game/common/sound_host.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
+#include "program/scene_report.h"
+#include "taunter/api/engine.h"
+#include "taunter/streams/scene_sync.h"
 
 namespace openrac::frontend::debug_overlay {
 
@@ -115,6 +120,39 @@ void camera_rows(const Shown& shown) {
         g.fog_near,
         g.fog_far
     );
+}
+
+// Shows how the sound engine keeps a scene's recording with its picture.
+void sound_rows() {
+    const program::SoundClock clock = program::sound_clock();
+    const taunter::SceneSync* const scenes = sound_engine().scenes();
+
+    if (!clock.there || scenes == nullptr) {
+        return;
+    }
+
+    constexpr std::array<const char*, 3> kTrust{"not known", "buffers alone", "as the system says"};
+
+    text(
+        "sound {:.0f} ms ahead, heard {:.0f} ms later ({}), clock {:+.0f} ppm, {} gaps, {} opens",
+        clock.ring_ms,
+        clock.device_ms,
+        kTrust[static_cast<std::size_t>(clock.trust)],
+        clock.drift_ppm,
+        clock.underruns,
+        clock.opens
+    );
+
+    // Only while a scene's recording is locked.
+    if (const taunter::SceneReport scene = scenes->now(); scene.stream != 0) {
+        text(
+            "  scene {:+.1f} ms, game at {:.3f}, tempo {:.3f} by {}",
+            scene.error,
+            scene.game,
+            scene.tempo,
+            scene.stretches != 0 ? "stretching" : "resampling"
+        );
+    }
 }
 
 // Shows the pad's buttons held and its sticks.
@@ -250,6 +288,7 @@ void game_section(const Shown& shown) {
     }
 
     camera_rows(shown);
+    sound_rows();
     pad_rows();
     missing_function_rows();
 

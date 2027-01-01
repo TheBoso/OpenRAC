@@ -4,7 +4,7 @@
  * reads from the text, and func_00131ED8 (__truncdfsf2) makes a float of. */
 #include "common.h"
 
-extern ConfigArrays D_1A6D90;
+extern struct MpWeaponTuning D_1A6D90;
 extern char D_00246430[];
 extern char D_00246438[];
 extern char D_00246440[];
@@ -54,19 +54,19 @@ s32 func_L39_00672470(char *key, char *value_text) {
         number = func_00131ED8(func_00118F70(value_text));
         if (func_1205B0(key, D_00246460) == 0) {
             handled = 1;
-            D_1A6D90.floats_f[0] = number;
+            D_1A6D90.unk_1C4 = number;
         } else if (func_1205B0(key, D_00246468) == 0) {
             handled = 1;
-            D_1A6D90.floats_f[1] = number;
+            D_1A6D90.unk_1C8 = number;
         } else if (func_1205B0(key, D_00246470) == 0) {
             handled = 1;
-            D_1A6D90.floats_f[2] = number;
+            D_1A6D90.unk_1CC = number;
         } else if (func_1205B0(key, D_00246478) == 0) {
             handled = 1;
-            D_1A6D90.floats_f[3] = number;
+            D_1A6D90.unk_1D0 = number;
         } else if (func_1205B0(key, D_00246480) == 0) {
             handled = 1;
-            D_1A6D90.floats_f[4] = number;
+            D_1A6D90.unk_1D4 = number;
         }
     }
     return handled;

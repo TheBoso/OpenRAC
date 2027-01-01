@@ -296,8 +296,7 @@ void ink_rows(std::vector<std::uint8_t>& m, std::uint32_t h) {
     std::memset(m.data() + h + kImage0 + 128u * 32u, 0x33, 128u * 58u);
 }
 
-// The round buttons and sticks move into clear space, drawn from L1's page; the shoulder keys stay
-// over their tabs; nothing else of the glyphs changes.
+// The keys keep their widths, heights and advances, aligned with the capitals in the first font.
 void glyphs_point_at_the_keys(
     const std::vector<std::uint8_t>& before, const std::vector<std::uint8_t>& m
 ) {
@@ -311,7 +310,12 @@ void glyphs_point_at_the_keys(
         const kbm3::GlyphEntry b = kbm3::glyph_of(now, f, kbm3::kIconGlyphs[c]);
         const bool shoulder = c >= kp::L1 && c <= kp::R2;
 
-        CHECK(b.rect().w == a.rect().w && b.rect().h == a.rect().h && b.down() == a.down());
+        CHECK(b.rect().w == a.rect().w && b.rect().h == a.rect().h);
+        // A capital starts eight quarter pixels down and has eleven rows of ink.
+        CHECK(b.down() + 2 * b.rect().h == 8 + 2 * 11);
+        CHECK((b.w0 & ~kbm3::kPlaceBits0) == (a.w0 & ~kbm3::kPlaceBits0));
+        // Neither the bearing nor the cell's row changes the size or advance bits.
+        CHECK((b.w4 >> 17) == (a.w4 >> 17));
         CHECK(shoulder ? b.page() == a.page() : b.page() == 5);
         CHECK(shoulder == (b.rect().x == a.rect().x && b.rect().y == a.rect().y));
         // A moved key lies in the rows the font keeps, away from the tabs.
@@ -362,6 +366,40 @@ void paint_and_put_back() {
     const std::vector<std::uint8_t> plain = decoded(m, 0, 5);
 
     CHECK(!sc::unpainted(256, 128, plain.data(), game, cells));
+}
+
+// Each font uses its own capital ink, and a button with no key keeps its bearing.
+void test_key_height_by_font() {
+    std::vector<std::uint8_t> m = memory();
+    const openrac::Memory mem(m.data());
+    kbm3::KeyIcons icons;
+    kp::Labels labels;
+
+    labels[kp::L1] = "KeyQ";
+
+    // Clear the first two rows of H in the second font, whose letters are sixteen texels apart.
+    constexpr int kColumn = ('H' - 'A') * 16;
+
+    // The vertical stroke is two columns wide.
+    for (int y = 0; y < 2; ++y) {
+        texel(m, kHeaders[1] + kImage0, kColumn, y, 0);
+        texel(m, kHeaders[1] + kImage0, kColumn + 1, y, 0);
+    }
+
+    icons.update(mem, kTable, labels);
+
+    // The second capital's centre is one texel below the first's.
+    for (std::size_t i = 0; i < kHeaders.size(); ++i) {
+        const kbm3::Font font{kHeaders[i], kGlyphs[i]};
+        const kbm3::GlyphEntry key = kbm3::glyph_of(mem, font, kbm3::kIconGlyphs[kp::L1]);
+        const kbm3::GlyphEntry pad = kbm3::glyph_of(mem, font, kbm3::kIconGlyphs[kp::R1]);
+
+        // H starts eight quarter pixels down with eleven rows before padding. R1 starts at two.
+        CHECK(key.down() + 2 * key.rect().h == 8 + 2 * 11 + 4 * static_cast<int>(i));
+        CHECK(pad.down() == 2);
+    }
+
+    icons.update(mem, kTable, {});
 }
 
 // A key's letters come from the game's letters image: a pack's edit of it is on the key, and the
@@ -454,51 +492,74 @@ InkBox ink_box(const sc::Found& key) {
     return out;
 }
 
-// A key keeps the tab's border, and a sign that has no line of its own is on the key's middle.
-void border_and_middle() {
-    // A dash and a space bar, whose ink is not on its cell's middle, and the arrow of Enter.
-    for (const char* label : {"Minus", "Space", "Enter"}) {
+// Checks the sharp pixels for the requested width, including the two edges of the blank tab.
+void check_tab(const std::vector<sc::Found>& cells, int width) {
+    const auto key = std::find_if(cells.begin(), cells.end(), [width](const sc::Found& c) {
+        return c.w == width && !c.sharp.empty();
+    });
+
+    CHECK(key != cells.end());
+
+    // A failed lookup has no pixels to inspect.
+    if (key == cells.end()) {
+        return;
+    }
+
+    const int w = key->w * key->scale;
+    const int h = key->h * key->scale;
+    const InkBox ink = ink_box(*key);
+
+    CHECK(ink.left < ink.right && ink.top < ink.bottom);
+    // The same margins each side, to the sharp pixel the glyphs start on.
+    CHECK(std::abs(ink.left - (w - ink.right)) <= 1);
+    CHECK(std::abs(ink.top - (h - ink.bottom)) <= 1);
+
+    // The left end of the middle row is the border's grey, the middle is the face's.
+    const auto grey = [&](int x) {
+        return key->blank[static_cast<std::size_t>(h / 2 * w + x) * 3];
+    };
+
+    CHECK(grey(0) == 0x10 + kBorder * 8 && grey(w / 2) == 0x10 + kFace * 8);
+}
+
+// Checks the ink and border on both the narrow face buttons and the wide shoulder tabs.
+void test_border_and_middle() {
+    // The long names turn into pictures on narrow keys.
+    for (const char* label :
+         {"Minus",     "Space",       "Enter",      "Backspace",  "KeyQ",
+          "ArrowUp",   "ArrowLeft",   "ArrowRight", "ArrowDown",  "Mouse",
+          "MouseLeft", "MouseMiddle", "MouseRight", "MouseBack",  "MouseForward",
+          "WheelUp",   "WheelDown",   "WheelLeft",  "WheelRight", "NumpadDecimal"}) {
         std::vector<std::uint8_t> m = memory();
         kbm3::KeyIcons icons;
         kp::Labels labels;
 
+        // Q starts the second row of letters in the narrower font the keys use.
+        constexpr int kColumnQ = 0;
+        constexpr int kRowQ = 16;
+
+        // Leave two empty rows above the stroke.
+        for (int y = kRowQ; y < kRowQ + 2; ++y) {
+            texel(m, kHeaders[1] + kImage0, kColumnQ, y, 0);
+            texel(m, kHeaders[1] + kImage0, kColumnQ + 1, y, 0);
+        }
+
         labels[kp::kCross] = label;
+        labels[kp::L1] = label;
         icons.update(openrac::Memory(m.data()), kTable, labels);
         std::vector<std::uint8_t> game;
         std::vector<sc::Found> cells;
         const std::vector<std::uint8_t> painted = decoded(m, 0, 5);
 
         CHECK(sc::unpainted(256, 128, painted.data(), game, cells));
-        const auto key = std::find_if(cells.begin(), cells.end(), [](const sc::Found& c) {
-            return !c.sharp.empty();
-        });
 
-        CHECK(key != cells.end());
-
-        // The rest needs the key.
-        if (key == cells.end()) {
-            return;
-        }
-
-        const int w = key->w * key->scale;
-        const int h = key->h * key->scale;
-        const InkBox ink = ink_box(*key);
-
-        // The same margins each side, to the sharp pixel the glyphs start on.
-        CHECK(std::abs(ink.left - (w - ink.right)) <= 1);
-        CHECK(std::abs(ink.top - (h - ink.bottom)) <= 1);
-
-        // The left end of the middle row is the border's grey, the middle is the face's.
-        const auto grey = [&](int x) {
-            return key->blank[static_cast<std::size_t>(h / 2 * w + x) * 3];
-        };
-
-        CHECK(grey(0) == 0x10 + kBorder * 8 && grey(w / 2) == 0x10 + kFace * 8);
+        // The face button is 16 texels wide and the shoulder tab is 24.
+        check_tab(cells, 16);
+        check_tab(cells, 24);
     }
 }
 
-// With clear space for the round buttons only, as in the disc's first font, the sticks' keys go over
-// the game's sticks: their glyphs stay, and the renderer has their sharp pictures.
+// With clear space for the round buttons only, the sticks keep their cells and sharp pictures.
 void sticks_over_their_own() {
     std::vector<std::uint8_t> m = memory();
 
@@ -521,7 +582,8 @@ void sticks_over_their_own() {
         const kbm3::GlyphEntry b = kbm3::glyph_of(mem, f, kbm3::kIconGlyphs[c]);
         const bool round = c <= kp::kCircle;
 
-        CHECK((b.w0 != a.w0 || b.w4 != a.w4) == round);
+        // Only the page and texture coordinates tell whether the glyph moved in its sheet.
+        CHECK((b.w0 != a.w0 || b.rect().y != a.rect().y) == round);
     }
 
     // Each stick's palette draws its key sharp, and a pack finds the game's icons under it.
@@ -591,8 +653,49 @@ void fonts_loaded_late() {
 
     icons.update(mem, kTable, all_keys());
     std::copy(before.begin(), before.end(), m.begin());
+
+    // The tables can be in place before their images. A missing image count means no pages yet.
+    m[kHeaders[0] + 1] = 0;
+    icons.update(mem, kTable, all_keys());
+    m[kHeaders[0] + 1] = before[kHeaders[0] + 1];
+    CHECK(m == before);
+
     icons.update(mem, kTable, all_keys());
     CHECK(m != before);
+}
+
+// Reloading one font keeps its new bearing and restores the untouched font byte for byte.
+void test_partial_reload() {
+    std::vector<std::uint8_t> m = memory();
+    const openrac::Memory mem(m.data());
+    kbm3::KeyIcons icons;
+    const auto labels = all_keys();
+
+    icons.update(mem, kTable, labels);
+
+    // Reload only the first font at the same addresses and change the signed bearing of H.
+    auto reloaded = memory();
+
+    glyph(reloaded, kGlyphs[0], 'H', 0, {7 * 16, 0, 10, 11}, -3);
+    std::copy(
+        reloaded.begin() + kHeaders[0], reloaded.begin() + kHeaders[1], m.begin() + kHeaders[0]
+    );
+    icons.update(mem, kTable, labels);
+
+    // Eleven rows put the centre 22 quarter pixels below the top.
+    const kbm3::Font font{kHeaders[0], kGlyphs[0]};
+    const auto key = kbm3::glyph_of(mem, font, kbm3::kIconGlyphs[kp::L1]);
+
+    CHECK(key.down() + 2 * key.rect().h == -3 + 2 * 11);
+
+    // The glyph table can change without a page upload.
+    glyph(m, kGlyphs[0], 'H', 0, {7 * 16, 0, 10, 11}, 8);
+    icons.update(mem, kTable, labels);
+    const auto moved = kbm3::glyph_of(mem, font, kbm3::kIconGlyphs[kp::L1]);
+
+    CHECK(moved.down() + 2 * moved.rect().h == 8 + 2 * 11);
+    icons.update(mem, kTable, {});
+    CHECK(m == memory());
 }
 
 // The game put something else where the painted fonts were: none of it is written over.
@@ -625,11 +728,13 @@ void no_fonts() {
 
 int main() {
     paint_and_put_back();
+    test_key_height_by_font();
     a_pack_edits_the_letters();
-    border_and_middle();
+    test_border_and_middle();
     sticks_over_their_own();
     no_room();
     fonts_loaded_late();
+    test_partial_reload();
     memory_used_again();
     no_fonts();
     std::puts("key icons rac3: done");

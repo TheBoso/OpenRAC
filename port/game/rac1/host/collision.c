@@ -248,11 +248,17 @@ static inline V3 cross(V3 a, V3 b) {
     );
 }
 
-/* (x + y) + z of the products. */
+/* x times the 1 the kernels keep in a register: vmadda adds through it, and a product with 1 as
+ * its first factor can lose its last bit. */
+static inline float one(float x) {
+    return fmul(1.0f, x);
+}
+
+/* (x + y) + 1 * z of the products. */
 static inline float dot(V3 a, V3 b) {
     const V3 p = vmul(a, b);
 
-    return fadd(fadd(p.v[0], p.v[1]), p.v[2]);
+    return fadd(fadd(p.v[0], p.v[1]), one(p.v[2]));
 }
 
 /* The zero vector. */
@@ -263,13 +269,9 @@ static inline V3 vzero(void) {
 #define K1024 1024.0f
 #define INV1024 (1.0f / 1024.0f)
 
-/* 0x3F7FDF3B: the sphere and capsule "best distance" shrink. */
+/* 1 * 0x3F7FDF3B, as the kernels make it (0x3F7FDF3A): the sphere and capsule "best distance" shrink. */
 static float best_shrink(void) {
-    const uint32_t u = 0x3F7FDF3Bu;
-    float f;
-
-    memcpy(&f, &u, 4);
-    return f;
+    return one(fbits(0x3F7FDF3Bu));
 }
 
 /* ---- The level's collision tree ---- */
@@ -1394,7 +1396,7 @@ static int sphere_tri(
     const V3 nq = vmuls(n, q);
     const V3 p = vmadds(w, vsub(vzero(), n), q);
     const V3 sq = vmul(nq, nq);
-    const float d2 = fadd(fadd(sq.v[0], sq.v[1]), sq.v[2]);
+    const float d2 = fadd(fadd(sq.v[0], sq.v[1]), one(sq.v[2]));
 
     /* The kernel's $7 keeps the first edge test's x product when the plane is within the best. */
     if (!neg(fsub(best, d2))) {
@@ -1512,7 +1514,7 @@ static int capsule_tri(
     }
 
     const V3 sq = vmul(nq, nq);
-    const float d2 = fadd(fadd(sq.v[0], sq.v[1]), sq.v[2]);
+    const float d2 = fadd(fadd(sq.v[0], sq.v[1]), one(sq.v[2]));
     const V3 p = vsub(axis, nq);
 
     g_r7 = neg(fsub(best, d2)) ? 0 : fb(fmul(cross(p, e1).v[0], n.v[0]));
@@ -1803,7 +1805,7 @@ static int line_prim(
         const float t = fmin2(fmax2(fadd(0.0f, q), 0.0f), 1.0f);
         const float ex = fsub(fadd(a.v[0], fmul(d2.v[0], t)), cc.v[0]);
         const float ey = fsub(fadd(a.v[1], fmul(d2.v[1], t)), cc.v[1]);
-        const float v = fadd(fsub(fmul(ex, ex), rr), fmul(ey, ey));
+        const float v = fadd(fsub(fmul(ex, ex), rr), one(fmul(ey, ey)));
 
         /* The segment passes the cylinder by in x/y: no hit. */
         if (gtz(v)) {
@@ -1848,7 +1850,7 @@ static int line_prim(
         /* Lines that are not parallel: find where the segment enters the tube around the axis
          * line. */
         if (!parallel) {
-            const float nn = fadd(fadd(n3sq.v[0], n3sq.v[1]), n3sq.v[2]);
+            const float nn = fadd(fadd(n3sq.v[0], n3sq.v[1]), one(n3sq.v[2]));
             const float s7 = dot(n7, vsub(a, pa));
             const float s8 = dot(n8, vsub(pa, a));
 
@@ -1858,7 +1860,7 @@ static int line_prim(
                 vmadds(a, d, fdiv(s8, nn)); /* the segment's line's point nearest the axis */
             const V3 g = vsub(c4, c3);
             const V3 gs = vmul(g, g);
-            const float v = fadd(fadd(fadd(fsub(0.0f, rr), gs.v[0]), gs.v[1]), gs.v[2]);
+            const float v = fadd(fadd(fadd(fsub(0.0f, rr), gs.v[0]), one(gs.v[1])), one(gs.v[2]));
 
             /* The lines pass farther apart than the radius: no hit. */
             if (!neg(v)) {
@@ -1891,7 +1893,7 @@ static int line_prim(
     const float t0 = fmin2(fmax2(fadd(0.0f, fdiv(wd, dd)), 0.0f), 1.0f);
     const V3 e = vsub(vmadds(a, d2, t0), cc);
     const V3 sq = vmul(e, e);
-    const float v = fadd(fadd(fsub(sq.v[0], rr), sq.v[1]), sq.v[2]);
+    const float v = fadd(fadd(fsub(sq.v[0], rr), one(sq.v[1])), one(sq.v[2]));
 
     /* The segment passes the sphere by: no hit. */
     if (gtz(v)) {
@@ -1996,7 +1998,7 @@ static void line_mobys(
             const float t = fmin2(fmax2(dot(vsub(bc, a), dn), 0.0f), *best_t);
             const V3 e = vsub(vmadds(a, d, t), bc);
             const V3 sq = vmul(e, e);
-            const float v = fadd(fadd(fsub(sq.v[0], fmul(br, br)), sq.v[1]), sq.v[2]);
+            const float v = fadd(fadd(fsub(sq.v[0], fmul(br, br)), one(sq.v[1])), one(sq.v[2]));
 
             /* No collision blob, a bounding sphere the segment misses, a moby this query has
              * tested, or a broken sphere. */
@@ -2375,7 +2377,8 @@ static void volume_mobys(
                 if (!vol->capsule) {
                     const V3 e = vsub(bs, c);
                     const V3 sq = vmul(e, e);
-                    const float v = fadd(fadd(fsub(sq.v[0], fmul(rr, rr)), sq.v[1]), sq.v[2]);
+                    const float v =
+                        fadd(fadd(fsub(sq.v[0], fmul(rr, rr)), one(sq.v[1])), one(sq.v[2]));
 
                     /* The spheres do not reach each other. */
                     if (gtz(v)) {
@@ -2387,7 +2390,7 @@ static void volume_mobys(
                     const float ex = fsub(bs.v[0], c.v[0]), ey = fsub(bs.v[1], c.v[1]);
                     const float z4 = fsub(fsub(fsub(bs.v[2], rr), c.v[2]), h);
                     const float z5 = fsub(fadd(bs.v[2], rr), c.v[2]);
-                    const float v = fadd(fsub(fmul(ex, ex), fmul(rr, rr)), fmul(ey, ey));
+                    const float v = fadd(fsub(fmul(ex, ex), fmul(rr, rr)), one(fmul(ey, ey)));
 
                     /* Out of reach in x/y, below the base or above the top. */
                     if (gtz(v) || !gtz(z5) || !neg(z4)) {
@@ -2567,7 +2570,7 @@ static int coll_volume(
                     }
 
                     /* A cell the sphere does not reach is skipped. */
-                    if (!neg(fadd(fadd(fadd(nrr, sq[0]), sq[1]), sq[2]))) {
+                    if (!neg(fadd(fadd(fadd(nrr, sq[0]), one(sq[1])), one(sq[2])))) {
                         continue;
                     }
 
@@ -3141,7 +3144,7 @@ static int host_sphere_mobys(float a0, gaddr a1, int a2, gaddr a3, gaddr a4) {
                     const V3 sq = vmul(e, e);
 
                     /* The bounding spheres do not overlap. */
-                    if (gtz(fadd(fadd(fsub(sq.v[0], fmul(rr, rr)), sq.v[1]), sq.v[2]))) {
+                    if (gtz(fadd(fadd(fsub(sq.v[0], fmul(rr, rr)), one(sq.v[1])), one(sq.v[2])))) {
                         continue;
                     }
 
@@ -3353,7 +3356,7 @@ static int host_hero_groups(float a0, gaddr a1) {
             const float rr = fadd(r64, (float)U16(h + 6));
             const V3 dd = vsub(s, c64);
             const V3 sq = vmul(dd, dd);
-            const float v = fadd(fadd(fsub(sq.v[1], fmul(rr, rr)), sq.v[0]), sq.v[2]);
+            const float v = fadd(fadd(fsub(sq.v[1], fmul(rr, rr)), one(sq.v[0])), one(sq.v[2]));
 
             /* A group whose bounding sphere the query does not reach is skipped, as the kernel's
              * sign tests decide. */

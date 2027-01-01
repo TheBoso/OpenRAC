@@ -96,7 +96,7 @@ non-zero boost byte.
 
 ## What Ratchet has in hand and on (chunk 32)
 
-Chunk 32 (0x1A7398, `g_itemEquipSlotTable`, the decomp's `g_menu_choice_table`) is s32[7], one
+Chunk 32 (0x1A7398, `g_itemEquipSlotTable`, the decomp's `g_chosen_items`) is s32[7], one
 item id per equipment slot, in slot order; the last three words are unused (0 in every save
 seen). An item's slot is its record's +0x0C (the pause menu's choice for slot `j` goes to slot
 `j`, `menu_close_and_save_choices` 0x002C7748; `ApplyHeroEquipmentRequest`,

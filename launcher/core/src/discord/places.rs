@@ -3,7 +3,10 @@
 //! The names are the games' own. Each game keeps a table by level number of two text ids, the place
 //! and the planet, which its planet screen prints, and the tables here are those with the English
 //! texts filled in: Going Commando's at 0x00258D70 (NTSC-U v1.01; PAL has the same texts), Up Your
-//! Arsenal's at 0x0037FA58 (PAL; NTSC-U has the same). Ratchet & Clank's are in [`crate::saves`].
+//! Arsenal's at 0x0037FA58 (PAL; NTSC-U has the same). Deadlocked's are its English texts' two runs
+//! in the levels' order: the planets' list and the maps'. Ratchet & Clank's are in [`crate::saves`].
+//! Size Matters keeps its texts apart from its levels, in HUD/LOCALDAT.BIN: which level is which place
+//! was seen in the port.
 
 use crate::saves::{RAC1_LOCATIONS, RAC1_PLANETS};
 
@@ -105,20 +108,45 @@ const RAC3_VID_COMICS: &[(u32, Option<&str>)] = &[
     (36, None),
 ];
 
-/// The maps of Up Your Arsenal's multiplayer from level 40 on, as its staging screen names them; the
-/// split-screen copies follow from level 50 in the same order.
-const RAC3_MAPS: [&str; 10] = [
-    "Bakisi Isles",
-    "Hoven Gorge",
-    "Outpost X12",
-    "Korgon Outpost",
-    "Metropolis",
-    "Blackwater City",
-    "Command Center",
-    "Blackwater Docks",
-    "Aquatos Sewers",
-    "Marcadia Palace",
+/// Deadlocked's places by level number, beside its planets ([`crate::saves::RAC4_PLANETS`]): the
+/// station has none, and the Ghost Station's is its own name.
+const RAC4_LOCATIONS: &[(u32, &str)] = &[
+    (2, "Catacrom Graveyard"),
+    (4, "Sarathos Swamp"),
+    (5, "Dark Cathedral"),
+    (6, "Temple of Shaar"),
+    (7, "Valix Lighthouse"),
+    (8, "Mining Facility"),
+    (10, "Torval Ruins"),
+    (11, "Tempus Station"),
+    (13, "Maraxus Prison"),
 ];
+
+/// Size Matters' planets and places by level number (its LEVEL_NN.REL). Its menu is level 0, and its maps
+/// for two players (16 to 20) have no name on a planet.
+const RAC5: &[(u32, &str, &str)] = &[
+    (1, "Pokitaru", "Jowai Resort"),
+    (2, "Ryllus", "Vetega Jungle"),
+    (3, "Kalidon", "Mechanoid Factory"),
+    (4, "Metalis", "Junkyard LXIV"),
+    (5, "Medical Outpost Omega", "Surgical Facility"),
+    (6, "Challax", "Technomite City"),
+    (7, "Dreamtime", ""),
+    (8, "Dayni Moon", "Farming Cooperative"),
+    (9, "Inside Clank", ""),
+    (10, "Quodrona", "Clone Factory"),
+    (15, "Metalis", "Giant Clank"),
+    (21, "Challax", "Giant Clank"),
+    (22, "Kalidon", "Skyboard race"),
+    (23, "Challax", "Skyboard race"),
+    (24, "HIG Treehouse", "California"),
+];
+
+/// Whether level `level` of `game` is its title menu. Size Matters' is a level program like the
+/// others, so the port logs it as one; the other games' are in the executable and log no level.
+pub fn is_title_menu(game: &str, level: u32) -> bool {
+    game == "rac5" && level == 0
+}
 
 /// The place of level `level` of `game` (`rac1`); none for a level or a game whose names are not
 /// known.
@@ -133,6 +161,14 @@ pub fn place(game: &str, level: u32) -> Option<Place> {
         }
         "rac2" => RAC2,
         "rac3" => RAC3,
+        "rac4" => {
+            // Two players on one screen play copies of the levels, numbered 20 more.
+            let planet = crate::saves::rac4_planet(level)?;
+            let story = if level > 20 { level - 20 } else { level };
+            let location = RAC4_LOCATIONS.iter().find(|(id, _)| *id == story).map(|&(_, name)| name);
+            return Some(Place::Planet { planet, location });
+        }
+        "rac5" => RAC5,
         _ => return None,
     };
 
@@ -143,13 +179,6 @@ pub fn place(game: &str, level: u32) -> Option<Place> {
         return None;
     }
     RAC3_VID_COMICS.iter().find(|(id, _)| *id == level).map(|&(_, title)| Place::VidComic { title })
-}
-
-/// The name of the multiplayer map that is level `level` of Up Your Arsenal (40 to 55).
-pub fn rac3_map(level: u32) -> Option<&'static str> {
-    let map = usize::try_from(level.checked_sub(40)?).ok()?;
-    // Split screen has the first six maps only.
-    (map < 16).then(|| RAC3_MAPS[map % RAC3_MAPS.len()])
 }
 
 #[cfg(test)]
@@ -168,6 +197,11 @@ mod tests {
         // A place the game gives no second name.
         assert_eq!(doing("rac2", 25).as_deref(), Some("Exploring Wupash Nebula"));
         assert_eq!(doing("rac3", 3).as_deref(), Some("Exploring Starship Phoenix"));
+        assert_eq!(doing("rac4", 5).as_deref(), Some("Exploring Kronos · Dark Cathedral"));
+        assert_eq!(doing("rac4", 25), doing("rac4", 5), "for two players on one screen too");
+        assert_eq!(doing("rac4", 1).as_deref(), Some("Exploring DreadZone Station"));
+        assert_eq!(doing("rac5", 1).as_deref(), Some("Exploring Pokitaru · Jowai Resort"));
+        assert_eq!(doing("rac5", 7).as_deref(), Some("Exploring Dreamtime"));
     }
 
     #[test]
@@ -188,6 +222,9 @@ mod tests {
         for (level, name) in crate::saves::RAC3_PLANETS {
             assert!(place("rac3", *level).is_some(), "rac3 level {level}, {name}");
         }
+        for (level, name) in crate::saves::RAC4_PLANETS {
+            assert!(place("rac4", *level).is_some(), "rac4 level {level}, {name}");
+        }
     }
 
     #[test]
@@ -197,16 +234,12 @@ mod tests {
         // The numbers the game's table has no texts for.
         assert_eq!(place("rac3", 15), None);
         assert_eq!(place("rac3", 25), None);
-        assert_eq!(place("rac4", 1), None);
-    }
-
-    #[test]
-    fn names_the_multiplayer_maps() {
-        assert_eq!(rac3_map(40), Some("Bakisi Isles"));
-        assert_eq!(rac3_map(49), Some("Marcadia Palace"));
-        // Split screen's copies, from level 50.
-        assert_eq!(rac3_map(51), Some("Hoven Gorge"));
-        assert_eq!(rac3_map(39), None);
-        assert_eq!(rac3_map(56), None);
+        // Cut from the game, the online menu and an online map.
+        for level in [0, 3, 41] {
+            assert_eq!(place("rac4", level), None, "rac4 level {level}");
+        }
+        // Size Matters' menu, and its first map for two players.
+        assert_eq!(place("rac5", 0), None);
+        assert_eq!(place("rac5", 16), None);
     }
 }

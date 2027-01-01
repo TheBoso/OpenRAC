@@ -53,6 +53,52 @@ if (mod.has_menu_rows()) {
 
 In C: `menu_view`, `menu_row` and `menu_rows_take`.
 
+## Showing the list of mods
+
+In Going Commando the pause menu's Options has room for two rows of mods, and **Keyb. and Mouse**
+has one. One more mod gets the other. With several, they share one row, **Mods**, which opens a
+list of them. A mod with a menu of its own can show that list on its page instead, and hand over to
+the mod the player picks:
+
+```cpp
+static openrac::Mod* g_mod;
+static std::vector<openrac::PauseListItem> g_items; /* what each row of the page opens */
+
+static void list_page(const openrac::UiPage& page, const openrac::UiEvent& e) {
+    if (e.is(OPENRAC_UI_SHOW)) {
+        openrac::UiContent content;
+
+        g_items = g_mod->pause_list_items();
+        content.title = "My menu";
+
+        for (const openrac::PauseListItem& item : g_items) {
+            content.items.push_back(openrac::UiItem::button(item.label));
+        }
+
+        page.set(content);
+    } else if (e.is(OPENRAC_UI_CHOOSE)) {
+        g_mod->open_pause_item(g_items[static_cast<std::size_t>(e.item())].index);
+    }
+}
+
+/* During load: */
+if (mod.has_pause_list()) {
+    g_mod = &mod;
+    mod.take_pause_list(mod.ui_page(list_page));
+}
+```
+
+In C: `ui_pause_list_take`, `ui_pause_item_info` and `ui_pause_item_open`.
+
+- The other mod notices nothing: its page gets `OPENRAC_UI_SHOW`, has the input, opens its own
+  pages and handles its own Back. Going back from its first page brings yours back with
+  `OPENRAC_UI_SHOW`, with the cursor where it was.
+- If your mod took the rows, OpenRAC draws them while the other mod's page is open, and `menu()`
+  gives your mod nothing.
+- The **Mods** row is there even with one item, or none. Your own `ui_pause_item`, if you add one,
+  is in the list too: leave it out by its `mod`.
+- One mod has the list. `take_pause_list` answers no when another mod has it, and in other games.
+
 ## What to know
 
 - **One mod per menu.** `take_menu_rows` answers no when another mod has it. Give the rows back

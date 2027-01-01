@@ -479,6 +479,29 @@ static void motion_frame(void) {
         s_record(9580 + -s_api->sound_set(s_mod, voice, 1.0f, 1.0f));
         s_api->sound_stop(s_mod, voice);
         s_record(9580 + -s_api->sound_set(s_mod, voice, 1.0f, 1.0f));
+
+        /* The same sound from a place, moved, and with an effect on it. */
+        {
+            openrac_sound_place there = {sizeof there, {1.0f, 2.0f, 3.0f}, 8.0f, 60.0f};
+            const float nine[3] = {9.0f, 9.0f, 9.0f};
+
+            voice = s_api->sound_play_at(s_mod, sound, &there, 0.5f, 1.0f, 0);
+            s_record(9570 + (int)voice);
+            there.far_distance = 8.0f; /* not past the near one */
+            s_record(9570 + (int)s_api->sound_play_at(s_mod, sound, &there, 0.5f, 1.0f, 0));
+            s_record(9570 + (int)s_api->sound_play_at(s_mod, sound, NULL, 0.5f, 1.0f, 0));
+            s_record(9580 + -s_api->sound_move(s_mod, voice, nine));
+            s_record(9580 + -s_api->sound_move(NULL, voice, nine)); /* not the mod's voice */
+            s_record(
+                9580 + -s_api->sound_effect_set(s_mod, voice, OPENRAC_SOUND_EFFECT_WALL, 4.0f)
+            );
+            s_record(
+                9580 + -s_api->sound_effect_set(s_mod, voice, OPENRAC_SOUND_EFFECT_RADIO, 0.5f)
+            );
+            s_record(9580 + -s_api->sound_effect_set(s_mod, voice, 99, 1.0f));
+            s_api->sound_stop(s_mod, voice);
+            s_record(9580 + -s_api->sound_move(s_mod, voice, nine));
+        }
         {
             openrac_haze haze[2];
             openrac_camera cam;

@@ -510,6 +510,8 @@ void check_temporal_frame(
         frame.finish_colour = grade;
     }
 
+    // A reused frame must lose its previous rotation when only motion blur runs.
+    input.gtao_slice_offset = 1;
     const bool prepared = upscaler.begin(frame, quality, 0, error);
 
     CHECK(prepared);
@@ -518,6 +520,15 @@ void check_temporal_frame(
     if (!prepared) {
         std::cerr << error << '\n';
         return;
+    }
+
+    // The first two Halton samples differ even when the game tick stays fixed.
+    if (scenario == 0) {
+        CHECK(input.gtao_slice_offset == 0);
+    } else if (scenario == 1) {
+        CHECK(input.gtao_slice_offset != 0);
+    } else if (quality == renderer::TemporalQuality::Off) {
+        CHECK(input.gtao_slice_offset == 0);
     }
 
     // Unknown hooks retain a separate world boundary, including after output recreation.

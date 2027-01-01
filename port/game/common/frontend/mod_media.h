@@ -20,10 +20,6 @@ int mod_sound_load(const std::filesystem::path& file);
 // voice's handle, 0 when no voice is free.
 std::uint32_t mod_sound_play(int sound, float volume, float pitch, bool loop);
 
-// Changes a playing voice's volume and pitch (a volume below 0 changes nothing). Returns 1 while
-// it plays, 0 once it has ended.
-int mod_sound_set(std::uint32_t voice, float volume, float pitch);
-
 // Stops a voice.
 void mod_sound_stop(std::uint32_t voice);
 

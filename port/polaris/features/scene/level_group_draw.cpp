@@ -53,26 +53,6 @@ int effect_reference(int blend) {
 
 }  // namespace
 
-// One group drawn in a step: its instances and the run of primitives being joined.
-struct LevelScene::VisibleGroup {
-    DrawGroup& g;                             // The group.
-    std::size_t gi = 0;                       // Its index in the layer.
-    bool culled = false;                      // It draws its camera-culled list.
-    int instances = 0;                        // The instances it draws.
-    bool group_rigid = false;                 // It draws with the rigid prepass program.
-    renderer::GpuInstanceBatch batch{};       // Its GPU-culled batch.
-    const RepairedWinding* repair = nullptr;  // Its model's repaired faces, if sorted.
-    bool filter_repaired_terrain = false;     // Repaired terrain filtered by the PVS here.
-    bool compact_indices = false;             // It draws from a compact stream.
-    std::uint32_t run_first = 0;              // The run's first draw index.
-    std::uint32_t run_source_first = 0;       // Original range for layer selection.
-    int run_short_base = -1;                  // Negative for the original 32-bit index stream.
-    std::uint32_t run_count = 0;              // The run's index count.
-    int run_material = -1;                    // The run's material.
-    int previous_bulk_material = -1;          // The last opaque run's material (Vulkan stats).
-    bool uv_scrolled = false;                 // It set a class texture scroll on the program.
-};
-
 // The bindings that pick one run's material.
 struct LevelScene::RunMaterial {
     const Material& original;              // The level's material.
@@ -127,12 +107,39 @@ void LevelScene::draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std:
     set_group_uniforms(drawn, step, group);
     group.batch = group_batch(drawn, group);
     group_bindings.stop();
-    draw_group_runs(drawn, step, group);
+
+    // A moby that lays its own depth first takes two draws; the rest one.
+    if (step.effects && group.g.blend == kBlendDepthFirst) {
+        draw_depth_first(drawn, step, group);
+    } else {
+        draw_group_runs(drawn, step, group);
+    }
 
     // Put the scroll back to 0 so the next groups draw unmoved.
     if (group.uv_scrolled) {
         drawn.program->set("class_uv_scroll", 0.0f, 0.0f);
     }
+}
+
+// Draws a group of blend kBlendDepthFirst: its depth alone, then the colour of its nearest faces,
+// every texel in both.
+void LevelScene::draw_depth_first(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group) {
+    const renderer::Shader& program = *drawn.program;
+    const auto how = step.how;
+
+    program.set("glow_split", 0);
+    program.set("opacity_split", 0);
+    step.how.channels = 0;
+    draw_group_runs(drawn, step, group);
+
+    step.how.channels = how.channels;
+    step.how.depth_write = false;
+    draw_group_runs(drawn, step, group);
+
+    // The step's other groups draw as it was set up.
+    step.how = how;
+    program.set("glow_split", step.moby_step.glow_split);
+    program.set("opacity_split", step.moby_step.opacity_split);
 }
 
 // Whether `step` draws the group; sets which list it draws and its instance count.
@@ -252,7 +259,9 @@ void LevelScene::set_group_uniforms(
     }
 
     program.set("effect_additive", step.effects && g.blend == 2 ? 1 : 0);
-    const int reference = effect_reference(g.blend);
+    // A shrub drawn whole has its own reference: its glass writes depth, so what is under it is hidden.
+    const bool whole_shrub = drawn.draw.layer == Layer::Shrubs && g.blend == 0;
+    const int reference = whole_shrub ? renderer::world::kArefShrub : effect_reference(g.blend);
 
     program.set("effect_reference", static_cast<float>(reference) / 128.0f);
     program.set("probe_effect", g.blend == 2 ? 1 : 0);
@@ -505,7 +514,7 @@ bool LevelScene::step_draws_primitive(
 
     // The effect depth and blend steps partition the same alpha range. Skip ranges which
     // cannot meet the active test instead of drawing and discarding every fragment.
-    if (drawn.mobys && step.effects && group.g.blend != 2
+    if (drawn.mobys && step.effects && group.g.blend != 2 && group.g.blend != kBlendDepthFirst
         && group.g.model < m_moby_vertex_alpha.size()) {
         const auto& resolved =
             drawn.enhanced_materials
@@ -524,12 +533,7 @@ bool LevelScene::step_draws_primitive(
             const float minimum = opaque ? vertices[0] * tint[0] * alpha : 0.f;
             const float reference = float(effect_reference(group.g.blend)) / 128.f;
 
-            const bool exact_opaque =
-                opaque && vertices[0] == 1.f && tint[0] == 1.f && alpha == 1.f;
-
-            if (!effect_alpha_split_possible(
-                    step.moby_step, minimum, maximum, reference, exact_opaque
-                )) {
+            if (!effect_alpha_split_possible(step.moby_step, minimum, maximum, reference)) {
                 return false;
             }
         }
@@ -620,11 +624,14 @@ void LevelScene::flush_run(VisibleLayer& drawn, VisibleStep& step, VisibleGroup&
 
     renderer::gpu::DrawState how = step.how;
 
+    how.cull = group.g.cull;
+
     // The run adds its colour to the picture.
     if (added) {
         how.blend = {Factor::ConstantColour, Factor::One, Factor::Zero, Factor::One};
         how.blend_constant = {original.added, original.added, original.added, 0.0f};
         how.depth_write = false;
+        how.may_wait = true;
     }
 
     draw_run(drawn, step, group, how, glass);
@@ -788,7 +795,9 @@ void LevelScene::bind_run_emission(
 
     const auto at = program.uniforms(kRunEmissionUniforms);
 
-    program.set(at[0], m.emission[0], m.emission[1], m.emission[2]);
+    const float glow = m_lamp_glow ? 1.0f : 0.0f;
+
+    program.set(at[0], m.emission[0] * glow, m.emission[1] * glow, m.emission[2] * glow);
     program.set(at[1], m.emission_vertex_colour ? 1 : 0);
     program.set(at[2], m.diffuse_scale);
     program.set(at[3], m.emission_contrast);
@@ -846,6 +855,7 @@ void LevelScene::draw_run(
     // back faces before its front faces with the same blend state.
     const bool back_faces_first =
         drawn.draw.input.transparent_back_faces_first && !state.depth_prepass
+        && g.cull == renderer::gpu::Cull::None
         && ((step.translucent && !step.moby_step.depth_write) || glass
             || (step.effects && sorts_moby_effect_faces(step.moby_step, g.blend)));
     const bool repaired = back_faces_first && group.repair;

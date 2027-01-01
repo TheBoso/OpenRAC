@@ -79,6 +79,7 @@
  * screen's pixels. The rest of the world is the port's own: it draws every terrain part, tie, shrub
  * and live moby from the extracted level, whatever the game culled.
  */
+#include "openrac/frame.h"
 #include "rac1.h"
 
 /* The camera block and the view block the tests read (the file comment), before the shared
@@ -131,6 +132,41 @@ static const gaddr k_lists[4][3] = {
     {RAC1_ADDR(0x0015F570u), RAC1_ADDR(0x0018E240u), RAC1_ADDR(0x0018E340u)}, /* func_001F4AF0 */
 };
 
+/* A Thruster-Pack flame's moby (its class at +0xA6). Its draw callback (func_L00_002B4918) places it
+ * on the pack's engine, with the axes it lays the flame's quads and ribbon out along. */
+#define THRUSTER_FLAME_CLASS 167
+#define MOBY_CLASS 0xA6u
+#define MOBY_STATE 0x20u
+
+/* The hero's moby. Clank's antenna light is drawn by a callback of it (seen in game: a red glow
+ * above the model's lamp). */
+#define HERO_MOBY (RAC1_ADDR(0x0013F450u) + 0x2080u)
+
+/* The moby the running callback's quads and strips follow between ticks (openrac_game_quad's
+ * attachment); 0 for none. */
+extern uint32_t rac1_effect_quad_attachment;
+
+/* Returns `arg`, a callback's argument, when it is a live flame's moby, or 0. */
+static gaddr flame_moby(gaddr arg) {
+    /* An argument need not be a moby in memory. */
+    if (arg == 0 || (arg & 0x3Fu) != 0 || arg > 0x01FFFF00u) {
+        return 0;
+    }
+
+    return GREF(uint16_t, arg + MOBY_CLASS) == THRUSTER_FLAME_CLASS
+                   && GREF(uint8_t, arg + MOBY_STATE) < 0x80u
+               ? arg
+               : 0;
+}
+
+/* The strips sent next move with moby `moby`, 0 for none. The list they are in is shown one tick
+ * after the mobys drawn with it, so without this the flame's ribbon hung a tick's travel behind the
+ * pack. */
+static void strips_follow(gaddr moby) {
+    openrac_frame_anchor_at(OPENRAC_DATA(RAC1_ADDR(0x00161000u))); /* g_render_packet_cursor */
+    openrac_frame_effect_parent(moby);
+}
+
 /* The list run_callbacks runs now; the game's thread only. */
 static int g_list;
 
@@ -145,17 +181,36 @@ static void run_callbacks(void) {
         const gaddr fn = GREF(gaddr, funcs + 4u * (gaddr)i);
         const gaddr arg = GREF(gaddr, args + 4u * (gaddr)i);
 
-        rac1_effect_quad_id = arg != 0 && (arg & 0xFF) == 0 ? arg + 1 : 0;
+        /* The hero's glows get ids wherever his moby lies: it is 0x40-aligned only. */
+        const int counted = arg != 0 && ((arg & 0xFF) == 0 || arg == GREF(gaddr, HERO_MOBY));
+
+        rac1_effect_quad_id = counted ? arg + 1 : 0;
         rac1_effect_quad_owner = arg;
 
         /* An empty slot calls nothing. */
-        if (fn != 0) {
-            openrac_guest_call_a0(fn, arg);
+        if (fn == 0) {
+            continue;
+        }
+
+        const gaddr flame = flame_moby(arg);
+
+        rac1_effect_quad_attachment = flame;
+
+        /* The flame's strips too, and only those. */
+        if (flame != 0) {
+            strips_follow(flame);
+        }
+
+        openrac_guest_call_a0(fn, arg);
+
+        if (flame != 0) {
+            strips_follow(0);
         }
     }
 
     rac1_effect_quad_id = 0;
     rac1_effect_quad_owner = 0;
+    rac1_effect_quad_attachment = 0;
 }
 
 /* Runs list `list` (0 to 3) with the view opened, keeping the list of any run around it. */

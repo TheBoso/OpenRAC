@@ -344,7 +344,8 @@ def main() -> int:
                     lambda rel: rel.suffix == ".py" and not rel.name.startswith("test_"))
     files.copy_tree(ROOT / "port/tools/regress", out / "port/tools/regress",
                     lambda rel: rel.name in {"card.py", "routes.py", "runner.py", "routes.json",
-                                             "routes_rac2.json", "routes_rac3.json"})
+                                             "routes_rac2.json", "routes_rac3.json", "routes_rac4.json",
+                                             "routes_rac5.json"})
     # Players have no decompilation headers. Carry the same validated typed fields the
     # checkout uses, or edits such as Novalis's moveSpeed would be ignored when packed.
     proc.run([sys.executable, ROOT / "extractor/pvar_layouts.py", "--export-layouts",

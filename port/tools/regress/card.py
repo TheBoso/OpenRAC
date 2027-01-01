@@ -171,13 +171,15 @@ def prepared(save: bytes, planet: int) -> bytes:
 
 def player_card(game: str) -> Path:
     """The player's memory card folder for GAME, where the port keeps it on this system."""
-    home = Path(os.environ.get("HOME") or Path.home())
-    if sys.platform == "darwin":
-        base = home / "Library/Application Support/OpenRAC"
-    elif sys.platform == "win32":
-        base = Path(os.environ.get("LOCALAPPDATA") or home / "AppData/Local") / "openrac"
+    if sys.platform == "win32":
+        profile = Path(os.environ.get("USERPROFILE", "."))
+        base = Path(os.environ.get("LOCALAPPDATA") or profile / "AppData/Local") / "openrac"
     else:
-        base = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "openrac"
+        home = Path(os.environ.get("HOME") or Path.home())
+        if sys.platform == "darwin":
+            base = home / "Library/Application Support/OpenRAC"
+        else:
+            base = Path(os.environ.get("XDG_DATA_HOME") or home / ".local/share") / "openrac"
     return base / "memcard" / SERIALS[game]
 
 

@@ -174,16 +174,23 @@ std::string person(const openrac_social_person& p) {
 }
 #endif
 
-// Use a single stable id per session. An ellipsis keeps long names clear of the marks.
+// Draws one row per session. An ellipsis keeps long names clear of the marks.
 bool player_row(const openrac_chat_member& player, bool selected) {
     const auto& card = player.card;
     const auto marks = mpui_marks(card.visibility, card.platform, card.input, card.other);
     const bool own = player.session == openrac_online.session;
     const int team = player.team;
     RowExtra extra;
-    if (mpui_team_ink(team)) {
-        extra.icon = [team](ImDrawList*, ImVec2 at, float side) {
-            menu_badge(MPUI_TEAM + team, mpui_team_ink(team) | 0xFF000000u, at, side);
+
+    // Use the game's palette when it supplies one.
+    const auto* api = openrac_online.tab;
+    const std::uint32_t ink = api && api->team_ink ? api->team_ink(team) : mpui_team_ink(team);
+
+    // Individual and unassigned seats have no team mark.
+    if (ink && mpui_team_badge(team) != MPUI_NONE) {
+        // The menu draws this icon on the UI thread.
+        extra.icon = [team, ink](ImDrawList*, ImVec2 at, float side) {
+            menu_badge(mpui_team_badge(team), ink | 0xFF000000u, at, side);
         };
     }
     const float side = ImGui::GetFontSize() * 1.25f;
@@ -399,9 +406,18 @@ void moderation(const openrac_mp_tab& api, const openrac_chat_member& player, Se
     }
     int minutes = 0;
     if (op == OPENRAC_TAB_TEAM) {
-        if (menu_choice("Move to", pick.team ? "Team 2" : "Team 1")) {
-            pick.team ^= 1;
+        // Games without a team count offer the two original sides.
+        const int teams = api.teams ? api.teams(player.session) : 2;
+
+        // A player joining the room can reduce the available colours.
+        if (pick.team >= teams) {
+            pick.team = 0;
         }
+
+        // The menu numbers teams from one and wraps after the last choice.
+        const int step = menu_choice("Move to", std::format("Team {}", pick.team + 1));
+
+        pick.team = (pick.team + step + teams) % teams;
     } else if ((op == OPENRAC_TAB_MUTE_VOICE || op == OPENRAC_TAB_MUTE_CHAT) && api.game_mutes()) {
         menu_note("Until this game ends");
     } else if (op != OPENRAC_TAB_GRANT && op != OPENRAC_TAB_REVOKE && op != OPENRAC_TAB_KICK) {

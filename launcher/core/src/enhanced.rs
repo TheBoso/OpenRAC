@@ -44,12 +44,25 @@ pub const NO_BAKER_HERE: &str =
 /// the launcher's own build that counts, as `platform.machine()` does for build_port.py.
 pub const SHIPS_BAKER: bool = !cfg!(all(target_os = "macos", target_arch = "x86_64"));
 
+const DEFAULT_GTAO_QUALITY: &str =
+    if cfg!(any(target_os = "android", all(target_vendor = "apple", target_arch = "aarch64"))) {
+        "medium"
+    } else {
+        "very-high"
+    };
+
 /// Whether a version has the entry: the bake planner reads RAC1's levels (PAL and NTSC-U), RAC2's
-/// (its three discs) and RAC3's (PAL and NTSC-U), as the baker's `bake_identity_supported` does.
+/// (its three discs), RAC3's and RAC4's (PAL and NTSC-U each), as the baker's `bake_identity_supported` does.
 pub fn supported(game: &str, version: &str) -> bool {
     (game == "rac1" && matches!(version, "pal" | "ntsc"))
         || (game == "rac2" && matches!(version, "ntsc" | "pal" | "ntsc2"))
-        || (game == "rac3" && matches!(version, "pal" | "ntsc"))
+        || (matches!(game, "rac3" | "rac4") && matches!(version, "pal" | "ntsc"))
+}
+
+/// Why a game's entry cannot be switched on yet, or None when it can. Its row stays, greyed, and
+/// Play starts the game without enhanced rendering, whatever its settings file says.
+pub fn not_ready(game: &str) -> Option<&'static str> {
+    (game == "rac3").then_some("it is not ready for Up Your Arsenal yet")
 }
 
 /// Where a version's probe bakes are kept: `<data>/probes/<version>`.
@@ -102,11 +115,19 @@ pub fn settings() -> Vec<SettingSpec> {
         Choice { value: "performance".into(), name: "Performance".into() },
         Choice { value: "quality".into(), name: "Quality".into() },
     ];
-    let mut quality = spec("gtao_quality", "Occlusion quality", "choice", "performance".into(), "");
+    let mut quality = spec(
+        "gtao_quality",
+        "Ambient occlusion",
+        "choice",
+        DEFAULT_GTAO_QUALITY.into(),
+        "Soft shade in corners and under objects. Very High defaults to eight directions and twelve steps per side.",
+    );
     quality.choices = vec![
+        Choice { value: "off".into(), name: "Off".into() },
         Choice { value: "low".into(), name: "Low".into() },
-        Choice { value: "performance".into(), name: "Performance".into() },
-        Choice { value: "quality".into(), name: "Quality".into() },
+        Choice { value: "medium".into(), name: "Medium".into() },
+        Choice { value: "high".into(), name: "High".into() },
+        Choice { value: "very-high".into(), name: "Very High".into() },
     ];
     let mut shadows = spec(
         "shadow_quality",
@@ -183,7 +204,6 @@ pub fn settings() -> Vec<SettingSpec> {
     vec![
         shadows,
         shadow_filter,
-        spec("gtao", "Ambient occlusion", "bool", true.into(), "Soft shade in corners and under objects."),
         quality,
         texture_filter,
         temporal,
@@ -210,15 +230,18 @@ pub fn settings() -> Vec<SettingSpec> {
 
 /// A setting's value as the settings file holds it, or its default.
 fn read_setting(text: &str, spec: &SettingSpec) -> Value {
-    if spec.key == "shadow_quality" && read_switch(text, "enhanced_shadows") == Some(false) {
+    if quality_switch(&spec.key).and_then(|key| read_switch(text, key)) == Some(false) {
         return "off".into();
     }
-    let raw = read_value(text, &spec.key);
-    let value = match (spec.kind.as_str(), raw) {
+    let value = match (spec.kind.as_str(), read_value(text, &spec.key)) {
         ("bool", _) => read_switch(text, &spec.key).map(Value::Bool),
         ("int", Some(v)) => v.parse::<i64>().ok().map(Value::from),
         ("float", Some(v)) => v.parse::<f64>().ok().map(Value::from),
-        ("choice", Some(v)) => Some(Value::String(v)),
+        ("choice", Some(v)) => Some(match (spec.key.as_str(), v.as_str()) {
+            ("gtao_quality", "performance") => Value::from("medium"),
+            ("gtao_quality", "quality") => Value::from("high"),
+            _ => Value::String(v),
+        }),
         _ => None,
     };
     value.and_then(|v| check_value(spec, &v)).unwrap_or_else(|| spec.default.clone())
@@ -247,12 +270,17 @@ pub struct EnhancedView {
     pub bake: BakeStatus,
 }
 
-/// The entry for `game`/`version`, its values from the version's settings file in `data_home`.
-pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> EnhancedView {
+/// The entry for `game`/`version`, its values from the version's settings file in `data_home`. A
+/// game it is not ready for gets it off, with why, no settings and no way to bake.
+pub fn view(data_home: &Path, game: &str, version: &str, mut bake: BakeStatus) -> EnhancedView {
+    let blocked = not_ready(game);
     let text = std::fs::read_to_string(settings_file(data_home, game, version)).unwrap_or_default();
-    let enabled = read_switch(&text, SWITCH).unwrap_or(false);
+    let enabled = blocked.is_none() && read_switch(&text, SWITCH).unwrap_or(false);
+    // Bakes made before stay counted, so that they can be deleted.
+    bake.available &= blocked.is_none();
     let settings = settings()
         .into_iter()
+        .filter(|_| blocked.is_none())
         .map(|spec| {
             let value = read_setting(&text, &spec);
             SettingView { spec, value, conflicts: Vec::new() }
@@ -271,7 +299,7 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
             enabled,
             state: if enabled { "ready" } else { "off" }.into(),
             reason: String::new(),
-            blocked: String::new(),
+            blocked: blocked.unwrap_or_default().into(),
             settings,
             presets: Vec::new(),
             hooks: Vec::new(),
@@ -280,14 +308,18 @@ pub fn view(data_home: &Path, game: &str, version: &str, bake: BakeStatus) -> En
             kind: "built-in".into(),
             path: String::new(),
             missing: Vec::new(),
+            missing_games: Vec::new(),
             tool: None,
         },
         bake,
     }
 }
 
-/// Switches enhanced rendering on or off for the version.
+/// Switches enhanced rendering on or off for the version. On is refused where it is not ready.
 pub fn set_enabled(data_home: &Path, game: &str, version: &str, on: bool) -> Result<(), String> {
+    if let Some(why) = not_ready(game).filter(|_| on) {
+        return Err(format!("Enhanced graphics cannot be switched on: {why}"));
+    }
     let file = settings_file(data_home, game, version);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
     write_settings(&file, &with_value(&text, SWITCH, if on { "1" } else { "0" }))
@@ -325,7 +357,7 @@ const PRESETS: [(&str, [(&str, &str); 15]); 3] = [
             ("enhanced_shadows", "1"),
             ("shadow_quality", "medium"),
             ("shadow_filter", "soft"),
-            ("gtao_quality", "performance"),
+            ("gtao_quality", "medium"),
             ("motion_blur", "1"),
             ("texture_filter", "edge-aware"),
             ("effects_detail", "medium"),
@@ -345,7 +377,7 @@ const PRESETS: [(&str, [(&str, &str); 15]); 3] = [
             ("enhanced_shadows", "1"),
             ("shadow_quality", "high"),
             ("shadow_filter", "soft"),
-            ("gtao_quality", "performance"),
+            ("gtao_quality", "very-high"),
             ("motion_blur", "1"),
             ("texture_filter", "edge-aware"),
             ("effects_detail", "high"),
@@ -359,15 +391,33 @@ const PRESETS: [(&str, [(&str, &str); 15]); 3] = [
     ),
 ];
 
+/// A preset or a quality change resets the occlusion radius.
+fn with_setting(text: &str, key: &str, value: &str) -> String {
+    let mut text = with_value(text, key, value);
+    if key == "gtao_quality" {
+        text = with_value(&text, "gtao_radius", "0.9");
+    }
+    text
+}
+
 /// Writes the Enhanced preset `name` (classic, balanced or cinematic) into the version's settings.
 pub fn apply_preset(data_home: &Path, game: &str, version: &str, name: &str) -> Result<(), String> {
     let (_, lines) = PRESETS.iter().find(|(n, _)| *n == name).ok_or_else(|| format!("{name} is not a preset"))?;
     let file = settings_file(data_home, game, version);
     let mut text = std::fs::read_to_string(&file).unwrap_or_default();
     for (key, value) in lines {
-        text = with_value(&text, key, value);
+        text = with_setting(&text, key, value);
     }
     write_settings(&file, &text)
+}
+
+/// The port stores Off separately so the previous quality survives disabling the effect.
+fn quality_switch(key: &str) -> Option<&'static str> {
+    match key {
+        "shadow_quality" => Some("enhanced_shadows"),
+        "gtao_quality" => Some("gtao"),
+        _ => None,
+    }
 }
 
 /// Sets one of the entry's settings, checked as the port would read it.
@@ -376,20 +426,15 @@ pub fn set_setting(data_home: &Path, game: &str, version: &str, key: &str, value
     let spec = all.iter().find(|s| s.key == key).ok_or_else(|| format!("{key} is not an enhanced graphics setting"))?;
     let value = check_value(spec, value).ok_or_else(|| format!("{} cannot be {value}", spec.name))?;
     let file = settings_file(data_home, game, version);
-    let text = std::fs::read_to_string(&file).unwrap_or_default();
-    let text = if key == "shadow_quality" {
-        // Keep the renderer's quality enum and legacy enable switch compatible.
+    let mut text = std::fs::read_to_string(&file).unwrap_or_default();
+    if let Some(switch) = quality_switch(key) {
         let enabled = value != "off";
-        let text = with_value(&text, "enhanced_shadows", if enabled { "1" } else { "0" });
-        if enabled {
-            with_value(&text, key, &written(&value))
-        } else {
-            text
+        text = with_value(&text, switch, if enabled { "1" } else { "0" });
+        if !enabled {
+            return write_settings(&file, &text);
         }
-    } else {
-        with_value(&text, key, &written(&value))
-    };
-    write_settings(&file, &text)
+    }
+    write_settings(&file, &with_setting(&text, key, &written(&value)))
 }
 
 /// The arguments Play adds when the version's settings switch enhanced rendering on: the probe
@@ -410,6 +455,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn occlusion_choices_preserve_legacy_settings_and_the_last_enabled_quality() {
+        let home = temp("occlusion-options");
+        let file = settings_file(&home, "rac1", "ntsc");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let spec = settings().into_iter().find(|s| s.key == "gtao_quality").unwrap();
+        assert_eq!(read_setting("gtao_quality = performance\n", &spec), "medium");
+        assert_eq!(read_setting("gtao_quality = quality\n", &spec), "high");
+        for quality in ["low", "medium", "high", "very-high", "off"] {
+            set_setting(&home, "rac1", "ntsc", "gtao_quality", &Value::from(quality)).unwrap();
+            let text = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(read_setting(&text, &spec), quality);
+            assert_eq!(read_switch(&text, "gtao"), Some(quality != "off"));
+            assert_eq!(read_value(&text, "gtao_radius"), Some("0.9".into()));
+        }
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_value(&text, "gtao_quality"), Some("very-high".into()));
+        assert_eq!(read_value(&text, "gtao_slices"), None);
+        assert_eq!(read_value(&text, "gtao_steps"), None);
+        let _ = std::fs::remove_dir_all(home);
     }
 
     #[test]
@@ -454,10 +521,16 @@ mod tests {
         assert_eq!(read_switch(&text, "bounced_light"), Some(false));
         assert_eq!(read_value(&text, "shadow_quality"), Some("medium".into()));
         assert_eq!(read_switch(&text, "gtao"), Some(true));
+        assert_eq!(read_value(&text, "gtao_radius"), Some("0.9".into()));
         apply_preset(&home, "rac1", "ntsc", "balanced").unwrap();
         let text = std::fs::read_to_string(&file).unwrap();
         assert_eq!(read_switch(&text, "bounced_light"), Some(true));
         assert_eq!(read_value(&text, "temporal_quality"), Some("balanced".into()));
+        assert_eq!(read_value(&text, "gtao_quality"), Some("medium".into()));
+        apply_preset(&home, "rac1", "ntsc", "cinematic").unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(read_value(&text, "gtao_quality"), Some("very-high".into()));
+        assert_eq!(read_value(&text, "gtao_radius"), Some("0.9".into()));
         assert!(apply_preset(&home, "rac1", "ntsc", "low").is_err());
         let _ = std::fs::remove_dir_all(home);
     }
@@ -472,7 +545,7 @@ mod tests {
         assert!(!v.entry.enabled);
         let value =
             |v: &EnhancedView, key: &str| v.entry.settings.iter().find(|s| s.spec.key == key).unwrap().value.clone();
-        assert_eq!(value(&v, "gtao"), Value::Bool(true));
+        assert_eq!(value(&v, "gtao_quality"), Value::from(DEFAULT_GTAO_QUALITY));
         assert!(v.entry.settings.iter().all(|s| s.spec.key != "probe_lighting"));
         assert!(set_setting(&home, "rac1", "pal", "probe_lighting", &Value::Bool(false)).is_err());
         assert_eq!(value(&v, "texture_filter"), Value::from("edge-aware"));
@@ -499,7 +572,7 @@ mod tests {
         set_setting(&home, "rac1", "pal", "shadow_quality", &Value::from("low")).unwrap();
         assert_eq!(value(&view(&home, "rac1", "pal", BakeStatus::default()), "shadow_quality"), Value::from("low"));
         set_setting(&home, "rac1", "pal", "shadow_quality", &Value::from("medium")).unwrap();
-        set_setting(&home, "rac1", "pal", "gtao_quality", &Value::from("quality")).unwrap();
+        set_setting(&home, "rac1", "pal", "gtao_quality", &Value::from("high")).unwrap();
         set_setting(&home, "rac1", "pal", "shadow_quality", &Value::from("off")).unwrap();
         assert_eq!(value(&view(&home, "rac1", "pal", BakeStatus::default()), "shadow_quality"), Value::from("off"));
         set_setting(&home, "rac1", "pal", "shadow_quality", &Value::from("medium")).unwrap();
@@ -508,7 +581,7 @@ mod tests {
         assert!(text.starts_with("msaa = 4\ngtao = 1\n"), "{text}");
         for line in [
             "enhanced_rendering = 1",
-            "gtao_quality = quality",
+            "gtao_quality = high",
             "enhanced_shadows = 1",
             "shadow_quality = medium",
             "texture_filter = normal",
@@ -524,7 +597,7 @@ mod tests {
         assert_eq!(value(&v, "shadow_quality"), Value::from("medium"));
         assert_eq!(value(&v, "motion_blur"), Value::Bool(true));
         // Out of the port's range, another type, or not one of the entry's: refused, file kept.
-        assert!(set_setting(&home, "rac1", "pal", "gtao", &Value::from("yes")).is_err());
+        assert!(set_setting(&home, "rac1", "pal", "gtao_quality", &Value::from("yes")).is_err());
         assert!(set_setting(&home, "rac1", "pal", "probe_spheres", &Value::Bool(true)).is_err());
         assert!(set_setting(&home, "rac1", "pal", "texture_filter", &Value::from("unknown")).is_err());
         assert!(set_setting(&home, "rac1", "pal", "shadow_quality", &Value::from("unknown")).is_err());
@@ -536,13 +609,36 @@ mod tests {
     fn the_versions_the_baker_reads_have_the_entry() {
         assert!(supported("rac1", "pal") && supported("rac1", "ntsc") && supported("rac2", "ntsc"));
         assert!(supported("rac2", "pal") && supported("rac2", "ntsc2") && supported("rac3", "pal"));
-        assert!(supported("rac3", "ntsc"));
+        assert!(supported("rac3", "ntsc") && supported("rac4", "pal") && supported("rac4", "ntsc"));
         assert!(!supported("rac1", "jp") && !supported("rac1", "pal1"));
         // Going Commando's settings file is its own: switching it on leaves Ratchet & Clank's alone.
         let home = temp("rac2-entry");
         set_enabled(&home, "rac2", "ntsc", true).unwrap();
         assert!(view(&home, "rac2", "ntsc", BakeStatus::default()).entry.enabled);
         assert!(!view(&home, "rac1", "ntsc", BakeStatus::default()).entry.enabled);
+        let _ = std::fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_game_it_is_not_ready_for_has_it_off_with_why() {
+        let home = temp("not-ready");
+        let made = || BakeStatus { available: true, levels: 3, ready: 2, ..BakeStatus::default() };
+        for version in ["pal", "ntsc"] {
+            // Switched on by an older launcher: it shows off all the same.
+            let file = settings_file(&home, "rac3", version);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "enhanced_rendering = 1\n").unwrap();
+            let v = view(&home, "rac3", version, made());
+            assert!(!v.entry.enabled && v.entry.settings.is_empty());
+            assert_eq!(v.entry.blocked, "it is not ready for Up Your Arsenal yet");
+            assert_eq!((v.bake.available, v.bake.ready), (false, 2));
+            assert!(set_enabled(&home, "rac3", version, true).is_err());
+            set_enabled(&home, "rac3", version, false).unwrap();
+        }
+        for game in ["rac1", "rac2", "rac4"] {
+            let v = view(&home, game, "pal", made());
+            assert!(v.entry.blocked.is_empty() && v.bake.available && !v.entry.settings.is_empty(), "{game}");
+        }
         let _ = std::fs::remove_dir_all(&home);
     }
 

@@ -124,6 +124,9 @@ public:
         std::string_view pass_name = {},
         bool world_view = true
     );
+    // Draws again, into the bound target's alpha alone, what of `layer` glows: how far its alpha is
+    // above 0x80 (BucketRenderer::mark_glow).
+    void mark_glow(Layer layer, const renderer::FrameInput& input, renderer::RenderState& state);
     // Draws the sky's `shells` of the frame into the bound target, as draw_layer draws all of
     // them for the sky layer.
     void draw_sky(
@@ -343,6 +346,9 @@ public:
         m_gameplay_rim_lift = {enabled ? exponent : 1.0f, max_gain};
     }
 
+    // Whether lamps and screens add their authored glow to the picture.
+    void set_lamp_glow(bool glow) { m_lamp_glow = glow; }
+
     // Sets the normal and view biases of the probe lookups, in scene units.
     void set_probe_bias(float normal, float view) {
         // Without registered lighting there are no probe lookups to bias.
@@ -469,6 +475,10 @@ public:
 
     // The game's occlusion mask this tick (std::nullopt when the game has none).
     void set_game_pvs(const std::optional<Pvs::Mask>& mask) { m_pvs.game = mask; }
+
+    // Whether the ground, the ties and the mobys keep their full meshes at every distance, for a
+    // level small enough to be in view as a whole. Without it the draw distance's scale decides.
+    void set_full_detail(bool on) { m_full_detail = on; }
 
     // The light bank the mobys are lit from this frame (16 sets of 16 floats, as the game holds
     // it); until set, the level's exported sets.
@@ -770,6 +780,8 @@ private:
     );
     // build_groups' parts, also for set_instances' in-place path.
     static std::uint32_t group_key(const Instance& instance);
+    static bool mirrors(const Mat4& m);
+    static std::uint64_t list_key(const Instance& instance, std::size_t n);
     InstanceData instance_data(const Instance& instance) const;
     bool single_joint_candidate(const Instance& instance) const;
     static void pad_bounds(CasterBounds& bounds);
@@ -857,12 +869,17 @@ private:
     std::array<float, 4> m_terrain_morph_depth{};
     renderer::Vec3 m_terrain_morph_padding{};
     float m_terrain_morph_scale = 1.f;
+    bool m_full_detail = false;  // set_full_detail
     void choose_terrain_lods(
         const renderer::Vec3& eye, float scale, float reach, const renderer::Mat4& view
     );
     void bind_terrain_morph(const renderer::Shader& shader, Layer layer) const;
     void set_terrain_morph_enabled(const renderer::Shader& shader, Layer layer) const;
     bool choose_tie_lods(Scenery& scenery, const renderer::Vec3& eye, float scale) const;
+    // How many times farther than the game's a tie's LOD transitions are at draw distance `scale`.
+    [[nodiscard]] float tie_lod_reach(float scale) const;
+    // The factor set_full_detail puts on every LOD distance: past any level.
+    static constexpr float kFullDetailReach = 1.0e6f;
 
     // The scenery layers, in the order m_scenery, m_moved and GameScenery::matrices index them.
     static constexpr std::array<Layer, 2> kSceneryLayers{Layer::Ties, Layer::Shrubs};
@@ -903,16 +920,21 @@ private:
     // flush.
     std::vector<std::uint32_t> m_light_texels;
     std::vector<std::pair<std::size_t, std::size_t>> m_light_dirty;
-    // Lights tie `i` again by `matrix` and `points` (nullptr: its colours as loaded) into the
-    // light texture.
+    // Lights tie `i` by `matrix` and `points` (null matrix for loaded colours), then applies
+    // the game's `overrides` to the selected vertices.
     void relight_moved_tie(
         std::size_t i,
+        const TieColours& overrides,
         const Mat4* matrix,
         std::span<const TiePointLight> points = {},
         const std::array<float, 4>& sphere = {}
     );
     std::array<MovedScenery, kSceneryLayers.size()> m_moved;  // One per scenery layer.
     std::vector<int> m_mod_hidden_ties;  // GameScenery::mod_hidden_ties, sorted
+    std::vector<std::uint8_t> m_tie_near_faces;       // GameScenery::tie_near_faces
+    std::vector<std::array<float, 4>> m_tie_spheres;  // GameScenery::tie_spheres
+    // Per tie, nonzero where the last chosen view leaves out its back faces; empty: none.
+    std::vector<std::uint8_t> m_tie_front_only;
     unsigned m_mod_hidden_layers = 0;    // GameScenery::mod_hidden_layers
     int m_mod_sky = -1;                  // GameScenery::mod_sky
     // The sky's and the terrain's instances as loaded, for when a mod shows them again.
@@ -942,13 +964,17 @@ private:
     // Gives the drawn terrain chunk's primitives the game's occlusion words, and makes the cached
     // visible lists stale when they or the far cull changed.
     void apply_terrain_occlusion(const GameScenery& game);
-    // The first time scenery layer `k` is moved: checks the game's matrices `now` are its loaded
-    // instances' (nine in ten), and sizes its moved state.
-    void check_scenery_order(std::size_t k, const std::vector<std::array<float, 12>>& now);
-    // Returns how the game holds an instance loaded with matrix `m` now that its matrix is `g`:
-    // as loaded (0), moved (1, `w` set to `g` made 4 by 4), or zeroed or `gone` (2).
-    static std::uint8_t moved_state(
-        const Mat4& m, const std::array<float, 12>& g, bool gone, Mat4& w
+
+    // Gives the ties their records' occlusion words (GameScenery::tie_occlusion) when they differ.
+    void apply_tie_occlusion(const std::vector<std::uint16_t>& words);
+
+    // Finds the ties whose back faces the game leaves out for a camera at `eye` with matrix `view`
+    // (m_tie_front_only); returns whether they changed.
+    bool choose_near_ties(const renderer::Vec3& eye, const renderer::Mat4& view);
+    // Returns whether nine in ten matrices matched layer `k` at load. Sizes its movement and
+    // lighting caches on first use.
+    [[nodiscard]] bool check_scenery_order(
+        std::size_t k, const std::vector<std::array<float, 12>>& now
     );
     // Sorts scenery layer `k`'s instances by the game's matrices and lights again those moved or
     // reached; true when any instance's state changed.
@@ -958,8 +984,7 @@ private:
     void relight_scenery_shrub(
         std::size_t k, std::size_t i, bool moved_now, const Mat4& where, const GameScenery& game
     );
-    // Lights tie `i` of layer `k` again at `where` (`moved_now`: the game moved it) when it or the
-    // point lights reaching it changed.
+    // Lights tie `i` again at `where` when its matrix, point lights or scripted colour change.
     void relight_scenery_tie(
         std::size_t k, std::size_t i, bool moved_now, const Mat4& where, const GameScenery& game
     );
@@ -1036,8 +1061,9 @@ private:
     // Retained between the opaque rounds and the original blended passes.
     std::array<std::vector<bool>, kLayerCount> m_colour_visible;
     std::vector<Material> m_materials;  // The level's materials, then those added after.
-    std::vector<renderer::TextureHandle> m_textures;  // by image
-    std::vector<bool> m_motion_opaque_images;         // All texels guaranteed to have full alpha.
+    std::vector<renderer::TextureHandle> m_textures;       // by image
+    std::vector<renderer::TextureHandle> m_glow_textures;  // by image: LevelData::image_glow, or 0
+    std::vector<bool> m_motion_opaque_images;  // All texels guaranteed to have full alpha.
 
     // A texture the game swaps: its image (-1 none), that image's own texture, and the texture of
     // each picture it can be, by the game's number.
@@ -1055,7 +1081,7 @@ private:
 
     std::vector<InstanceGroup> m_grouping;  // The first `used` are this call's lists.
     // Each key's list in m_grouping during a build_groups call, for a lookup by hash.
-    std::unordered_map<std::uint32_t, std::size_t> m_group_of_key;
+    std::unordered_map<std::uint64_t, std::size_t> m_group_of_key;
 
     MobyLayout m_moby_layout;  // The mobys' last grouping.
     // Kept when a sole joint can be folded into a matrix, so palette-only updates stay valid.
@@ -1148,6 +1174,7 @@ private:
     // The rim light's strength and falloff, and its lift's exponent and largest gain.
     std::array<float, 2> m_gameplay_rim{0.30f, 6.46f};
     std::array<float, 2> m_gameplay_rim_lift{0.09f, 7.1f};
+    bool m_lamp_glow = true;                    // Lamps and screens add their authored glow.
     std::unique_ptr<LevelLighting> m_lighting;  // The probe and early lighting; null: none.
     // Whether the hook supported early lighting when the shaders were built.
     bool m_early_capable = false;
@@ -1210,6 +1237,8 @@ private:
     renderer::Shader m_surface_depth;        // Smooth-normal prepass with alpha testing.
     renderer::Shader m_surface_depth_solid;  // Smooth-normal prepass for opaque static geometry.
     renderer::Shader m_sky;                  // The sky shells' shader.
+    renderer::Shader m_glow_marks;           // mark_glow's; built by the first frame that glows.
+    bool m_glow_tried = false;               // m_glow_marks was built, or failed to.
     // The hero's own shadow map, used when there is no atlas.
     std::unique_ptr<renderer::FrameBuffer> m_hero_map;
     // The shadow depth shaders (alpha, solid): for separate maps, for the atlas, and their dry
@@ -1614,10 +1643,20 @@ private:
     static const renderer::RasterInputs& step_colour_inputs(
         const PreparedLayerColour& prepared, const VisibleStep& step
     );
+    // Builds mark_glow's shader; false, logged once, when it cannot be.
+    bool build_glow_shader();
+    // The texture of what glows in `material`'s image; 0 for none.
+    renderer::TextureHandle glow_texture(const Material& material) const;
+    // Whether `primitive` of `group` has anything above alpha 0x80.
+    bool glows(const DrawGroup& group, const Primitive& primitive) const;
+    // The marks of one culled layer, in a pass of their own, and of one group.
+    void draw_glow_marks(const LayerColourDraw& draw);
+    void draw_glow_group(VisibleLayer& drawn, std::size_t index);
     // Draws each group `step` takes.
     void draw_step_groups(VisibleLayer& drawn, VisibleStep& step);
     // Draws group `gi` when `step` takes it.
     void draw_visible_group(VisibleLayer& drawn, VisibleStep& step, std::size_t gi);
+    void draw_depth_first(VisibleLayer& drawn, VisibleStep& step, VisibleGroup& group);
     // Whether `step` draws the group; sets its list and instance count.
     bool admits_visible_group(
         VisibleLayer& drawn, const VisibleStep& step, VisibleGroup& group

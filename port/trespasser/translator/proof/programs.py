@@ -5,14 +5,27 @@ what this writes)."""
 from __future__ import annotations
 
 import json
+import pickle
 import re
 import struct
 from pathlib import Path
 
+from translator.catalogue.program import Program
 from translator.disc.retail import Retail
 
 # What such a test program is linked with, below port/.
 RUNTIME = ("runtime/guest.cpp", "runtime/memory.cpp", "common/log.cpp", "common/env.cpp")
+
+
+def read(game: Path, file: Path, image: Path) -> tuple[Program, dict]:
+    """The program that translate.py --program-out wrote to FILE, and hostgen.json's "asm" to read the player's disc
+    IMAGE with (asmc.retail_source)."""
+    saved = pickle.loads(file.read_bytes())
+    asm = json.loads(game.read_text(encoding="utf-8"))["asm"]
+    asm["retail"] = {**asm.get("retail", {}), "image": str(image.resolve())}
+    if saved.get("modules"):
+        asm["modules"] = saved["modules"]
+    return saved["program"], asm
 
 
 def words(*numbers: int) -> bytes:
@@ -22,7 +35,10 @@ def words(*numbers: int) -> bytes:
 
 def setup(game: Path, disc: Retail, low: int, gp: int) -> bytes:
     """The relocation as the game's host code sets it (programs.h's read_setup): rac1/host/boot.c,
-    rac2/host/level.c, rac3-pal/host/program.c."""
+    rac2/host/level.c, rac3-pal/host/program.c. None for level programs that are modules (Size Matters): their places
+    are tables."""
+    if any(part.base >= disc.high for part in disc.exe):
+        return words(0, 0, gp, 0, 0, 0, 0)
     name = next(p for p in (game.parent.name, game.parent.parent.name) if p.startswith("rac"))[:4]
     if name == "rac3":
         return words(0, 0, gp, low, 0x700000, 0, 0)

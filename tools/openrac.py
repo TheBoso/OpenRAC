@@ -139,7 +139,7 @@ def place_toolchains(dest: Path) -> str:
     if dest.exists() or dest.is_symlink():
         return "exists, left alone"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.symlink_to(target, target_is_directory=True)
+    files.link_folder(target, dest)
     missing = [] if (ROOT / "toolchains").is_dir() else [" (toolchains/ is empty: see toolchains/README.md)"]
     return f"linked to {target}" + "".join(missing)
 
@@ -154,7 +154,10 @@ def place_symlink(target: Path, dest: Path) -> str:
     if not target.exists():
         return f"not linked: {target.relative_to(ROOT)} is missing (see toolchains/README.md)"
     dest.parent.mkdir(parents=True, exist_ok=True)
-    dest.symlink_to(rel, target_is_directory=target.is_dir())
+    if target.is_dir():
+        files.link_folder(rel, dest)
+    else:
+        dest.symlink_to(rel)
     return f"linked to {rel}"
 
 

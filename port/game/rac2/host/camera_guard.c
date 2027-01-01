@@ -22,7 +22,7 @@
 #include "openrac/game_host.h"
 #include "rac2.h"
 
-/* The camera block the game builds the view from (g_active_camera; wide_view.c). */
+/* The camera block the game builds the view from (g_camera; wide_view.c). */
 #define ACTIVE_CAMERA OPENRAC_DATA(RAC2_ADDR(0x001B5200u))
 
 /* The follow camera's data (its +0x70) must lie this far inside RAM to be read. */
@@ -188,4 +188,9 @@ void rac2_camera_guard(gaddr camera) {
     };
 
     write_kept(data, moved);
+}
+
+void rac2_camera_guard_forget(void) {
+    s_kept_data = 0;
+    s_bad_ticks = 0;
 }

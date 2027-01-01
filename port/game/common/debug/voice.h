@@ -12,7 +12,6 @@
 namespace openrac::frontend::debug_overlay {
 void install_voice();
 void close_voice();
-void mix_voice(std::span<float> output, float gain);
 bool voice_event(const SDL_Event& event, bool talk_button);
 void update_voice_hud();
 void voice_menu_tick();

@@ -262,6 +262,15 @@ std::chrono::steady_clock::duration slip() {
 
 // How far the scene is from the last tick's to the kept one's at that refresh.
 float alpha_at(std::chrono::steady_clock::time_point display) {
+    // A picture that lasts several ticks moves over all of them.
+    if (pacing.picture.several_ticks()) {
+        return pacing.picture.alpha(display);
+    }
+
+    if (pacing.split.two_ticks()) {
+        return pacing.split.alpha(display);
+    }
+
     return tick_alpha(display, pacing.tick, pacing.period, lag_ticks());
 }
 
@@ -289,7 +298,7 @@ void swap_with_overlay(std::int64_t frame, const ImDrawData* overlay) {
         },
         frame
     );
-    // The launcher hides once the window shows frames.
+    // The launcher minimises once the window shows frames.
     platform::launcher_session::frame_shown(g->window->sdl());
 }
 
@@ -467,6 +476,14 @@ std::string enhanced_graphics_error() {
     return lighting ? std::string(lighting->load_error()) : std::string{};
 }
 
+bool draws_levels() {
+    return g && g->render.draws_levels();
+}
+
+bool knows_cutscenes() {
+    return g && g->render.profile->cutscene_mode().has_value();
+}
+
 // Returns whether the open frontend can draw enhanced graphics for its level.
 bool enhanced_graphics_available() {
     return g && g->render.enhanced_graphics_available();
@@ -482,25 +499,41 @@ namespace {
 // NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the frame loop's free functions carry no state pointer (11.4)
 std::chrono::steady_clock::duration g_shot_time{};
 
-// Writes the frame `output` showed as a shot PNG (`between_index`: its number after the tick's
-// first frame), and counts the time it took into the shots' time.
-void write_shot(const FramePresentation& output, int between_index) {
-    const bool first = output.first;
-    const unsigned shown = output.shown;
-    const int width = output.width;
-    const int height = output.height;
+// The picture last shown while shots are asked for, for the frames it stands (shoot_kept). `shown`
+// is 0 before the first.
+struct LastShown {
+    unsigned shown = 0;
+    int width = 0;
+    int height = 0;
+    bool enhanced_graphics = false;
+    std::uint64_t frame = 0;
+};
+
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables): the frame loop's free functions carry no state pointer (11.4)
+LastShown g_last_shown;
+
+// Writes `picture` as the shot PNG of the window frame `frame` (`between_index`: its number after
+// the tick's first frame, 0 for that one), and counts the time it took into the shots' time.
+void write_shot(const LastShown& picture, std::uint64_t frame, int between_index) {
+    const unsigned shown = picture.shown;
+    const int width = picture.width;
+    const int height = picture.height;
     const auto writing = std::chrono::steady_clock::now();
 
     // A frame between ticks adds its number after the tick's; an enhanced frame says so.
-    const std::string path = shots().prefix + std::to_string(output.tick)
-                             + (first ? std::string() : "_b" + std::to_string(between_index))
-                             + (output.enhanced_graphics ? "_enhanced" : "") + ".png";
+    const std::string path =
+        shots().prefix + std::to_string(frame)
+        + (between_index == 0 ? std::string() : "_b" + std::to_string(between_index))
+        + (picture.enhanced_graphics ? "_enhanced" : "") + ".png";
     // As the screen shows it: the frame's alpha is what the GS blends wrote, not a picture's
     // coverage, and a viewer that shows it draws the sky full of the effects' blotches.
     std::vector<std::uint8_t> pixels;
 
     // run_graphics runs this on the graphics thread and returns after it; `pixels` outlives it.
-    run_graphics([&] { pixels = renderer::read_rgba(shown, width, height); }, output.source_frame);
+    run_graphics(
+        [&] { pixels = renderer::read_rgba(shown, width, height); },
+        static_cast<std::int64_t>(frame)
+    );
 
     // Every fourth byte, from byte 3, is a pixel's alpha, set opaque.
     for (std::size_t i = 3; i < pixels.size(); i += 4) {
@@ -508,13 +541,17 @@ void write_shot(const FramePresentation& output, int between_index) {
     }
 
     scene::write_png_later(
-        path,
-        width,
-        height,
-        std::move(pixels),
-        std::format("frame {} written to {}", output.tick, path)
+        path, width, height, std::move(pixels), std::format("frame {} written to {}", frame, path)
     );
     g_shot_time += std::chrono::steady_clock::now() - writing;
+}
+
+// Whether OPENRAC_SHOT asks for the window frame `frame`.
+bool shot_due(std::uint64_t frame) {
+    // OPENRAC_SHOT_FROM=FRAME: no shots before that frame.
+    static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
+
+    return shots().due(frame) && frame >= shot_from;
 }
 
 // Writes a requested capture only after the submitted frame is complete.
@@ -543,15 +580,41 @@ void capture_frame(const FramePresentation& output) {
         );
     }
 
-    // OPENRAC_SHOT_FROM=FRAME: no shots before that frame.
-    static const std::uint64_t shot_from = env_frame(env::Var::ShotFrom).value_or(0);
+    // Kept for the frames this picture may stand.
+    if (shots().every != 0) {
+        g_last_shown = {
+            output.shown, output.width, output.height, output.enhanced_graphics, g_last_shown.frame
+        };
+    }
 
     // A tick's first frame, or any frame when shots between ticks are on, from the first frame
     // wanted.
-    if ((first || shot_between) && shots().due(output.tick) && output.tick >= shot_from) {
-        write_shot(output, between_index);
+    static std::optional<std::uint64_t> due;
+
+    // The frames between ticks go with their tick's first.
+    if (first) {
+        due = shots().stands_for(output.tick, g_last_shown.frame);
+        g_last_shown.frame = output.tick;
+    }
+
+    if ((first || shot_between) && due && shot_due(*due)) {
+        write_shot(g_last_shown, *due, between_index);
     }
 }
+
+}  // namespace
+
+void shoot_kept(std::uint64_t frame) {
+    // Not asked for, or no picture was shown yet.
+    if (!shot_due(frame) || g_last_shown.shown == 0) {
+        return;
+    }
+
+    g_last_shown.frame = frame;
+    write_shot(g_last_shown, frame, 0);
+}
+
+namespace {
 
 // Reports the diagnostic's blocking measurements after presentation.
 void report_frame_cost(const FramePresentation& output) {
@@ -1044,6 +1107,9 @@ void set_frame_view(
     // The mods' drawing under the game's 2D (interface 1.41), here on the window thread where their
     // overlay callbacks run; the renderer draws it before the HUD (scene_frame.cpp).
     mod_overlay::record_under_hud(output.overlay_phase, output.aspect, output.under_hud);
+    output.drawn_over = mods::overlay_wanted(output.overlay_phase) || debug_menu::is_open()
+                        || mod_menu::is_open()
+                        || settings::get().show_fps != settings::FrameCounter::Off;
     debug_overlay::begin(first, g_held, output.alpha, g->kept->frame);
     pacing.last_alpha = output.alpha;
 
@@ -1078,6 +1144,24 @@ std::shared_ptr<FramePresentation> begin_frame(bool first, bool held) {
     output->dump_draws = renderer::g_dump_draws;
     const auto display = next_display(output->started);
     const bool glides = set_frame_alpha(*output, first, display);
+
+    // Even a tick's first frame can be part way through a glide or a multi-tick picture.
+    const bool endpoint = output->alpha >= 1.0f;
+
+    // The motion log also looks up previous corners at the endpoint.
+    if (!endpoint || motion_log_on()) {
+        g->kept->prev_effect_corners.index();
+    }
+
+    // Match once before the worker reads the picture, including any changes to the photo pose.
+    if (!endpoint && !g->kept->prev_effect_corners.empty()) {
+        Kept& scene = *g->kept;
+
+        scene.prev_shaped_places.index();
+        scene.shaped_places.index();
+        scene.prev_effect_corners
+            .match(scene.effects, scene.prev_shaped_places, scene.shaped_places);
+    }
 
     set_frame_view(*output, first, display, glides);
     g_frame_cost.mark = output->started;
@@ -1220,10 +1304,8 @@ bool finish_render() try {
 
 void draw_kept(bool first, bool held) try {
     // OPENRAC_NO_RENDER: the game ticks, but no frame is built, drawn or presented.
-    static const bool no_render = env::flag(env::Var::NoRender);
-
-    // With OPENRAC_NO_RENDER set, nothing is drawn.
-    if (no_render) {
+    // With `shots` only the frames up to a shot are.
+    if (!picture_wanted(g->index)) {
         return;
     }
 
@@ -1298,12 +1380,39 @@ void set_tick(
     pacing.tick_work = std::max(work.count(), 0.9 * pacing.tick_work);
 }
 
+std::chrono::nanoseconds show_delay() {
+    using std::chrono::duration_cast;
+    using std::chrono::nanoseconds;
+
+    // alpha_at() goes by when a frame is shown, so what drawing takes is in it.
+    if (interpolating()) {
+        return duration_cast<nanoseconds>(pacing.period);
+    }
+
+    return picture_delay();
+}
+
+std::chrono::nanoseconds picture_delay() {
+    // The frame's work, and the display's next refresh, or a tick when that is not known.
+    const double refresh = pacing.interval > 0.0 ? pacing.interval : pacing.period.count();
+
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::duration<double>(pacing.cost + refresh)
+    );
+}
+
 bool interpolating() {
     const settings::Settings& s = settings::get();
 
     // Off at the Original frame rate, for the development switches and without a window.
     if (one_frame_a_tick() || s.frame_rate == settings::FrameRate::Original || !g || !g->window) {
         return false;
+    }
+
+    // Each tick of a picture that lasts several has a frame of its own. Even at exactly 60 Hz the
+    // middle blank splits a 30 Hz picture into two samples.
+    if (pacing.picture.several_ticks() || pacing.split.two_ticks()) {
+        return true;
     }
 
     // The player's vsync, not the swap's: the swap itself follows this answer (wanted_swap).
@@ -1327,7 +1436,12 @@ bool wants_between() {
     // A skipped capture keeps the last complete picture for pause, but cannot interpolate a new tick.
     // Without a camera, only for a game whose menus are 2D alone (profile.h): there is nothing to
     // move between the ticks, and the frames are the tick's picture shown at the player's rate.
-    return interpolating() && g->kept->frame + 1 == g->index && g->kept->has_state
+    const unsigned age = pacing.split.continuing() ? 2u : 1u;
+    // A picture that goes on after its first tick may have been kept some of the run's frames ago;
+    // one that has moved for its time stands until the next.
+    const bool moves = g->kept->frame + age == g->index || pacing.picture.continuing();
+
+    return interpolating() && moves && !pacing.picture.stands() && g->kept->has_state
            && (g->kept->has_camera || g->render.profile->frames_between_without_camera());
 }
 

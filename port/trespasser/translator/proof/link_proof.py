@@ -19,8 +19,6 @@ translation is missing.
 from __future__ import annotations
 
 import argparse
-import json
-import pickle
 import re
 import sys
 from collections import defaultdict
@@ -29,7 +27,7 @@ from pathlib import Path
 
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from translator.checks.abicheck import _balanced, _split_top, read_tables
+from translator.checks.abicheck import _balanced, _split_top, read_module_places, read_tables
 from translator.links import extract
 from translator.links import facts
 from translator.links.linkmap import LinkMap, Place
@@ -72,14 +70,18 @@ def read_bodies(generated: Path) -> dict[tuple[str, str], str]:
         rel = path.relative_to(generated)
         if others.intersection(path.parents):
             continue
-        if rel.parts[0].startswith((".", "prep", "first")) or rel.as_posix() in NOT_UNITS:
+        # "host_shared" is the port's own C, renamed there by the build (cmake/Games.cmake).
+        if rel.parts[0].startswith((".", "prep", "first", "host_shared", "view")) or rel.as_posix() in NOT_UNITS:
             continue
         text = path.read_text(encoding="utf-8", errors="replace")
         heads = list(HEAD.finditer(text))
         for head, after in zip(heads, [*(h.start() for h in heads[1:]), len(text)]):
             name = head.group(2).removesuffix("__game")
-            # A helper of one line has no closing brace of its own line: it ends where the next one starts.
-            out[rel.as_posix(), name] = text[head.end():after].split("\n}", 1)[0]
+            body = text[head.end():after]
+            # A helper of one line has no closing brace of its own line: it ends with the line. What follows can be
+            # the unit's prototypes, which look like calls.
+            first = body.split("\n", 1)[0]
+            out[rel.as_posix(), name] = first if first.rstrip().endswith("}") else body.split("\n}", 1)[0]
     return out
 
 
@@ -91,8 +93,9 @@ def _numbers(places: str) -> list[int]:
 class Reader:
     """Works out where the calls of a generated function go while a program is loaded."""
 
-    def __init__(self, links: LinkMap, at: dict[Place, list[str]]):
+    def __init__(self, links: LinkMap, at: dict[Place, list[str]], modules: dict[int, list[int]] | None = None):
         self.links = links
+        self.modules = modules or {}   # read_module_places
         self.name_at = {place: names[0] for place, names in at.items()}
         self.places: dict[str, list[Place]] = defaultdict(list)
         for place in sorted(self.name_at):
@@ -117,7 +120,7 @@ class Reader:
 
     def moved(self, home: int, address: int, program: int) -> int | None:
         """The loaded PROGRAM's copy of the function that is at ADDRESS in HOME (openrac_relocate_code)."""
-        if home == program or self.links.place(program, address)[0] == EXE and address < self.links.low:
+        if home == program or self.links.resident(address):
             return address
         name = self.name_at.get((home, address))
         if name is None:
@@ -147,6 +150,10 @@ class Reader:
         arguments = _split_top(text[call.end():-1])
         rule = getattr(self, "_" + call.group(1).lower(), None)
         return rule(arguments, program, self_at) if rule is not None else None
+
+    def _openrac_place(self, arguments, program, self_at):
+        row, number = self.modules.get(program, ()), int(arguments[0])
+        return row[number] or None if number < len(row) else None
 
     def _openrac_code(self, arguments, program, self_at):
         return self.moved(EXE, self.value(arguments[0], program, self_at), program)
@@ -231,11 +238,22 @@ def calls_of(bodies: dict[tuple[str, str], str], known: dict, file: str, name: s
     return out
 
 
+def whole_text(bodies: dict[tuple[str, str], str], known: dict, file: str, name: str) -> str:
+    """A function's C with that of its file's helpers that it calls (KNOWN: the functions that are none)."""
+    found, todo = {}, [name]
+    while todo:
+        name = todo.pop()
+        found[name] = bodies[file, name]
+        todo += [word for word in dict.fromkeys(CALL.findall(found[name]))
+                 if (file, word) in bodies and word not in known and word not in found]
+    return "\n".join(found.values())
+
+
 def compare(generated: Path, links: LinkMap, skip: frozenset[int] = frozenset()) -> Result:
     """Every copy's calls in the generated C against its own instructions'. SKIP: programs that are left out."""
     at, _ = read_tables(generated / "functions.c")
     bodies = read_bodies(generated)
-    reader = Reader(links, at)
+    reader = Reader(links, at, read_module_places(generated / "functions.c"))
     by_name = {}
     for file, name in bodies:
         by_name.setdefault(name, file)
@@ -315,16 +333,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"link_proof: no translation in {args.generated}")
         return 77
     committed = facts.file_of(args.game)
-    if committed is None:
+    if committed is None and not args.image:
         parser.error(f"no links file for {args.game}")
     if args.image:
-        asm = json.loads(args.game.read_text(encoding="utf-8"))["asm"]
-        asm["retail"] = {**asm.get("retail", {}), "image": str(args.image.resolve())}
-        links = extract.link_map(pickle.loads(args.program.read_bytes())["program"], asm, Path())
+        links = extract.link_map(*programs.read(args.game, args.program, args.image), Path())
     else:
         links = facts.read(committed)
     result = compare(args.generated, links, programs.loaded_elsewhere(args.game))
-    found, allowed = rows_of(result), read_allowed(committed.with_name("differences.tsv"))
+    folder = facts.folder_of(args.game)
+    found, allowed = rows_of(result), read_allowed(folder / "differences.tsv") if folder is not None else {}
     new = [row for row in found if row not in allowed]
     stale = [row for row in allowed if row not in found and row[0] in result.compared]
     for row in new:

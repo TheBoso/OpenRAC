@@ -69,6 +69,9 @@ constexpr std::string_view kLinkedColour = "vec4(0.5, 0.25, 0.75, 0.5)";
 // The colour of the program the level-load runs and the exact-variant test without libraries build.
 constexpr std::string_view kDeferredColour = "vec4(0.25, 0.75, 0.5, 0.5)";
 
+// The colour of the program drawn in play.
+constexpr std::string_view kStandInColour = "vec4(1.0, 0.25, 0.5, 1.0)";
+
 // The programs' vertex shader: one triangle over the whole picture.
 constexpr std::string_view kVertex = "#version 410 core\n"
                                      "void main() {\n"
@@ -160,13 +163,15 @@ std::vector<char> empty_driver_cache() {
 }
 
 // Runs one context: builds the program of colour `colour`, waits for the pre-warm, ends
-// `idle_frames` empty frames, draws the first `states` states and closes. Not `ran` where Vulkan is not here.
+// `idle_frames` empty frames, draws the first `states` states and closes. With `samples`, says so
+// many are to be expected. Not `ran` where Vulkan is not here.
 RunCounts run(
     std::string_view colour,
     bool finish_level_load = false,
     bool variant = false,
     int states = kStates,
-    int idle_frames = 0
+    int idle_frames = 0,
+    std::uint32_t samples = 0
 ) {
     RunCounts counts;
     openrac::test::GlContext context;
@@ -193,6 +198,12 @@ RunCounts run(
     glBindVertexArray(vao);
     shader.use();
     glUniform1i(shader.uniform("feature"), 1);
+
+    // The game says it before a level loads.
+    if (samples != 0) {
+        vk::expect_frame(samples, false);
+    }
+
     counts.made_ahead = vk::wait_for_pipeline_prewarm();
 
     // A finished level load builds the queued pipelines before the first draw.
@@ -402,6 +413,56 @@ void test_a_first_run_makes_the_seed_s_keys_ahead(const fs::path& cache) {
     CHECK(seeded.pixels == off.pixels);
 }
 
+// Tests that the seed's keys of a multisampled target are made with the player's sample count, once
+// the game says it.
+void test_the_seed_takes_the_player_s_sample_count(const fs::path& cache) {
+    const fs::path manifest = cache.string() + ".manifest";
+    const fs::path other = cache.string() + ".seed";
+    std::error_code ec;
+    std::string error;
+
+    fs::remove(cache, ec);
+    fs::remove(manifest, ec);
+    const RunCounts off = run(kSeedColour);
+    auto entries = vk::read_pipeline_manifest(manifest, sizeof(vk::detail::PipelineKey)).entries;
+
+    CHECK(entries.size() >= static_cast<std::size_t>(kStates));
+
+    // The seed: the same keys, drawn with four samples a pixel.
+    for (vk::ManifestEntry& entry : entries) {
+        vk::detail::PipelineKey key;
+
+        std::memcpy(&key, entry.key.data(), sizeof key);
+        key.samples = 4;
+        std::memcpy(entry.key.data(), &key, sizeof key);
+    }
+
+    CHECK(vk::write_pipeline_manifest(other, entries, sizeof(vk::detail::PipelineKey), error));
+    std::ifstream file(other, std::ios::binary);
+    const std::vector<char> seed{std::istreambuf_iterator<char>(file), {}};
+
+    file.close();  // Windows removes or replaces no open file.
+    vk::set_test_pipeline_seed(seed);
+    render_opt::set(render_opt::Opt::PipelineSeed, true);
+
+    // Until the count is known, nothing is made.
+    fs::remove(cache, ec);
+    fs::remove(manifest, ec);
+    const RunCounts unknown = run(kSeedColour);
+
+    fs::remove(cache, ec);
+    fs::remove(manifest, ec);
+    const RunCounts known = run(kSeedColour, false, false, kStates, 0, 1);
+
+    render_opt::set(render_opt::Opt::PipelineSeed, false);
+    vk::set_test_pipeline_seed({});
+    CHECK(unknown.made_ahead == 0);
+    CHECK(unknown.made_by_draws >= static_cast<std::uint64_t>(kStates));
+    CHECK(known.made_ahead >= static_cast<std::uint64_t>(kStates));
+    CHECK(known.made_by_draws == 0);
+    CHECK(known.pixels == off.pixels);
+}
+
 // Tests that a first run makes the seed's programs before anything links them, and no other
 // program (gpu::Backend::wants_programs); and that the next run has no such work.
 void test_a_first_run_makes_the_seed_s_programs_at_once(const fs::path& cache) {
@@ -439,7 +500,7 @@ void test_a_first_run_makes_the_seed_s_programs_at_once(const fs::path& cache) {
         CHECK(context.open(error));
         first.empty_cache = empty_driver_cache();
         vk::keep_programs(true);
-        CHECK(gpu::wants_programs());
+        CHECK(gpu::wants_programs(false));
         CHECK(openrac::renderer::make_program_ahead(recipe(kOtherColour)) == 0);
         const unsigned program = openrac::renderer::make_program_ahead(recipe(kSeedColour));
 
@@ -448,8 +509,8 @@ void test_a_first_run_makes_the_seed_s_programs_at_once(const fs::path& cache) {
         CHECK(openrac::renderer::make_program_ahead(recipe(kSeedColour)) == 0);
         CHECK(vk::wait_for_pipeline_prewarm() >= static_cast<std::uint64_t>(kStates));
         gpu::backend().free_program(program);
-        gpu::programs_made();
-        CHECK(!gpu::wants_programs());
+        gpu::programs_made(false);
+        CHECK(!gpu::wants_programs(false));
 
         // The program that is linked later takes what was made.
         const std::uint64_t reused = vk::submission_counters().program_reuses;
@@ -467,7 +528,7 @@ void test_a_first_run_makes_the_seed_s_programs_at_once(const fs::path& cache) {
         std::string error;
 
         CHECK(context.open(error));
-        CHECK(!gpu::wants_programs());
+        CHECK(!gpu::wants_programs(false));
     }
 
     // Drawn with once and then not for as long as a key is kept: still not the seed's to make.
@@ -493,7 +554,7 @@ void test_a_first_run_makes_the_seed_s_programs_at_once(const fs::path& cache) {
         std::string error;
 
         CHECK(context.open(error));
-        CHECK(!gpu::wants_programs());
+        CHECK(!gpu::wants_programs(false));
     }
 
     render_opt::set(render_opt::Opt::PipelineSeed, false);
@@ -695,6 +756,75 @@ void test_a_shared_part_keeps_only_its_own_state() {
     CHECK(linked == 2);
 }
 
+// What a program in play drew: the colour before its pipeline was there and after, and the
+// pipelines the draws made themselves.
+struct PlayedDraw {
+    std::vector<std::uint8_t> first, last;
+    std::uint64_t made_by_draws = 0;
+};
+
+// Plays: after a level's load draws with `feature` at `value`, as one that may wait if `may_wait`,
+// then once more when the worker is done.
+PlayedDraw play(int value, bool may_wait) {
+    PlayedDraw drawn;
+    openrac::test::GlContext context;
+    std::string error;
+
+    CHECK(context.open(error));
+    openrac::renderer::Shader shader;
+
+    CHECK(shader.build("stand-in fixture", kVertex, fixture_fragment(kStandInColour, true), error));
+    openrac::renderer::FrameBuffer target;
+
+    CHECK(target.create(kSide, kSide, error));
+    unsigned vao = 0;
+
+    glGenVertexArrays(1, &vao);
+    glBindVertexArray(vao);
+    shader.use();
+    glUniform1i(shader.uniform("feature"), value);
+
+    // The level's load.
+    while (vk::finish_pipelines(0.01, false) < 1.0f) {
+    }
+
+    const std::uint64_t before = vk::submission_counters().pipelines_created;
+
+    vk::detail::g->state.may_wait = may_wait;
+    draw_states(target, 1);
+    drawn.first = target.read_rgba();
+    vk::wait_for_pipeline_prewarm();
+    draw_states(target, 1);
+    drawn.last = target.read_rgba();
+    drawn.made_by_draws = vk::submission_counters().pipelines_created - before;
+    CHECK(vk::submission_counters().validation_errors == 0);
+    glDeleteVertexArrays(1, &vao);
+
+    return drawn;
+}
+
+// Tests that no draw in play makes a pipeline: one that may wait is left out until a worker made
+// its own, and one of a mode first seen is drawn with a pipeline of any modes.
+void test_a_draw_in_play_does_not_wait_for_the_driver(const fs::path& cache) {
+    std::error_code ec;
+
+    render_opt::set(render_opt::Opt::VkPipelineLibrary, false);
+    fs::remove(cache, ec);
+    fs::remove(cache.string() + ".manifest", ec);
+
+    // Nothing is known of the program yet.
+    const PlayedDraw late = play(0, true);
+
+    // Its key without the feature is known now, and the feature is new.
+    const PlayedDraw stood_in = play(1, false);
+
+    CHECK(late.made_by_draws == 0);
+    CHECK(late.first != stood_in.last);
+    CHECK(stood_in.made_by_draws == 0);
+    CHECK(stood_in.first == stood_in.last);
+    CHECK(stood_in.first != late.last);
+}
+
 }  // namespace
 
 int main() {
@@ -725,6 +855,7 @@ int main() {
     test_a_manifest_of_a_program_no_longer_built_is_ignored();
     test_a_damaged_manifest_is_ignored(fs::path(cache.string() + ".manifest"));
     test_a_first_run_makes_the_seed_s_keys_ahead(cache);
+    test_the_seed_takes_the_player_s_sample_count(cache);
     test_a_first_run_makes_the_seed_s_programs_at_once(cache);
     test_new_pipelines_are_linked_from_parts(false);
     test_new_pipelines_are_linked_from_parts(true);
@@ -741,6 +872,7 @@ int main() {
     CHECK(gameplay.pixels == next_load.pixels);
     test_an_enhanced_program_waits_until_it_is_wanted();
     test_only_exact_variants_are_prewarmed();
+    test_a_draw_in_play_does_not_wait_for_the_driver(cache);
     fs::remove_all(folder, ec);
 
     return openrac::test::result();

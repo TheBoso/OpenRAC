@@ -269,10 +269,25 @@ std::vector<Level> exported_levels(const Options& options) {
 
         const auto path = std::filesystem::canonical(entry.path());
 
-        // Each admitted level needs a local manifest inside the selected export root.
-        if (path.parent_path() != options.levels
-            || !std::filesystem::is_regular_file(path / "manifest.json")) {
-            throw std::runtime_error("missing manifest or symlinked level outside export root");
+        // The baker writes into the level's folder, so a link must not lead it out of the root.
+        if (path.parent_path() != options.levels) {
+            throw std::runtime_error(
+                std::format(
+                    "{} is a link to {}, outside the levels folder: put the real level folder "
+                    "there, or give --levels-dir the folder that holds the real levels",
+                    entry.path().string(),
+                    path.string()
+                )
+            );
+        }
+
+        // A level that was not read completely has no manifest.
+        if (!std::filesystem::is_regular_file(path / "manifest.json")) {
+            throw std::runtime_error(
+                std::format(
+                    "{} has no manifest.json: read the levels from the disc again", path.string()
+                )
+            );
         }
 
         Level level{path, 0, 0, options.mods, path.filename().string()};

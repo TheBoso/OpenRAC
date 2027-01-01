@@ -186,11 +186,11 @@ static inline f32 fmin2_0039BA28_own(f32 a, f32 b) {
 #define F32_own(p, o) (((struct { u8 _p[o]; f32 v; } *)(p))->v)
 
 void func_L28_0039BA28(u8 *self) {
-    V4_0039BA28 v;
-    V4_0039BA28 a;
-    V4_0039BA28 b;
-    V4_0039BA28 c;
-    V4_0039BA28 n;
+    vu0_v4 v;
+    vu0_v4 a;
+    vu0_v4 b;
+    vu0_v4 c;
+    vu0_v4 n;
     u8 *st = *(u8 **)(self + 0x68);
     u8 *m;
     s32 idx;
@@ -249,7 +249,7 @@ void func_L28_0039BA28(u8 *self) {
             vec_sub_ba(&v, st + 0x160, self + 0x10);
             func_0038CF68(&v, &v, 1.0f);
             if (abs_asm(func_0038CE68(&v, self + 0xE0) < 0.9f)) {
-                *(q_0039BA28 *)(self + 0xC0) = *(q_0039BA28 *)&v;
+                *(vu0_q *)(self + 0xC0) = *(vu0_q *)&v;
             }
             func_0038CE90(self + 0xD0, self + 0xE0, self + 0xC0);
             func_0038CF68(self + 0xD0, self + 0xD0, 1.0f);
@@ -404,7 +404,7 @@ void func_L28_0039BA28(u8 *self) {
                               0.209439531f);
             S32_own(st, 0xA8) |= 0x10;
             F32_own(self, 0x48) = D_L28_001DDDDC;
-            v = *(V4_0039BA28 *)(self + 0xE0);
+            v = *(vu0_v4 *)(self + 0xE0);
             for (n8 = 0; n8 < D_L28_001DDE00; n8++) {
                 f32 ang, r, z, s, g;
                 s32 c1, c2;
@@ -450,7 +450,7 @@ void func_L28_0039BA28(u8 *self) {
         break;
     case 9:
         func_L08_003A0D40(self);
-        v = *(V4_0039BA28 *)(self + 0xE0);
+        v = *(vu0_v4 *)(self + 0xE0);
         for (i = 0; i < D_L28_001DDE98; i++) {
             func_0038CF68(&a, &v, func_003824E0(D_L28_001DDEA8, D_L28_001DDEAC) * 0.0166666675f);
             func_003C4C18(&a, D_L28_001DDEBC * 0.0166666675f);
@@ -462,7 +462,7 @@ void func_L28_0039BA28(u8 *self) {
         }
         for (j = 0; j < D_L28_001DDE4C; j++) {
             f32 ang, r, z;
-            a = *(V4_0039BA28 *)(self + 0x10);
+            a = *(vu0_v4 *)(self + 0x10);
             func_003C4C18(&a, D_L28_001DDE54);
             ang = func_00382538();
             r = func_003824E0(D_L28_001DDE60, D_L28_001DDE64);

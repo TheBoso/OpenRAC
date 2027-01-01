@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 the OpenRAC contributors
 """What the run proof works out before and after its trials. The trials need a disc."""
+import struct
 import sys
 import tempfile
 import unittest
@@ -9,7 +10,9 @@ from pathlib import Path
 ROOT = next(p for p in Path(__file__).resolve().parents if (p / "CONTRIBUTING.md").is_file())
 sys.path.insert(0, str(ROOT / "port" / "trespasser"))
 
-from translator.proof import programs, run_proof  # noqa: E402
+from translator.disc.retail import Part, Retail  # noqa: E402
+from translator.links import linkmap  # noqa: E402
+from translator.proof import link_proof, programs, run_proof  # noqa: E402
 
 JR_RA, NOP, JAL = 0x03E00008, 0, 0x0C040000
 
@@ -46,6 +49,37 @@ class LoadedElsewhere(unittest.TestCase):
             mp.write_text('{"asm": {"retail": {"levels": [39, 40]}}}', encoding="utf-8")
             self.assertEqual(programs.loaded_elsewhere(game), {39, 40})
             self.assertEqual(programs.loaded_elsewhere(mp), frozenset())
+
+
+class Globals(unittest.TestCase):
+    """The data that a trial changes."""
+
+    def test_a_modules_places_and_the_executables_numbers(self):
+        disc = Retail(None, {1: [Part("text", 0x00D00000, bytes(64), True), Part("data", 0x00D00040, bytes(64), False)]}, 0x15F000)
+        disc.exe = [Part("text", 0x01E00000, bytes(64), True), Part("data", 0x01E00040, bytes(64), False),
+                    Part(".rodata", 0x01E00080, bytes(64), False)]
+        text = ("GREF(int, OPENRAC_PLACE(0)) = GREF(int, 0x01E00044u) + GREF(int, 0x01E00080u) "
+                "+ GFN(int (*)(int), OPENRAC_PLACE(1))(0x01E00000u);")
+        self.assertEqual(run_proof.globals_in(text, 1, [0x00D00048, 0x00D00010], disc), {0x00D00048, 0x01E00044})
+
+
+class InPlace(unittest.TestCase):
+    """What a compiler writes as a call where the C has an expression."""
+
+    def test_a_sum_of_doubles_and_what_it_calls(self):
+        jal = lambda to: 0x0C000000 | to >> 2
+        words = (jal(0x100020), NOP, JR_RA, NOP, 0, 0, 0, 0, jal(0x100030), NOP, JR_RA, NOP, JR_RA, NOP)
+        disc = Retail(None, {}, 0x15F000)
+        disc.exe = [Part("text", 0x100000, struct.pack(f"<{len(words)}I", *words), True)]
+        places = {"f": 0x100000, "dpadd": 0x100020, "__pack_d": 0x100030}
+        links = linkmap.build({name: (16 if at != 0x100030 else 8, [(-1, at)]) for name, at in places.items()}, disc, None)
+        reader = link_proof.Reader(links, {(-1, at): [name] for name, at in places.items()})
+        self.assertEqual(run_proof.below(reader, -1, ["dpadd"]), {"dpadd", "__pack_d"})
+
+    def test_a_helpers_c_is_its_callers(self):
+        bodies = {("a.c", "f"): "g(1); h(2);", ("a.c", "g"): "GREF(int, 0x01E00044u) = f(3);", ("b.c", "h"): "far"}
+        self.assertEqual(link_proof.whole_text(bodies, {"f": [], "h": []}, "a.c", "f"),
+                         "g(1); h(2);\nGREF(int, 0x01E00044u) = f(3);")
 
 
 class Verdict(unittest.TestCase):

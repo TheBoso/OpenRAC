@@ -43,6 +43,9 @@
 #include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "rac3_version.h"
+#ifdef OPENRAC_PROFILE_CHECK
+#include "mp_way_in.h"
+#endif
 
 /* The boot program's (and frontbin's and the levels': they share its data). */
 #define PADS RAC3_ADDR(0x001CD0C0u)       /* the eight pad records */
@@ -426,6 +429,14 @@ int rac3_mp_pad_read(int port, int slot, int data) { /* scePadRead */
     memset(out, 0, 32);
     out[1] = pads[port].analog ? (pads[port].pressure ? 0x79 : 0x73) : 0x41;
     openrac_pad_report(port, out + 2);
+
+#ifdef OPENRAC_PROFILE_CHECK
+    /* The network list reads the disc pad directly. Cross is active low. */
+    if (port == 0 && rac3_walk_network()) {
+        out[3] &= 0xBF;
+        out[14] = 0xFF;
+    }
+#endif
 
     /* Digital mode has no sticks or pressures; analog mode without pressures has no pressure
      * bytes. */

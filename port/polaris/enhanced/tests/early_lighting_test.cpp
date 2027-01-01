@@ -81,7 +81,8 @@ out vec4 colour;
 constexpr auto fragment_main = R"glsl(
 void main() {
     if (show_hits == 2) {
-        colour = vec4(float(early_scale) * 0.25);
+        // Report the integer scale exactly in RGBA8, away from half-byte rounding ties.
+        colour = vec4(float(early_scale) / 255.0);
         return;
     }
     if (show_cloud_edge != 0) {
@@ -616,11 +617,11 @@ void check() {
                         glClearDepth(.75);
                         glClear(GL_DEPTH_BUFFER_BIT);
                         CHECK(draw_cached() == actual);
-                        CHECK(draw(true, 2)[0] == 128);
+                        CHECK(draw(true, 2)[0] == 2);
                         input.early_lighting_quality = renderer::EarlyLightingQuality::Normal;
                         const auto normal = draw_cached();
 
-                        CHECK(draw(true, 2)[0] == 255);
+                        CHECK(draw(true, 2)[0] == 4);
                         const auto normal_hits = draw(true, true);
 
                         // Each byte.

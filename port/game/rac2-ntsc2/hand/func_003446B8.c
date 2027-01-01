@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Copyright (c) 2026 the OpenRAC contributors */
 
-/* The release's item menu update (rac2-decomp's func_US2_003446B8, src/us2/game/gameplay/item_menu_update.c),
+/* The release's item menu update (rac2-decomp's func_US2_003446B8, src/us2/game/ui/menus/item_list_screen_update.c),
    in the release's names. The decompilation types it void, but its last call's result stays in
    $v0 and its callers (func_0029D408, func_L00_0030E8F0) return it, as the primary's
    item_menu_update does: so it returns that result. Its file's declarations are this C's. */

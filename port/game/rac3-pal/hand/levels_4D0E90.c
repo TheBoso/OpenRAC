@@ -59,19 +59,19 @@ void func_L01_004D0E90(QuickSelectPanel *self, s32 idx) {
             func_003ABBE8(widget, 100);
             {
                 s32 w = D_L01_001DFD68[0]->slots[i].weapon;
-                if (ITEM_004D0E90(w)->active) {
+                if (ITEM_004D0E90(w)->is_weapon) {
                     s32 level = ITEM_004D0E90(w)->level;
                     s32 enabled = level != 0;
-                    s32 capacity = ITEM_004D0E90(w)->max;
+                    s32 capacity = ITEM_004D0E90(w)->xp_next;
                     if (capacity || enabled) {
                         s32 saved = 0;
                         if (level) {
                             func_L01_00418DE0(w, level - 1);
-                            saved = ITEM_004D0E90(w)->max;
+                            saved = ITEM_004D0E90(w)->xp_next;
                             func_L01_00418DE0(w, level);
                         }
-                        func_003ABBE0(widget, ITEM_004D0E90(w)->max - saved);
-                        if (ITEM_004D0E90(w)->max > 0)
+                        func_003ABBE0(widget, ITEM_004D0E90(w)->xp_next - saved);
+                        if (ITEM_004D0E90(w)->xp_next > 0)
                             func_003ABBE8(widget, (D_00142DE0[w] >> 5) - saved);
                     }
                 }
@@ -83,7 +83,7 @@ void func_L01_004D0E90(QuickSelectPanel *self, s32 idx) {
     if (self->selectionMode) selected = self->selected;
     else selected = func_00396690();
     sel_x = 0; sel_y = 0; sel_color = 0;
-    present = ITEM_004D0E90(selected)->active;
+    present = ITEM_004D0E90(selected)->is_weapon;
     func_L01_004CD880(selected, &sel_x, &sel_y, &sel_color);
     func_L01_004CC758(self->selectedIcon)->word = sel_color;
     func_L01_004CF498(&self->hideWidgets[0], 1);
@@ -119,8 +119,8 @@ void func_L01_004D0E90(QuickSelectPanel *self, s32 idx) {
             if (pages[idx] && pages[idx]->slots[i].name) {
                 item = pages[idx]->slots[i].weapon;
                 
-                { QuickSelectWeaponEntry *rec = ITEM_004D0E90(item);
-                if (rec->active && !D_001427F0[item] && rec->x84) {
+                { struct WeaponRow *rec = ITEM_004D0E90(item);
+                if (rec->is_weapon && !D_001427F0[item] && rec->round_price) {
                     u32 color = 0x70202080;
                     func_L01_004CC758(&self->slotColors[previous])->word = color;
                 } else {
@@ -179,8 +179,8 @@ void func_L01_004D0E90(QuickSelectPanel *self, s32 idx) {
         func_L01_004CF3A0(&self->hideWidgets[5]);
     }
     if (selected && present) {
-        if (ITEM_004D0E90(selected)->max > 0) {
-            width = (f32)(D_00142DE0[selected] >> 5) / (f32)ITEM_004D0E90(selected)->max;
+        if (ITEM_004D0E90(selected)->xp_next > 0) {
+            width = (f32)(D_00142DE0[selected] >> 5) / (f32)ITEM_004D0E90(selected)->xp_next;
             scale = D_L01_001DB718 * (0.5f - width * 0.5f);
             width *= 30.0f;
             scale = scale < 1.0f ? 1.0f : scale;

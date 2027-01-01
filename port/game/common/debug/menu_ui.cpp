@@ -382,37 +382,45 @@ void arrow(ImDrawList* list, ImVec2 tip, float dx, float dy, ImU32 ink) {
 
 namespace {
 
-// A key that is a single symbol (an arrow, `, /) is drawn larger and centred by its own shape:
-// at the caps' small size it would be a speck, and ` sits at the top of the line.
-bool cap_sign(const std::string& key) {
-    unsigned int c = 0;
-    // One character in all: ASCII punctuation (under 0x80), or one of the arrows U+2190 to U+2193.
-    const int length = ImTextCharFromUtf8(&c, key.c_str(), nullptr);
-
-    return length == static_cast<int>(key.size())
-           && (c < 0x80 ? std::ispunct(static_cast<int>(c)) != 0 : c >= 0x2190 && c <= 0x2193);
-}
-
 // The font and size a key cap's text is drawn in.
 struct CapText {
-    ImFont* font;
-    float size;
+    ImFont* font;  // Owned by the current menu atlas.
+    float size;    // Draw height in pixels.
+
+    // Leaves seven dp on each side of the name, with a square for a short name.
+    [[nodiscard]] float width(const std::string& key) const {
+        const float text = font->CalcTextSizeA(size, FLT_MAX, 0.0f, key.c_str()).x;
+
+        return std::round(std::max(key_cap_height(), text + dp(14.0f)));
+    }
 };
 
 // Returns the font and size for the text of the cap of `key`.
 CapText cap_text(const std::string& key) {
+    unsigned int c = 0;
+    const int length = ImTextCharFromUtf8(&c, key.c_str(), nullptr);
+    // A single arrow or punctuation mark needs larger type to stay legible.
+    const bool arrow = c >= 0x2190 && c <= 0x2193;
+    const bool mark = c < 0x80 && std::ispunct(static_cast<int>(c)) != 0;
+
     // Words and letters use the caps' small font at its own size.
-    if (!cap_sign(key)) {
+    if (length != static_cast<int>(key.size()) || (!arrow && !mark)) {
         return {menu_fonts.small, menu_fonts.small->FontSize};
     }
 
-    // An arrow a little over the text's size; a mark, smaller of itself, in the titles' larger
-    // letters at the size they were made at (scaled up, a glyph blurs).
-    if (static_cast<unsigned char>(key[0]) >= 0x80) {
-        return {menu_fonts.body, menu_fonts.body->FontSize * 1.25f};
+    // Arrows use the body face enlarged by a quarter, punctuation the title face.
+    ImFont* font = arrow ? menu_fonts.body : menu_fonts.title;
+    float size = arrow ? font->FontSize * 1.25f : font->FontSize;
+    const ImFontGlyph* glyph = font->FindGlyph(static_cast<ImWchar>(c));
+
+    // Tall brackets and slashes need a pixel of clearance above and below.
+    if (glyph && glyph->Y1 > glyph->Y0) {
+        const float room = std::max(1.0f, key_cap_height() - 2.0f);
+
+        size = std::min(size, room * font->FontSize / (glyph->Y1 - glyph->Y0));
     }
 
-    return {menu_fonts.title, menu_fonts.title->FontSize};
+    return {font, size};
 }
 
 }  // namespace
@@ -521,25 +529,23 @@ float key_caps(ImDrawList* list, float x, float middle, std::string_view keys, f
 
 float key_cap_height() {
     // A cap is 22 dp high.
-    return dp(22.0f);
+    return std::round(dp(22.0f));
 }
 
 float key_cap_width(const std::string& key) {
-    const CapText t = cap_text(key);
-    const float w = t.font->CalcTextSizeA(t.size, FLT_MAX, 0.0f, key.c_str()).x;
-
-    // 7 dp of room on each side of the text, and never narrower than it is high.
-    return std::max(key_cap_height(), w + dp(14.0f));
+    return cap_text(key).width(key);
 }
 
-ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre) {
+namespace {
+
+// Returns the centre of the visible glyphs relative to the line origin, in pixels.
+ImVec2 ink_middle(ImFont* font, float size, std::string_view text) {
     const float scale = size / font->FontSize;
     float pen = 0.0f;
-    float ink_left = 0.0f;
-    float ink_right = 0.0f;
-    bool first = true;
+    // Start outside the glyphs so the line origin never counts as ink.
+    ImRect ink(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
 
-    // Measures the ink: from the first visible glyph's left edge to the last one's right.
+    // Accents and descenders can set the vertical bounds anywhere in the name.
     for (const char* at = text.data(); at < text.data() + text.size();) {
         unsigned int c = 0;
 
@@ -553,59 +559,62 @@ ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 cent
 
         // A space moves the pen but has no ink.
         if (glyph->Visible) {
-            // Only the first glyph with ink sets the left edge.
-            ink_left = first ? pen + glyph->X0 * scale : ink_left;
-            ink_right = pen + glyph->X1 * scale;
-            first = false;
+            ink.Add(ImVec2(pen + glyph->X0 * scale, glyph->Y0 * scale));
+            ink.Add(ImVec2(pen + glyph->X1 * scale, glyph->Y1 * scale));
         }
 
         pen += glyph->AdvanceX * scale;
     }
 
-    // A capital's top and bottom; a font without H falls back to its line box.
-    const ImFontGlyph* cap = font->FindGlyph('H');
-    const float cap_middle = cap != nullptr ? (cap->Y0 + cap->Y1) * 0.5f * scale : size * 0.5f;
+    // An empty label has only its line box.
+    return ink.IsInverted() ? ImVec2(pen * 0.5f, size * 0.5f) : ink.GetCenter();
+}
+
+// Returns the middle of a capital in this font, falling back to the line box.
+float capital_middle(ImFont* font, float size) {
+    const ImFontGlyph* cap = font->FindGlyphNoFallback('H');
+
+    // The replacement glyph need not be a capital.
+    return cap && cap->Visible ? (cap->Y0 + cap->Y1) * 0.5f * (size / font->FontSize) : size * 0.5f;
+}
+
+}  // namespace
+
+ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre) {
+    const ImVec2 ink = ink_middle(font, size, text);
 
     // Whole pixels: Dear ImGui truncates a text's position, which would set it up to a pixel left
     // of and above the middle.
-    return ImVec2(
-        std::round(centre.x - (ink_left + ink_right) * 0.5f), std::round(centre.y - cap_middle)
-    );
+    return ImVec2(std::round(centre.x - ink.x), std::round(centre.y - capital_middle(font, size)));
 }
 
-float beside_caps(const ImFont* font, float middle) {
-    // Centre a capital letter (0.727 of the size in Inter) rather than the line box, which has
-    // room for descenders and would sit the letters low.
-    return middle + menu_fonts.small->FontSize * 0.727f * 0.5f - font->Ascent;
+ImVec2 centred_key(ImFont* font, float size, std::string_view text, ImVec2 centre) {
+    const ImVec2 ink = ink_middle(font, size, text);
+
+    return ImVec2(std::round(centre.x - ink.x), std::round(centre.y - ink.y));
+}
+
+float beside_caps(ImFont* font, float middle) {
+    // Match the rounded top of the caps, including the half pixel of an odd height.
+    const float half = key_cap_height() * 0.5f;
+    const float centre = std::round(middle - half) + half;
+
+    return std::round(centre - capital_middle(font, font->FontSize));
 }
 
 float key_cap(ImDrawList* list, float x, float middle, const std::string& key, float alpha) {
     const float h = key_cap_height();
-    const float w = key_cap_width(key);
-    // On whole pixels, as its text is (centred_text), so the two share one middle.
+    const CapText t = cap_text(key);
+    const float w = t.width(key);
+    // On whole pixels, as its text is (centred_key), so the two share one middle.
     const ImVec2 a(std::round(x), std::round(middle - h * 0.5f));
-    const ImVec2 b(a.x + std::round(w), a.y + std::round(h));
+    const ImVec2 b(a.x + w, a.y + h);
     const ImVec2 centre((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f);
 
     // Filled as the launcher's pad glyphs and buttons (never black): the lighter control fill,
     // which still shows on a card. 4 px corners, no border.
     list->AddRectFilled(a, b, ui_colors::fade(ui().control_card_hi, alpha), dp(4.0f));
-    const CapText t = cap_text(key);
-    ImVec2 at = centred_text(t.font, t.size, key, centre);
-
-    // A single sign is set by its own ink's middle, not a capital's height.
-    if (cap_sign(key)) {
-        // A sign is centred by its own shape, not by a capital's.
-        unsigned int c = 0;
-
-        ImTextCharFromUtf8(&c, key.c_str(), nullptr);
-
-        // A font without the sign keeps the capital's place.
-        if (const ImFontGlyph* glyph = t.font->FindGlyph(static_cast<ImWchar>(c))) {
-            at.y =
-                std::round(centre.y - (glyph->Y0 + glyph->Y1) * 0.5f * (t.size / t.font->FontSize));
-        }
-    }
+    const ImVec2 at = centred_key(t.font, t.size, key, centre);
 
     list->AddText(t.font, t.size, at, ui_colors::fade(ui().gold, alpha), key.c_str());
 

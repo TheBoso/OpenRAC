@@ -12,6 +12,7 @@
 
 #include "../../common/lib/ui_glints.h"
 #include "../../common/lib/ui_quad.h"
+#include "../../common/lib/ui_sprite_packet.h"
 #include "openrac/frame.h"
 #include "rac1.h"
 
@@ -33,11 +34,7 @@ enum {
     QUAD_CORNERS = 0x38,
     CUT_QUAD_BYTES = 0x90, /* the same with a CLAMP before the colour, and one after the corners */
     CUT_QUAD_COLOUR = 0x38,
-    CUT_QUAD_CORNERS = 0x40,
-    PICTURE_BYTES = 0x60, /* a textured sprite: TEX0, PRIM, colour, then texel and corner twice */
-    PICTURE_TEXTURE = 0x20,
-    PICTURE_COLOUR = 0x30,
-    PICTURE_CORNERS = 0x38
+    CUT_QUAD_CORNERS = 0x40
 };
 
 /* openrac_game_ui_rect::flags. */
@@ -380,52 +377,11 @@ void func_L02_0020BF88(gaddr corners, gaddr texels, gaddr colours, long long tex
     openrac_ui_state_set(8, REPEAT_BOTH); /* the wrap the packet leaves behind it */
 }
 
-/* Whether the PICTURE_BYTES before cursor `end` are a sprite as draw_map_overlay writes it: a DMA
- * tag and its VIF code of five quadwords, the GIF tag and the registers it names, and PRIM. */
-static int is_picture(gaddr end) {
-    const gaddr packet = end - PICTURE_BYTES;
-
-    return GREF(uint32_t, packet) == 0x10000005u && GREF(uint32_t, packet + 12u) == 0x50000005u
-           && GREF(uint64_t, packet + 16u) == 0x7400000000008001ull
-           && GREF(uint64_t, packet + 24u) == 0x5353106ull
-           && GREF(uint64_t, packet + 40u) == 0x156ull;
-}
-
-/* Records the textured sprite at `packet`. */
-static void record_picture(gaddr packet) {
-    openrac_game_ui_rect q;
-
-    int u[2], v[2];
-
-    memset(&q, 0, sizeof(q));
-
-    /* The first and the last corner: a texel (UV), then a position. */
-    for (int i = 0; i < 2; ++i) {
-        const gaddr at = packet + PICTURE_CORNERS + 16u * (uint32_t)i;
-        const uint32_t texel = GREF(uint32_t, at);
-
-        u[i] = (int)(texel & 0x3FFFu);
-        v[i] = (int)((texel >> 16) & 0x3FFFu);
-        corner(&q, i * 3, at + 8u);
-    }
-
-    openrac_ui_rect(&q, q.x[0], q.y[0], q.x[3], q.y[3], u[0], v[0], u[1], v[1]);
-    q.rgba = GREF(uint32_t, packet + PICTURE_COLOUR);
-    q.tex0 = GREF(uint64_t, packet + PICTURE_TEXTURE);
-    q.flags = SPRITE;
-    openrac_ui_record(&q, LIST_CURSOR);
-}
-
 /* VU1_addGSregister: a GS register set through the list. draw_map_overlay has no routine for its
  * two pictures: it writes each sprite into the list itself and sets a register right after. */
 void func_00234C98(int name, long long value) {
-    const gaddr end = GREF(gaddr, LIST_CURSOR);
-
     /* The sprite is recorded before the register is set. */
-    if (openrac_frame_ram_cursor(end) != UINT32_MAX && is_picture(end)) {
-        record_picture(end - PICTURE_BYTES);
-    }
-
+    openrac_ui_sprite_packet_record(LIST_CURSOR);
     func_00234C98__game(name, value);
     openrac_ui_state_set((uint32_t)name, (uint64_t)value);
 }

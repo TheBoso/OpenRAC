@@ -39,8 +39,11 @@ void test_exchange(const char* port, std::string_view mode, openrac_ticket** tic
     const auto endpoint = std::string("127.0.0.1:") + port;
     // Another endpoint's exception must not downgrade this connection.
     const char* plain = mode == "plain" ? endpoint.c_str() : "127.0.0.1:1";
+    // Exercise the frame loop's dial on a fresh link and on a reconnect with a saved ticket.
+    const auto connect = mode == "tls" ? openrac_transport_start : openrac_transport_connect;
+
     std::unique_ptr<openrac_transport, decltype(&openrac_transport_close)> stream(
-        openrac_transport_connect("127.0.0.1", port, 2000, plain, ticket), openrac_transport_close
+        connect("127.0.0.1", port, 2000, plain, ticket), openrac_transport_close
     );
 
     CHECK(stream != nullptr);

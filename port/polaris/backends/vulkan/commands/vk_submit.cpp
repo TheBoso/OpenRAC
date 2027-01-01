@@ -10,6 +10,7 @@
 #include <volk.h>
 
 #include "common/breadcrumbs.h"
+#include "common/env.h"
 #include "common/profiler.h"
 #include "common/stats.h"
 #include "polaris/backends/vulkan/commands/graph_queue.h"
@@ -59,6 +60,10 @@ void begin_buffers() {
 
         f.frame_timing = Frame::FrameTiming::None;  // a start the pool held is gone with it
     }
+
+    // Every recording counts from the pool's first query: the counts before it were read.
+    NativeCommandEncoder{f.upload}.reset_query_pool(f.sample_counts, 0, kSampleCounts);
+    count_command(Command::Query);
 
     // The whole frame's GPU time from here to the end of `main` (stats::gpu_frame_begin, and the
     // low-latency frames' sleep, which measures it with or without the debug tools). Only
@@ -333,6 +338,65 @@ void timing_results(Frame& f) {
     }
 }
 
+bool begin_sample_count() {
+    Frame& f = frame();
+    const auto query = static_cast<std::uint32_t>(f.counted_draws.size());
+
+    // The draw goes without a count.
+    if (query >= kSampleCounts) {
+        return false;
+    }
+
+    // Draws that wait to be merged are not this count's.
+    gpu_flush_draws();
+    NativeCommandEncoder{f.main}.begin_query(
+        f.sample_counts,
+        query,
+        g->features.occlusionQueryPrecise ? VkQueryControlFlags{VK_QUERY_CONTROL_PRECISE_BIT} : 0
+    );
+    count_command(Command::Query);
+    f.counted_draws.push_back(g->counted_as);
+
+    return true;
+}
+
+void end_sample_count() {
+    Frame& f = frame();
+
+    gpu_flush_draws();
+    NativeCommandEncoder{f.main}
+        .end_query(f.sample_counts, static_cast<std::uint32_t>(f.counted_draws.size() - 1));
+    count_command(Command::Query);
+}
+
+void sample_count_results(Frame& f) {
+    // The counts of the recording's draws, in their order.
+    for (std::uint32_t query = 0; query < f.counted_draws.size(); ++query) {
+        std::uint64_t samples = 0;
+
+        // A count that did not come back is left out.
+        if (vkGetQueryPoolResults(
+                g->device,
+                f.sample_counts,
+                query,
+                1,
+                sizeof(samples),
+                &samples,
+                sizeof(samples),
+                VK_QUERY_RESULT_64_BIT
+            )
+            == VK_SUCCESS) {
+            g->sample_counts.push_back(
+                {.number = f.counted_draws[query],
+                 .samples = samples,
+                 .exact = g->features.occlusionQueryPrecise == VK_TRUE}
+            );
+        }
+    }
+
+    f.counted_draws.clear();
+}
+
 namespace {
 
 // Ends the fragment query of a section still open: a query ends in the buffer it began in, so the
@@ -477,6 +541,7 @@ void submit(
         );
         // Counter collection still needs the completed submission's marker and signalled fence.
         timing_results(f);
+        sample_count_results(f);
         f.submitted = false;
         require_success(vkResetCommandPool(g->device, f.pool, 0), "reset completed frame pool");
         begin_buffers();

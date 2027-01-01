@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -14,8 +15,10 @@
 
 #include "common/log.h"
 #include "common/stats.h"
+#include "polaris/assets/textures/texture.h"
 #include "polaris/core/renderer.h"
 #include "polaris/gpu/draw.h"
+#include "polaris/gpu/target.h"
 #include "renderer_shaders.h"
 
 namespace openrac::renderer {
@@ -28,6 +31,13 @@ constexpr int kResample = 2;  // one bilinear read: a size from the next
 constexpr int kAdd = 3;       // the frame with the blurred copy added
 constexpr int kMix = 4;       // the frame mixed toward the blurred copy
 constexpr int kLayer = 5;     // one distance layer of that mix, blended over the target
+constexpr int kWeighed = 6;   // the frame, each pixel times its alpha
+constexpr int kAddOnly = 7;   // the blurred copy alone, for a blend that adds it
+constexpr int kFill = 8;      // the strength in every channel
+
+// A MarkedGlow's copy of a whole 4:3 picture, in pixels each way (Deadlocked's 0x004FA100).
+constexpr float kMarkedSize = 256.0f;
+constexpr float kPictureAspect = 4.0f / 3.0f;
 
 // The game's units: a colour or alpha of 0x80 is 1.0.
 constexpr float kUnit = 128.0f;
@@ -95,6 +105,34 @@ constexpr std::array kPassConstants{
     OPENRAC_GPU_CONSTANT(PassConstants, mode),
 };
 
+// One pass over a view. Each pair of UV rows holds the four corners of a scrolling layer.
+struct AtmosphereConstants {
+    float layer_depth = 0.0f;
+    std::array<float, 2> depth_map{};
+    std::array<float, 4> distance_tint{}, fixed_tint{}, monochrome{}, blend_modes{};
+    std::array<float, 4> first_colour{}, second_colour{};
+    std::array<float, 4> first_top{}, first_bottom{}, second_top{}, second_bottom{};
+    std::array<float, 2> radius{};
+    int has_veil = 0;
+};
+
+constexpr std::array kAtmosphereConstants{
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, layer_depth),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, depth_map),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, distance_tint),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, fixed_tint),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, monochrome),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, blend_modes),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, first_colour),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, second_colour),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, first_top),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, first_bottom),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, second_top),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, second_bottom),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, radius),
+    OPENRAC_GPU_CONSTANT(AtmosphereConstants, has_veil),
+};
+
 // Returns what a pass of `mode` reads of `effect`.
 PassConstants constants_for(const ScreenEffect& effect, int mode) {
     return {
@@ -113,52 +151,125 @@ ScreenEffects::~ScreenEffects() {
 
 void ScreenEffects::release() {
     m_program.release();
+    m_atmosphere.release();
     release_pictures();
     m_retry = {};
     m_failed = false;
+    m_atmosphere_failed = false;
 }
 
 void ScreenEffects::release_pictures() {
     m_frame.release();
+    m_world.release();
+    m_veil.release();
+    m_veil_image.reset();
+
+    // The steps down to a MarkedGlow's first level.
+    for (Level& level : m_halves) {
+        level.release();
+    }
+
+    m_halves.clear();
 
     // Every size gives back both of its buffers and starts again from the first.
     for (Level& level : m_levels) {
-        level.buffers[0].release();
-        level.buffers[1].release();
-        level.current = 0;
+        level.release();
     }
 }
 
+void ScreenEffects::Level::release() {
+    buffers[0].release();
+    buffers[1].release();
+    current = 0;
+}
+
+bool ScreenEffects::Level::size(int w, int h, std::string& error) {
+    // It is made again only when the size changes.
+    if (width() == w && height() == h) {
+        return true;
+    }
+
+    // It has two buffers, so each pass reads one and writes the other.
+    for (FrameBuffer& buffer : buffers) {
+        // Without every size the blur has no place to go.
+        if (!buffer.create_colour(w, h, error)) {
+            return false;
+        }
+    }
+
+    current = 0;
+
+    return true;
+}
+
 bool ScreenEffects::size_levels(int width, int height, std::string& error) {
-    int w = width;
-    int h = height;
+    int w = std::max(1, width);
+    int h = std::max(1, height);
 
     // Each size is half the one before it, down to one pixel.
     for (Level& level : m_levels) {
+        // The effect needs all of them.
+        if (!level.size(w, h, error)) {
+            return false;
+        }
+
         w = std::max(1, w / 2);
         h = std::max(1, h / 2);
-
-        // Each size is made again only when the target's changes.
-        if (level.width() == w && level.height() == h) {
-            continue;
-        }
-
-        // A size has two buffers, so each pass reads one and writes the other.
-        for (FrameBuffer& buffer : level.buffers) {
-            // Without every size the blur has no place to go.
-            if (!buffer.create_colour(w, h, error)) {
-                return false;
-            }
-        }
-
-        level.current = 0;
     }
 
     return true;
 }
 
-bool ScreenEffects::build() {
+bool ScreenEffects::size_halves(int width, int height, std::string& error) {
+    int w = width / 2;
+    int h = height / 2;
+    std::size_t count = 0;
+
+    // One bilinear read halves a picture without leaving pixels out: a small light must not come
+    // and go as it moves over them.
+    while (w > m_levels[0].width() && h > m_levels[0].height()) {
+        // The first of its place.
+        if (count == m_halves.size()) {
+            m_halves.emplace_back();
+        }
+
+        // The effect needs all of them.
+        if (!m_halves[count].size(w, h, error)) {
+            return false;
+        }
+
+        ++count;
+        w /= 2;
+        h /= 2;
+    }
+
+    // Fewer for a smaller target.
+    while (m_halves.size() > count) {
+        m_halves.back().release();
+        m_halves.pop_back();
+    }
+
+    return true;
+}
+
+bool ScreenEffects::build(bool atmosphere) {
     std::string error;
+
+    if (atmosphere) {
+        if (!m_atmosphere
+            && !m_atmosphere.build(
+                {"Atmosphere",
+                 shaders::screen_effect_vert,
+                 shaders::atmosphere_frag,
+                 kAtmosphereConstants},
+                error
+            )) {
+            log::error("Atmosphere disabled: {}", error);
+            m_atmosphere_failed = true;
+            return false;
+        }
+        return true;
+    }
 
     // The program is built once, at the first effect.
     if (!m_program
@@ -184,7 +295,94 @@ bool ScreenEffects::copy_target(const RenderTarget& target, unsigned readable, s
         return false;
     }
 
-    return size_levels(target.width, target.height, error);
+    // Most effects work at a half, a quarter and an eighth of the target.
+    if (m_effect.kind != ScreenEffectKind::MarkedGlow) {
+        return size_levels(target.width / 2, target.height / 2, error);
+    }
+
+    // The game's own size, whatever the target's, so that the glow is as wide on the screen; a
+    // window wider than its picture takes more of it across.
+    const float aspect = static_cast<float>(target.width) / static_cast<float>(target.height);
+    const float lines = std::min(kMarkedSize * m_effect.share, static_cast<float>(target.height));
+    const float columns =
+        std::min(lines * aspect / kPictureAspect, static_cast<float>(target.width));
+
+    return size_levels(
+               static_cast<int>(std::lround(columns)), static_cast<int>(std::lround(lines)), error
+           )
+           && size_halves(target.width, target.height, error);
+}
+
+void ScreenEffects::fill_alpha(const RenderTarget& target, float value) {
+    const PassConstants constants{.strength = value, .mode = kFill};
+    const std::array textures{0u, 0u};
+
+    const gpu::Draw draw{
+        .program = &m_program,
+        .constants = gpu::constants_of(constants),
+        .textures = textures,
+        .channels = gpu::kAlpha,
+    };
+
+    gpu::draw_pass({.name = "glow marks", .target = target}, {&draw, 1});
+}
+
+bool ScreenEffects::begin_marks(
+    const RenderTarget& target, gpu::AllocationRetry::Clock::time_point now
+) {
+    // Without a glow to come nothing would take the marks out of the picture's alpha again.
+    if (m_failed || target.width <= 0 || target.height <= 0 || !m_retry.due(now) || !build(false)) {
+        return false;
+    }
+
+    fill_alpha(target, 0.0f);
+
+    return true;
+}
+
+void ScreenEffects::draw_marked_glow(const RenderTarget& target) {
+    auto& [whole, half, quarter] = m_levels;
+
+    pass(
+        kWeighed,
+        m_frame.id(),
+        target.width,
+        target.height,
+        m_halves.empty() ? whole : m_halves.front()
+    );
+
+    // Halved again and again towards the game's size.
+    for (std::size_t i = 1; i < m_halves.size(); ++i) {
+        resample(m_halves[i - 1], m_halves[i]);
+    }
+
+    // The last step, to the size itself.
+    if (!m_halves.empty()) {
+        resample(m_halves.back(), whole);
+    }
+
+    resample(whole, half);
+    blur(half, kQuarterBlurs);
+    resample(half, quarter);
+    blur(quarter, kEighthBlurs);
+    resample(quarter, half);
+    resample(half, whole);
+    blur(whole, kHalfBlursAfter);
+
+    // Added to the picture as it is, so that a multisampled one keeps its samples; its alpha,
+    // which held the marks, is whole again.
+    const PassConstants constants = constants_for(m_effect, kAddOnly);
+    const std::array textures{whole.texture(), whole.texture()};
+
+    const gpu::Draw draw{
+        .program = &m_program,
+        .constants = gpu::constants_of(constants),
+        .textures = textures,
+        .blend = {.target = gpu::Factor::One},
+        .may_wait = true,
+    };
+
+    gpu::draw_pass({.name = "screen effect", .target = target}, {&draw, 1});
 }
 
 void ScreenEffects::pass(int mode, unsigned source, int width, int height, Level& into) {
@@ -275,7 +473,8 @@ void ScreenEffects::mix_by_distance(const RenderTarget& target) {
              .constants = gpu::constants_of(constants),
              .textures = textures,
              .blend = gpu::kOver,
-             .depth = gpu::Compare::GreaterEqual}
+             .depth = gpu::Compare::GreaterEqual,
+             .may_wait = true}
         );
     }
 
@@ -283,6 +482,12 @@ void ScreenEffects::mix_by_distance(const RenderTarget& target) {
 }
 
 void ScreenEffects::draw_effect(const ScreenEffect& effect, const RenderTarget& target) {
+    // The glow by the pixels' marks.
+    if (effect.kind == ScreenEffectKind::MarkedGlow) {
+        draw_marked_glow(target);
+        return;
+    }
+
     auto& [half, quarter, eighth] = m_levels;
 
     // The glow: its pixels shrunk and blurred down to an eighth, made large again and added.
@@ -316,6 +521,88 @@ void ScreenEffects::draw_effect(const ScreenEffect& effect, const RenderTarget& 
     }
 }
 
+bool ScreenEffects::prepare_atmosphere(
+    const ScreenEffect& effect, const RenderTarget& target, unsigned readable, std::string& error
+) {
+    const int w = target.width, h = target.height;
+    const auto& image = effect.atmosphere->veil;
+
+    if (image && image != m_veil_image) {
+        m_veil_image.reset();
+        if (!m_veil.make(
+                {.width = image->width, .height = image->height, .sampler = gpu::kLinearRepeat},
+                std::as_bytes(std::span(image->pixels))
+            )) {
+            error = "no memory for the weather texture";
+            return false;
+        }
+        m_veil_image = image;
+    }
+
+    // A colour filter alone needs no second attachment or blur pyramid.
+    if (!effect.reads_depth()) {
+        if (!m_frame.copy_from({readable, w, h})) {
+            error = "no memory for the atmosphere colour copy";
+            return false;
+        }
+        return true;
+    }
+
+    // Never sample an attachment of the target being written. Depth belongs to the original
+    // target even when the colour came from a separate multisample resolve.
+    if ((m_world.width() != w || m_world.height() != h) && !m_world.create(w, h, error, 1, true)) {
+        return false;
+    }
+    const gpu::Rect whole{.width = w, .height = h};
+    gpu::copy({readable, m_world.id(), whole, whole});
+    // The stencil is not read, and a frame without original shadows never wrote it (Enhanced).
+    gpu::copy({target.framebuffer, m_world.id(), whole, whole, gpu::kDepth});
+    return true;
+}
+
+void ScreenEffects::draw_atmosphere(const ScreenEffect& effect, const RenderTarget& target) {
+    const Atmosphere& a = *effect.atmosphere;
+    AtmosphereConstants c;
+
+    // Invert perspective_reversed and project back into the game's depth in one affine map.
+    // A missing lens leaves a uniform far distance, as for the sky.
+    if (effect.reads_depth() && target.depth_lens[1] > 0.0f) {
+        const float scale = kChipRange * effect.near_plane / (effect.far_plane - effect.near_plane);
+        const float slope = scale * effect.far_plane / target.depth_lens[1];
+        c.depth_map = {2.0f * slope, kChipFar - scale + slope * (target.depth_lens[0] - 1.0f)};
+    }
+    c.distance_tint = channels(a.distance_tint);
+    c.fixed_tint = channels(a.fixed_tint);
+    c.monochrome = channels(a.monochrome);
+    c.blend_modes =
+        {float(a.distance_add), float(a.fixed_add), float(a.veil_add), float(a.veil_uses_alpha)};
+    // Match the spread of the game's repeated half-texel offsets at 256 lines. Keep the
+    // footprint round in wide and split views, without reducing the output resolution.
+    const float spread =
+        std::sqrt(0.5f * static_cast<float>(effect.blur) + 0.25f) / (256.0f * a.view_height);
+    c.radius = {spread * float(target.height) / float(target.width), spread};
+    if (a.veil) {
+        c.has_veil = 1;
+        c.first_colour = channels(a.colour[0]);
+        c.second_colour = channels(a.colour[1]);
+        std::copy_n(a.uv[0].begin(), 4, c.first_top.begin());
+        std::copy_n(a.uv[0].begin() + 4, 4, c.first_bottom.begin());
+        std::copy_n(a.uv[1].begin(), 4, c.second_top.begin());
+        std::copy_n(a.uv[1].begin() + 4, 4, c.second_bottom.begin());
+    }
+
+    const unsigned frame = effect.reads_depth() ? m_world.colour_texture() : m_frame.id();
+    const std::array textures{
+        frame, effect.reads_depth() ? m_world.depth_texture() : frame, a.veil ? m_veil.id() : frame
+    };
+    const gpu::Draw draw{
+        .program = &m_atmosphere,
+        .constants = gpu::constants_of(c),
+        .textures = textures,
+    };
+    gpu::draw_pass({.name = "Atmosphere", .target = target}, {&draw, 1});
+}
+
 void ScreenEffects::apply(
     const ScreenEffect& effect,
     const RenderTarget& target,
@@ -323,13 +610,16 @@ void ScreenEffects::apply(
     gpu::AllocationRetry::Clock::time_point now
 ) {
     // Nothing to put back, or a program that would not build, draws nothing.
-    if (m_failed || effect.kind == ScreenEffectKind::None || target.width <= 0
-        || target.height <= 0) {
+    if (effect.kind == ScreenEffectKind::None || target.width <= 0 || target.height <= 0) {
         return;
     }
 
     // After a refusal the effect is left out for a while: each try can hold the frame up.
-    if (!m_retry.due(now) || !build()) {
+    const bool atmosphere = effect.kind == ScreenEffectKind::Atmosphere;
+    if (atmosphere ? m_atmosphere_failed || !effect.atmosphere : m_failed) {
+        return;
+    }
+    if (!m_retry.due(now) || !build(atmosphere)) {
         return;
     }
 
@@ -337,9 +627,18 @@ void ScreenEffects::apply(
 
     std::string error;
 
+    m_effect = effect;
+
     // Without all of its pictures the effect is left out, and the memory of the others given back.
-    if (!copy_target(target, readable, error)) {
+    const bool ready = atmosphere ? prepare_atmosphere(effect, target, readable, error)
+                                  : copy_target(target, readable, error);
+    if (!ready) {
         release_pictures();
+
+        // The marks are taken out of the picture's alpha.
+        if (effect.kind == ScreenEffectKind::MarkedGlow) {
+            fill_alpha(target, 1.0f);
+        }
 
         // One line for the whole stretch without the effects.
         if (m_retry.refused(now)) {
@@ -357,7 +656,11 @@ void ScreenEffects::apply(
         log::info("screen effects are drawn again");
     }
 
-    m_effect = effect;
+    if (atmosphere) {
+        draw_atmosphere(effect, target);
+        return;
+    }
+
     draw_effect(effect, target);
 }
 

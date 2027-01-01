@@ -57,8 +57,20 @@ class Scan(unittest.TestCase):
         port.scan_host()
         init = port.rows["func_0015FA00"]
         self.assertEqual([u.how for u in init.uses], ["host"])
+        self.assertEqual(init.uses[0].path, "host/mp_x.c")
         self.assertEqual([u.how for u in port.rows["func_0015FA68"].uses], ["comment"])
         self.assertEqual([u.how for u in port.rows["func_0015FB40"].uses], ["host"])
+
+    def test_wide_arrays_keep_their_level_and_stride(self):
+        port = NAMES.Port(decomp())
+        port.scan_wide()
+        arrays = {name: (base, stride) for name, where, base, stride, _ in port.tables
+                  if where == "PROGRAM_ARRAY"}
+        base, stride = arrays["LAVA_TRAIL"]
+        self.assertTrue(base.startswith("RAC3_LADDR(39, ") and base.endswith(")"))
+        self.assertEqual(int(stride, 0), 0x1F40)
+        self.assertEqual(set(port.programs), {str(i) for i in range(39, 54)})
+        self.assertIn(port.programs["44"]["mode"], NAMES.wide_section(port))
 
     def test_the_ntsc_branch_of_a_define_is_not_a_row(self):
         port = port_of(self, {"host/mp_x.c": HOST})

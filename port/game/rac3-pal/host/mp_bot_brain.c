@@ -9,6 +9,7 @@
 #include <string.h>
 
 #include "mouse_cameras.h"
+#include "mp_bot_link.h"
 #include "mp_bot_mind.h"
 #include "mp_log.h"
 #include "mp_net_internal.h"
@@ -29,6 +30,7 @@
 
 /* A hero's fields (seen in game code: hero_update_state). */
 #define HERO_POSITION 0xA0u
+#define HERO_MAGNET 0x2D8u /* 16 bits, 1 while magneboots hold the hero to the floor */
 #define HERO_HELD 0x478u
 #define HERO_LOCAL 0x1A14u
 #define HERO_TEAM 0x2548u
@@ -43,6 +45,9 @@
 
 /* The match's settings (mp_late.c). */
 #define SETTINGS_MODE 0x180u
+/* Capturable nodes and the mode variant (seen in game code: MpMatchSettings.options). */
+#define SETTINGS_NODES 0x18Fu
+#define SETTINGS_VARIANT 0x196u
 #define SETTINGS_TEAM_PLAY 0x19Du
 
 /* The match's time in the network block, in milliseconds (mp_late.c). */
@@ -238,7 +243,7 @@ static void begin(int map) {
 
 /* Reads the bot's own hero. Returns 0 while it has none. */
 static int read_self(void) {
-    const gaddr settings = GREF(gaddr, RAC3_MADDR(0x00241640u));
+    const gaddr settings = GREF(gaddr, SETTINGS);
 
     mind.hero = 0;
 
@@ -265,7 +270,10 @@ static int read_self(void) {
     mind_read_place(mind.hero + HERO_POSITION, mind.at);
     mind.team = GREF(int32_t, mind.hero + HERO_TEAM);
     mind.mode = GREF(int32_t, settings + SETTINGS_MODE);
-    mind.teams_play = mind.mode != 2 || GREF(uint8_t, settings + SETTINGS_TEAM_PLAY) != 0;
+    mind.teams_play = mind.mode != MODE_DEATHMATCH || GREF(uint8_t, settings + SETTINGS_TEAM_PLAY);
+    mind.nodes = GREF(uint8_t, settings + SETTINGS_NODES);
+    mind.variant = GREF(uint8_t, settings + SETTINGS_VARIANT);
+    mind.rank = mp_bot_link_role(&mind.team_size);
     mind.health_before = mind.health;
     mind.health = GREF(float, data + DATA_HEALTH);
     mind.ammo = GREF(uint16_t, data + DATA_AMMO);
@@ -285,12 +293,40 @@ static void stay_dead(uint16_t* buttons) {
         if (mind.foe < 0) {
             const int fell = mind.tick - mind.hurt > FELL_AFTER;
 
-            mp_nav_avoid(fell ? brain.stood : mind.at, fell ? FELL_RADIUS : SHOT_RADIUS);
+            /* Remember a fall, but a gun covering the only entrance cannot be walked around. */
+            if (fell || !mind_raids_core()) {
+                mp_nav_avoid(fell ? brain.stood : mind.at, fell ? FELL_RADIUS : SHOT_RADIUS);
+            }
+        }
+
+        /* Let the next raid route around this fight too. */
+        if (mind.mode == MODE_CTF) {
+            memcpy(mind.fallen[mind.slot].place, mind.at, sizeof mind.at);
+            mind.fallen[mind.slot].tick = mind.tick;
+
+            /* The periodic position samples can miss both the last hit and a fall. */
+            if (mp_net_log()) {
+                rac3_mp_log(
+                    "[info] rac3: bot %d down slot=%d team=%d at %.1f %.1f %.1f"
+                    " attacker=0x%08" PRIX32 " source=%" PRId32 " task=%d flank=%d\n",
+                    mp_bot_number() + 1,
+                    mind.slot,
+                    mind.team,
+                    (double)mind.at[0],
+                    (double)mind.at[1],
+                    (double)mind.at[2],
+                    GREF(uint32_t, mind.hero + HERO_ATTACKER),
+                    GREF(int32_t, mind.hero + HERO_SOURCE),
+                    (int)mind.task,
+                    mind.route.raid ? mind.route.flank : 0
+                );
+            }
         }
 
         /* It remembers who did it, as people do. */
         mind.grudge = mind.hurt_by;
         mind.hurt_by = -1;
+        mind_dismount("death");
         mind_sense_reset();
         mind_goal_reset();
         mind_fight_reset();
@@ -373,8 +409,8 @@ static void keep_off_edges(void) {
         brain.leaps = 0;
     }
 
-    /* Nothing to turn, or nothing to fear. */
-    if ((x == 0 && y == 0) || brain.leaps) {
+    /* Nothing to turn, or nothing to fear: magneboots hold on to a wall. */
+    if ((x == 0 && y == 0) || brain.leaps || mind.climb || mind.held_fast) {
         brain.turn = 0;
         return;
     }
@@ -416,12 +452,19 @@ static uint8_t stick(float value) {
 static void press(uint16_t* buttons, uint8_t analog[4]) {
     const float ahead = cosf(mind.yaw), side = sinf(mind.yaw);
 
-    /* The left stick is seen from the camera: up is ahead. */
-    analog[2] = stick(mind.move[0] * side - mind.move[1] * ahead);
-    analog[3] = stick(-(mind.move[0] * ahead + mind.move[1] * side));
+    /* The vehicle reads both sticks directly. A walking hero moves relative to the view. */
+    if (mind.ride.current) {
+        analog[0] = stick(mind.ride.rx);
+        analog[1] = stick(mind.ride.ry);
+        analog[2] = stick(mind.move[0]);
+        analog[3] = stick(mind.move[1]);
+    } else {
+        analog[2] = stick(mind.move[0] * side - mind.move[1] * ahead);
+        analog[3] = stick(-(mind.move[0] * ahead + mind.move[1] * side));
+    }
 
-    /* Cross jumps. */
-    if (jump_button()) {
+    /* Cross accelerates or climbs in a vehicle and jumps on foot. */
+    if (mind.ride.current ? mind.jump : jump_button()) {
         *buttons &= (uint16_t)~PAD_CROSS;
     }
 
@@ -438,6 +481,12 @@ static void press(uint16_t* buttons, uint8_t analog[4]) {
     /* Triangle uses what the hero stands at. */
     if (mind.use) {
         *buttons &= (uint16_t)~PAD_TRIANGLE;
+    }
+
+    /* A tap begun before entry must not switch a rider's seat. */
+    if (mind.ride.current) {
+        brain.charge_from = 0;
+        return;
     }
 
     /* Two taps within half a second start the boots. */
@@ -468,7 +517,7 @@ static void tell(void) {
 
     rac3_mp_log(
         "[info] rac3: bot %d at %.1f %.1f %.1f hp %.0f task %d goal %.0f %.0f %.0f foe %d seen %d"
-        " away %.0f held %d ammo %x hunt %d off %.2f yaw %.2f\n",
+        " away %.0f held %d ammo %x hunt %d off %.2f yaw %.2f riding %d\n",
         mp_bot_number() + 1,
         (double)mind.at[0],
         (double)mind.at[1],
@@ -485,7 +534,8 @@ static void tell(void) {
         mind.ammo,
         (int)mind.hunt,
         (double)mind.off_target,
-        (double)mind.yaw
+        (double)mind.yaw,
+        mind.ride.current != 0
     );
 }
 
@@ -503,6 +553,8 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
         return;
     }
 
+    mind_flag_events();
+
     /* A dead hero has other buttons to press. */
     if (openrac_rac3_mp_dead()) {
         stay_dead(buttons);
@@ -514,6 +566,8 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     mind.move[1] = 0;
     mind.jump = 0;
     mind.leap = 0;
+    mind.climb = 0;
+    mind.held_fast = GREF(int16_t, mind.hero + HERO_MAGNET) == 1;
     mind.use = 0;
     mind.fire = 0;
     mind.wrench = 0;
@@ -521,8 +575,22 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     mind.charge = 0;
     mind.look_tense = 0;
 
-    mp_nav_grow(mind.at);
+    /* Grow the road ahead of a slider. Never seed a walking route from a ship. */
+    if (!GREF(gaddr, mind.hero + HERO_VEHICLE) || (mind.ride.current && mind.ride.type == 0)) {
+        mp_nav_grow(mind.at);
+    }
+
     mind_sense();
+
+    /* Keep walking, jumping and edge avoidance off a rider's pad. */
+    if (mind_drive()) {
+        press(buttons, analog);
+        tell();
+        return;
+    }
+
+    /* A fight can take every planning tick while the gate opens beside the bot. */
+    mind_choose_raid(1);
 
     /* The task walks while the fight does not need the feet. */
     if (!mind_fight()) {
@@ -537,7 +605,28 @@ static void play_tick(int map, uint16_t* buttons, uint8_t analog[4]) {
     tell();
 }
 
+void mp_bot_rest(void) {
+    /* Even a rematch on the same map has new heroes, vehicles and flags. */
+    if (mind.ride.current) {
+        mind_dismount("end");
+    }
+
+    /* Release the camera and forget the last pad and footing before the next match. */
+    mind.hero = 0;
+    memset(&brain, 0, sizeof brain);
+}
+
 void mp_bot_play(int map, uint16_t* buttons, uint8_t analog[4]) {
+    const gaddr match = rac3_mp_wide_mode();
+
+    /* Results can start between reads of the same pad. The old map stays loaded past shutdown
+     * (seen in game code: mp_match_finish, level_main_loop_mp, level_change_load). */
+    if (!GREF(gaddr, ATTACH_CALLBACK) || !match || GREF(int32_t, match + MATCH_OVER)
+        || GREF(int32_t, match + MATCH_START) == -1) {
+        mp_bot_rest();
+        return;
+    }
+
     const int32_t time = GREF(int32_t, NET_BLOCK + NET_TIME);
 
     /* The game reads the pad more than once in a tick: each time it is the same. */

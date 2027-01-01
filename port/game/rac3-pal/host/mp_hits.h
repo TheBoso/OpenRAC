@@ -10,6 +10,7 @@
 #include <stdint.h>
 
 #include "openrac/guest.h"
+#include "rac3_coll_line.h"
 
 /* The parts of the loaded map this needs. */
 struct mp_hits_map {
@@ -25,6 +26,12 @@ int rac3_mp_hits_queue(const struct mp_hits_map* map, gaddr moby, gaddr record);
 int rac3_mp_hits_add(
     const struct mp_hits_map* map, gaddr moby, gaddr source, int flags, gaddr push, float damage
 );
+
+/* The map whose line queries go through rac3_mp_hits_line, or NULL for the game's own way. */
+void rac3_mp_hits_lines(const struct mp_hits_map* map);
+
+/* Runs a map's coll_line. A hit with a damage record counts as in rac3_mp_hits_queue. */
+int rac3_mp_hits_line(rac3_coll_line_fn query, int from, int to, int flags, int skip, int record);
 
 /* Once a frame, before the player's update: remembers where a local player is and does the damage
  * of the claims that came for it. */

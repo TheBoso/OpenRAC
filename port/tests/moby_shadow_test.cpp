@@ -5,6 +5,7 @@
 // retail's own shadow list held (func_002DFD88's header at level 3, field 2849): Ratchet's slab
 // 128.0 +- 0.12, cast along direction slot 1.
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -113,12 +114,58 @@ void test_gates() {
     CHECK(!scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view_at(0)).enabled);
 }
 
+// Up Your Arsenal's multiplayer heroes cast along rows 4 to 11, one for each player; a table of
+// four has no such row.
+void test_multiplayer_rows() {
+    auto ram = level3_hero();
+    const auto view = view_at(0);
+    const auto& slab = scene::kRac3MultiplayerShadowSlab;
+
+    // Each player's row points its own way.
+    for (std::uint32_t row = 4; row < 12; ++row) {
+        const std::uint32_t at = kDirections + row * 16;
+
+        ram[kMoby + 0xbd] = static_cast<std::uint8_t>(row);
+        put(ram, at, 0.1f * static_cast<float>(row));
+        put(ram, at + 8, -1.0f);
+        const auto s = scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view, slab);
+
+        CHECK(s.enabled);
+        CHECK(s.direction_index == row);
+        CHECK(std::fabs(s.extrusion[0] / s.extrusion[2] + 0.1f * static_cast<float>(row)) < 1e-3f);
+        CHECK(!scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view).enabled);
+    }
+
+    // A room past eight players: the port's rows, not the game's, for as many as it has.
+    std::vector<std::array<float, 4>> own(9, {0.5f, 0.0f, -1.0f, 0.0f});
+    auto wide = slab;
+
+    wide.player_directions = own;
+
+    // The first player's and the ninth's.
+    for (const int row : {4, 12}) {
+        ram[kMoby + 0xbd] = static_cast<std::uint8_t>(row);
+        const auto s = scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view, wide);
+
+        CHECK(s.enabled);
+        CHECK(std::fabs(s.extrusion[0] / s.extrusion[2] + 0.5f) < 1e-3f);
+    }
+
+    ram[kMoby + 0xbd] = 13;
+    CHECK(!scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view, wide).enabled);
+
+    ram[kMoby + 0xbd] = 12;
+    CHECK(!scene::moby_shadow_state_on_axis(ram, kMoby, kDirections, view, slab).enabled);
+}
+
 }  // namespace
 
-// Runs the three tests in order.
+// Runs the four tests in order.
 int main() {
     test_retail_slab();
     test_fade();
     test_gates();
+    test_multiplayer_rows();
+
     return openrac::test::result();
 }

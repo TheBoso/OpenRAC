@@ -21,6 +21,7 @@
 #include "common/log.h"
 #include "exit_menu.h"
 #include "menu_fit.h"
+#include "menu_mouse_rows.h"
 #include "mod_menu_rows.h"
 #include "mods.h"
 #include "openrac/game_host.h"
@@ -2050,7 +2051,16 @@ void input(const openrac_front_end& fe, const options_menu::PauseRows& rows) {
         tell(OPENRAC_UI_BACK);
     }
 
-    pause_scroll(g_pause.top, cursor, count, kRows);
+    menu_mouse_rows::state.lists[2] = rows.list;
+
+    // A row the mouse selected stays selected, an end row too.
+    if (!menu_mouse_rows::state.keeps(
+            rows.list,
+            cursor,
+            GREF(std::uint32_t, fe.pad + 0x1C4) | GREF(std::uint32_t, fe.pad + 0x1B4)
+        )) {
+        pause_scroll(g_pause.top, cursor, count, kRows);
+    }
     mods::ui_set_cursor(g_pause.shown, g_pause.top + cursor);
 }
 
@@ -2190,15 +2200,23 @@ namespace hosted {
 // The rows a list's Left and Right step: a screen of Going Commando's (RAC2_PAGE_SHOWN).
 constexpr int kListScreen = 7;
 
-// The Specials row's label and its list's title when several mods have an item there.
-constexpr const char* kSpecialsList = "Mods";
+// The label of the row several mods' items share, on the Options and the Specials page, and the
+// title of the list of them it opens.
+constexpr const char* kModsList = "Mods";
+
+// pause_rows' entry for the row that opens the list, in place of an item.
+constexpr int kListRow = -1;
 
 // The hosted pages' state, on the game's thread (assumed).
 struct State {
     int item = -1;    // the host's item on the screen (its shown()), -1 none
     int first = -1;   // that item's page
     int second = -1;  // a page opened from it, -1 none
-    // The Specials row's list of the mods' items is on the screen, and the item its cursor is on.
+    // The pages of the pause list's mod (first and second) behind an item it opened, which has
+    // `first` and `second` then; -1 with none open.
+    int list_first = -1;
+    int list_second = -1;
+    // The shared row's list of the mods' items is on the screen, and the item its cursor is on.
     bool choosing = false;
     int choice = 0;
     // A question is open, with its tag and its text.
@@ -2214,10 +2232,71 @@ State g_hosted;
 
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 
-// Whether host item `item` opens the list of the mods' Specials items: the Specials row has one
-// page to show, so several items are first listed for the player to pick from.
+// The rows the mods' items have on the pause menu's Options page: the built-in's own, then the
+// others' while they fit, else one that lists them (kListRow). A mod that shows the list itself
+// (openrac_api.ui_pause_list_take) always has that row.
+std::vector<int> pause_rows() {
+    const int built_in = mods::ui_pause_built_in_item();
+    const std::vector<int> others = mods::ui_pause_list();
+    std::vector<int> rows;
+
+    // The keyboard and mouse keeps its row.
+    if (built_in >= 0) {
+        rows.push_back(built_in);
+    }
+
+    // One row for all the others, or one each.
+    if (mods::ui_pause_list_page() >= 0
+        || rows.size() + others.size() > std::size_t{OPENRAC_UI_PAUSE_ITEMS_MAX}) {
+        rows.push_back(kListRow);
+    } else {
+        rows.insert(rows.end(), others.begin(), others.end());
+    }
+
+    return rows;
+}
+
+// Whether host item `item` is the pause menu's row that lists the mods' Options items.
+bool is_list_row(int item) {
+    const int row = item - OPENRAC_MOD_PAGES_PAUSE;
+
+    // Main-menu items are below the pause rows, the Specials row above.
+    if (row < 0 || item >= OPENRAC_MOD_PAGES_SPECIALS) {
+        return false;
+    }
+
+    const std::vector<int> rows = pause_rows();
+
+    return static_cast<std::size_t>(row) < rows.size()
+           && rows[static_cast<std::size_t>(row)] == kListRow;
+}
+
+// Whether host item `item` opens OpenRAC's list of the mods' items: a row has one page to show, so
+// the items that share it are first listed for the player to pick from.
 bool has_chooser(int item) {
-    return item >= OPENRAC_MOD_PAGES_SPECIALS && mods::ui_specials_item_count() > 1;
+    return item >= OPENRAC_MOD_PAGES_SPECIALS ? mods::ui_specials_item_count() > 1
+                                              : is_list_row(item) && mods::ui_pause_list_page() < 0;
+}
+
+// The items the list of host item `item` has, in order.
+std::vector<const mods::UiPauseItem*> chooser_items(int item) {
+    std::vector<const mods::UiPauseItem*> out;
+
+    // The Specials row lists all of its items.
+    if (item >= OPENRAC_MOD_PAGES_SPECIALS) {
+        for (int i = 0; i < mods::ui_specials_item_count(); ++i) {
+            out.push_back(mods::ui_specials_item(i));
+        }
+
+        return out;
+    }
+
+    // The Options row lists those without a row of their own.
+    for (const int i : mods::ui_pause_list()) {
+        out.push_back(mods::ui_pause_item(i));
+    }
+
+    return out;
 }
 
 // Returns the mod page host item `item` opens, or -1 for none.
@@ -2231,9 +2310,16 @@ int item_page(int item) {
 
     // The host numbers pause items from OPENRAC_MOD_PAGES_PAUSE on, main-menu items below it.
     if (item >= OPENRAC_MOD_PAGES_PAUSE) {
-        const mods::UiPauseItem* p = mods::ui_pause_item(item - OPENRAC_MOD_PAGES_PAUSE);
+        // The list's row opens the page of the mod that shows the list, or none: OpenRAC's own.
+        if (is_list_row(item)) {
+            return mods::ui_pause_list_page();
+        }
 
-        // A pause item no mod made has no page.
+        const std::vector<int> rows = pause_rows();
+        const auto row = static_cast<std::size_t>(item - OPENRAC_MOD_PAGES_PAUSE);
+        const mods::UiPauseItem* p = row < rows.size() ? mods::ui_pause_item(rows[row]) : nullptr;
+
+        // A row past the mods' has no page.
         return p != nullptr ? p->page : -1;
     }
 
@@ -2246,6 +2332,16 @@ int item_page(int item) {
 // Returns the page on the screen: the second level's when one is open, else the item's own.
 int shown_page() {
     return g_hosted.second >= 0 ? g_hosted.second : g_hosted.first;
+}
+
+// Tells the mods which page is on the screen, whether a question is open on it, and whether it is
+// the pause list's mod's, which may open an item of the list.
+void set_shown(int page, bool asking) {
+    mods::ui_set_shown(page, asking);
+    mods::ui_set_pause_list_up(
+        page >= 0 && g_hosted.list_first < 0 && mods::ui_pause_list_page() >= 0
+        && is_list_row(g_hosted.item)
+    );
 }
 
 // Sends event `kind` to the page on the screen.
@@ -2272,10 +2368,11 @@ void answer(bool yes) {
 
 // The page on the screen changes to `page` (-1 none): the last told it left, the new that it came.
 void change(int page) {
-    // The page leaving is told, its question closed with no; buttons held stay from the game.
-    if (shown_page() >= 0) {
+    // The page leaving is told, its question closed with no; buttons held stay from the game. It is
+    // the last one shown: the levels may hold the new one already, which has not left.
+    if (g_state.shown >= 0) {
         answer(false);
-        tell(OPENRAC_UI_HIDE);
+        send(g_state.shown, OPENRAC_UI_HIDE);
         g_state.swallow = g_state.held;
     }
 
@@ -2285,12 +2382,37 @@ void change(int page) {
 
     // A mod page coming is told it shows.
     if (page >= 0) {
-        mods::ui_set_shown(page, false);
+        set_shown(page, false);
         send(page, OPENRAC_UI_SHOW);
     }
 }
 
-// Back a level: from the second level to its first, from the first to the game's page.
+// Puts pages `first` and `second` on the screen in place of another mod's: `list_first` and
+// `list_second` are the list's mod's pages behind them, -1 when they are that mod's own.
+void hand_over(int first, int second, int list_first, int list_second) {
+    change(-1);
+    // What a page asks as it leaves is not for the next mod's.
+    (void)mods::take_ui_requests();
+    g_hosted.first = first;
+    g_hosted.second = second;
+    g_hosted.list_first = list_first;
+    g_hosted.list_second = list_second;
+    // The list's mod may draw the rows of its own pages, not of the one it opened.
+    mods::menu_rows::lend(list_first >= 0 && !mods::ui_same_mod(first, list_first));
+    change(shown_page());
+}
+
+// Opens pause item `index` from the pages of the mod that shows the list.
+void open_item(const openrac_mod_pages_host& host, int index) {
+    // An item that is gone opens nothing.
+    if (const mods::UiPauseItem* item = mods::ui_pause_item(index); item != nullptr) {
+        hand_over(item->page, -1, g_hosted.first, g_hosted.second);
+        cue(host, OPENRAC_UI_SOUND_PAGE);
+    }
+}
+
+// Back a level: from the second level to its first, from the first to the list it was picked from
+// or to the game's page.
 void go_back(const openrac_mod_pages_host& host) {
     // From the second level, back to the first level's page, with the page sound.
     if (g_hosted.second >= 0) {
@@ -2303,7 +2425,14 @@ void go_back(const openrac_mod_pages_host& host) {
         return;
     }
 
-    // From a page picked in the Specials list, back to the list.
+    // From an item's page the list's mod opened, back to that mod where it was.
+    if (g_hosted.list_first >= 0) {
+        hand_over(g_hosted.list_first, g_hosted.list_second, -1, -1);
+        cue(host, OPENRAC_UI_SOUND_PAGE);
+        return;
+    }
+
+    // From a page picked in OpenRAC's list, back to the list.
     if (g_hosted.first >= 0 && has_chooser(g_hosted.item)) {
         change(-1);
         g_hosted.first = -1;
@@ -2471,21 +2600,23 @@ void input(const openrac_mod_pages_host& host) {
     }
 }
 
-// The tick's buttons on the Specials list: Up and Down move round its items, Cross opens the
-// item's page, Triangle goes back to the game's Specials page.
+// The tick's buttons on OpenRAC's list: Up and Down move round its items, Cross opens the item's
+// page, Triangle goes back to the game's page.
 void chooser_input(const openrac_mod_pages_host& host) {
     const std::uint16_t pressed = take_pressed();
-    const int n = mods::ui_specials_item_count();
+    const std::vector<const mods::UiPauseItem*> items = chooser_items(g_hosted.item);
+    const int n = static_cast<int>(items.size());
 
     // The cursor wraps round the items both ways.
-    if ((pressed & (kUp | kDown)) != 0) {
+    if (n > 0 && (pressed & (kUp | kDown)) != 0) {
         g_hosted.choice = ((g_hosted.choice + ((pressed & kUp) != 0 ? -1 : 1)) % n + n) % n;
         cue(host, OPENRAC_UI_SOUND_CURSOR);
     }
 
     // Cross opens the item's page as the list's first level.
-    if (const mods::UiPauseItem* item = mods::ui_specials_item(g_hosted.choice);
-        (pressed & kCross) != 0 && item != nullptr) {
+    if ((pressed & kCross) != 0 && g_hosted.choice < n) {
+        const mods::UiPauseItem* item = items[static_cast<std::size_t>(g_hosted.choice)];
+
         g_hosted.choosing = false;
         g_hosted.first = item->page;
         change(item->page);
@@ -2520,6 +2651,9 @@ void apply(const openrac_mod_pages_host& host) {
     // A page a mod opened replaces or goes back from the one shown.
     if (r.open) {
         open(host, r.page);
+    } else if (r.pause_item >= 0) {
+        // The list's mod opened an item of the list.
+        open_item(host, r.pause_item);
     }
 }
 
@@ -2531,12 +2665,15 @@ void update(const openrac_mod_pages_host& host) {
 
     // A new item on the screen closes the page shown and opens the item's own.
     if (item != g_hosted.item) {
-        // Buttons held as the Specials list leaves stay from the game, as a page's do (change).
+        // Buttons held as OpenRAC's list leaves stay from the game, as a page's do (change).
         if (g_hosted.choosing) {
             g_state.swallow = g_state.held;
         }
 
         change(-1);
+        g_hosted.list_first = -1;
+        g_hosted.list_second = -1;
+        mods::menu_rows::lend(false);
         g_hosted.item = item;
         // No item has no page.
         g_hosted.first = item >= 0 ? item_page(item) : -1;
@@ -2548,18 +2685,18 @@ void update(const openrac_mod_pages_host& host) {
 
     // A page on the screen has the pad, its events and the mods' asks.
     if (shown_page() >= 0) {
-        mods::ui_set_shown(shown_page(), g_hosted.asking);
+        set_shown(shown_page(), g_hosted.asking);
         mods::ui_set_main_menu(false);
         input(host);
         tell(OPENRAC_UI_FRAME);
         apply(host);
-        mods::ui_set_shown(shown_page(), g_hosted.asking);
+        set_shown(shown_page(), g_hosted.asking);
         return;
     }
 
-    mods::ui_set_shown(-1, false);
+    set_shown(-1, false);
 
-    // The Specials list has the pad; no mod's page is shown, so what the mods ask is dropped.
+    // OpenRAC's list has the pad; no mod's page is shown, so what the mods ask is dropped.
     if (g_hosted.choosing) {
         mods::ui_set_main_menu(false);
         (void)mods::take_ui_requests();
@@ -2625,8 +2762,8 @@ void put_question(openrac_mod_pages_view& out) {
     }
 }
 
-// Fills `out` with the Specials list (its title, each item's label, the cursor); false when the
-// list is not on the screen.
+// Fills `out` with OpenRAC's list (its title, each item's label, the cursor); false when the list is
+// not on the screen.
 bool chooser_view(openrac_mod_pages_view& out) {
     // Only the list on the screen is shown.
     if (!g_hosted.choosing) {
@@ -2634,13 +2771,15 @@ bool chooser_view(openrac_mod_pages_view& out) {
     }
 
     std::memset(&out, 0, sizeof out);
-    put(out.title, sizeof out.title, kSpecialsList);
-    out.rows = std::min<int>(mods::ui_specials_item_count(), OPENRAC_MOD_PAGES_ROWS);
+    put(out.title, sizeof out.title, kModsList);
+    const std::vector<const mods::UiPauseItem*> items = chooser_items(g_hosted.item);
+
+    out.rows = std::min<int>(static_cast<int>(items.size()), OPENRAC_MOD_PAGES_ROWS);
     out.cursor = g_hosted.choice;
 
     // Each item is a row to choose, named by its label.
     for (int i = 0; i < out.rows; ++i) {
-        put(out.row[i].label, sizeof out.row[i].label, mods::ui_specials_item(i)->label);
+        put(out.row[i].label, sizeof out.row[i].label, items[static_cast<std::size_t>(i)]->label);
     }
 
     return true;
@@ -2776,8 +2915,9 @@ void filter_pad(std::uint16_t& buttons) {
 
     buttons = static_cast<std::uint16_t>(buttons | pause::g_pause.swallow);
 
-    // With no page of a mod shown (nor the Specials list), the pad is the game's, but for what was
-    // held as one left (the game would take it for a press: Triangle on the main menu closes it).
+    // With no page of a mod shown (nor OpenRAC's list of them), the pad is the game's, but for what
+    // was held as one left (the game would take it for a press: Triangle on the main menu closes
+    // it).
     if (g_state.shown < 0 && !hosted::g_hosted.choosing) {
         g_state.swallow &= down;
         g_state.held = 0;
@@ -2834,7 +2974,7 @@ const openrac_mod_pages_host* openrac_game_mod_pages = nullptr;
 int openrac_mod_pages_items(int pause) {
     // The Specials page has one row for all the mods' items.
     return pause == 3   ? std::min(mods::ui_specials_item_count(), 1)
-           : pause != 0 ? mods::ui_pause_item_count()
+           : pause != 0 ? static_cast<int>(mod_ui::hosted::pause_rows().size())
                         : mods::ui_main_item_count();
 }
 
@@ -2851,10 +2991,21 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
     if (pause != 0) {
         const bool specials = pause == 3 || pause == 4;
 
-        const mods::UiPauseItem* p =
-            specials ? mods::ui_specials_item(index) : mods::ui_pause_item(index);
+        // The Options row that several items share is named for their list.
+        if (!specials && mod_ui::hosted::is_list_row(OPENRAC_MOD_PAGES_PAUSE + index)) {
+            mod_ui::hosted::put(out, static_cast<std::size_t>(size), mod_ui::hosted::kModsList);
+            return 1;
+        }
 
-        // An index past the pause items names none.
+        const std::vector<int> rows = mod_ui::hosted::pause_rows();
+        const bool has_row = index >= 0 && static_cast<std::size_t>(index) < rows.size();
+
+        const mods::UiPauseItem* p =
+            specials  ? mods::ui_specials_item(index)
+            : has_row ? mods::ui_pause_item(rows[static_cast<std::size_t>(index)])
+                      : nullptr;
+
+        // An index past the rows names none.
         if (p == nullptr) {
             return 0;
         }
@@ -2869,7 +3020,7 @@ int openrac_mod_pages_label(int pause, int index, char* out, int size) {
 
         // Several Specials items share the row, which names their list instead.
         if (specials && mods::ui_specials_item_count() > 1) {
-            label = mod_ui::hosted::kSpecialsList;
+            label = mod_ui::hosted::kModsList;
         }
     } else {
         const mods::UiMainItem* m = mods::ui_main_item(index);
@@ -2946,21 +3097,21 @@ int openrac_menu_rows_mod_page(int first, int count, const openrac_menu_row_box*
     const mods::UiPage* page = mods::ui_page(mod_ui::hosted::shown_page());
     mods::UiPage chooser;
 
-    // With no page on the screen, the Specials list or nothing.
+    // With no page on the screen, OpenRAC's list or nothing.
     if (page == nullptr) {
         // A page still flying in has no rows yet.
         if (!g_hosted.choosing) {
             return mods::menu_rows::taken(OPENRAC_MENU_PAGES) ? 1 : 0;
         }
 
-        chooser.title = mod_ui::hosted::kSpecialsList;
+        chooser.title = mod_ui::hosted::kModsList;
         chooser.cursor = g_hosted.choice;
 
         // Each of the mods' items is a row to choose.
-        for (int i = 0; i < mods::ui_specials_item_count(); ++i) {
+        for (const mods::UiPauseItem* listed : mod_ui::hosted::chooser_items(g_hosted.item)) {
             mods::UiItem item;
 
-            item.label = mods::ui_specials_item(i)->label;
+            item.label = listed->label;
             chooser.items.push_back(std::move(item));
         }
 
@@ -3016,7 +3167,7 @@ int openrac_mod_pages_view_of(openrac_mod_pages_view* out) {
         return 0;
     }
 
-    // With no page on the screen, the Specials list or nothing.
+    // With no page on the screen, OpenRAC's list or nothing.
     if (p == nullptr) {
         return mod_ui::hosted::chooser_view(*out) ? 1 : 0;
     }

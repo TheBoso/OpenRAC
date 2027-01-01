@@ -26,6 +26,7 @@
 #include "common/joining_thread.h"
 #include "common/log.h"
 #include "common/stats.h"
+#include "polaris/backends/vulkan/pipelines/program_identity.h"
 #include "polaris/backends/vulkan/pipelines/shader_specialization.h"
 #include "polaris/backends/vulkan/vk_objects.h"
 #include "polaris/core/gpu_draw.h"
@@ -78,9 +79,6 @@ static_assert(sizeof(PipelineKey) % sizeof(std::uint64_t) == 0, "PipelineKey has
 // Returns the 64-bit hash of `key`'s bytes: FNV-1a over its 8-byte words, then mixed, so that its
 // low bits pick a slot of PipelineTable. Equal keys hash alike; a lookup still compares the key.
 std::uint64_t hash_key(const PipelineKey& key);
-
-// Returns the same hash of `words`, for DescriptorCache's keys.
-std::uint64_t hash_words(std::span<const std::uint64_t> words);
 
 // The graphics pipelines made so far, one per key, and two ways to find them: by the key's hash
 // in a flat table of slots that compares the whole key on a hit (vk-draw-cache), or by the key's
@@ -240,6 +238,12 @@ enum class ManifestSource : std::uint8_t {
     SeedMade,  // The seed's, made here once and never drawn with: the driver's cache holds it.
 };
 
+// Whose programs a key of the seed is of, as seed.py writes it in the entry's age: one bit for the
+// plain renderer's and one for the enhanced one's.
+inline constexpr std::uint32_t kPlainRenderer = 1;
+inline constexpr std::uint32_t kEnhancedRenderer = 2;
+inline constexpr std::uint32_t kAnyRenderer = kPlainRenderer | kEnhancedRenderer;
+
 // One key of the manifest as the backend keeps it: the key with its program's identity in
 // `program`, and the runs since a run made or used it.
 struct ManifestKey {
@@ -247,6 +251,7 @@ struct ManifestKey {
     std::uint32_t age = 0;  // Runs since this key's pipeline was made or used; 0 for this run's.
     ManifestSource source = ManifestSource::Run;  // Whose key it is.
     bool seeded = false;  // The build's seed has it too: kept in the file however old.
+    std::uint32_t renderers = kAnyRenderer;  // Whose programs the seed's key is of (key_waits).
 };
 
 // The pipeline manifest of this run: the keys read from the file at open, aged by one, and every
@@ -262,6 +267,14 @@ struct PipelineManifest {
     std::filesystem::path path;     // The file beside the pipeline cache; empty: none is kept.
     std::vector<ManifestKey> keys;  // Every key, in the order they were added.
     std::unordered_map<std::string, std::size_t> index;  // Key bytes to its place in `keys`.
+    // The seed's keys of a multisampled target, whose count is the player's, and that count: 0 until
+    // it is known (expect_frame).
+    std::vector<ManifestKey> multisampled;
+    std::uint32_t samples = 0;
+    // The seed's keys that may be of the world's 8-bit target with one sample a pixel, and whether
+    // the world is drawn in half floats instead (expect_frame).
+    std::vector<ManifestKey> plain;
+    bool float_frame = false;
     std::uint64_t added = 0;  // Keys added this run, which a save of the manifest would keep.
     // The driver came without its cache: every key is to make again (programs_wait).
     bool cold = false;

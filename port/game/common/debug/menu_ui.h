@@ -19,9 +19,9 @@
 #include <SDL3/SDL_events.h>
 #include <SDL3/SDL_gamepad.h>
 
-#include "audio/ui_sounds.h"
 #include "debug/overlay.h"
 #include "menu_catalog.h"
+#include "taunter/library/ui_sounds.h"
 #include "ui_colors.h"
 
 namespace openrac::frontend::debug_overlay {
@@ -165,12 +165,14 @@ PadMake pad_make(SDL_GamepadType type);
 // Returns the name a pad of `make` gives a button: `sony`, `nintendo` or `xbox`.
 const char* make_name(PadMake make, const char* sony, const char* nintendo, const char* xbox);
 
-// Where to draw `text` so its letters (not its line box) are centred on `centre`: across by the
-// ink, from the first letter's left edge to the last's right; down by a capital's height.
+// Centres a caption across by its visible ink and down by the height of a capital.
 ImVec2 centred_text(ImFont* font, float size, std::string_view text, ImVec2 centre);
 
+// Positions a key or pad label by its visible ink on both axes.
+ImVec2 centred_key(ImFont* font, float size, std::string_view text, ImVec2 centre);
+
 // The y to draw `font` text at so it lines up with caps centred at `middle`.
-float beside_caps(const ImFont* font, float middle);
+float beside_caps(ImFont* font, float middle);
 
 // ---- Rows on cards ----
 
@@ -291,6 +293,9 @@ bool controller_section(std::string_view section);
 // else draw_tab's one page. False when nothing of it is shown.
 bool draw_controls_tab(std::uint8_t where);
 
+// The page for a match with another computer (openrac/match_room.h), on both too.
+void match_room_panel();
+
 // The multiplayer panel is shared by the desktop menu and mobile drawer.
 void chat_panel(bool controls);
 void open_chat_controls();
@@ -356,6 +361,20 @@ void draw_controls_panel(menu::Id id);
 bool keyboard_mouse_shown();
 void keyboard_mouse_panel();
 
+// What the menu says of all the sound engine's extra effects together: Off, On, or Custom for some.
+struct SoundEffectsNow {
+    const char* value = "";  // The word for it.
+    bool any = false;        // One or more is on.
+    bool all = false;        // Every one is on.
+};
+
+// Returns how many of the extra effects the player has on (debug/menu_sound.cpp).
+SoundEffectsNow sound_effects_now();
+// Turns every extra effect on or off, for the caller to save.
+void set_all_sound_effects(bool on);
+// The extra effects one by one: a switch for each.
+void sound_effects_panel();
+
 // The Storage tab's rows (debug/menu_files.cpp): each folder OpenRAC writes to, opened when pressed.
 void file_places_panel();
 // The built-in's gyro settings, a heading and a card of their own (the Gamepad sub tab).
@@ -382,7 +401,7 @@ void draw_mod_menu(int index);
 void set_menu(bool open);
 void menu_closed();
 
-// The menu's own soft tones (audio/ui_sounds.h).
+// The menu's own soft tones (taunter/library/ui_sounds.h).
 using MenuSound = audio::ui_sounds::Sound;
 // Plays one now, unless one already played this frame (debug/menu_sound.cpp).
 void menu_sound(MenuSound sound);

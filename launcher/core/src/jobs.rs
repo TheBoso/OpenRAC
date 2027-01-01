@@ -474,9 +474,10 @@ fn pump(
     stream: Stream,
     reader: impl Read + Send + 'static,
     sink: Arc<impl Fn(Event) + Send + Sync + 'static>,
-    mut signer: Option<(crate::player::GameSigner, std::process::ChildStdin)>,
+    signer: Option<(crate::player::GameSigner, std::process::ChildStdin)>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
+        let mut signer = signer.map(|(signer, input)| (signer, Arc::new(Mutex::new(input))));
         let mut reader = BufReader::new(reader);
         let mut buf = Vec::new();
         loop {
@@ -489,7 +490,12 @@ fn pump(
                         if line.starts_with(crate::player::REQUEST) {
                             if let Some((signer, reply)) = &mut signer {
                                 use std::io::Write;
-                                let _ = writeln!(reply, "{}", signer.answer(line));
+                                let reply = reply.clone();
+                                signer.dispatch(line, move |answer| {
+                                    if let Ok(mut pipe) = reply.lock() {
+                                        let _ = writeln!(pipe, "{answer}");
+                                    }
+                                });
                             }
                             continue;
                         }

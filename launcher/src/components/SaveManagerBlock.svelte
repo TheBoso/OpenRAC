@@ -27,8 +27,15 @@
   import { fold } from "$lib/motion";
   import { holdSlide } from "$lib/motion";
   import { isPlaying } from "$lib/player.svelte";
-  import { when } from "$lib/reports";
-  import { backupLabel, emptySlots, savedWithMods, stampSeconds } from "$lib/saves";
+  import { day, when } from "$lib/reports";
+  import {
+    backupLabel,
+    deadlockedSaves,
+    emptySlots,
+    savedWithMods,
+    stampDay,
+    stampSeconds,
+  } from "$lib/saves";
   import { copyButtonText } from "$lib/saveTransfer";
 
   // VIEW: the whole block (Android), or one part of it (the desktop's tiles: GameTiles.svelte).
@@ -78,7 +85,7 @@
   let restoringBackupName = $state<string | null>(null);
   let confirming = $state(false);
   /** The slot open in the save editor. */
-  let editing = $state<number | null>(null);
+  let editing = $state<{ slot: number; party: boolean } | null>(null);
   /** The backups are folded until asked for; their own view shows them open. */
   let foldOpen = $state(false);
   const showBackups = $derived(view === "backups" || foldOpen);
@@ -99,7 +106,10 @@
   function saved(stamp: string | null): string {
     const seconds = stampSeconds(stamp);
 
-    return seconds === null ? (stamp ?? "") : when(seconds);
+    if (seconds !== null) return when(seconds);
+    const onDay = stampDay(stamp);
+
+    return onDay === null ? (stamp ?? "") : day(onDay);
   }
 
   async function loadStatus() {
@@ -269,12 +279,23 @@
   });
 </script>
 
+{#snippet editButton(slot: number, party: boolean)}
+  <button
+    class="small edit"
+    disabled={!supports(app.info, "saveEditing")}
+    onclick={() => (editing = { slot, party })}
+  >
+    <Icon name="edit" size={14} />Edit
+  </button>
+{/snippet}
+
 {#if editing !== null}
   <!-- The save editor loads the first time a slot is edited. -->
-  {#await version.game === "rac2" ? import("$components/SaveEditorRac2.svelte") : version.game === "rac3" ? import("$components/SaveEditorRac3.svelte") : import("$components/SaveEditor.svelte") then { default: SaveEditor }}
+  {#await version.game === "rac2" ? import("$components/SaveEditorRac2.svelte") : version.game === "rac3" ? import("$components/SaveEditorRac3.svelte") : version.game === "rac4" ? import("$components/SaveEditorRac4.svelte") : import("$components/SaveEditor.svelte") then { default: SaveEditor }}
     <SaveEditor
       serial={version.serial}
-      slot={editing}
+      slot={editing.slot}
+      {...version.game === "rac4" ? { party: editing.party } : {}}
       playing={isPlaying(version)}
       onclose={(changedCard) => {
         editing = null;
@@ -398,13 +419,7 @@
               <span></span>
             {/if}
             {#if slot.editable}
-              <button
-                class="small edit"
-                disabled={!supports(app.info, "saveEditing")}
-                onclick={() => (editing = slot.slotIndex)}
-              >
-                <Icon name="edit" size={14} />Edit
-              </button>
+              {@render editButton(slot.slotIndex, false)}
             {:else}
               <span></span>
             {/if}
@@ -430,7 +445,11 @@
             <span class="bolts"><Icon name="bolt" size={14} />{grouped(slot.bolts ?? 0)}</span>
             <span class="when">{saved(slot.timestamp)}</span>
             <span class="modded" title="Whose party this was">{slot.host ?? ""}</span>
-            <span></span>
+            {#if deadlockedSaves(version.serial)}
+              {@render editButton(slot.slotIndex, true)}
+            {:else}
+              <span></span>
+            {/if}
           </li>
         {/each}
       </ul>

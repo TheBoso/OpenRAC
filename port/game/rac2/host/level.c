@@ -5,8 +5,10 @@
  * main (0x00131D98) runs a program's loop, then ParseBin installs the next program over the
  * executable and returns its entry, and the loop goes round. */
 #include "openrac/game_host.h"
+#include "openrac/game_lib.h"
 #include "openrac/guest.h"
 #include "rac2.h"
+#include "ship_shack.h"
 
 /* The executable's own loop: the title and the menus. */
 #define TITLE_LOOP RAC2_ADDR(0x0026EDE8u)
@@ -90,4 +92,27 @@ int openrac_game_loaded_overlay(void) {
 void openrac_game_restore_overlay(int overlay) {
     /* A number outside the levels means the executable's own program was in memory. */
     loaded_level = overlay >= 0 && overlay < LEVELS ? overlay : OPENRAC_OVERLAY_EXE;
+}
+
+/* Only in the level it was taken in: the level's own data and what the host C keeps of it are the
+ * same there. The title has no save-states. */
+int openrac_game_snapshot_fits(int overlay) {
+    return overlay >= 0 && overlay == loaded_level && !openrac_mc_busy();
+}
+
+/* The same load of the same level goes on; only what follows things from tick to tick starts
+ * over. */
+void openrac_game_snapshot_restored(void) {
+    rac2_shots_forget();
+    rac2_camera_guard_forget();
+}
+
+size_t openrac_game_snapshot_state(void* out, const void* in) {
+    const size_t copies = rac2_copies_snapshot(out, in);
+
+    /* The Ship Shack follows the enemy copies. A size query has neither buffer. */
+    uint8_t* save = out ? (uint8_t*)out + copies : NULL;
+    const uint8_t* load = in ? (const uint8_t*)in + copies : NULL;
+
+    return copies + rac2_ship_shack_snapshot(save, load);
 }

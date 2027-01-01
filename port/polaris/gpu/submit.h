@@ -41,6 +41,11 @@ enum class ProgramUse : std::uint8_t {
 // are never drawn.
 void prepare_enhanced(bool on);
 
+// Says how the world's picture is kept: how many samples a pixel has, 1 for none and 0 where no
+// picture has more, and whether its colour is in half floats. The project's own runs drew it their
+// way, and the driver finishes a program anew for another one.
+void expect_frame(int samples, bool float_colour);
+
 // How much prepare_draws() waits for.
 enum class Prepare : std::uint8_t {
     Drawable,    // What a draw needs to go without a stop.
@@ -52,11 +57,12 @@ enum class Prepare : std::uint8_t {
 // about `seconds` and returns the share done, 1 for all of it.
 [[nodiscard]] float prepare_draws(double seconds, Prepare wanted);
 
-// Whether this machine never made what the project's own runs drew with: on a first run, or after
-// a change of the driver.
-[[nodiscard]] bool wants_programs();
+// Whether this machine never made what the plain or the `enhanced` renderer draws with: on a first
+// run, or after a change of the driver. With OpenGL once each run, as it knows no program before it
+// is built.
+[[nodiscard]] bool wants_programs(bool enhanced);
 
 // Tells the driver that all of it is made.
-void programs_made();
+void programs_made(bool enhanced);
 
 }  // namespace openrac::renderer::gpu

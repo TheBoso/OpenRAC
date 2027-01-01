@@ -86,6 +86,8 @@ Nothing of PAL's port is copied here. The NTSC-U program is built from:
 | `tables/never_run.tsv` | the functions without C that nothing the program runs reaches ([`never_run.py`](../../trespasser/translator/checks/never_run.py)), from NTSC-U's disc: hostgen leaves them stubs that log a call |
 | `tables/frontbin_copies.tsv` | the levels' copies of front-end functions that run the front end's C ([`frontbin_copies_rac3.py`](../../trespasser/translator/match/frontbin_copies_rac3.py)), from NTSC-U's level programs |
 | `mp/` | the same files for the multiplayer program, carried from `rac3-pal/mp`; `mp/release_names.json` is its `release_names.json`, and release.json's `mp_twins` and `release/mp_pairs.json` its pairs |
+| `mp/wide.json`, `mp/wide_c.tsv` | the rooms past 8 players, from rac3-pal's ([`release_wide.py`](../../trespasser/translator/match/release_wide.py); [MP_ROOMS.md](../rac3-pal/docs/MP_ROOMS.md) 4.12); what the code does not give by itself is by hand in release.json's `wide` |
+| `release/wide_pairs.json` | NTSC-U's place of each instruction in it, proven on both discs ([`rac3_wide_pairs.py`](../../trespasser/translator/match/rac3_wide_pairs.py)) |
 | `mp/game_copies.tsv` | the multiplayer levels' functions with the same code as one of the main game's that has C, whose C they run ([`game_copies_rac3.py`](../../trespasser/translator/match/game_copies_rac3.py)), from NTSC-U's programs |
 | `release/release.json` `level_addresses` | a level's own globals the shared C writes as `RAC3_LADDR(level, 0x...u)`, from the same instruction of the same code ([`rac3_level_pairs.py`](../../trespasser/translator/match/rac3_level_pairs.py), which reads both discs' level dumps) |
 

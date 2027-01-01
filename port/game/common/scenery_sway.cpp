@@ -67,12 +67,22 @@ struct Wind {
     }
 };
 
-// Calls `each(records, number, mode)` for each instance of each class of `layer` that sways, in the
-// order the game walks them: `records` is what the class has for its first record.
-template <class Each>
-void each_swaying(
-    std::span<const std::uint8_t> ram, const Layer& layer, const ClassLayout& layout, Each each
+// A class that sways: its instances, what it has for its first record, and its sway mode.
+struct Swaying {
+    std::uint32_t instances = 0;
+    std::uint32_t records = 0;
+    std::uint16_t mode = 0;
+};
+
+// The classes of `layer` that sway, in the order the game walks them; none when the tables are not
+// a level's. Up Your Arsenal's ship flight loads its world over the old level's classes and leaves
+// the globals as they were, so the classes read there are junk.
+std::vector<Swaying> swaying_classes(
+    std::span<const std::uint8_t> ram, const Layer& layer, const ClassLayout& layout
 ) {
+    std::vector<Swaying> out;
+    std::uint32_t total = 0;
+
     // Each class of the table.
     for (std::uint32_t c = 0; c < static_cast<std::uint32_t>(layer.classes); ++c) {
         const auto cls = read_guest<std::uint32_t>(ram, layer.table + 4 * c);
@@ -85,11 +95,31 @@ void each_swaying(
         }
 
         const std::uint32_t instances = read_guest<std::uint16_t>(ram, cls + layout.count);
-        const auto records = read_guest<std::uint32_t>(ram, cls + layout.records);
 
+        total += instances;
+
+        // Each instance is of one class: more than the level has are no level's.
+        if (total > static_cast<std::uint32_t>(layer.count)) {
+            return {};
+        }
+
+        out.push_back({instances, read_guest<std::uint32_t>(ram, cls + layout.records), sway});
+    }
+
+    return out;
+}
+
+// Calls `each(records, number, mode)` for each instance of each class of `layer` that sways, in the
+// order the game walks them: `records` is what the class has for its first record.
+template <class Each>
+void each_swaying(
+    std::span<const std::uint8_t> ram, const Layer& layer, const ClassLayout& layout, Each each
+) {
+    // Each class that sways.
+    for (const Swaying& cls : swaying_classes(ram, layer, layout)) {
         // Each instance of the class.
-        for (std::uint32_t n = 0; n < instances; ++n) {
-            each(records, n, sway);
+        for (std::uint32_t n = 0; n < cls.instances; ++n) {
+            each(cls.records, n, cls.mode);
         }
     }
 }
@@ -114,6 +144,7 @@ std::vector<std::array<float, 2>> tie_sway(
     const Wind& wind, const SwayAddresses& a, const TieSwayLayout& ties
 ) {
     const auto ram = wind.ram;
+
     const Layer layer{
         a.tie_classes,
         read_guest<std::int32_t>(ram, a.tie_globals),
@@ -155,6 +186,7 @@ std::vector<std::array<float, 2>> tie_sway(
 // The shrubs' leans.
 std::vector<std::array<float, 2>> shrub_sway(const Wind& wind, const SwayAddresses& a) {
     const auto ram = wind.ram;
+
     const Layer layer{
         a.shrub_classes,
         read_guest<std::int32_t>(ram, a.shrub_globals),

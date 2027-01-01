@@ -36,6 +36,7 @@ RAC1_FIELDS = [
     ("camera_look_along", "function"),
     ("grid_update", "function"),
     ("list_update", "function"),
+    ("choice_update", "function"),
     ("grid_icon_size", "boot"),
     ("font_bank", "boot"),
     ("font_table", "boot"),
@@ -53,6 +54,7 @@ def rac1_discs():
     """discs.h's entries: version to its fields (ints and names), in RAC1_FIELDS' order."""
     text = (GAMES / "rac1/keyboard_mouse/discs.h").read_text()
     table = text[text.index("k_kbm_discs[] = {") :]
+    table = table[: table.index("\n};")]
     out = {}
     for body in re.findall(r"\{\s*(\"[^}]*)\}", table):
         values = [v.strip() for v in re.sub(r"/\*.*?\*/", "", body, flags=re.S).split(",")]
@@ -62,6 +64,16 @@ def rac1_discs():
         for v in values[1:]:
             fields.append(v.strip('"') if v.startswith('"') else int(v.rstrip("uU"), 16))
         out[version] = fields
+    return out
+
+
+def rac1_menu_functions():
+    """discs.h's other menu widgets: version to the function names."""
+    text = (GAMES / "rac1/keyboard_mouse/discs.h").read_text()
+    table = text[text.index("k_kbm_menu_functions[] = {") :]
+    out = {}
+    for version, body in re.findall(r'\{\s*"(\w+)",\s*\{(.*?)\}', table, flags=re.S):
+        out[version] = re.findall(r'"([^"]+)"', body)
     return out
 
 
@@ -157,6 +169,27 @@ class KeyboardMouseDiscs(unittest.TestCase):
                             have, carried(release, kind, primary, names, moves, version_h)
                         )
 
+
+    def test_rac1_other_menu_widgets_on_every_disc(self):
+        text = (GAMES / "rac1/keyboard_mouse/discs.h").read_text()
+        enum = text[text.index("enum KbmMenuFunction {") :]
+        enum = enum[: enum.index("OPENRAC_KBM_FN_COUNT")]
+        count = len(re.findall(r"OPENRAC_KBM_FN_\w+", enum))
+        menus = rac1_menu_functions()
+        self.assertEqual(set(menus), set(rac1_discs()))
+        for version in versions_of("rac1"):
+            with self.subTest(version=version):
+                self.assertIn(version, menus)
+        for version, names in menus.items():
+            with self.subTest(version=version):
+                self.assertEqual(len(names), count)
+                self.assertEqual(len(set(names)), count)
+        for release in sorted(GAMES.glob("rac1-*/release")):
+            version = release.parent.name[len("rac1-") :]
+            mapping = json.loads((release / "release_names.json").read_text())["names"]
+            for primary, have in zip(menus["pal"], menus[version]):
+                with self.subTest(version=version, function=primary):
+                    self.assertEqual(have, mapping.get(primary, primary))
 
 if __name__ == "__main__":
     unittest.main()

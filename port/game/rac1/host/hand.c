@@ -4,15 +4,16 @@
  * The game's hand-written assembly routines that only drive the console's
  * hardware, answered by the port (hostgen.json, "host_functions"). Each is
  * written from what the retail routine does, never from its bytes. */
-#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 #include "game/common/lib/guest_format.h"
+#include "game/common/lib/vu0_sine.h"
 #include "openrac/game_lib.h"
 #include "openrac/host_env.h"
+#include "openrac/ps2float.h"
 #include "openrac/sound_engine.h"
 #include "rac1.h"
 
@@ -24,32 +25,14 @@ void func_0020C268(void) {}
 /* The square root and the reciprocal square root the hand-written vector
  * routines (hand/) use, as the FPU's sqrt.s and rsqrt.s and VU0's vsqrt;
  * translated code calls a named function of its own under the game_ prefix.
- * All three take the root of the magnitude, so a negative argument gives a
- * number where the host's sqrtf gives NaN (a toad's turn spring passes one
- * the first time it turns, and the NaN spread to its position). rsqrt.s by
- * zero gives +-FLT_MAX, like the EE's divide. */
+ * Both take the root of the magnitude, and a zero divides to the largest
+ * number (openrac/ps2float.h). */
 float game_openrac_sqrt(float x) {
-    return sqrtf(fabsf(x));
+    return openrac_ps2_sqrt(x);
 }
 
 float game_openrac_rsqrt(float a, float b) {
-    const float root = sqrtf(fabsf(b));
-    const int negative = signbit(a) != signbit(b);
-
-    /* A root below the smallest normal float divides as by zero: the EE's FLT_MAX with the
-     * quotient's sign. */
-    if (root < 1.17549435e-38f) {
-        return negative ? -3.40282347e38f : 3.40282347e38f;
-    }
-
-    const float q = a / root;
-
-    /* An overflowing quotient is clamped to FLT_MAX, as the EE's divide does. */
-    if (isinf(q)) {
-        return q < 0.0f ? -3.40282347e38f : 3.40282347e38f;
-    }
-
-    return q;
+    return openrac_ps2_rsqrt(a, b);
 }
 
 /* A trap the game raises on purpose (teq $0, $0 in a hand-written routine): an assertion of the
@@ -111,47 +94,28 @@ int func_0020C468(int src, int dst) {
  * InitOnce uploads from D_0010E4C0 to VU0 address 0xC80): the entry at 0xC80 adds pi/2 and goes on
  * into the sine at 0xC90, which folds the angle into [-pi/2, pi/2] (max(min(x, pi - x), -pi - x))
  * and sums x + c0 x^3 + c1 x^5 + c2 x^7 + c3 x^9 in that order. (ReRAC's moby_light.rs describes
- * the same microprogram, as a reference.) The port computes it natively; the constants are the
+ * the same microprogram, as a reference.) The port computes it with
+ * common/lib/vu0_sine.h, every product and sum the console's; the constants are the
  * microprogram's I-register immediates, written here as numbers (data: the same words on every
  * Ratchet & Clank disc): pi/2 0x3FC90FDA, pi 0x40490FDA, then 0xBE2AAAA4, 0x3C08873E, 0xB94FB21D
  * and 0x362E9C14.
  */
-static const float sincos_half_pi = 0x1.921fb4p+0f;
-static const float sincos_pi = 0x1.921fb4p+1f;
-static const float sincos_c[4] =
-    {-0x1.555548p-3f, 0x1.110e7cp-7f, -0x1.9f643ap-13f, 0x1.5d3828p-19f};
-
-/* The microprogram's sine of an angle in radians (entry 0xC90). */
-static float vu0_sine(float a) {
-    float x, folded, x2, x3, x5, x7, x9, sum;
-
-    /* min(x, pi - x), then max with -pi - x */
-    folded = sincos_pi - a;
-    x = a < folded ? a : folded;
-    folded = -sincos_pi - a;
-    x = x > folded ? x : folded;
-    x2 = x * x;
-    x3 = x * x2;
-    x5 = x3 * x2;
-    x7 = x5 * x2;
-    x9 = x7 * x2;
-    sum = x;
-    sum = sum + x3 * sincos_c[0];
-    sum = sum + x5 * sincos_c[1];
-    sum = sum + x7 * sincos_c[2];
-    sum = sum + x9 * sincos_c[3];
-
-    return sum;
-}
+static const openrac_vu0_sine_program kSine = {
+    .half_pi = 0x1.921fb4p+0f,
+    .pi = 0x1.921fb4p+1f,
+    .minus_pi = -0x1.921fb4p+1f,
+    .series = {-0x1.555548p-3f, 0x1.110e7cp-7f, -0x1.9f643ap-13f, 0x1.5d3828p-19f},
+    .order = OPENRAC_VU0_SINE_EE,
+};
 
 /* FastCos(a): the sine of a + pi/2 (entry 0xC80). */
 float func_001F9F90(float a) {
-    return vu0_sine(a + sincos_half_pi);
+    return openrac_vu0_cosine(&kSine, a);
 }
 
 /* FastSin(a) (entry 0xC90). */
 float func_001F9FA8(float a) {
-    return vu0_sine(a);
+    return openrac_vu0_sine(&kSine, a);
 }
 
 /*

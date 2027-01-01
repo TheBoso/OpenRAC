@@ -10,6 +10,7 @@
 // a step of 3 for the GPU's rounding.
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -17,10 +18,12 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "check.h"
 #include "common/breadcrumbs.h"
+#include "game/common/frontend/tick_picture.h"
 #include "polaris/core/framebuffer.h"
 #include "polaris/core/renderer.h"
 #include "polaris/features/direct/direct.h"
@@ -515,6 +518,143 @@ void test_a_views_depth_is_kept(Renderer& renderer, FrameBuffer& frame) {
     effects.release();
 }
 
+// A renderer that cannot start, as one whose shader the driver refuses.
+class RefusedRenderer : public BucketRenderer {
+public:
+    RefusedRenderer() : BucketRenderer("refused", Bucket::Particles) {}
+
+    bool init(RenderState&, std::string& error) override {
+        error = "refused: no shader";
+        return false;
+    }
+
+    void render(const FrameInput&, RenderState&) override { CHECK(false); }
+};
+
+// Added to a renderer that has started, one that cannot start is left out, and the 2D layer after it
+// still starts and draws (the game's first level, on a driver that refuses an effect's shader).
+void test_a_refused_renderer_is_left_out(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(renderer.init(error));
+    CHECK(renderer.add(std::make_unique<RefusedRenderer>(), error) == nullptr);
+    CHECK(error == "refused: no shader");
+    CHECK(renderer.add(std::make_unique<DirectRenderer>("hud", Bucket::Hud), error) != nullptr);
+    UiFrame shown;
+
+    shown.quad(flat_rect({30, 30}, {40, 40}, 0x8000'FF00u));
+    renderer.render(input_of(shown), {frame.id(), kWidth, kHeight});
+    const Pixels pixels{frame.read_rgba()};
+
+    CHECK(close(pixels.at(35, 35), {0, 255, 0}, 35, 35));
+    renderer.release();
+}
+
+// Checks that a menu background reaches both edges behind a preview and the label stays on top.
+void test_wide_preview(FrameBuffer& frame) {
+    Renderer renderer;
+    auto hud = std::make_unique<DirectRenderer>("hud", Bucket::Hud);
+    std::string error;
+
+    CHECK(renderer.add(std::make_unique<DirectBackground>(*hud), error));
+    CHECK(renderer.add(std::move(hud), error));
+    CHECK(renderer.init(error));
+    UiFrame menu;
+
+    // A red band through the middle with blue pieces wholly outside the 4:3 picture.
+    menu.quad(flat_rect({0, 128}, {kWidth, 320}, 0x8000'00FFu));
+    menu.quad(flat_rect({-kWidth, 128}, {0, 320}, 0x80FF'0000u));
+    menu.quad(flat_rect({kWidth, 128}, {2 * kWidth, 320}, 0x80FF'0000u));
+    const std::size_t split = menu.splices.size();
+
+    // A white label across the centre of the preview.
+    menu.quad(flat_rect({248, 216}, {264, 232}, 0x80FF'FFFFu));
+    FrameInput input = input_of(menu);
+    // The preview draws only the moby bucket between the band and the label.
+    constexpr std::uint32_t kMobysOnly = 1u << static_cast<unsigned>(Bucket::Mobys);
+
+    input.splices_before_world =
+        openrac::frontend::background_splices(kMobysOnly, split, menu.splices.size());
+    // The renderer calls this on its thread to draw a green square in the model's place.
+    input.passes.at(AfterWorld::ModDrawing) = [](const RenderTarget&) {
+        gpu::keep_inside(gpu::Rect{224, 192, 64, 64});
+        gpu::clear({.colour = {{0, 1, 0, 1}}});
+    };
+
+    // A 4:3 picture is 12 units wide at the same height as 16:9, 21:9 and 32:9.
+    for (const float width : {16.0f, 21.0f, 32.0f}) {
+        RenderTarget target{frame.id(), kWidth, kHeight, 12.0f / width};
+
+        // Both HUD placements must fill the window.
+        for (const bool edges : {true, false}) {
+            target.wide_2d = edges;
+            renderer.render(input, target);
+            const Pixels pixels{frame.read_rgba()};
+            // The band and its side pieces in readback RGB order.
+            constexpr std::array<std::uint32_t, 3> kRed{0xFF, 0, 0};
+            constexpr std::array<std::uint32_t, 3> kBlue{0, 0, 0xFF};
+
+            // Only the HUD at the edges shows the blue pieces over the full-width red band.
+            const auto& edge = edges ? kBlue : kRed;
+
+            CHECK(close(pixels.at(0, 224), edge, 0, 224));
+            CHECK(close(pixels.at(kWidth - 1, 224), edge, kWidth - 1, 224));
+            // Red inside the picture, green beside the label and white at the centre.
+            CHECK(close(pixels.at(200, 224), kRed, 200, 224));
+            CHECK(close(pixels.at(272, 224), {0, 0xFF, 0}, 272, 224));
+            CHECK(close(pixels.at(256, 224), {0xFF, 0xFF, 0xFF}, 256, 224));
+        }
+    }
+
+    renderer.release();
+}
+
+// Checks that a fill of the whole screen a pixel short of its last column and row (Going Commando's
+// arena door) covers a widescreen window, and one of a part of the screen stays short.
+void test_wide_fill(FrameBuffer& frame) {
+    Renderer renderer;
+    std::string error;
+
+    CHECK(add_direct(renderer, error));
+    UiFrame door;
+
+    // Blended a little below full strength: a solid one would be the game's clear of the frame.
+    door.quad(blended(flat_rect({-1, -1}, {kWidth - 1, kHeight - 1}, 0x7F00'00FFu)));
+    RenderTarget target{frame.id(), kWidth, kHeight, 0.75f};
+
+    // Without the fix, the line the console leaves stays.
+    renderer.render(input_of(door), target);
+    const Pixels console{frame.read_rgba()};
+
+    CHECK(close(console.at(256, 224), {0xFF, 0, 0}, 256, 224));
+    CHECK(close(console.at(256, kHeight - 1), {0, 0, 0}, 256, kHeight - 1));
+
+    target.full_fills = true;
+    renderer.render(input_of(door), target);
+    const Pixels pixels{frame.read_rgba()};
+
+    // The middle, the last column, the last row and the corner.
+    for (const auto& [x, y] :
+         {std::pair{256, 224},
+          std::pair{kWidth - 1, 224},
+          std::pair{256, kHeight - 1},
+          std::pair{kWidth - 1, kHeight - 1}}) {
+        CHECK(close(pixels.at(x, y), {0xFF, 0, 0}, x, y));
+    }
+
+    UiFrame bar;
+
+    // A bar across the screen that ends in its middle: only the sides reach the edges.
+    bar.quad(flat_rect({-1, -1}, {kWidth - 1, 200}, 0x8000'00FFu));
+    renderer.render(input_of(bar), target);
+    const Pixels part{frame.read_rgba()};
+
+    CHECK(close(part.at(kWidth - 1, 100), {0xFF, 0, 0}, kWidth - 1, 100));
+    CHECK(close(part.at(kWidth - 1, 300), {0, 0, 0}, kWidth - 1, 300));
+    renderer.release();
+}
+
 // Checks tiles over each picture width, both covering the whole window and not.
 void test_widescreen_tiles() {
     Renderer renderer;
@@ -532,6 +672,57 @@ void test_widescreen_tiles() {
     }
 
     renderer.release();
+}
+
+// Draws a frame of `red` with half of the one before it over it, and returns the red it has then.
+int red_with_trail(
+    Renderer& renderer,
+    FrameBuffer& frame,
+    std::uint64_t serial,
+    std::uint32_t run,
+    std::uint32_t red
+) {
+    constexpr std::uint32_t kTrail = 0x2000;
+    UiFrame picture;
+    FrameCommand last;
+
+    picture.recording.serial = serial;
+    // Not over the whole frame, which would be the game's clear of it.
+    picture.quad(flat_rect({200, 200}, {300, 300}, 0x8000'0000u | red));
+    picture.command(FrameOp::Previous, kTrail, run);
+    last.op = FrameOp::Picture;
+    last.index = kTrail;
+    last.rgba = 0x4080'8080u;
+    last.blend = BlendMode::Mix;
+    picture.add(last);
+    // Kept without holes: the next frame mixes it by its alpha too, whose 1.0 counts as 0xFF there.
+    FrameCommand opaque;
+
+    opaque.op = FrameOp::Fill;
+    opaque.rgba = 0x4000'0000u;
+    opaque.writes = kWriteAlpha;
+    picture.add(opaque);
+    picture.command(FrameOp::Snapshot, kTrail + 1);
+    renderer.render(input_of(picture), RenderTarget{frame.id(), kWidth, kHeight});
+
+    return static_cast<int>(Pixels{frame.read_rgba()}.at(256, 224) & 0xFF);
+}
+
+// Each of the game's frames has half of the one before it, however often the window draws one, and
+// whichever it leaves out. The first frame of a run has nothing.
+void test_a_trail_is_mixed_once(Renderer& renderer, FrameBuffer& frame) {
+    const auto near = [](int got, int wanted) {
+        return std::abs(got - wanted) <= 3;
+    };
+
+    CHECK(near(red_with_trail(renderer, frame, 1, 1, 200), 200));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    CHECK(near(red_with_trail(renderer, frame, 2, 1, 0), 100));
+    // The third was left out.
+    CHECK(near(red_with_trail(renderer, frame, 4, 1, 0), 50));
+    CHECK(near(red_with_trail(renderer, frame, 5, 2, 80), 80));
+    CHECK(near(red_with_trail(renderer, frame, 6, 2, 0), 40));
 }
 
 }  // namespace
@@ -573,7 +764,11 @@ int main() {
     test_window_edge(renderer);
     test_a_screen_effects_depth_is_kept(renderer, frame);
     test_a_views_depth_is_kept(renderer, frame);
+    test_a_refused_renderer_is_left_out(frame);
+    test_wide_preview(frame);
+    test_wide_fill(frame);
     test_widescreen_tiles();
+    test_a_trail_is_mixed_once(renderer, frame);
 
     frame.release();
     renderer.release();

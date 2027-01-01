@@ -7,92 +7,7 @@
   "source": "games/rac2/decomp",
   "frame_rate": 60,
   "entry": "func_00131AE8",
-  "ps2_float": [
-    "func_L00_002D2888",
-    "func_002702D8",
-    "func_00284690",
-    "func_L05_004445F8",
-    "func_00283240",
-    "func_00283268",
-    "func_00283278",
-    "func_002832A0",
-    "func_002832B0",
-    "func_002832D8",
-    "func_002832E8",
-    "func_002832F8",
-    "func_00283328",
-    "func_00283358",
-    "func_00283388",
-    "func_002833C8",
-    "func_002833D8",
-    "func_002833E8",
-    "func_00283410",
-    "func_00283438",
-    "func_00283460",
-    "func_00283500",
-    "func_00283528",
-    "func_00283558",
-    "func_00283590",
-    "func_002835C0",
-    "func_002835E0",
-    "func_00283608",
-    "func_00283618",
-    "func_00283628",
-    "func_00283640",
-    "func_00283648",
-    "func_00283658",
-    "func_00283670",
-    "func_00283688",
-    "func_002836A0",
-    "func_002836B8",
-    "func_002836E0",
-    "func_002836F8",
-    "func_00283710",
-    "func_00283728",
-    "func_00283740",
-    "func_00283760",
-    "func_00283788",
-    "func_002837A0",
-    "func_002837D0",
-    "func_002837F8",
-    "func_00283830",
-    "func_00283860",
-    "func_00283888",
-    "func_002838D0",
-    "func_00283920",
-    "func_00283968",
-    "func_002839D8",
-    "func_00283A48",
-    "func_00283A70",
-    "func_00283AA0",
-    "func_00283AB8",
-    "func_00283AE0",
-    "func_00283B00",
-    "func_00283B60",
-    "func_00283BF8",
-    "func_00283D10",
-    "func_00283D38",
-    "func_00283D68",
-    "func_00283DA0",
-    "func_00283DC0",
-    "func_00283DE0",
-    "func_00284008",
-    "func_00284028",
-    "func_00284048",
-    "func_00284098",
-    "func_002840E8",
-    "func_00284138",
-    "func_00284180",
-    "func_002841C0",
-    "func_00284248",
-    "func_00284308",
-    "func_00284380",
-    "func_002A13E0",
-    "func_002AC540",
-    "func_002EEE58",
-    "func_00276208",
-    "func_00277268"
-  ],
+  "ps2_float": "every",
   "sources": [
     "src"
   ],
@@ -232,34 +147,34 @@
   ],
   "unit_aliases": {
     "src/levels/shared/L00_003B9CB8.c": {
-      "func_V1_802EAC30_1": "func_00281540",
-      "func_V1_802EE138_1": "func_002836A0",
-      "func_V1_802EE2E8_1": "func_00283830",
-      "func_V1_802EE3D0_1": "func_002838D0",
-      "func_V1_802EE7A8_1": "func_00283BF8",
-      "func_V1_802EE970_1": "func_00283DC0",
-      "func_V1_002E67A0_1": "func_0027CED8",
-      "func_V1_002E67A0_2": "func_0027CED8"
+      "func_802EAC30_1": "func_00281540",
+      "func_802EE138_1": "func_002836A0",
+      "func_802EE2E8_1": "func_00283830",
+      "func_802EE3D0_1": "func_002838D0",
+      "func_802EE7A8_1": "func_00283BF8",
+      "func_802EE970_1": "func_00283DC0",
+      "func_002E67A0_1": "func_0027CED8",
+      "func_002E67A0_2": "func_0027CED8"
     },
     "src/levels/shared/L00_003B9CB8-ribbons.c": {
-      "func_V1_802EAC30_1": "func_00281540",
-      "func_V1_802EE138_1": "func_002836A0",
-      "func_V1_802EE2E8_1": "func_00283830",
-      "func_V1_802EE3D0_1": "func_002838D0",
-      "func_V1_802EE7A8_1": "func_00283BF8",
-      "func_V1_802EE970_1": "func_00283DC0",
-      "func_V1_002E67A0_1": "func_0027CED8",
-      "func_V1_002E67A0_2": "func_0027CED8"
+      "func_802EAC30_1": "func_00281540",
+      "func_802EE138_1": "func_002836A0",
+      "func_802EE2E8_1": "func_00283830",
+      "func_802EE3D0_1": "func_002838D0",
+      "func_802EE7A8_1": "func_00283BF8",
+      "func_802EE970_1": "func_00283DC0",
+      "func_002E67A0_1": "func_0027CED8",
+      "func_002E67A0_2": "func_0027CED8"
     },
     "src/levels/shared/L00_003D37E8.c": {
-      "func_V1_802EAC30_1": "func_00281540",
-      "func_V1_802EE138_1": "func_002836A0",
-      "func_V1_802EE2E8_1": "func_00283830",
-      "func_V1_802EE3D0_1": "func_002838D0",
-      "func_V1_802EE7A8_1": "func_00283BF8",
-      "func_V1_802EE970_1": "func_00283DC0",
-      "func_V1_002E67A0_1": "func_0027CED8",
-      "func_V1_002E67A0_2": "func_0027CED8"
+      "func_802EAC30_1": "func_00281540",
+      "func_802EE138_1": "func_002836A0",
+      "func_802EE2E8_1": "func_00283830",
+      "func_802EE3D0_1": "func_002838D0",
+      "func_802EE7A8_1": "func_00283BF8",
+      "func_802EE970_1": "func_00283DC0",
+      "func_002E67A0_1": "func_0027CED8",
+      "func_002E67A0_2": "func_0027CED8"
     },
     "src/levels/23_damosel_orbit/L23_00416388-scan.c": {
       "func_002F48D8": "func_00283670",
@@ -270,13 +185,24 @@
       "func_0032AFE8": "func_002B0E40"
     },
     "src/levels/11_joba/L11_00449330.c": {
+      "func_31EA58": "func_002A8868",
       "func_002F2DC8": "func_00283670",
-      "FUN_L02_0032C760": "func_L02_0032C760",
+      "func_0032B468": "func_L02_0032C760",
       "func_003152D0": "func_002A0170"
     },
+    "src/levels/shared/L04_00417308.c": {
+      "func_345860": "func_L04_00458010"
+    },
     "src/levels/12_todano/L12_00388090-flags-g8.c": {
-      "func_L12_00365ED8": "func_002E6B30",
-      "func_0032ADA0": "func_L00_00327898"
+      "func_3248E0": "func_002A85B8",
+      "func_326C70": "func_002AA4A8",
+      "func_333240": "func_L00_0032B580",
+      "func_00364DF8": "func_002E6B30",
+      "func_0032ADA0": "func_L00_00327898",
+      "func_314008": "func_002A0170"
+    },
+    "src/levels/12_todano/L12_00420838-flags-g8.c": {
+      "func_3248E0": "func_002A85B8"
     },
     "src/levels/12_todano/L12_00402B48-g16.c": {
       "func_00283820": "func_00283A48"
@@ -303,24 +229,49 @@
       "func_L20_002C7690": "func_L00_002B4560",
       "func_L20_002B7A48": "func_L00_002A4E48"
     },
+    "src/levels/11_joba/L11_00432628.c": {
+      "func_802F8AD0": "func_0027D438"
+    },
+    "src/levels/11_joba/L11_004618C0.c": {
+      "func_803004A8": "func_00283638",
+      "func_80300D98": "func_00283DC0",
+      "func_80301000": "func_00284028"
+    },
     "src/levels/14_aranos_prison/L14_003F4F98.c": {
-      "FUN_00122B00": "func_00122B00",
-      "FUN_00122DA8": "func_00122DA8",
-      "FUN_00123298": "func_00123298",
-      "FUN_001234F0": "func_001234F0",
-      "FUN_00131430": "func_00131430"
+      "func_80122B00": "func_00122B00",
+      "func_80122DA8": "func_00122DA8",
+      "func_80123298": "func_00123298",
+      "func_801234F0": "func_001234F0",
+      "func_80131430": "func_00131430",
+      "func_802F5DF8": "func_002837F8",
+      "func_80321F58": "func_002A85B8",
+      "func_803240F8": "func_002AA218",
+      "func_80326928": "func_002AC728",
+      "func_8032AA20": "func_002AFAB0"
     },
     "src/levels/15_gorn/L15_00315428-g8.c": {
-      "func_V1_80380770": "func_L05_0037B198",
-      "func_V1_803807B0": "func_L05_0037B1D8",
-      "func_V1_80381310": "func_002EE6F8",
-      "func_V1_80383FB8": "func_L05_0037E958"
+      "func_80380770": "func_L05_0037B198",
+      "func_803807B0": "func_L05_0037B1D8",
+      "func_80381310": "func_002EE6F8",
+      "func_80383FB8": "func_L05_0037E958"
+    },
+    "src/levels/15_gorn/L15_00315428.c": {
+      "func_802FFC98": "func_0027D640",
+      "func_803068A0": "func_002832F8",
+      "func_80329048": "func_002A0170",
+      "func_803804E8": "func_002EE4E0"
     },
     "src/levels/shared/L02_003C43F0.c": {
-      "FUN_001234F0": "func_001234F0"
+      "func_801234F0": "func_001234F0"
     },
     "src/levels/09_dobbo/L09_002F8BA0-beam-g64.c": {
       "GetEffectTex": "func_0027CED8"
+    },
+    "src/levels/01_oozla/L01_00412E00-flags-g8.c": {
+      "func_3248E0": "func_002A85B8",
+      "func_326C70": "func_002AA4A8",
+      "func_333240": "func_L00_0032B580",
+      "func_314008": "func_002A0170"
     },
     "src/game/002A0430.c": {
       "func_V1_002A2450": "func_002A3288"
@@ -361,11 +312,8 @@
     "func_0026F808",
     "func_0026F810",
     "func_0026F818",
-    "ref_00302DA0_00",
-    "ref_00302DA0_01",
     "ref_00302DA0_02",
     "ref_00302DA0_03",
-    "ref_L00_003DD6A8_18",
     "ref_US2_0029C818_00",
     "ref_US2_0029C818_01",
     "ref_US2_0029CD18_00",
@@ -427,7 +375,10 @@
     "func_00280BB8",
     "func_00280C28",
     "func_003378A0",
-    "openrac_rac2_bolt_pickup_limit"
+    "openrac_rac2_bolt_pickup_limit",
+    "openrac_rac2_ship_list_built",
+    "openrac_rac2_ship_list_step",
+    "openrac_rac2_ship_row_color"
   ],
   "from_assembly": [],
   "roots": [
@@ -443,9 +394,6 @@
       "func_00281B04": "a step of func_00280B90's packet builder: it takes the packet cursor in $at and the source in $s2 from it; func_00280B90 is the port's own (host_functions)",
       "func_00281B84": "a step of func_00280B90's packet builder: the packet cursor in $at, which it advances; func_00280B90 is the port's own (host_functions)",
       "func_00281E40": "a step of func_00280B90's packet builder: its inputs in vf8-vf10 and $at; func_00280B90 is the port's own (host_functions)"
-    },
-    "signatures": {
-      "func_00284548_10": "float (float, float)"
     },
     "results_before_calls": true,
     "enabled": true,
@@ -464,147 +412,21 @@
     "retail": {
       "exe": "baserom/us2/SCUS_972.68",
       "dump": "baserom/us2/levels"
-    }
+    },
+    "signatures": {}
   },
   "returns_64": [
     "func_0027CED8",
     "func_0028EEA8"
   ],
+  "fallen_results": true,
   "params_from_declarations": true,
   "jump_tables": "tables/jump_tables.json",
   "arguments_left_out": {
-    "func_L00_002BA8E0": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L01_002BA3C8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L03_002BFAF8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L04_002E06B0": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L07_002B8720": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L08_002CB8F0": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L09_002BC618": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L11_002D24D0": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
     "func_L11_00398770": {
-      "func_301A78": [
-        "child + 0xC0",
-        "child + 0xF0"
-      ]
-    },
-    "func_L12_002C0110": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L13_002C58E8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L16_002BA0F8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L18_002D7758": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L19_002BCB58": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L20_002CDA30": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L22_002BF2B8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
-      ]
-    },
-    "func_L23_002C39B8": {
-      "func_L02_003940C0": [
-        "m"
-      ],
-      "func_L02_00395D20": [
-        "m"
+      "func_00283DA0": [
+        "child->rot_rows",
+        "child->rot"
       ]
     }
   },
@@ -685,7 +507,5 @@
     "version": "us2",
     "table": "release/release_names.json"
   },
-  "candidates_left_out": {
-    "func_002A2450": "not in this release"
-  }
+  "candidates_left_out": {}
 }

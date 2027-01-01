@@ -100,13 +100,14 @@ TickMobys pose_mobys(
 // Gives the scene this tick's fog and the lights as the game holds them.
 void light_scene(std::span<const std::uint8_t> ram, const host::GameState& state);
 
-// Keeps this tick's scene for the frames drawn until the next one (Kept), the last tick's as
-// where they move from, and counts the tick.
+// Keeps this tick's scene for the frames drawn until the next one (Kept), the last picture's as
+// where they move from when it came right before (`adjacent`, PictureClock), and counts the tick.
 void keep_tick(
     std::span<const std::uint8_t> ram,
     const host::GameState& state,
     std::uint32_t draws,
-    TickMobys&& mobys
+    TickMobys&& mobys,
+    bool adjacent
 );
 
 // How many of `splices` (in order) go before the world, the 2D path split at `before_world`: those
@@ -134,9 +135,13 @@ struct FrameRange {
     std::uint64_t first = 0;
     // The last frame of the range.
     std::uint64_t last = 0;
+    // Only the multiples of this are in it.
+    std::uint64_t step = 1;
 
     // Returns whether `frame` is in the range.
-    [[nodiscard]] bool holds(std::uint64_t frame) const { return frame >= first && frame <= last; }
+    [[nodiscard]] bool holds(std::uint64_t frame) const {
+        return frame >= first && frame <= last && frame % step == 0;
+    }
 };
 
 // What the game is doing for the frame recorder's warnings: the level program loaded and the game's
@@ -167,6 +172,10 @@ struct TickPackets {
     std::vector<renderer::EffectVertex> strip_vertices;
     // The effect strips decoded from the 2D path.
     std::vector<renderer::EffectStrip> strips;
+    // Where their vertices were in the last picture (Kept::strip_previous).
+    std::vector<renderer::Vec3> strip_previous;
+    // Where the pictures projected on them were (Kept::picture_slides).
+    std::vector<renderer::PictureSlide> picture_slides;
     // Where in it the world goes.
     std::size_t before_world = 0;
     // The frame recorder's commands this list was built with, and where they go in it.
@@ -188,7 +197,7 @@ struct ShownList {
     PreparedTick* prepared;  // The tick prepared ahead, or none.
 };
 
-// Returns the range `var` names, N or N-M, read as std::strtoull reads each end; nothing when it is
+// Returns the range `var` names, N, N-M or N-M/STEP, read as std::strtoull reads each end; nothing when it is
 // unset. For OPENRAC_DUMP_DRAWS and OPENRAC_FRAME_LOG.
 std::optional<FrameRange> env_frames(env::Var var);
 

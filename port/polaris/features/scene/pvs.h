@@ -37,6 +37,10 @@ struct Pvs {
     // The game's own mask this tick, when the game exposes it: outside the grid a level's code
     // picks the fallback (Drek's Fleet's fighter uses octant masks), so it wins there.
     std::optional<Mask> game;
+    // True for a level with edited placements or terrain (set by load_level): both the grid and the
+    // game's mask come from the disc and know nothing of the edits, so select() and follow() show
+    // everything.
+    bool edited = false;
 
     // Returns a mask that shows everything.
     static Mask all_visible() {
@@ -59,6 +63,11 @@ struct Pvs {
     // Returns the mask for `camera`, or a mask that shows everything when the camera is in no cell.
     // Unlike follow() it keeps no state.
     [[nodiscard]] Mask select(const std::array<float, 3>& camera) const {
+        // No cell knows the edits.
+        if (edited) {
+            return all_visible();
+        }
+
         const auto mask = find(camera);
 
         return mask ? *mask : all_visible();
@@ -68,6 +77,11 @@ struct Pvs {
     // found, so the game never draws what its cells hide there (Pokitaru's rooms under the sea
     // floor, seen from the water). Before any cell is found, everything shows.
     Mask follow(const std::array<float, 3>& camera) {
+        // Neither a cell nor the game's mask knows the edits.
+        if (edited) {
+            return all_visible();
+        }
+
         // A camera in a cell takes that cell's mask and keeps it for later frames outside the grid.
         if (const auto mask = find(camera)) {
             previous = *mask;

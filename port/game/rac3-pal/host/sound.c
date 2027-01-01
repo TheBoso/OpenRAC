@@ -125,6 +125,8 @@ static int answer_still_playing(const int32_t* args) {
     return live ? (int)handle : 0;
 }
 
+OPENRAC_SND_ANSWER(answer_still_playing)
+
 /* snd_SoundIsStillPlaying_CB (0x0013C200): (handle, callback, argument); the callback is told the
  * handle while it plays and 0 once it has ended, at the next pump. */
 int func_0013C200(int handle, int callback, long long argument) {
@@ -138,6 +140,8 @@ int func_0013C200(int handle, int callback, long long argument) {
 static int answer_track_count(const int32_t* args) {
     return openrac_stream_track_count((uint32_t)args[0]);
 }
+
+OPENRAC_SND_ANSWER(answer_track_count)
 
 /* The music tick's question of each stream (0x0013CC70, func_003A2120): (handle, callback, argument),
  * the callback told how many tracks the stream holds at the next pump, kept at the stream's +0x14
@@ -158,22 +162,31 @@ static int answer_stop_streams(const int32_t* args) {
     return 0;
 }
 
+OPENRAC_SND_ANSWER(answer_stop_streams)
+
 /* snd_StopAllStreams (0x0013CAE8): a request of no words, so at once when nothing is waiting. */
 int func_0013CAE8(void) {
     openrac_snd_request(answer_stop_streams, NULL, 0, 0, 0);
     return 1;
 }
 
-/* The IOP mixer's settings the game sends, which the native mixer has no equivalent of: a block of
- * effect settings (0x0013BF68), the voice ranges (0x0013C028), the voice allocation mode
- * (0x0013C068) and a three-word setting of the mixer's (0x0013C230). The reverb (0x0013CF80) goes
- * to the native reverb. */
-int func_0013BF68(int value, gaddr settings) {
-    const int32_t args[2] = {value, (int32_t)settings};
+/* A ducker of the library's (command 0x60), when the request is sent: its number, then what it does. */
+static int answer_ducker(const int32_t* a) {
+    openrac_sound_set_ducker((uint32_t)a[0], a[1], (uint32_t)a[2], a[3], a[4], a[5]);
+    return 0;
+}
 
-    openrac_snd_request(NULL, args, 2, 0, 0);
+/* Sets ducker `index` (0x0013BF68): while the volume group of the block's first word sounds, the groups of its second go down
+ * to its third, over its fourth, and back over its fifth. The game sets one as it starts its sound: the messages during
+ * play (group 6) turn the music and the effects down to 0.4. */
+int func_0013BF68(int index, gaddr settings) {
+    openrac_snd_request_ducker(answer_ducker, index, settings);
     return 1;
 }
+
+/* The IOP mixer's settings the game sends, which the native mixer has no equivalent of: the voice
+ * ranges (0x0013C028), the voice allocation mode (0x0013C068) and a three-word setting of the
+ * mixer's (0x0013C230). The reverb (0x0013CF80) goes to the native reverb. */
 
 /* Takes the voice ranges as a request with nothing to do. */
 int func_0013C028(int a, int b, int c) {
@@ -191,12 +204,14 @@ int func_0013C068(int mode) {
     return 1;
 }
 
-/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (audio/reverb.h) takes the
- * effect when the request is sent. */
+/* snd_SetReverbEx(core, type, depth, delay, feedback): the native reverb (taunter/effects/reverb.h)
+ * takes the effect when the request is sent. */
 static int answer_reverb(const int32_t* a) {
     openrac_sound_set_reverb(a[0], a[1], a[2], a[3], a[4]);
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_reverb)
 
 /* Sends the reverb settings to the native reverb as a request. */
 int func_0013CF80(int core, int type, int depth, int delay, int feedback) {
@@ -253,6 +268,8 @@ static int answer_stop(const int32_t* args) {
     openrac_lib_snd_StopSound(args[0]);
     return 0;
 }
+
+OPENRAC_SND_ANSWER(answer_stop)
 
 /* snd_StopSound as a request (the multiplayer program's 0x00193D98, which the port leaves to its
  * library as retail does): the sound ends when its request is sent. */

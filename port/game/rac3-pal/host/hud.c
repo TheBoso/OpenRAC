@@ -391,6 +391,12 @@ static int draw_screens(int view, int (*game)(int)) {
         openrac_ui_place_begin(match_side());
         result = game(view);
         openrac_ui_place_end();
+
+        /* A split screen draws the shared menu after both views. */
+        if (!rac3_split_view()) {
+            mp_pause_settings();
+        }
+
         return result;
     }
 
@@ -407,6 +413,7 @@ static int draw_screens(int view, int (*game)(int)) {
     }
 
     rac3_split_over_view(-1);
+    mp_pause_settings();
     return result;
 }
 
@@ -448,11 +455,20 @@ static void draw_element(gaddr element, gaddr page, void (*game)(int, int)) {
     enum {
         SLOT_PANELS = 0x00,
         SLOT_HEALTH = 0x07,
+        SLOT_PAUSE_FRAME = 0x10,
+        SLOT_PAUSE_ENTRIES = 0x11,
         SLOT_TIMER = 0x16,
         SLOT_MAP = 0x17,
         SLOT_SCORES = 0x18,
         SLOT_MATCH = 0x19
     };
+
+    /* Keep each view's HUD pass, hiding only the pause containers (mp_hud_panel.c). */
+    if (mp_pause_covers()
+        && (element == page_slot(page, SLOT_PAUSE_FRAME)
+            || element == page_slot(page, SLOT_PAUSE_ENTRIES))) {
+        return;
+    }
 
     if (element == page_slot(page, SLOT_MATCH)) {
         centre_captures(page);

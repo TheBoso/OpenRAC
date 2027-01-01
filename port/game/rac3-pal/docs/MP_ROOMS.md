@@ -1,8 +1,7 @@
 # RAC3 online rooms past eight players
 
-Online admission defaults to eight. PAL can support 16 players with a matching
-build and server configuration. NTSC-U supports eight. The existing 24-row
-storage and companion layouts are retained for compatibility.
+Online rooms hold up to 24 players on both discs, with nothing to set, and the two share their rooms.
+A room can be made for fewer, and LOCAL PLAY keeps the disc's own limit.
 
 Marks used below: **seen in game code** means read in the matched decompilation
 (rac3-decomp `src/mp_core/` for the multiplayer executable, `src/levels/` for level 39 and the maps,
@@ -13,6 +12,7 @@ names as `func_XXXXXXXX` or `func_L39_XXXXXXXX`); **assumed** means nothing conf
 | `host/mp_wide.c` (`mp_wide.h`) | the tables past slot 8, the width, the end of a match for slots 8 up |
 | `mp/wide.json` | every instruction of the game that indexes one of those tables (see section 4 for coverage) |
 | `mp/wide_c.tsv` | where those instructions' edits go in the functions' C, for what `wide_c.py` cannot tell by its rule |
+| `../rac3-ntsc/mp/wide.json`, `wide_c.tsv` | both for NTSC-U, carried from these and proven on both discs (section 4.12) |
 | `mp/wide.py` | checks `wide.json` against `WIDE_TABLES` in `mp_wide.c` (it does not write it) |
 | `host/mp_room.c` (`mp_room.h`) | the native room: members, READY, START, the writes into the settings |
 | `host/mp_protocol.h` | the names of the relay kinds the room uses (`RELAY_*`) |
@@ -48,12 +48,12 @@ The port widens them without touching the game's logic, which stays the game's o
   - `scratch`: an 8-byte array on a stack frame indexed by slot (map 40's 004255A0 and 00431768),
     whose element for a slot of 8 or more goes to a scratch the game never reads back.
 - **Room width.** The selected game size is capped by the build, disc, server
-  description and optional `OPENRAC_RAC3_MAX_PLAYERS` limit. After admission
+  description and optional `OPENRAC_RAC3_MAX_PLAYERS` limit (all to lower it). After admission
   `room.capacity` bounds DME clients and gameplay slots. `rac3_mp_wide_set_slots`
   keeps a physical minimum of eight and returns to eight on teardown.
 - **Net block and remote players.** The port's tables are in its statics (`openrac_guest_static`).
 - **OBJECT_GAME_SETTINGS.** Its arrays' slots 8-23 are OBJECT_GAME_SETTINGS_WIDE, a port-owned
-  companion (0x2E0 bytes: names 16x16, clans 8x16, skins/teams/clients/states/reservations 2x16,
+  companion (0x2E0 bytes, 0x2E8 in rooms past 16: names 16x16, clans 8x16, skins/teams/clients/states/reservations 2x16,
   values A/B 4x16, accounts 4x16), relayed as `RELAY_OBJECT_WIDE` (kind 4: object id, bytes) just
   before the settings object, only in rooms of more than 8, and with the same owner/release rules
   (`mp_netobj.c` `gs_wide`). The game's DME type registry (475-byte limit) is not involved: the port's
@@ -70,9 +70,9 @@ between two of them shows as a player that appears, vanishes or takes another's 
 |---|---|---|---|
 | **Session id** | any `s32` | the server's id of a connection: `member.id`, the `from` of a relay message, `room.players[].p.session` | for the connection |
 | **Party order** | 0..count-1 | the position in the server's member list: `room.m[n]` in `mp_party.c`, `rac3_mp_net_member(n)` | no: a leave moves the last member into the hole |
-| **DME client index** ("client") | 0..15 on PAL, 0..7 on NTSC-U | the server's stable slot (`PARTY_SLOTS`); `member.index`; the game's `client` everywhere: `D_001A5CD0.client` (net + 0x08), the settings' `clients[]` value, a DME event's `client`, the destination of `dme_send_one`; the key of `room.players[]` | yes, while the member is in the party |
-| **Net list position** | 0..15 on PAL, 0..7 on NTSC-U | the net block's compact list of connected clients: `clients[]` (net + 0x148), indexed back by `slotByClient[client]` (net + 0x6AD); `lastMessage[]`, `lastState[]` are indexed by it | no: the game removes a client by moving the last entry into its place (func_001970F8) |
-| **Settings slot** ("slot") | 0..15 on PAL, 0..7 on NTSC-U | one player's row of OBJECT_GAME_SETTINGS (`names[]`, `teams[]`, `clients[]`, `states[]` ...); also the index of the remote players table `D_0022F3D0[slot]` (its `data->slot`), the map's players array and the game-mode arrays; the key of `room.slot_client[]` | for the match |
+| **DME client index** ("client") | 0..15 | the server's stable slot (`PARTY_SLOTS`); `member.index`; the game's `client` everywhere: `D_001A5CD0.client` (net + 0x08), the settings' `clients[]` value, a DME event's `client`, the destination of `dme_send_one`; the key of `room.players[]` | yes, while the member is in the party |
+| **Net list position** | 0..15 | the net block's compact list of connected clients: `clients[]` (net + 0x148), indexed back by `slotByClient[client]` (net + 0x6AD); `lastMessage[]`, `lastState[]` are indexed by it | no: the game removes a client by moving the last entry into its place (func_001970F8) |
+| **Settings slot** ("slot") | 0..15 | one player's row of OBJECT_GAME_SETTINGS (`names[]`, `teams[]`, `clients[]`, `states[]` ...); also the index of the remote players table `D_0022F3D0[slot]` (its `data->slot`), the map's players array and the game-mode arrays; the key of `room.slot_client[]` | for the match |
 | **Staging row** | 0..filled-1 | the n-th filled settings slot, in slot order; the staging screen's widgets | no: it moves when a slot above empties |
 | **Local index** | 0 or 1 | which of one console's own settings slots (two local players); channel 17's first word, `RELAY_ROOM_REQUEST` byte 1, `L39_006D4ED8`'s `n` | no |
 
@@ -123,17 +123,17 @@ no team play, returns `slot`), so slots 8-15 get teams 8-15.
 ### 2.3 Limits of the game's own numbering
 
 - **Player UID.** `func_00197498(type)` (`src/mp_core/net/client_event.c`) returns
-  `(client << 28) | (type << 24) | counter`. The client has 4 bits, so clients 16-23 wrap to 0-7. The
-  game compares `uid >> 28` with its own client (func_L40_00423E90's `D_001A5CD0.w8` test, and the
-  channel 1, 3 and 4 attacker and victim UIDs). This caps admission at 16.
+  `(client << 28) | (type << 24) | counter`, four bits for the client. A room past 16 puts the fifth
+  into bit 23 (section 4.8), so two players 16 apart never share an id.
 - **Talking mask.** GameSettings +0x19E carries clients 0-7. Byte +0x210 in the
-  wide companion carries 8-15.
+  wide companion carries 8-15. Past 16 players a word of 16 bits at +0x2E0 carries 8-23.
 - **Channel 9.** Bit 25 of the word at +0x14 selects the first or second
-  player of the sending client. Channels 14 and 15 have four-bit targets.
+  player of the sending client. Channels 14 and 15 have four-bit targets, widened in 4.8.
 - **The pending-client list.** On the host, func_001970F8 stores each new client in
   `D_00240540[D_00241508++]` (an `.sdata` array with no size in the decompilation, 0x40 bytes to the
-  next symbol `D_00240580`) and the net update zeroes the counter each frame (func_001959F8). More
-  than 16 arrivals in one update would write past it.
+  next symbol `D_00240580`) and the net update zeroes the counter each frame (func_001959F8). Only a
+  host's own join callback reads it, and members join one party packet at a time, so 17 in one update do
+  not happen. If they did, `PENDING_INDEX` keeps the newest in the last cell and logs it.
 
 ## 3. The native room: the lobby's source of truth
 
@@ -155,7 +155,9 @@ callbacks use at most eight complete rows, with both local players retained.
 | Results and scoreboard | the results block the map's end routine leaves (and the port's companions past 8, `rac3_mp_wide_end_results`), read by the online menus while level 39's results screen is open | `rac3_mp_wide_results`, by settings slot, empty names skipped |
 | PLAY AGAIN | the room stays after a match. The host's press opens it again: the settings object goes back to what it was before START, with the same players. A guest's press asks the host with an ordinary slot request, which the host takes for that between a match's end and staging. Each console then drops the heroes' objects of the finished match and goes back to the staging screen when its player wants to; START waits until everyone is back and ready | `rac3_room_reopen`, `rac3_room_after_match` |
 
-The rule kept from the game: a new player in the room clears every joiner's READY (a fresh vote).
+The rule kept from the game: in a room of up to eight, a new player clears every joiner's READY (a
+fresh vote). In a wider room the others stay ready, since a room that fills one by one would never
+start. A change of team still clears that player's own READY.
 In a team mode (the settings' team-play flag, +0x19D) the room puts a new player on the smaller of
 the two teams; the admission gives every joiner its own pick, which left a whole Siege room on one
 team.
@@ -230,7 +232,7 @@ The room answers these four functions of level 39's staging code (`mp/libraries.
 | L39_006C46F0 | the slot of a staging row (by the row widget's name text, which has no widget past row 8) | 006C4734 ea GS_CLIENT; 006C4760 bound |
 | L39_006C45C8 | whether a staging row is this console's, and which of its slots | 006C4640, 006C4694 ea GS_CLIENT; 006C46B4 bound |
 
-Each wrap falls back to the game's own code outside a room (offline, NTSC-U, whose tables stay 8),
+Each wrap falls back to the game's own code outside a room (offline),
 where the game's 8 slots are all there is.
 
 Kept on purpose (lobby side, still the game's): the staging screen's per-frame check L39_006C30A0
@@ -241,9 +243,8 @@ update handler 0x0019A4D0 that takes the maps' state 8).
 
 ## 4. What is widened, and where
 
-The PAL tables support **16** gameplay slots and client IDs 0-15. The 24-slot settings
-layout is retained for interoperability. See section 4.8 for the limit and
-section 4.9 for the new use of one previously unused byte.
+The tables hold **24** gameplay slots and client IDs 0-23. Section 4.8 has the player numbers past 15
+and section 4.9 the talking flags.
 
 `WIDE_TABLES` gives the translator the IDs for 106 tables and special
 operations. A regular table has a base, stride and index space. An `ea` site
@@ -330,17 +331,67 @@ Channel 5 +0x12 copies eight objective owners from +0x88 (`func_L39_0066F948`,
 `func_L39_0066FA90`). Only the end message's scores, suicides and three columns have
 a per-player companion.
 
-Channel 12 objective damage on the ten maps with `func_L40_004250A0` (kinds
-1 and 2) and `00431568` (kinds 0 and 1) ends in one unsigned byte per
-attacker. The terminal event has just the counts. The delta first carries
-a damage float. Preserve the original eight bytes at the same offsets.
-Wide writers append slots 8 through width - 1 and use `00662AA0` to set
-the six-bit payload length. Old receivers copy the first eight and skip the
-rest via the length. New receivers accept either eight or the negotiated
-count after the cursor, dropping inconsistent credit arrays. The two
-pending-event readers merge the high bytes before the next hit. Each
-handler leaves its original stack and loop at eight and adds high credits
-to MODE_SHARE separately.
+#### Siege core damage
+
+`base_core_think` and `base_core_net_event` are in overlays 40-45 and 50-53 on PAL,
+also 54-55 on NTSC-U. Overlays 46-49 have neither function. The level 40 addresses
+are 00431768 and 00431568 on PAL, 00430CA0 and 00430AA0 on NTSC-U. The sites in
+`wide.json` and `wide_c.tsv` cover the pending read, write, credit and application.
+
+A shot has a gameplay slot. For the second local player this is the second slot on
+the same client (`hero_spawn_local_mp`). Channel 14 checks the slot against that
+client's settings. SHOT_SEEN and SHOT_SLOT recover it in `net_msg_weapon_event_mp`.
+`hero_spawn_remote_mp` gets the remote slot and team from player data. A player UID
+lookup in `guber_find_player` scans the widened table and compares the whole UID.
+For example, `mp_blast_update` reads the shooter's team through MAP_PLAYERS, checks
+collision and queues damage. The port's player and vehicle hit claims leave cores
+alone. The core's controller can be the host or a guest. `guber_type7_elect_client`
+chooses who decides, and `guber_type7_find_controller` looks up the chosen player's
+client. Other consoles can play hit effects in `base_structure_take_hit`.
+
+The controller reads the hit with `damage_queue_get` and `moby_hit_damage`. It asks
+the attacker's guber (`moby_owner_guber`) whether it belongs to the base team.
+For a player, `hero_is_team_mp` compares the team at +0x2548. A hostile player's
+slot at +0x2544 indexes its credit byte. Damage uses the full float. The repeat
+check in `moby_hit_damage` compares the last attacker and counts frames.
+`damage_event_take` merges the unsent kind 1 for this UID. `damage_event_add`
+writes the float and credits, sending immediately at a tenth of maximum HP or
+after 250 ticks for a smaller hit. `guber_event_write` copies the bytes before
+another object can reuse the scratch array. A lethal hit sets state 2 locally and
+`moby_guber_event_send_block` replaces pending damage with kind 0, credits only.
+
+`guber_events_send` leaves the owner its own record. Other consoles need channel 12
+and `guber_event_receive`. The sender field carries three bits. The event's spare
+byte +0x56 keeps the full client for dispatch. On both paths `guber_events_run_due`
+delivers the event to the core. The original eight credits and the extra MODE_SHARE
+entries are added separately. The six-bit length covers both 24 credits and
+the 28 bytes with a float. A bad credit count loses credits. A rejected packet
+loses the whole event. Kind 1 reduces HP at +0x30 only while +0x80 is clear and the
+event is newer than +0x84. Kind 0 zeros HP, sets +0x80 and enters state 2.
+
+Older `directed_size` checks allow wide kinds 1 and 2. A kind 0 with one byte per
+slot passes only at fixed script sizes (12, 13 and 16 in wide rooms). At other
+widths the sender now puts the first eight credits in kind 0 and any remaining
+credits in a zero-damage kind 1. Either delivery order gives the same HP and
+credits. The extra kind 1 can also trigger the game's rate-limited attack warning.
+Receivers also accept a type 7 kind 0 of the negotiated width. A relay
+or peer with the older check can still drop an unpatched sender's wide kind 0.
+Gatling turrets use kinds 1 and 2. Node turrets, posts, doors, vehicles and flag
+events do not send this kind 0 credit array. The core fix follows the object
+class in any mode. In CTF the match ends through the capture check.
+
+The base light (0x0CBE) has its own controller. With the light in state 2 and
+its group cleared (light event 0 sets +0x40), `mp_node_send_events` checks for
+the linked core (0x1C57) in state 2 in Siege. Light event 1 carries the winning
+team. `mp_node_handle_event` keeps the earliest one at mode +0x10. The host's
+`mp_match_update` calls `mp_match_end_broadcast(3)`. Guests finish on channel 5
+command 0x82 in `mp_match_state_receive`. A lost core event can therefore stall
+the win when the two controllers differ, regardless of the attacker's slot.
+
+With `OPENRAC_RAC3_NET_LOG=1`, compare `wide core` lines by UID and sender. Each
+slot's byte is its credit. Damage and projected remaining HP describe the whole
+event at the read hook. Slot -1 means no credit in this packet. A short kind 0
+can be followed by a high slot's credit with zero damage.
 
 ### 4.5 Hero, client and profile walks
 
@@ -373,8 +424,9 @@ banks as the map constructors. `func_L39_0061BFF8` clears the camera bytes backw
 `func_L39_0066C4D8` uses the same compact list as `0061CF78`. Choose the next live
 client in numeric order, wrapping at the active width. The old owner's index terminates
 the loop if no candidate remains. With owner -1 the search starts at zero.
-The translated caller still performs the transition
-and sends its existing ownership event.
+When a driver leaves, `func_L39_006683F8` uses this same election to set the
+vehicle flags on the new owner's console. The translated caller still performs
+the transition and sends its existing ownership event.
 
 The election keeps no state, so it repeats by design. `func_L40_0053F7F0`
 assigns each moby to client `index % count`. While that client is gone it
@@ -443,41 +495,40 @@ client, and `006C3670` reads both rating values from the same slot.
 
 ### 4.8 Identity and packet audit
 
-The **PAL limit is 16**, both gameplay slots and DME IDs 0-15. NTSC-U
-remains at eight without carried sites. `rac3_mp_wide_limit()` is the
-capability to apply before advertising or admitting a client. Clamping the
-local table walk cannot reject an already assigned high client. The 24-slot
-storage layout stays in place for compatibility. This supersedes the
-capacity and channel 9 assumptions in sections 1-3.
+Slots and DME client IDs run from 0 to 23. The game has four bits for a player in ids, shots and
+pushes. In a room of 16 or fewer every byte is the game's. In a larger one the fifth bit goes where the
+game leaves room:
 
-- `func_00197498` packs creator, type and counter in 4, 4 and 24 bits.
-  `func_L39_0061D800` uses 4, 4, 12 and 12 for creator, type, generation
-  and index. A fifth creator bit would overlap the type or require a new
-  encoding, with no discriminator on the wire. Channels 1, 3 and 4 use
-  full UID lookups (`0061BFB0`, `0061D1D8`, `0066E010`).
-- Checked right shifts by 28 across the multiplayer programs. Ownership
-  comparisons are in the copies of `func_L40_003D59B0`, `003EEE80`,
-  `0040B1D0` (twice), `0040BCF0` and `00423E90`. `func_L39_0066CB78`
-  omits the 0xF creator from a selection sum. It still uses a full UID
-  for identity. Both hero scans include high slots.
+| Where | The game's bits | The fifth |
+|---|---|---|
+| ids (`func_00197498`, `func_L39_0061D800`): player, shot, unit, vehicle, guber | 28-31 | bit 23 |
+| channel 14, byte 2 | 0-3 | bit 4 of the same byte (bits 6 and 7 are the game's flags) |
+| channel 15, byte 13 | 0-3 (4-7 are a rocket's number) | the whole slot in byte 15, which the game leaves unset. The port writes it at each send |
+
+- **Why bit 23.** Counters of types 0 to 3 start at 0 and never reach it. A guber's id has a 12-bit
+  generation in bits 12-23, which gets 11. The type and index stay where some 20 functions read them,
+  and an id stays one word, so what stores, compares or sends one is right as it is: objects, hits,
+  attackers, the payloads of channel 12.
+- **What splits an id** is widened: the two generators (`UID_NEXT`, `UID_MAKER`, `UID_MADE`), and the
+  ownership comparisons in the copies of `func_L40_003D59B0`, `003EEE80`, `0040B1D0` (twice), `0040BCF0`
+  and `00423E90` (`UID_SEEN`, `UID_CREATOR`). `func_L39_0066CB78` uses the bits as a hash only, the same
+  on every console. Creator -1 reads as 31, which nobody is.
+- **Targets**: `func_L39_00677A20` (`SHOT_SEEN`, `SHOT_SLOT`), `func_L39_00677BB8` (`PUSH_SEEN`,
+  `PUSH_TARGET`), and the senders `func_L39_00627EF8` and `006618D8` (`PUSH_SLOT`).
+- **Older builds** say width 8 or 16 in HELLO. The server refuses them in larger rooms (`INCOMPATIBLE`,
+  `width N`) and makes theirs no larger, so they never see these bits.
 - Channel 9 (`func_L39_00677740`) calls `0061BED0` with the sender and bit
   25 of the word at +0x14, the local ordinal. Bits 28-31 select controller
-  deltas for `0066F260`. The actual four-bit targets are in channels 14
-  and 15, `00677A20` byte 2 and `00677BB8` byte 13. Changing just one UID
-  generator would still misdirect both actions.
-- `func_001970F8` queues arrivals at 0x00240540, with 16 words before
-  voice state. Saturate the append index during churn until `001959F8`
-  clears the count. The compact membership list is independent.
+  deltas for `0066F260`.
 
 ### 4.9 Voice state
 
 The settings mask at +0x19E stays a byte. For wide rooms, the byte at
 **OBJECT_GAME_SETTINGS_WIDE +0x210** contains the mask for DME clients
-8-15 (bit 0 = client 8). This is the low byte of the unused slot 16
-reservation in the 0x2E0-byte layout. Older hosts zero the unused word,
-older readers ignore it and no packet changes length. Keep the identity
-limit in section 4.8 in force before reusing this layout. The next game
-option at +0x19F stays intact.
+8-15 (bit 0 = client 8) in rooms of 9 to 16. This is the low byte of slot 16's
+reservation, which such a room does not have. A room past 16 has that slot, so
+its companion is eight bytes longer and a u16 at **+0x2E0** has clients 8-23.
+The next game option at +0x19F stays intact.
 
 `func_0019A460` and `0019C2C0` update the combined mask. `func_L39_006C20B0`
 reads it. Decoder and mute words at 0x00240660 and 0x00240680 are separately
@@ -521,9 +572,16 @@ The RGB tables in all 15 programs contain the same eight triples. Their
 readers in `0053E300`, `0055E798`, `005E16D8`, `0066ACA8`, `0066C788` and
 `func_L40_00425BF0` use a full palette for FFA. `0041DC00` uses only the
 first two fixed colors. `0055D598` needs packed marker colors past the two
-in its own table. The localized team-label lookup in `0066C7D8` stays
-within eight strings even while sorting hidden FFA headings. `0066FF08`
-uses the saved name for a high FFA winner.
+in its own table. Each map wraps `mp_team_name_get` (`0066C7D8` in the
+menu). The game still looks up its eight strings. The port supplies
+Ivory, Ice, Mint and Lilac in the player's language. `0066FF08` uses the
+saved name for a high FFA winner and the colour name for a team winner.
+
+Twelve colours fill three rows of four in the picker and give a full room
+twelve pairs. The four light colours also have distinct marks on the board,
+names and radar. Compare them with the first eight on light and dark maps,
+including with colour vision filters. Armour and dots can be too small
+for a shape to help.
 
 `005E16D8` has eight directional indicators (widgets 0x30004 through
 0x3000B). Scan past holes until eight indicators are actually drawn or
@@ -536,6 +594,76 @@ in section 3.5, `006D4ED8` also falls back to the game for a missing local
 assignment during a room. Its search, name and clan copies, terminators
 and slot stores have sites again. The fixed row widgets and controller
 lists retain their own bounds.
+
+### 4.12 NTSC-U
+
+NTSC-U's `mp/wide.json` and `mp/wide_c.tsv` are written by `port/trespasser/translator/match/release_carry_rac3.py`
+(`release_wide.py`) from the ones here: never edit them. What a site is and what it indexes is PAL's; where
+it is comes from the two discs' code, in `rac3-ntsc/release/wide_pairs.json`, which
+`port/trespasser/translator/match/rac3_wide_pairs.py` writes. For every function with sites, in the core, level 39, the
+maps 40 to 53 and NTSC-U's own maps 54 and 55 (the split-screen builds of 44 and 45), it checks that
+
+- NTSC-U's function is PAL's instruction for instruction but for addresses, so each site is as far into it;
+  or that each site is inside a run of nine or more such instructions (19 functions);
+- a site's instruction has PAL's number, and every address PAL's code forms in one of the tables is formed by
+  NTSC-U's same instruction as far into the same table of `WIDE_TABLES` at NTSC-U's addresses, and the other
+  way round: same table, same index;
+- no function of NTSC-U's programs forms an address in a table where PAL's has none: it needs no site of its own.
+
+Two functions are read by hand (release.json `wide` `sites`): the lobby's slot change (`006D4ED8`, NTSC-U
+`006D2750`: it clears the clan's first byte before it looks for a tag) and the quick select's draw (`006761D0`,
+`00673838`: other registers). `L40_00425BF0`'s twin `L40_004252F8`, which the decompilation's map does not pair,
+is there too. 39 functions have C of NTSC-U's own, with other names of variables and members: their rows
+of `wide_c.tsv` are written by hand (release.json `wide` `c`), as many and of the same kinds as PAL's. After a change to `wide.json`, `wide_c.tsv` or `WIDE_TABLES`:
+
+```sh
+python3 port/trespasser/translator/match/rac3_level_pairs.py --source games/rac3/decomp   # a new RAC3_LADDR: into release.json
+python3 port/trespasser/translator/match/rac3_wide_pairs.py --source games/rac3/decomp    # both discs
+python3 port/trespasser/translator/match/release_carry_rac3.py --source games/rac3/decomp
+```
+
+### 4.13 Pools the heroes share
+
+A hero's state, health, weapon and kills are protected values (rac3-decomp
+docs/game/protected-values.md): the hero has a one-byte handle and the value's eight
+bytes lie in a pool. A pool gives out places by a one-byte counter, so about
+eight heroes fill it. With more, the counter wraps and two values share a
+place; in a match of 12, half the consoles crashed on the garbage. In a wider
+room `host/mp_protected.c` gives the six pools (0x004997E0, 0x00483A00, 0x00480760, 0x004814A8,
+0x0049AAC0 and 0x0049C340 in level 39) three more banks: slots 8-15, slots 16-23, and this console's own players. The
+generated C includes `mp_protected.h` (hostgen.json `protos_include`), which sends each
+one-byte access through it. The game reads or writes a handle before the
+places it names, so the last hero touched tells the bank; the net log warns if a place is
+not the last handle's. The banks are chosen when a map loads and are off in rooms of eight.
+
+Buffers by the holder's slot, eight entries each, that the game indexes without a check. In a wider
+room a slot past the eighth wrote over what follows, code and mobys included:
+
+| Table | Of what | Functions |
+|---|---|---|
+| `PLAYER_MOBYS` 0x002C2840 | four mobys a hero holds | `00554D98`, `00554DD8`, `00554E18`, `005FFDF8`, `005FFE78` |
+| `LAVA_TRAIL` 0x00387240, `LAVA_POINTS` 0x00396C40, `LAVA_SPLATS` 0x0039B240 | the lava gun's stream | `00522328` |
+| `MORPH_BEAMS` 0x003B5140, `MORPH_STRAND_A`, `MORPH_STRAND_B`, `MORPH_RINGS` 0x003B6340 | the morph beam | `00526280`, `00526340`, `00526FC0`, `00527A38` |
+
+Pools that stay the game's, because it checks for a full one and goes without: 50 network units, 40
+unit groups, 100 messages each way, 50 shot events, 16 morphed animals in each list, 8 point lights, 10 sniper trails (used in turn).
+The game's 192
+replicated events have no such check: a wider room adds 384 once they are all in use (`more_events`), and with
+those gone too it refuses an event, which nobody then sends or plays.
+
+### 4.13 Where players start
+
+Each map's `00671448` stands a team in one line at its spawn point, 0.9 a slot, so on map 40 slot 12 started
+under the sea. `rac3_mp_wide_spawn` (a wrap from `mp/fixes.py`) gives slots 8 and up the places of 0-7 in rows
+before and behind the line, where the map's line test finds ground within 3 units of the line's own.
+Deathmatch gives each slot spawn points of its own; a slot past the last of them shares one the same
+way. `OPENRAC_RAC3_MP_PROBE_SPAWNS=1` writes down every slot's place at each point of a map.
+
+### 4.14 Names over heads
+
+`00635270` names every player within 35 units and in sight, all in one size, and nothing keeps the names
+apart. In a wider room `host/mp_names.c` runs around it: the player aimed at comes first, then the nearest, and
+a name that would cover one already placed goes up over it or is left out for that frame.
 
 ## 5. Traps found
 
@@ -575,7 +703,7 @@ clang -std=gnu11 -Wall -Wextra -Werror -fno-strict-aliasing \
 ```
 
 With the disc, `discdiff.py` runs a function's own instructions with the edits of `wide.json` beside its
-C with those of `wide_c.py`, in rooms of 8 to 16 players, and lists the sites that no trial took past
+C with those of `wide_c.py`, in rooms of 8 to 24 players, and lists the sites that no trial took past
 slot 8 (GEN is hostgen's output for `mp/`):
 
 ```sh
@@ -607,14 +735,21 @@ load, store or call and its delay instruction against the PAL image.
 - With `OPENRAC_RAC3_NET_LOG=1`, count `wide reset`, `wide create`,
   `wide destroy`, `wide join`, `wide leave`, `wide election`, `wide release`, `wide clamp`,
   `wide offline`, `wide offline end` and `wide drop=`. Re-enter the same map, reuse a DME ID and compare a
-  two-player match at widths 8, 9 and 16 before filling the room.
+  two-player match at widths 8, 9, 16 and 24 before filling the room.
 
 ## 6. Bots
 
-A host can fill its room with bots: up to 7, on easy, normal or hard. CREATE GAME has a row for
-each when the server allows bots (`MAX_BOTS`) and the system can run a second game (not Android).
+CREATE GAME offers Easy, Normal and Hard bots when the server allows them and the system
+can run game copies. One local player can add 23 in a 24-player room. Two local players can
+add 22. With one local pad and a full offer, selecting 24 lets the computer play the host's
+seat during the match. The owner still signs in, starts the match and handles the menus.
+This uses 23 tickets. Android has no copies. See [bot admission](MP_PROTOCOL.md#bot-admission).
 
-A bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
+Bots come only when the host asks for them. The number starts at 0 for each new game. Quick Match
+and a room that a player takes over get none. A bot that gave its place to a player does not come
+back.
+
+A guest bot is a copy of the game without a picture or sound that the host's game starts. It logs in with
 a ticket from the server and joins like a player, so the rules of the match are the same for it.
 The server's side is in its `docs/protocol.md`, "Bots".
 
@@ -622,6 +757,8 @@ The server's side is in its `docs/protocol.md`, "Bots".
 |---|---|
 | `host/mp_bot_host.c` | in the host's game: tickets, starting and ending the copies |
 | `host/mp_bot.c` | in the copy: the way into the room |
+| `host/mp_bot_teams.h` and `host/mp_room.c` | player counts, team assignments and roles in staging |
+| `host/mp_bot_vehicle.c` | choosing a driver or gunner seat and operating the vehicle |
 | `host/mp_bot_sense.c` | what the bot sees, hears and remembers |
 | `host/mp_bot_goal.c` | where it goes: nodes, flags, weapons, health |
 | `host/mp_bot_fight.c` | what it does in a fight |
@@ -629,6 +766,28 @@ The server's side is in its `docs/protocol.md`, "Bots".
 | `host/mp_bot_brain.c` | puts these together into one pad |
 | `host/mp_bot_nav.c` | where it can walk |
 | `host/mp_bot_link.c` | its movement on the way to the server |
+
+### Staging
+
+A process can spend many seconds between its start and its first roster entry. Counting only
+READY votes used to let START through in this interval. START now waits for the requested
+copies or a full roster, then checks the usual admissions and votes. A copy that exits before
+JOIN gets one fresh ticket. No progress for 150 seconds releases the wait and logs the shortfall.
+The host stops asking for new tickets once the match starts. A player can displace an existing bot.
+
+The host counts human seats first, including both local players. On each staging update it
+assigns each confirmed bot in slot order to a smallest team, keeping its colour on ties.
+This covers changes of team and departures as well as new players. Humans stay where they chose,
+even if no even split is possible. Once the host moves a bot by hand (MOVE TEAM on the player),
+the room keeps every bot on its team and does no more balancing. This move offers every colour of
+the room, goes straight into the settings without the server and keeps the bot's READY. A person's
+move goes through the server and stays two-way in rooms up to eight. Siege and CTF use two teams. Team Deathmatch keeps the
+eight disc choices through eight seats. Wider rooms offer one colour per seat up to twelve
+when all seated clients support them (see `RELAY_KINDS` in MP_PROTOCOL.md). A new console
+starts on a smallest team, counting people before the movable bots. Both local players
+start together.
+Individual Deathmatch keeps one team number per player slot. The server admits players and
+relays the settings. The host owns these team choices.
 
 ### What a bot may do
 
@@ -638,6 +797,73 @@ is in front of it and not behind a wall, reacts late, and its hand shakes. The s
 limits and how often it uses a trick (`struct mind_traits`). At each life it draws a new character:
 how bold it is, its favorite weapon and its taste in ways. So no two matches are the same.
 
+### Match rules and jobs
+
+The menu is level 39. The map programs share the code in
+`games/rac3/decomp/src/levels/shared`. See `structs/mp_match.h`, `mp_create_submit` and
+the port's `mp_front_create.c` for the options. The menu limits Siege and nodes to maps with
+nodes and offers vehicles only on maps with them. It sets all four vehicle switches together.
+Weapon selection, starting armed, unlimited ammunition and Charge Boots are match options.
+The game checks ownership on equip and applies earned upgrades to the weapon in use
+(`hero_weapon_upgraded_mp`, `ammo_pad_update`, `bomb_launcher_update_mp`).
+Bots choose among loaded weapons by range and target. They have no separate preference for
+upgraded weapons. Charge Boots use the usual double tap.
+
+`mp_match_controller_update` sets the clock in five-minute steps or leaves it unlimited.
+`mp_match_update` in `mp_status_messages_draw.c` checks time and the following end conditions.
+
+- **Siege**. Capture a node by turning its crank. Ownership changes its defenders and spawn
+  choice. Attrition forces nodes and base defences on. `node_net_event_capture` updates node
+  shares and `gatling_turret_think` reduces incoming damage to a gun by half its team's share.
+  The base bar includes the generator and enabled structures. The light (0x0CBE) links to the
+  generator (0x1C57). In `mp_node_send_events` the structure group must all be down (state 5)
+  to open the base. The open latch also allows the enemy team's base teleporter route.
+  Destroying the generator (state 2) then triggers the win event. The separate turret group
+  can rebuild automatically after all reach state 7, after (30 + 10 per earlier rebuild) times
+  50 frames. See `mp_node_handle_event`, `mp_node_update` and `base_core_net_event`.
+  These checks establish a gate. They do not establish a separate shootable shield or a
+  manual repair action. The bot used to look for generator health on the light. Now raiders
+  approach the light, circle for visible guns and shoot the linked generator when open.
+  They spread their first choices over cranks and skip occupied ones. Guards hold nodes and
+  fall back when the home bar falls. A lone bot can interrupt its attack to defend.
+- **Capture the Flag**. A flag can be home, loose or carried. Touching a loose friendly flag
+  returns it. A dropped flag also times out after 40 seconds. The carrier scores at the
+  friendly stand with its own flag home. Chaos permits scoring while it is away.
+  See `ctf_flag_update`, `flag_is_at_home` and `flag_event_pending_pickup`. A positive
+  capture limit ends play when reached. The bot now waits even in Chaos, returns a loose flag
+  itself when carrying and resumes the scoring run when its flag returns. Other raiders
+  escort a friendly carrier. Guards defend, retrieve or intercept the thief.
+- **Deathmatch**. The frag limit counts kills less penalties by player, summed by team in
+  team play. Zero disables that limit. Bots roam, hunt and collect weapons, ammunition and
+  health. A retreat now passes up weapons for health or a pack. In combat they favour rockets
+  at safe ranges against occupied vehicles and turrets.
+
+In Siege the second bot on a side guards, then one more in each group of four.
+In CTF at most a third defend. With twelve bots, three guard and the other nine raid in
+three groups of three. The first group keeps right even with only two or three raiders.
+The next group prefers the left and the third takes the middle. Recent losses raise the
+cost of nearby paths. Groups can still meet on the same bridge.
+
+Raiders and carriers run past opponents. A raider can fire straight ahead for half a
+second every six seconds. A carrier keeps looking along the route. They can jump past
+a blocker and use Charge Boots on short straight stretches without gaps or steep steps.
+Other roles still fight, including the scout when close to a wheel.
+
+The scout looks for a forward spawn first. After a loss, if a pair can keep attacking,
+the scout can try a side node near a known hovership pad. Normal seat and team checks
+still apply. Raiders request the captured spawn closest to the enemy flag. They can
+wait up to five seconds there for company, leaving sooner for a threat or a loose flag.
+On the opening run they wait at most two seconds for a nearby straggler.
+
+One guard patrols a captured post on the friendly side, meets a returning carrier or
+chases a thief. During a double theft the scout helps recover the flag. The carrier can
+wait at a captured post away from the stand until the scoring run can resume.
+
+`rac3_mp_bot_goal_test.c` exercises teams of one through twelve. `rac3_mp_bots_test.c`
+checks placement across one through 24 seats and two through eight sides.
+`test_crossing` in `rac3_mp_bot_gunner_test.c` replays eight seconds of a map 40 encounter
+on a flat road. It checks the movement and firing decisions without simulating damage.
+
 ### Ways
 
 There are no paths made by hand. A bot looks at the map's own collision with rays and builds a graph
@@ -646,13 +872,96 @@ that graph. It grows while the bot plays and is kept on disk for the next match.
 fall or get stuck costs more from then on, and so does ground that a node's turret of the other team
 watches, as long as that turret stands.
 
+The graph also has magneboot climbs. A pad that does nothing for five seconds costs more on
+the next search. There are no planned grind routes. `vehicle_update_seats` handles Triangle,
+team locks, seat availability and dismounts. The vehicle probe prints the moby's state
+at 0x20. The separate class byte at 0xBC makes `vehicle_update_all` skip seat updates
+for values 7, 8 and 10. An idle slider with state 1 can still offer a seat.
+
+On a long trip a bot estimates how much walking a ride saves after reaching the seat.
+It knows idle vehicles on their pads and needs a clear view of a moved one. The nearest
+teammate on foot gets first choice, including a human. A bot can join a friendly driver
+as gunner or take a manned turret in a fight. Sliders follow ground waypoints without
+jumps, climbs or teleporters. Hoverships climb when the flight path ahead is blocked.
+A stuck driver backs up once before giving up. Damage, a quiet gun or arrival also
+end a ride.
+
 ### Cost
 
-- A copy draws nothing, makes no sound, and has a low priority.
-- The host's game does not run the bots' minds. It hands their movement on.
+- A copy draws nothing, makes no sound and runs at low priority. It reads the same data files
+  but opens no session log. Its diagnostics still go to inherited stderr.
+- Each process runs a game and loads the menu and match itself. `load_level_program` reads
+  the selected overlay. Reading every level is a separate `--check-levels` operation.
+  `mp_ray_map_mark` hashes up to 256 KiB of collision data for the navigation cache.
+  Bot zero writes the graph. The others stagger their reads, use fewer rays for up to
+  ten seconds and continue independently if the file never arrives.
+- The host spaces successful starts by 3.5 seconds for the party request budget and allows
+  two copies still loading or joining. Allow at least 77 seconds for 23 starts. Match loading
+  after START still happens on all clients. The menu warns at the logical processor count.
+  Each launch checks available memory if known. The allowance is 2 GiB spare, 512 MiB for
+  the next copy and 128 MiB per joined copy for the map. These are estimates. Measure peak
+  memory, frame time and CPU during the level change on the target host.
+- The host runs the optional watch pad and hands the copies' movement on.
 - The bots of one machine tell each other their movement through pipes. To the server goes one stream
   for all of them: a [bundle](MP_PROTOCOL.md#repeated-movement) whose number of acks is 255, then for
   each sample its length (u16), its bot's session (u32) and the sample. The server's acks name the
   bot as the source.
 - Each sample goes three times, and again after 120 ms without an ack. After 250 ms it also goes
   over TCP.
+
+### Scripted checks with 23 guests
+
+Use a private test server and a single client machine in the local machines file described
+by `netmany.py`. Use a build with SDL process support and enough free memory. From the port
+repository root, run the matches separately. The script starts its own server.
+
+```sh
+for mode in siege ctf deathmatch
+do
+  python3 port/tools/game_checks/rac3/netmany.py run --machines .astra-tmp/machines.json \
+    --players 1 --bots 23 --room 24 --mode "$mode" --scenario random --seed 1 --line lan \
+    --seconds 300 --start-timeout 300 --procs 1 --tag "$mode" --out .astra-tmp/matches --keep-logs
+done
+```
+
+In p00's captured stderr check for 23 distinct `bot N joined session=` messages before
+`24 ready of 24 players: START enabled`, and 24 slots in the first probe. Investigate
+`failed before JOIN`, `bot fill timed out`, low memory, early exits or a late snapshot.
+No copy should try a hub or rotate the owner's log. The harness raises the server's address
+limit for load tests. Check the installed limit separately. For a manual watch run choose
+24 in CREATE GAME and verify the host plays only on the map.
+
+| Mode | Look for in the bot lines and on the map |
+|---|---|
+| Siege | 12 per side, different crank goals (task 1), guards (3) returning on damage, a base approach (2) then shots at the exposed generator. |
+| CTF | 12 per side, fetch (4), guard or escort (3), carry (5) interrupted while the friendly flag is away, then a capture. |
+| Deathmatch | Individual slots, changing held weapons, pickup goals (4), low HP retreats and no team reassignment. |
+
+`riding 1` marks a vehicle or turret. Match each `vehicle enter` to a `vehicle exit` by
+bot, index, type and seat. Check the exit reason and distance travelled. In CTF compare
+`flag taken`, `flag dropped` and `flag captured` against the flag probes and team score.
+A capture needs a score increase by the time the bot loses the flag or within one second
+afterwards. Repeated unchanged positions with no target, progress or change of job need
+investigation. The random script exercises the room and records play. It cannot guarantee
+a theft, ride or base breach.
+
+### Four-minute CTF check on map 40
+
+Run the smaller room first, then repeat with 23 bots to check the crowded crossing.
+
+```sh
+for bots in 8 23
+do
+  python3 port/tools/game_checks/rac3/netmany.py run --machines .astra-tmp/machines.json \
+    --players 1 --bots "$bots" --room 24 --mode ctf --scenario random --seed 1 --line lan \
+    --seconds 240 --start-timeout 300 --procs 1 --tag "ctf$bots" --out .astra-tmp/matches --keep-logs
+done
+```
+
+Count `flag taken` by team and confirm `flag captured` against the score. The eight-bot
+target is several pickups on each side and at least one capture. Check whether runners
+pass each other around x=380 to 420, how many arrive together after respawning and
+whether a scout reaches a side pad and boards a ship (type 1). Compare each `bot N down`
+position and flank with the preceding hero, turret and vehicle samples. `attacker` and
+`source` are the game's last recorded attacker ID and source kind. They can be stale or
+cleared, so a single line cannot establish who dealt the final hit.

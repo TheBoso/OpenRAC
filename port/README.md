@@ -85,20 +85,21 @@ Its sources, shaders, tools and tests are in [`polaris/enhanced/`](polaris/enhan
 | [tools/shader_compiler/](tools/shader_compiler/README.md) | Compiles and embeds built-in Vulkan shader variants during the build |
 | [game/](game/README.md) | One directory per game version, plus [game/common/](game/common): the library replacements (disc, memory card, graphics, kernel, pads, sound) and the program, `openrac-<id>` |
 | [game/common/net/](game/common/net/README.md) | TLS 1.3 streams for OpenRAC services and the certificate pins shared with the launcher |
-| [platform/](platform/README.md) | Window, pads, audio output, timing (SDL3) |
+| [platform/](platform/README.md) | Window, pads, timing (SDL3) |
 | [polaris/](polaris/README.md) | Polaris, the renderer, in one folder: its interface to the graphics card, its [Vulkan](polaris/backends/vulkan/README.md) and [OpenGL](polaris/backends/opengl/README.md) backends, the [level scene](polaris/features/scene/README.md), the 2D layer and [Enhanced rendering](polaris/enhanced/README.md) |
 | [materials/](materials/README.md) | CPU-only material catalogs, override resolution and shared validation |
 | [viewer/](viewer/README.md) | `openrac-viewer`: one extracted level with a free camera |
-| [assets/](assets) | Readers for the disc and its level, picture and sound data |
+| [assets/](assets) | Readers for the disc and its level, picture and movie data |
 | [assets/online_map/](assets/online_map/README.md) | Players' own maps for Up Your Arsenal's online play: the file, its checks, the changed level |
-| [audio/](audio/README.md), [media/](media/README.md) | The sound engine; the movie decoder |
+| [taunter/](taunter/README.md) | Taunter, the audio, in one folder: the sound engine, the playback device (miniaudio; SDL3 on iOS), the sound formats and the port's own sounds |
+| [media/](media/README.md) | The movie decoder |
 | [extract/](extract/README.md) | `openrac-extractor`: sets a game up from the player's disc |
 | [android/](android/README.md) | The Android build |
 | [mpui/](mpui/README.md) | The online menus, every screen after the login, and the older lists and servers' UI descriptions ([MULTIPLAYER_UI.md](../docs/port/MULTIPLAYER_UI.md)) |
 | [common/](common/README.md) | What every module may use: log, crash report, JSON reader, the PS2's float arithmetic, small helpers |
 | [tests/](tests) | The port's tests |
 | [docs/](../docs/CODING_CONVENTIONS.md) | The coding conventions |
-| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](trespasser/translator/match/README.md), [perf](tools/perf) |
+| [tools/](tools) | [conventions](tools/conventions/README.md) and [layering](tools/layering/README.md) checks (CI), [regress](tools/regress) runs, [versionmap](trespasser/translator/match/README.md), [perf](tools/perf), [audio_golden](tools/audio_golden/golden.py) (is the mix the same, bit for bit) |
 
 ## How a game is built
 

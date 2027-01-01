@@ -57,6 +57,18 @@ size_t rac3_map_store_ground(
     const uint8_t* header, const uint8_t* level, size_t size, uint8_t* ground, size_t room
 );
 
+/* One of the types of object the map borrows from another of the disc's maps. */
+typedef struct {
+    int id;
+    int map;             /* the map it is from, 40 to 49 */
+    const uint8_t* data; /* its model and animations, from the player's disc */
+    size_t size;         /* 0 when it has none */
+} rac3_map_class;
+
+/* Writes the map's borrowed type `n`, counted from 0, to `out`: valid until the map changes. Returns
+ * 0, and writes nothing, when it has no more or no custom map is on. */
+int rac3_map_store_class(int n, rac3_map_class* out);
+
 /* What the players of a match compare: the map's SHA-256 and a byte that says which of its parts
  * went in. Returns 0, and writes nothing, when no custom map is on. */
 #define RAC3_MAP_PROOF 33

@@ -4,6 +4,14 @@ Problems found and understood but not properly fixed yet: what happens, why,
 what the port does about it for now, and what the real fix needs. Remove an
 entry when its proper fix lands.
 
+## Deadlocked online play with a late map load
+
+A room member can finish loading after play starts. The host can send the clock, score tables
+and node owners. The relay replays settings and player objects, but a missed event can leave a
+flag, vehicle, pickup or node in the wrong state. A full repair needs a current copy of those
+objects and an order for applying later events. Older builds can miss heroes that appear after
+the wait. See the [Deadlocked protocol](../../port/game/rac4-ntsc/docs/MP_PROTOCOL.md).
+
 ## Ratchet & Clank: the moby pool fills up (Gaspar's Pilot's Helmet)
 
 **Seen:** a player crash on 0.8.3 (PAL, Windows), 2026-10-20: Gaspar
@@ -118,6 +126,19 @@ discs. The pool size is data, not a fixed array:
 Evidence and scripts: the port census (`OPENRAC_TMP_CENSUS`, a temporary
 patch to `port/game/common/frontend.cpp`, not kept) and the fcheck census of
 snapshots at SpawnFallingDebrisRing (0x2EBA58), frames 1390 to 1848.
+
+## Ratchet & Clank: a mod's malloc under Rilgar's particles (T-323)
+
+**Seen:** a player crash on 1.2.0 (NTSC, Steam Deck), 2026-12-27: Rilgar, "read at game address
+0x3EC2A7DA", in `_free_r` called by the mod Giant Clank Unleashed 0.1.1.
+
+**Cause:** the disc starts the C library's heap at 0x1FF8000, the top of the level heap. The game
+never calls malloc. Rilgar's last allocation, the 2,048 effect particles, ends at 0x1FFACC0 (NTSC-U),
+so from about 1,870 live particles on they overwrite what a mod got from the game's malloc.
+
+**What the port does now:** `sbrk` is wrapped (rac1/host/c_heap.c). The first call gives the heap
+64 KiB of the mods' memory (`GUEST_MOD_BLOCKS`). A game without such a mod is unchanged. New mods
+should ask for `guest_block`.
 
 ## Ratchet & Clank: a class that is not a weapon or gadget loaded as one (T-63, T-64)
 

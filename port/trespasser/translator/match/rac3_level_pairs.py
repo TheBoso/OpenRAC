@@ -10,7 +10,8 @@ RAC3_LADDR(level, 0x...u). rac3-decomp's NTSC-U tables name the core programs' g
 Commando's ("the same instruction of the paired function"): every function of that PAL level
 whose NTSC-U twin is the same code (config/us/map.tsv `match` or `asm`, the same size) is read
 from both discs' level programs; where a PAL `lui`/`addiu` (or a load or store) forms the address,
-the NTSC-U twin's instruction at the same offset gives NTSC-U's. Each answer is written into
+the NTSC-U twin's instruction at the same offset gives NTSC-U's. A function's own address is its
+twin's. Each answer is written into
 port/game/rac3-ntsc/release/release.json's `level_addresses` with its evidence (the function, the
 offset and how many places agree), for release_carry_rac3.py, which needs no disc.
 
@@ -125,13 +126,18 @@ def pair(source: Path, level: int, targets: list[int], baserom: Path | None = No
     pal_seg, us_seg = elf_segments(pal_file), elf_segments(us_file)
     pal_cat = catalogue(source / "config/levels/functions.tsv")
     us_cat = catalogue(source / "config/us/levels/functions.tsv")
-    twins = {}
+    twins: dict[str, str] = {}
+    differs = set()  # NTSC-U has other code there: read only for what the same code does not form
     for line in (source / "config/us/map.tsv").read_text(encoding="utf-8").splitlines():
         cols = line.split("\t")
-        if not line.startswith("#") and len(cols) >= 7 and cols[1] == "levels" and cols[6] in ("match", "asm"):
+        # A function every level carries is named by its frontbin copy when that has it too.
+        if not line.startswith("#") and len(cols) >= 7 and cols[1] in ("levels", "frontbin") \
+                and cols[6] in ("match", "asm", "differs"):
+            if cols[0] not in twins and cols[6] == "differs":
+                differs.add(cols[0])
             twins.setdefault(cols[0], cols[2])
     pal_gp, us_gp = level_gp(source, "pal", level), level_gp(source, "us", level)
-    codes = []
+    codes, other, starts = [], [], {}
     for name, us_name in twins.items():
         size, places = pal_cat.get(name, (0, {}))
         us_size, us_places = us_cat.get(us_name, (0, {}))
@@ -139,10 +145,18 @@ def pair(source: Path, level: int, targets: list[int], baserom: Path | None = No
             continue
         a, b = words(pal_seg, places[level], size), words(us_seg, us_places[level], size)
         if a is not None and b is not None:
-            codes.append((f"{name} (NTSC-U {us_name})", a, b))
+            (other if name in differs else codes).append((f"{name} (NTSC-U {us_name})", a, b))
+            if name not in differs:
+                starts[places[level]] = (us_places[level], f"the start of the same code: {name} (NTSC-U {us_name})")
     # The level program's entry (its ELF header's): the other disc's entry.
     pal_entry, us_entry = (struct.unpack_from("<I", file.read_bytes(), 24)[0] for file in (pal_file, us_file))
-    out = pair_code(codes, pal_gp, us_gp, set(targets) - {pal_entry})
+    want = set(targets) - {pal_entry, *starts}
+    out = pair_code(codes, pal_gp, us_gp, want)
+    # Code of NTSC-U's own with the same instructions but for other numbers in them: an address it forms at the
+    # same instruction, never one between two of its addresses (its numbers are not all addresses).
+    out |= {target: found for target, found in pair_code(other, pal_gp, us_gp, want - set(out)).items()
+            if not found[1].startswith("between")}
+    out.update((target, starts[target]) for target in targets if target in starts)
     if pal_entry in targets:
         out[pal_entry] = (us_entry, f"the level program's entry (its ELF header: PAL 0x{pal_entry:08X}, "
                                     f"NTSC-U 0x{us_entry:08X})")

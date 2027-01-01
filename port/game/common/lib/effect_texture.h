@@ -85,3 +85,10 @@ static inline int openrac_effect_frame_copy(uint64_t tex0) {
 
     return shape == 0x620210000ull || shape == 0x598204000ull;
 }
+
+/* Whether `tex0` names the picture on the screen, the last frame the game finished: 512 x 512 texels
+ * of 32 bits without their alpha, from the start of the chip's memory, where Going Commando keeps
+ * the buffer it shows. */
+static inline int openrac_effect_last_frame(uint64_t tex0) {
+    return tex0 == 0x264020000ull;
+}

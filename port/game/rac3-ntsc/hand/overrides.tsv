@@ -141,7 +141,7 @@ func_L01_0049EB78	void func_L01_0049EB78(s32 a, s32 b) { ((void (*)(s32, s32))fu
 func_L01_004E5688	void func_L01_004E5688(s32 a, s32 b, f32 c, f32 d) { ((void (*)(s32, s32, f32, f32))func_L01_00453930_004E9450)(a, b, c, d); }
 func_L06_004F8F28	void func_L06_004F8F28(f32 a, f32 b, s32 c) { ((void (*)(f32, f32, s32))func_L01_00512448_004FCCF8)(a, b, c); }
 func_L01_0047BB78	s32 func_L01_0047BB78(s32 a) { return ((s32 (*)(s32))func_L01_00513758_0047F3D8)(((s32 (*)(s32))func_L01_00484650_0047F3D8)(a)); }
-func_00135E40	s32 func_00135E40(MpegProcessHandle *p, s32 b, s32 c) { return p->x40->x184 != 3 ? ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135988)(p, b, c) : ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135818)(p, b, c); }
+func_00135E40	s32 func_00135E40(MpegProcessHandle *p, s32 b, s32 c) { return p->unk_40->unk_184 != 3 ? ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135988)(p, b, c) : ((s32 (*)(MpegProcessHandle *, s32, s32))func_00135818)(p, b, c); }
 func_0038C4E8	s32 func_0038C4E8(void) { return ((s32 (*)())func_00389D18_00390D20)(); }
 func_00391040	s32 func_00391040(void) { return ((s32 (*)())func_0038E870)(); }
 func_003ABCA8	s32 func_003ABCA8(u8 *p) { return ((s32 (*)(s32, s32, s32, f32))func_00391090)(*(s32 *)(p + 0x38), -1, *(s32 *)(p + 0x28), **(f32 **)(p + 4)); }
@@ -169,5 +169,5 @@ func_003C6C00	boot_3C6D48.c
 func_L09_003C6D40	levels_3C8740.c
 func_L01_003E2218	s32 func_L01_003E2218(s32 a) { return ((s32 (*)(s32))func_003BD360_003E4008)(a); }
 func_L01_00410800	s32 func_L01_00410800(s32 a, s32 b, s32 c) { return ((s32 (*)(s32, s32, s32))func_003896E8_00412E30)(a, b, c); }
-func_003BF568	void func_003BF568(StreakParticleUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003CD4A0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.0027222224f; }
-func_003B9DA8	void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->v30.w; if (w < p->v10.z || p->v10.x < 0.0f || p->v10.y < 0.0f || 1024.0f < p->v10.x || 1024.0f < p->v10.y) { func_003C7CE0((s32)p); return; } p->v20.x += p->v30.x; p->v20.y += p->v30.y; p->v20.z += p->v30.z; p->v20.w = 0.0f; p->v10.x += p->v30.x; p->v10.y += p->v30.y; p->v10.z += p->v30.z; p->v30.z -= 0.00272222236f; }
+func_003BF568	void func_003BF568(StreakParticleUs *p) { f32 w = p->unk_30.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003CD4A0((s32)p); return; } p->unk_20.x += p->unk_30.x; p->unk_20.y += p->unk_30.y; p->unk_20.z += p->unk_30.z; p->unk_20.w = 0.0f; p->unk_10.x += p->unk_30.x; p->unk_10.y += p->unk_30.y; p->unk_10.z += p->unk_30.z; p->unk_30.z -= 0.0027222224f; }
+func_003B9DA8	void func_003B9DA8(StreakParticleMotionUs *p) { f32 w = p->velocity.w; if (w < p->unk_10.z || p->unk_10.x < 0.0f || p->unk_10.y < 0.0f || 1024.0f < p->unk_10.x || 1024.0f < p->unk_10.y) { func_003C7CE0((s32)p); return; } p->unk_20.x += p->velocity.x; p->unk_20.y += p->velocity.y; p->unk_20.z += p->velocity.z; p->unk_20.w = 0.0f; p->unk_10.x += p->velocity.x; p->unk_10.y += p->velocity.y; p->unk_10.z += p->velocity.z; p->velocity.z -= 0.00272222236f; }

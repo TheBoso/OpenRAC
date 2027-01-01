@@ -6,8 +6,9 @@
  * Game: func_L39_005B5FD0 and func_L39_005B60C8 (damage_queue, damage_queue_add) queue a hit for a
  * moby, and func_L39_00626D38 (hero_take_hit_mp) takes it out in the player's update. Every console
  * runs every shot, but only the target's own console does the damage. There the target is a round
- * trip further on than the shooter saw it, so a good hit is often a miss. Only the flux rifle sends
- * what it hit.
+ * trip further on than the shooter saw it, so a good hit is often a miss. Only the Flux Rifle sends
+ * what it hit. The others fire at that target again, but from where they see the shooter, so a wall
+ * or the target's next step can still stop the shot (func_L39_00550D48, sniper_shot_collide_mp).
  *
  * Here the shooter's console sends each direct hit it queues for a remote player (a claim). The
  * target's console finds where that player was when the shooter saw it. If that was not long ago, the
@@ -23,6 +24,7 @@
 
 #include "mp_log.h"
 #include "mp_net_internal.h"
+#include "rac3_version.h"
 
 #define MOBY_CLASS 0xAAu
 #define HERO_POSITION 0xA0u
@@ -38,10 +40,17 @@
 #define VEHICLE_DRIVER 0x2D8u
 #define VEHICLE_GUNNER 0x2DCu
 
+/* What the last line query hit (host/mp_ray.c has the rest), and the moby's flags the query looks at. */
+#define LINE_HIT OPENRAC_LDATA(39, RAC3_LADDR(39, 0x0025F740u))
+#define LINE_HIT_MOBY 0x18u
+#define MOBY_MODE 0x34u
+#define MOBY_TAKES_DAMAGE 0x4000
+
 /* The game's names for what hit a player (func_L39_00626998). */
 enum {
     HIT_BULLET = 1,
     HIT_SHOTGUN = 2,
+    HIT_FLUX = 3,
     HIT_LAVA = 7,
     HIT_WRENCH = 10,
     HIT_KINDS = 11
@@ -60,7 +69,7 @@ enum {
 #define RECORD_PLACE (GUEST_SCRATCHPAD + GUEST_SCRATCHPAD_SIZE - RECORD_BYTES)
 
 #define HISTORY 64      /* frames, about a second */
-#define NEAR 2.0f       /* units between the place that was hit and one the player was at */
+#define HIT_NEAR 2.0f   /* units between the place that was hit and one the player was at */
 #define LATE 27         /* frames, 450 ms: the way there and back with the playback, and 200 ms */
 #define LATE_FOR_ONE 45 /* a first late claim still counts */
 #define TRUST_AGAIN 5   /* good claims in a row after a late one */
@@ -68,7 +77,7 @@ enum {
 #define SAME_MS 400   /* a hit of both consoles */
 #define STREAM_MS 50  /* the lava gun and the wrench hit on every frame */
 #define SWING_MS 250  /* one swing of the wrench */
-#define STREAMS 16    /* that many players hit by them at once */
+#define STREAMS 24    /* that many players hit by them at once */
 #define STREAM_HITS 8 /* in one claim on a vehicle, which each of them hurts */
 #define NOTES 8
 #define WRENCH_REACH 10.0f
@@ -95,6 +104,7 @@ static const struct {
 } k_limits[HIT_KINDS] = {
     [HIT_BULLET] = {3, 10, 16},
     [HIT_SHOTGUN] = {15, 12, 12},
+    [HIT_FLUX] = {15, 6, 4},
     [HIT_LAVA] = {10, 24, 45},
     [HIT_WRENCH] = {9, 24, 45},
 };
@@ -141,6 +151,8 @@ static struct {
         int waiting; /* `claim` is not sent yet */
         struct claim claim;
     } streams[STREAMS];
+
+    const struct mp_hits_map* lines; /* the map whose line queries' hits are decided here */
 
     gaddr credit; /* the claim's source and weapon while its damage is done */
     int credit_weapon[ROOM_MAX];
@@ -264,6 +276,7 @@ static struct stream* find_stream(const struct claim* c, int64_t now) {
  * the last one is enough. A vehicle is not, so its claim has the damage of all. */
 static void stream_claim(int32_t member, struct claim* c) {
     const int64_t now = mp_net_host_ms();
+
     struct stream* s = find_stream(c, now);
 
     /* The game lets the wrench hurt a player again after 6 frames. A swing ends before that, but
@@ -331,10 +344,17 @@ static void add_hit_note(struct notes* notes, int target, int claim, int counted
     notes->note[notes->next++ % NOTES] = (struct note){now, target, claim, counted};
 }
 
+/* Whether the shooter's console decides about its hits with a weapon. Some versions of the port do not
+ * claim the Flux Rifle's, so there it takes one such claim first. */
+static int claims_hits(const struct shooter* from, int weapon) {
+    return weapon == HIT_FLUX ? from->notes[HIT_FLUX].claims_ms != 0 : from->claims;
+}
+
 /* This console's own copy of a shot hit its player. Returns whether that counts. */
 static int own_hit(struct shooter* from, int weapon, int target) {
     const int64_t now = mp_net_host_ms();
-    const int counts = !from->claims || from->late;
+    const int counts = !claims_hits(from, weapon) || from->late;
+
     struct notes* notes = &from->notes[weapon];
     struct note* claim = find_note(notes, target, 1, now);
 
@@ -360,6 +380,7 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
     gaddr targets[2];
     const int count = srv.state_repeat ? targets_of(moby, targets) : 0;
     int weapon = -1;
+
     gaddr here = 0; /* the first of them on this console */
     const gaddr shooter = count ? find_shooter(map, targets[0], source, &weapon) : 0;
 
@@ -379,6 +400,7 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
         } else if (shooter_here && m && m->id != told) {
             /* Two riders of one console need one claim. */
             told = m->id;
+            mp_net_fought(m->index);
             claim_hit(m->id, targets[i], moby, shooter, weapon, *c);
         }
     }
@@ -389,6 +411,10 @@ static int queue_hit(const struct mp_hits_map* map, gaddr moby, gaddr source, st
     if (shooter_here || target < 0 || slot < 0 || slot >= ROOM_MAX) {
         return 1;
     }
+
+    const gaddr net = GREF(gaddr, shooter + HERO_NET);
+
+    mp_net_fought(net ? GREF(int32_t, net) : -1);
 
     hits.from[slot].source[weapon] = source;
 
@@ -420,6 +446,27 @@ int rac3_mp_hits_add(
     return queue_hit(map, moby, source, &c);
 }
 
+void rac3_mp_hits_lines(const struct mp_hits_map* map) {
+    hits.lines = map;
+}
+
+/* A line query given a damage record queues it for the moby it hits, in its own copy of the queue
+ * (func_L39_00580220, coll_line). The Flux Rifle hits this way. So the line runs without the record
+ * first, and again with it when the game shall do the damage. */
+int rac3_mp_hits_line(rac3_coll_line_fn query, int from, int to, int flags, int skip, int record) {
+    if (record && hits.lines) {
+        const int hit = query(from, to, flags, skip, 0);
+        const gaddr moby = hit ? GREF(gaddr, LINE_HIT + LINE_HIT_MOBY) : 0;
+
+        if (!moby || !(GREF(uint16_t, moby + MOBY_MODE) & MOBY_TAKES_DAMAGE)
+            || !rac3_mp_hits_queue(hits.lines, moby, (gaddr)record)) {
+            return hit;
+        }
+    }
+
+    return query(from, to, flags, skip, record);
+}
+
 int rac3_mp_hits_valid(const uint8_t* body, size_t length) {
     struct claim c;
 
@@ -434,6 +481,7 @@ int rac3_mp_hits_valid(const uint8_t* body, size_t length) {
     }
 
     const int most = is_stream(c.weapon) && c.what & CLAIM_VEHICLE ? STREAM_HITS : 1;
+
     int ok = c.target < ROOM_MAX && c.shooter < ROOM_MAX && c.target != c.shooter
              && c.what <= (CLAIM_PUSHED | CLAIM_VEHICLE) && !(c.flags & ~HIT_FLAGS) && c.damage > 0
              && c.damage < most * k_limits[c.weapon].damage + 0.01f && isfinite(c.power);
@@ -503,7 +551,7 @@ static int seen_ago(int slot, const float* seen) {
     const uint32_t now = hits.was[slot].frame;
 
     for (uint32_t ago = 0; ago < HISTORY && ago < now; ago++) {
-        if (distance(hits.was[slot].at[(now - ago) % HISTORY], seen) < NEAR) {
+        if (distance(hits.was[slot].at[(now - ago) % HISTORY], seen) < HIT_NEAR) {
             return (int)ago;
         }
     }
@@ -516,6 +564,7 @@ static void hurt(
     const struct mp_hits_map* map, gaddr player, gaddr shooter, const struct claim* c
 ) {
     const gaddr vehicle = GREF(gaddr, player + HERO_VEHICLE);
+
     const gaddr moby =
         GREF(gaddr, c->what & CLAIM_VEHICLE ? vehicle + VEHICLE_MOBY : player + HERO_MOBY);
     const struct shooter* from = &hits.from[c->shooter];
@@ -578,6 +627,7 @@ static const char* judge(const struct claim* c, gaddr player, gaddr shooter, int
     }
 
     const int late = too_late(from, own, ago);
+
     struct note* hit = find_note(notes, c->target, 0, now);
 
     if (is_stream(c->weapon)) {

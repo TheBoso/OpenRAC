@@ -53,16 +53,16 @@ gaddr game_sbrk(int increment) {
     return previous;
 }
 
+uint64_t rac5_time_calls;
+
 /* GetTimerSystemTime (0x01ED9A30): the time since the start in ticks of the bus clock, 147.456 MHz.
  * Retail reads timer 2 and counts its overflows in an interrupt handler. Here it is the scheduler's clock
  * (threads.c), as the levels measure each picture with it and leave the vertical blank out below 29 a
  * second. Each call adds a microsecond, so a loop that waits for a time without giving way ends. */
 unsigned long long game_GetTimerSystemTime(void) {
-    static uint64_t calls;
+    rac5_time_calls++;
 
-    calls++;
-
-    return (rac5_threads_clock() + calls) * 147456u / 1000u;
+    return (rac5_threads_clock() + rac5_time_calls) * 147456u / 1000u;
 }
 
 /* iGetTimerSystemTime (0x01ED99E0): the same call for interrupt handlers. */

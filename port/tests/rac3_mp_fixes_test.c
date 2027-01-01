@@ -20,6 +20,17 @@
 
 struct net_dme_state dme = {.sender = -1};
 
+int rac3_mp_wide_banks;
+
+/* Who decides about the hits is rac3_mp_hits_test.c's. */
+int rac3_mp_hits_line(rac3_coll_line_fn query, int from, int to, int flags, int skip, int record) {
+    return query(from, to, flags, skip, record);
+}
+
+gaddr rac3_mp_protected_byte(gaddr address) {
+    return address;
+}
+
 #define HERO 0x1000u
 #define NET 0x7000u
 #define DATA 0x8000u
@@ -63,11 +74,12 @@ int mp_net_log(void) {
     return 1;
 }
 
-/* None of what is tested here is a setting. */
+/* Only the camera kept in the profile is a setting here. */
 const unsigned char* openrac_game_fix(const char* key) {
-    (void)key;
-    CHECK(0);
-    return NULL;
+    static const unsigned char on = 1;
+
+    CHECK(strcmp(key, "fix_mp_camera_profile") == 0);
+    return &on;
 }
 
 /* Count the same records as the multi-client run. */
@@ -89,8 +101,28 @@ void rac3_mp_log(const char* format, ...) {
 }
 
 /* Stand in for the currently loaded map's poses and class table. */
+/* Nonzero while the test is about the heroes' values. */
+static int g_heroes;
+
+/* Where the test keeps the pool of a hero's protected words. */
+#define HERO_POOL 0x30000u
+
 gaddr openrac_relocate_level_data(int from, gaddr address) {
+    if (from == 39 && address == RAC3_LADDR(39, 0x004997E0u)) {
+        return HERO_POOL;
+    }
+
+    if (from == 39 && address == LOCAL_HEROES) {
+        return address;
+    }
+
+    /* The other pools are not on the test's map. */
+    if (g_heroes) {
+        return 0;
+    }
+
     CHECK(from == 39 && address == RAC3_LADDR(39, 0x00271500u));
+
     return 0x12000;
 }
 
@@ -103,6 +135,7 @@ static int allocate_moby(int oclass, int size) {
 
 static int equip(int hero) {
     CHECK(hero == HERO);
+
     for (int i = 0; i < 2; ++i) {
         for (int type = 50; type < 70; ++type) {
             CHECK(!fix_create_moby(40, type, 128, allocate_moby));
@@ -117,6 +150,7 @@ static int equip(int hero) {
     GREF(uint8_t, CLASS_POSES + CLASS_INDICES + 50) = 0xff;
     CHECK(!fix_create_moby(40, 50, 128, allocate_moby));
     CHECK(!fix_create_moby(40, -1, 128, allocate_moby));
+
     return 42;
 }
 
@@ -137,6 +171,7 @@ static int hit(int player, int source) {
     GREF(int32_t, player + PLAYER_WEAPON) = 4;
     GREF(float, DATA + NET_DATA_HIT_POINTS) = 0;
     GREF(int16_t, player + PLAYER_NO_INPUT) = 20;
+
     return 42;
 }
 
@@ -173,6 +208,39 @@ static void check_input(void) {
     GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
 }
 
+/* Returns the base flag the player's update sees. */
+static int read_base(int player) {
+    return GREF(uint8_t, player + PLAYER_IN_BASE);
+}
+
+/* On Metropolis a player below the death height is safe in a base, and dies by falling off the map. */
+static void check_metropolis(void) {
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 1;
+    GREF(float, DATA + NET_DATA_HIT_POINTS) = 1;
+    GREF(float, METROPOLIS_DEATH_HEIGHT) = 305.5f;
+
+    /* Falling past the edge: no ground in reach. */
+    GREF(float, HERO + PLAYER_Z) = 305.0f;
+    GREF(float, HERO + PLAYER_GROUND) = 32.0f;
+    CHECK(fix_player_update(44, HERO, read_base) == 0);
+
+    /* A jump in a base after a respawn there, which leaves the flag clear. */
+    GREF(float, HERO + PLAYER_Z) = 158.0f;
+    GREF(float, HERO + PLAYER_GROUND) = 4.0f;
+    CHECK(fix_player_update(40, HERO, read_base) == 0);
+    CHECK(fix_player_update(44, HERO, read_base) == 1);
+
+    /* Out of the base, on the map and in the air above it. */
+    GREF(float, HERO + PLAYER_Z) = 320.0f;
+    CHECK(fix_player_update(44, HERO, read_base) == 0);
+
+    /* Another console's player keeps the flag that console sent. */
+    GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
+    GREF(uint8_t, HERO + PLAYER_IN_BASE) = 1;
+    CHECK(fix_player_update(44, HERO, read_base) == 1);
+    GREF(uint8_t, HERO + PLAYER_IN_BASE) = 0;
+}
+
 /* func_L39_0065F1A8 with the hero running, little stick tilt and the mine's tag (zero).
  * Only the firing flag is left to test. The direct attack has already failed on an empty hand. */
 static int pending_shot(int player) {
@@ -202,6 +270,7 @@ static void check_put_away(void) {
             CHECK(GREF(gaddr, HERO + 0x748) == 0x9000);
         }
     }
+
     GREF(uint8_t, HERO + PLAYER_IS_LOCAL) = 0;
     GREF(gaddr, HERO + 0x748) = 0;
 }
@@ -300,7 +369,6 @@ static int set_delay(int pad, int delay) {
 static float enqueue(int box, int type, int stamp, int gadget, int slot, int message) {
     const int count = GREF(uint8_t, box + GADGET_COUNT);
 
-    (void)gadget;
     (void)slot;
 
     if (count < 10) {
@@ -313,6 +381,7 @@ static float enqueue(int box, int type, int stamp, int gadget, int slot, int mes
         }
 
         GREF(int32_t, event + GADGET_EVENT_TIME) = stamp;
+        GREF(int16_t, event) = (int16_t)gadget;
         GREF(uint8_t, event + 3) = (uint8_t)type;
         GREF(gaddr, box + GADGET_HEAD) = event;
         GREF(uint8_t, box + GADGET_COUNT)++;
@@ -347,11 +416,27 @@ static void check_events(void) {
     CHECK(rac3_mp_fix_flags() == 3);
 
     const gaddr own = GREF(gaddr, BOX + GADGET_HEAD);
+
     CHECK(GREF(int32_t, own + GADGET_EVENT_TIME) == 10000);
     CHECK(GREF(int32_t, own + GADGET_MESSAGE + GADGET_EVENT_TIME) == 10100);
 
     GREF(gaddr, BOX + GADGET_HEAD) = 0;
     GREF(uint8_t, BOX + GADGET_COUNT) = 0;
+
+    /* The hero has to see a glove's shot before the glove takes it, so it is not due on this tick. */
+    const int gloves[] = {MINE_GLOVE, HOLOSHIELD_GLOVE};
+
+    for (int i = 0; i < 2; i++) {
+        CHECK(fix_gadget_event(40, BOX, 8, -1, gloves[i], 0, 0, enqueue) == 3.5f);
+
+        const gaddr thrown = GREF(gaddr, BOX + GADGET_HEAD);
+
+        CHECK(GREF(int32_t, thrown + GADGET_EVENT_TIME) == 10001);
+        CHECK(GREF(int32_t, thrown + GADGET_MESSAGE + GADGET_EVENT_TIME) == 10100);
+        GREF(gaddr, BOX + GADGET_HEAD) = 0;
+        GREF(uint8_t, BOX + GADGET_COUNT) = 0;
+    }
+
     receive_event(2, 10090);
     receive_event(1, 10060);
     receive_event(2, 10060);
@@ -375,7 +460,219 @@ static void check_events(void) {
         receive_event(1, 10000);
     }
 
-    CHECK(GREF(uint8_t, BOX + GADGET_COUNT) == 10 && drops == 1 && enqueues == 11);
+    CHECK(GREF(uint8_t, BOX + GADGET_COUNT) == 10 && drops == 1 && enqueues == 13);
+}
+
+/* ---- Shots that wait while the weapon changes ---- */
+#define GUN_MOBY 0xA100u
+#define GUN_UPDATE 0x00550000u
+#define SHOOTER 0x28000u
+#define SHOOTER_BOX (SHOOTER + PLAYER_BOX)
+#define SHOOTER_NET 0x2F000u
+#define SHOOTER_PAD 0x2FE00u
+
+static int gun_shots;
+static int switch_to = HAND_LEAVING;
+
+/* The weapon's update takes a due shot of its own, as func_L39_006732D0 does. */
+uint64_t openrac_guest_call_regs(
+    gaddr address, const uint64_t ints[8], const float floats[8], float* result, int count
+) {
+    const gaddr event = GREF(gaddr, SHOOTER_BOX + GADGET_HEAD);
+
+    (void)floats;
+    (void)result;
+    (void)count;
+    CHECK(address == GUN_UPDATE && ints[0] == GUN_MOBY);
+    CHECK(GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_EQUIPPED);
+    CHECK(GREF(int32_t, event + GADGET_EVENT_TIME) <= GREF(int32_t, NET_TIME));
+    CHECK(GREF(uint8_t, event + GADGET_EVENT_PACKET) == 0x12);
+    CHECK(GREF(uint8_t, event + GADGET_EVENT_TICK) == 3);
+    GREF(gaddr, SHOOTER_BOX + GADGET_HEAD) = GREF(gaddr, event + GADGET_NEXT);
+    GREF(uint8_t, event + GADGET_EVENT_SLOT) = GADGET_EVENT_FREE;
+    GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT)--;
+    gun_shots++;
+
+    return 0;
+}
+
+static void item_switch(gaddr player, int slot) {
+    CHECK(player == SHOOTER);
+
+    if (slot == 0) {
+        GREF(int32_t, player + PLAYER_HAND_STATE) = switch_to;
+    }
+}
+
+/* Queues an event of `gadget` behind the others. */
+static void queue_event(int gadget, int type, int stamp) {
+    const int count = GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT)++;
+    const gaddr event = SHOOTER_BOX + 0x40u + (gaddr)count * 0x50u;
+    gaddr link = SHOOTER_BOX + GADGET_HEAD;
+
+    while (GREF(gaddr, link) != 0) {
+        link = GREF(gaddr, link) + GADGET_NEXT;
+    }
+
+    GREF(gaddr, link) = event;
+    GREF(int16_t, event) = (int16_t)gadget;
+    GREF(uint8_t, event + GADGET_EVENT_SLOT) = 0;
+    GREF(uint8_t, event + GADGET_EVENT_TYPE) = (uint8_t)type;
+    GREF(int32_t, event + GADGET_EVENT_TIME) = stamp;
+    GREF(gaddr, event + GADGET_NEXT) = 0;
+}
+
+/* A waiting shot comes out as its weapon leaves, and an old one of another weapon goes away. */
+static void check_shots_at_switch(void) {
+    GREF(int32_t, NET_TIME) = 10000;
+    GREF(gaddr, SHOOTER + HAND_MOBY) = GUN_MOBY;
+    GREF(gaddr, GUN_MOBY + MOBY_UPDATE) = GUN_UPDATE;
+    GREF(gaddr, SHOOTER + PLAYER_NET) = SHOOTER_NET;
+    GREF(int32_t, SHOOTER_NET + NET_PLAYED_PACKET) = 0x12;
+    GREF(uint8_t, SHOOTER_NET + NET_PLAYED_TICK) = 3;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = 5;
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    queue_event(5, 8, 10060);
+    queue_event(4, 8, 9500);
+    queue_event(5, 2, 10080);
+
+    /* The weapon stays, and so do the events. The other slots change nothing. */
+    switch_to = HAND_EQUIPPED;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    switch_to = HAND_LEAVING;
+    fix_item_switch(40, SHOOTER, 1, item_switch);
+    CHECK(gun_shots == 0 && GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 3);
+
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(gun_shots == 1 && GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_LEAVING);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+
+    /* The other weapon's shot can still be waiting for it, but not for long. */
+    GREF(int32_t, NET_TIME) = 10500;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+    GREF(int32_t, NET_TIME) = 10501;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 1 && gun_shots == 1);
+
+    const gaddr stop = GREF(gaddr, SHOOTER_BOX + GADGET_HEAD);
+
+    CHECK(GREF(uint8_t, stop + GADGET_EVENT_TYPE) == 2 && !GREF(gaddr, stop + GADGET_NEXT));
+
+    /* The weapon in the hand keeps even an old shot, as its update did not run for a while. */
+    switch_to = HAND_EQUIPPED;
+    queue_event(5, 8, 1000);
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+    CHECK(GREF(uint8_t, SHOOTER_BOX + GADGET_COUNT) == 2);
+}
+
+/* A tick at `now`. Returns whether the rifle is still in the hand. */
+static int flux_tick(int32_t now, uint32_t pressed, int wanted) {
+    GREF(int32_t, NET_TIME) = now;
+    GREF(uint32_t, SHOOTER_PAD + PAD_PRESSED) = pressed;
+    switch_to = wanted;
+    fix_item_switch(40, SHOOTER, 0, item_switch);
+
+    return GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) == HAND_EQUIPPED;
+}
+
+/* A Flux Rifle waits in the hand for the shot that its shooter's console sends late. */
+static void check_late_flux_shot(void) {
+    memset(G(SHOOTER_BOX), 0, 0x380);
+    memset(g_flux, 0, sizeof g_flux);
+    GREF(gaddr, SHOOTER + PLAYER_PAD) = SHOOTER_PAD;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = FLUX_RIFLE;
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    gun_shots = 0;
+
+    /* The shot comes 100 ms after the press, and the rifle fires it itself. */
+    CHECK(flux_tick(20000, 0x20, HAND_EQUIPPED));
+    CHECK(flux_tick(20050, 0, HAND_LEAVING) && flux_tick(20083, 0, HAND_EQUIPPED));
+    flux_shot_came(SHOOTER, 20100);
+    queue_event(FLUX_RIFLE, 8, 20050);
+    CHECK(flux_tick(20100, 0, HAND_EQUIPPED));
+    GREF(gaddr, SHOOTER_BOX + GADGET_HEAD) = 0;
+    CHECK(!flux_tick(20116, 0, HAND_EQUIPPED) && gun_shots == 0);
+
+    /* No shot comes: the rifle leaves after a while. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    CHECK(flux_tick(21000, 0x20, HAND_LEAVING) && flux_tick(21250, 0, HAND_EQUIPPED));
+    CHECK(!flux_tick(21251, 0, HAND_EQUIPPED));
+
+    /* The shot came before the press: nothing to wait for. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    flux_shot_came(SHOOTER, 22000);
+    CHECK(!flux_tick(22050, 0x20, HAND_LEAVING));
+
+    /* Another weapon leaves at once. */
+    GREF(int32_t, SHOOTER + PLAYER_HAND_STATE) = HAND_EQUIPPED;
+    GREF(int32_t, SHOOTER + PLAYER_HELD) = 5;
+    CHECK(!flux_tick(23000, 0x20, HAND_LEAVING));
+}
+
+/* ---- The flags' events ---- */
+#define FLAG_MOBY 0xA200u
+#define FLAG_VARS 0xA300u
+#define FLAG_EVENT 0xA400u
+
+static int flag_events;
+static int flag_let_go;
+
+/* A pickup gives the flag to the slot in the event's data. */
+static void flag_event_game(gaddr flag, gaddr event) {
+    CHECK(flag == FLAG_MOBY);
+    flag_events++;
+
+    if ((GREF(uint32_t, event) & FLAG_EVENT_KIND) == FLAG_TAKEN) {
+        GREF(int32_t, FLAG_VARS + FLAG_CARRIER) = GREF(int32_t, event + 0xCu);
+    }
+}
+
+static void let_flag_go(gaddr player, int force) {
+    CHECK(player == HERO && force == 1);
+    GREF(gaddr, player + PLAYER_FLAG) = 0;
+    flag_let_go++;
+}
+
+/* Applies an event to a flag `away` units from home. Returns whether the game saw it. */
+static int flag_event(int kind, uint32_t data, int carrier, float away) {
+    const int before = flag_events;
+
+    GREF(gaddr, FLAG_MOBY + MOBY_VARS) = FLAG_VARS;
+    GREF(int32_t, FLAG_VARS + FLAG_CARRIER) = carrier;
+    GREF(float, FLAG_VARS + FLAG_HOME) = 100;
+    GREF(float, FLAG_MOBY + MOBY_POSITION) = 100 + away;
+    GREF(uint32_t, FLAG_EVENT) = 0xABC0u | (uint32_t)kind;
+    GREF(uint32_t, FLAG_EVENT + 0xCu) = data;
+    fix_flag_event(40, FLAG_MOBY, FLAG_EVENT, flag_event_game, let_flag_go);
+
+    return flag_events - before;
+}
+
+static void check_flag_events(void) {
+    /* A drop counts while somebody carries the flag, or long after the flag's last event. */
+    GREF(int32_t, NET_TIME) = 10000;
+    GREF(int32_t, FLAG_VARS + FLAG_FREE_SINCE) = 9800;
+    CHECK(flag_event(FLAG_DROPPED, 0, 2, 50) == 1);
+    CHECK(flag_event(FLAG_DROPPED, 0, -1, 0) == 0);
+    GREF(int32_t, FLAG_VARS + FLAG_FREE_SINCE) = 0;
+    CHECK(flag_event(FLAG_DROPPED, 0, -1, 0) == 1);
+
+    /* A return counts away from home, and a score always. */
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, -1, 50) == 1);
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, -1, 0) == 0);
+    CHECK(flag_event(FLAG_RETURNED, 0x0301, -1, 0) == 1);
+    CHECK(flag_event(FLAG_RETURNED, 0x0300, 2, 0) == 1);
+
+    /* The second pickup takes the flag from the first carrier. */
+    wide_player = HERO;
+    GREF(gaddr, HERO + PLAYER_FLAG) = FLAG_MOBY;
+    CHECK(flag_event(FLAG_TAKEN, 2, 2, 0) == 1 && flag_let_go == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, -1, 0) == 1 && flag_let_go == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, 2, 0) == 1 && flag_let_go == 1);
+    CHECK(GREF(gaddr, HERO + PLAYER_FLAG) == 0);
+    CHECK(flag_event(FLAG_TAKEN, 3, 2, 0) == 1 && flag_let_go == 1);
+    wide_player = 0;
 }
 
 /* Channel 7's pending list, two creates, a group and an active unit's private inbox. */
@@ -411,6 +708,7 @@ static int receive(int a0, int a1, int a2, int message) {
     fix_unit_allocate(
         find_unit(GREF(int32_t, message + UNIT_UID)) ? UNIT + 0x38 : HEAD, allocate_node
     );
+
     return 32;
 }
 
@@ -431,6 +729,7 @@ static int recycle(int node, int head) {
     GREF(gaddr, link) = GREF(gaddr, node + UNIT_NEXT);
     GREF(gaddr, node + UNIT_NEXT) = 0;
     ++recycled;
+
     return GREF(gaddr, link);
 }
 
@@ -465,9 +764,11 @@ static gaddr attach(int type, int uid, int owner, int local, gaddr index) {
     GREF(uint16_t, MOBY + MOBY_OCLASS) = type;
     GREF(gaddr, MOBY + MOBY_UNIT) = local ? UNIT + UNIT_STRIDE : UNIT;
     const gaddr unit = GREF(gaddr, MOBY + MOBY_UNIT);
+
     GREF(int32_t, unit) = uid;
     GREF(int32_t, unit + UNIT_OWNER) = owner;
     GREF(uint8_t, unit + UNIT_ACTIVE) = 1;
+
     return MOBY;
 }
 
@@ -493,7 +794,8 @@ static void check_units(void) {
     CHECK(waits == 1);
     GREF(int32_t, FIRST + UNIT_UID) = 123;
     CHECK(create_stamp(40, 123) == 1000);
-    CHECK(fix_unit_pending(40, pending, find_class, recycle) == 7);
+    dme.running = 0;
+    CHECK(fix_unit_pending(40, pending, find_class, recycle) == 7 && dme.running);
     CHECK(consumed == 1 && groups == 1 && recycled == 2 && !drops);
     CHECK(GREF(gaddr, HEAD) == FIRST && !GREF(int32_t, FIRST + UNIT_TYPE));
     registered = 1;
@@ -574,6 +876,7 @@ static void check_movement(void) {
             range_low = i & 1 ? 480 : 580;
             fix_ball_update(MOBY, ball_update);
             const int ticks = ball_ticks;
+
             CHECK(ticks >= range_low && ticks <= 600);
 
             if (!local) {
@@ -878,6 +1181,7 @@ static int told(int flag, int held, int said) {
     GREF(uint8_t, HERO + PLAYER_WANTS_WRENCH) = 0;
     fix_remote_update(40, HERO, read_told, NULL);
     CHECK(GREF(int32_t, RAY_VARS + DATA_HELD) == said);
+
     return told_in_update;
 }
 
@@ -939,6 +1243,7 @@ static void turret_update(gaddr turret) {
 
 static int turret_think(gaddr turret, int skip) {
     const gaddr vars = GREF(gaddr, turret + MOBY_VARS);
+
     float* const health = &GREF(float, vars + TURRET_HEALTH);
 
     CHECK(!skip && GREF(int32_t, vars + TURRET_NEXT_LOOK) == INT32_MAX);
@@ -987,6 +1292,158 @@ static void check_turret(void) {
     CHECK(turret_thinks == 4);
 }
 
+/* The words of the test hero: health, state and the state before it. */
+static const uint16_t k_words[] = {0x2476, 0x19E4, 0x19E7};
+
+#define NEW_HERO 0x20000u
+#define EXTRA_POOL (HERO_POOL + 0x1000u)
+
+gaddr rac3_mp_protected_of(gaddr of, gaddr address) {
+    return rac3_mp_wide_banks && of == NEW_HERO && address == HERO_POOL ? EXTRA_POOL : address;
+}
+
+#define HERO_WORDS (sizeof k_words / sizeof k_words[0])
+
+static void clear_hero(gaddr hero) {
+    memset(G(hero), 0, 0x4DC0);
+}
+
+/* As the game reads and first writes a protected word (func_L39_0063AC60). */
+static uint8_t* word_byte(gaddr handle, uint32_t byte) {
+    const uint32_t number = GREF(uint8_t, handle);
+
+    const gaddr pool = rac3_mp_wide_banks ? EXTRA_POOL : HERO_POOL;
+
+    return G(pool + number + 1 + ((handle - number + byte * 5) & 7) * 255);
+}
+
+static uint32_t read_word(gaddr handle) {
+    uint32_t words[2];
+
+    for (uint32_t i = 0; i < 8; i++) {
+        ((uint8_t*)words)[i] = *word_byte(handle, i);
+    }
+
+    return GREF(uint8_t, handle) ? words[1] ^ words[0] ^ handle : 0;
+}
+
+static void write_word(gaddr handle, uint32_t value) {
+    const uint32_t key = 0x5A17C3E9u;
+    const uint32_t words[2] = {handle ^ key, value ^ key};
+
+    if (!GREF(uint8_t, handle)) {
+        GREF(uint8_t, handle) = ++GREF(uint8_t, HERO_POOL);
+    }
+
+    for (uint32_t i = 0; i < 8; i++) {
+        *word_byte(handle, i) = ((const uint8_t*)words)[i];
+    }
+}
+
+/* A cleared hero reads as zeros, and keeps the handles he had. */
+static void check_hero_values(void) {
+    g_heroes = 1;
+
+    for (int time = 0; time < 3; time++) {
+        fix_hero_construct(NEW_HERO, clear_hero);
+
+        for (size_t i = 0; i < HERO_WORDS; i++) {
+            CHECK(read_word(NEW_HERO + k_words[i]) == 0);
+            write_word(NEW_HERO + k_words[i], 100u + (uint32_t)i);
+            CHECK(read_word(NEW_HERO + k_words[i]) == 100u + i);
+        }
+    }
+
+    CHECK(GREF(uint8_t, HERO_POOL) == HERO_WORDS);
+
+    /* The same handles in a second bank must leave the original pool alone. */
+    rac3_mp_wide_banks = 1;
+    GREF(uint8_t, EXTRA_POOL) = HERO_WORDS;
+    fix_hero_construct(NEW_HERO, clear_hero);
+    CHECK(GREF(uint8_t, NEW_HERO + k_words[0]) == 1);
+    CHECK(read_word(NEW_HERO + k_words[0]) == 0);
+    rac3_mp_wide_banks = 0;
+    CHECK(read_word(NEW_HERO + k_words[0]) == 100u);
+
+    /* A new map starts its pool again, and the handles of the last one count for nothing. */
+    GREF(uint8_t, HERO_POOL) = 0;
+    fix_hero_construct(NEW_HERO, clear_hero);
+    CHECK(!GREF(uint8_t, NEW_HERO + k_words[0]));
+    g_heroes = 0;
+}
+
+static int loaded_overlay;
+
+int openrac_game_loaded_overlay(void) {
+    return loaded_overlay;
+}
+
+static int32_t asked_mode;
+static int set_slot, set_mode, set_up_down, set_left_right, set_speed;
+
+gaddr rac3_mp_wide_camera_mode(int slot) {
+    CHECK(slot == 9);
+    GREF(int32_t, 0xA000u) = asked_mode;
+    return 0xA000u;
+}
+
+void rac3_mp_wide_set_camera(int slot, int mode, int up_down, int left_right, int speed) {
+    set_slot = slot;
+    set_mode = mode;
+    set_up_down = up_down;
+    set_left_right = left_right;
+    set_speed = speed;
+}
+
+/* The pause menu's CAMERA page: the values it shows, and where each change goes. */
+static void check_player_options(void) {
+    const gaddr hero = OPENRAC_LDATA(39, LOCAL_HEROES) + LOCAL_HERO_SIZE;
+    const gaddr record = PROFILES + PROFILE_SIZE * 3;
+    MpPlayerOptions options;
+
+    loaded_overlay = 41;
+    GREF(uint8_t, hero + PLAYER_IS_LOCAL) = 0;
+    CHECK(!rac3_mp_player_options(1, &options));
+    CHECK(!rac3_mp_player_options(-1, &options));
+
+    GREF(uint8_t, hero + PLAYER_IS_LOCAL) = 1;
+    GREF(int32_t, hero + PLAYER_SLOT) = 9;
+    GREF(int32_t, camera_setting(CAMERA_SPEED, 1, 1)) = 40;
+    GREF(int32_t, camera_setting(CAMERA_LEFT_RIGHT, 0, 1)) = 1;
+    asked_mode = MP_CAMERA_LOCK_STRAFE;
+    g_local_profile[1] = 3;
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(options.mode == MP_CAMERA_LOCK_STRAFE && options.speed == 40);
+    CHECK(!options.up_down && !options.left_right && !options.vibration && !options.help_text);
+
+    /* A movement, for the camera now and for the profile. */
+    options.up_down = 1;
+    options.speed = 62;
+    options.vibration = 1;
+    rac3_mp_set_player_options(1, &options);
+    CHECK(set_slot == 9 && set_mode == 1 && set_up_down == 1 && !set_left_right && set_speed == 62);
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(options.up_down && options.speed == 62 && options.vibration);
+    CHECK(GREF(uint8_t, record + PROFILE_CAMERA + 8 + 1) == 1);
+    CHECK(GREF(int32_t, record + PROFILE_CAMERA + 8 + 4) == 62);
+    CHECK(GREF(uint8_t, record + PROFILE_MODE) == MP_CAMERA_LOCK_STRAFE);
+
+    /* Another mode keeps its own movements. */
+    options.mode = MP_CAMERA_THIRD_PERSON;
+    set_slot = -1;
+    rac3_mp_set_player_options(1, &options);
+    CHECK(set_slot == -1);
+    CHECK(GREF(int32_t, 0xA000u) == MP_CAMERA_THIRD_PERSON);
+    CHECK(GREF(uint8_t, record + PROFILE_MODE) == MP_CAMERA_THIRD_PERSON);
+    CHECK(GREF(int32_t, camera_setting(CAMERA_UP_DOWN, 0, 1)) == 0);
+    asked_mode = MP_CAMERA_THIRD_PERSON;
+    CHECK(rac3_mp_player_options(1, &options));
+    CHECK(!options.up_down && options.left_right);
+
+    g_local_profile[1] = -1;
+    loaded_overlay = 0;
+}
+
 int main(void) {
     openrac_guest_base = calloc(1, GUEST_RAM_SIZE);
     CHECK(openrac_guest_base != NULL);
@@ -996,9 +1453,13 @@ int main(void) {
     check_equip();
     check_hit();
     check_input();
+    check_metropolis();
     check_put_away();
     check_membership();
     check_events();
+    check_shots_at_switch();
+    check_late_flux_shot();
+    check_flag_events();
     check_units();
     check_movement();
     check_mines();
@@ -1007,6 +1468,9 @@ int main(void) {
     check_flag_hand();
     check_vehicle_sends();
     check_turret();
+    check_hero_values();
+    check_player_options();
     free(openrac_guest_base);
+
     return 0;
 }

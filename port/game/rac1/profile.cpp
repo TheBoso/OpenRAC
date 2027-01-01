@@ -66,6 +66,23 @@ constexpr host::GoldBoltReads kNtscGoldBolt{1, 0x00161F10u, 0x0015FFD8u, 0x0015F
 constexpr host::GoldBoltReads kPal1GoldBolt{1, 0x00161E90u, 0x0015FF98u, 0x0015FFA0u, 0x0015ED6Cu};
 constexpr host::GoldBoltReads kJpGoldBolt{1, 0x00161F90u, 0x00160098u, 0x001600A0u, 0x0015EE6Cu};
 
+// Each disc's sounds: the voices of voice_pool in the executable, thirty of 112 bytes (games/rac1's
+// include/structs/voice.h), PAL's D_0013E6C0. NTSC-U's pool is D_0013E550 (rac1-ntsc's
+// include/rnc/audio/voice_pool.h), its voices 0x70 further; PAL v1.00's and NTSC-J's are the same data by
+// their release's check (release/release_names.json).
+constexpr host::SoundSlots kPalSounds{0x0013E6C0u, 30, 0x70, 0x05, 0x04, 0x08};
+constexpr host::SoundSlots kNtscSounds{0x0013E5C0u, 30, 0x70, 0x05, 0x04, 0x08};
+constexpr host::SoundSlots kPal1Sounds{0x0013E5C0u, 30, 0x70, 0x05, 0x04, 0x08};
+constexpr host::SoundSlots kJpSounds{0x0013E6C0u, 30, 0x70, 0x05, 0x04, 0x08};
+
+// The word with the root of the walls, level 0's as rac1/host/collision.c has it (RAC1_LADDR), each disc's.
+constexpr std::uint32_t kPalWalls = 0x00173F40;
+constexpr std::uint32_t kNtscWalls = 0x00173E40;
+constexpr std::uint32_t kPal1Walls = 0x00173E40;
+constexpr std::uint32_t kJpWalls = 0x00173D40;
+// Whether the eye is under water, past the camera's rows (games/rac1's CameraSystem, +0x350 and +0x394).
+constexpr std::uint32_t kUnderwaterPastRows = 0x44;
+
 // The guest memory a diagnostics note reads: words and bytes at guest addresses, zero past its
 // end.
 struct NoteRam {
@@ -264,18 +281,22 @@ std::string notes(
 // buffers it alternates (the defaults of host::GameProfile).
 class Profile final : public host::GameProfile {
 public:
-    // Makes the profile of the disc whose tables are `boot`, `levels` and `executable`, which
-    // outlive it.
+    // Makes the profile of the disc whose tables are `boot`, `levels`, `executable`, `gold_bolt` and
+    // `sounds`, which outlive it, and whose walls are at `walls` in level 0.
     constexpr Profile(
         const GameAddresses& boot,
         const GameAddresses (&levels)[kLevels],
         const ExecutableAddresses& executable,
-        const host::GoldBoltReads& gold_bolt
+        const host::GoldBoltReads& gold_bolt,
+        const host::SoundSlots& sounds,
+        std::uint32_t walls
     ) noexcept
         : m_boot(boot),
           m_levels(levels),
           m_executable(executable),
-          m_gold_bolt(gold_bolt) {}
+          m_gold_bolt(gold_bolt),
+          m_sounds(sounds),
+          m_walls(walls) {}
 
     [[nodiscard]] host::GameState read_state(
         std::span<const std::uint8_t> ram, int level
@@ -297,6 +318,24 @@ public:
             .scale = .063f,
             .maximum = .69f,
             .strength = 1.f,
+        };
+    }
+
+    [[nodiscard]] host::SoundSlots sound_slots(int /*level*/) const override { return m_sounds; }
+
+    [[nodiscard]] taunter::GameSound sound() const override {
+        return {.library = taunter::LibraryVersion::First};
+    }
+
+    [[nodiscard]] host::SoundWorldPlaces sound_world(int level) const override {
+        // The title has no level.
+        if (level < 0 || level >= kLevels) {
+            return {};
+        }
+
+        return {
+            .walls = openrac_relocate_level_data(0, m_walls),
+            .underwater = addresses(level).camera_rows + kUnderwaterPastRows,
         };
     }
 
@@ -476,13 +515,21 @@ private:
     const GameAddresses (&m_levels)[kLevels];  // The level programs' tables, constants.
     const ExecutableAddresses& m_executable;   // The executable's addresses, a constant.
     const host::GoldBoltReads& m_gold_bolt;    // The gold bolt preview's reads, a constant.
+    const host::SoundSlots& m_sounds;          // Its table of sounds, a constant.
+    std::uint32_t m_walls;                     // Where level 0 has the root of its walls.
 };
 
 // The four discs' profiles, constants for the program's life.
-const Profile kPalProfile{kRac1Pal, kRac1PalLevels, kPalExecutable, kPalGoldBolt};
-const Profile kNtscProfile{kRac1Ntsc, kRac1NtscLevels, kNtscExecutable, kNtscGoldBolt};
-const Profile kPal1Profile{kRac1Pal1, kRac1Pal1Levels, kPal1Executable, kPal1GoldBolt};
-const Profile kJpProfile{kRac1Jp, kRac1JpLevels, kJpExecutable, kJpGoldBolt};
+const Profile kPalProfile{
+    kRac1Pal, kRac1PalLevels, kPalExecutable, kPalGoldBolt, kPalSounds, kPalWalls
+};
+const Profile kNtscProfile{
+    kRac1Ntsc, kRac1NtscLevels, kNtscExecutable, kNtscGoldBolt, kNtscSounds, kNtscWalls
+};
+const Profile kPal1Profile{
+    kRac1Pal1, kRac1Pal1Levels, kPal1Executable, kPal1GoldBolt, kPal1Sounds, kPal1Walls
+};
+const Profile kJpProfile{kRac1Jp, kRac1JpLevels, kJpExecutable, kJpGoldBolt, kJpSounds, kJpWalls};
 
 }  // namespace
 }  // namespace openrac::game::rac1

@@ -23,6 +23,7 @@
 #include "common/log.h"
 #include "common/profiler.h"
 #include "materials/catalog.h"
+#include "materials/metadata_internal.h"
 #include "polaris/assets/textures/pcsx2_pack.h"
 #include "polaris/assets/textures/texture_pack.h"
 #include "polaris/core/settings/render_opt.h"
@@ -398,6 +399,76 @@ void read_swapped_texture(
             picture.is_string() ? image_index(load.dir / picture.string(), out) : -1
         );
     }
+
+    // Going Commando exports 18 paints. Leave other paint sets and Clank's skins alone.
+    if (entry != "ship_paints" || swapped.images.size() != 18) {
+        return;
+    }
+
+    // The port gives the paint number 8 bits (256 paints), and the disc fills fewer: a mod adds
+    // the next ones as textures/ship_paint_NN.png in its assets/level_NN/, in order, up to the
+    // first one no mod holds.
+    constexpr std::size_t kPaintsMax = 256;
+
+    // Stop at the first missing picture so paint numbers stay contiguous.
+    for (std::size_t n = swapped.images.size(); n < kPaintsMax; ++n) {
+        const fs::path paint = load.dir / std::format("textures/ship_paint_{:02}.png", n);
+        std::error_code ignored;
+
+        // No mod (nor the level) has this paint: the list ends here.
+        if (!fs::is_regular_file(override_of(paint, out, nullptr), ignored)) {
+            break;
+        }
+
+        swapped.images.push_back(image_index(paint, out));
+    }
+}
+
+// Reads the player's paint jobs (Deadlocked, manifest "paints"; extractor/deadlocked.py): a list of
+// pictures for each job, the first of which the classes that wear them are exported with. Picture n
+// of every job is one swapped texture.
+void read_player_paints(LevelLoad& load) {
+    const json::Value& paints = load.manifest["paints"];
+
+    // Only Deadlocked's levels have them.
+    if (!paints.is_array() || paints.items().empty()) {
+        return;
+    }
+
+    LevelData& out = load.out;
+    const std::size_t pictures = std::min(paints.items()[0].items().size(), kPlayerPaintPictures);
+
+    // Each picture of the first job, when some face uses it.
+    for (std::size_t n = 0; n < pictures; ++n) {
+        const json::Value& own = paints.items()[0].items()[n];
+
+        if (!own.is_string()) {
+            continue;
+        }
+
+        const std::string used =
+            override_of(load.dir / own.string(), out, nullptr).lexically_normal().generic_string();
+
+        if (std::find(out.image_paths.begin(), out.image_paths.end(), used)
+            == out.image_paths.end()) {
+            continue;
+        }
+
+        SwappedTexture& swapped = out.swapped_textures[kPlayerPaintSwap + n];
+
+        swapped.image = image_index(load.dir / own.string(), out);
+
+        // The same picture of each job; -1 for a job with fewer.
+        for (const json::Value& paint : paints.items()) {
+            const auto& files = paint.items();
+
+            swapped.images.push_back(
+                n < files.size() && files[n].is_string()
+                    ? image_index(load.dir / files[n].string(), out)
+                    : -1
+            );
+        }
+    }
 }
 
 // Reads the moby classes' other palettes (Up Your Arsenal, manifest "moby_palettes"; extractor/
@@ -681,6 +752,7 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
     level_bounds(out);
     read_swapped_texture(load, "ship_paints", "paints", out.swapped_textures[kShipPaintSwap]);
     read_swapped_texture(load, "clank_skins", "skins", out.swapped_textures[kClankSkinSwap]);
+    read_player_paints(load);
 
     // Log how much a mod replaced, when it replaced anything.
     if (out.overridden_models > 0 || out.overridden_images > 0) {
@@ -697,6 +769,15 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
     if (out.overridden_models || load.edits["ties"].is_array() || load.edits["mobys"].is_array()
         || !out.spins.empty()) {
         out.pvs.grid.clear();
+    }
+
+    // From a place the editor added, or where a tie, shrub or moby stood, the disc's visibility
+    // would hide what is in plain sight. The game's own mask is the disc's too.
+    out.pvs.edited = out.pvs.edited || load.edits["ties"].is_array()
+                     || load.edits["shrubs"].is_array() || load.edits["mobys"].is_array();
+
+    if (out.pvs.edited) {
+        log::info("level {}: edited, so the disc's visibility hides nothing", out.level);
     }
 
     log::info(
@@ -761,6 +842,9 @@ bool load_level(
 ) {
     const profiling::Zone trace("Load level assets");
     const auto start = std::chrono::steady_clock::now();
+    // A game loads its level on its own thread, which rounds toward zero as the console did. The
+    // baker rounds to nearest, and a bake only fits a level whose numbers are the same.
+    const materials::MetadataRounding rounding;
 
     // The pack's pictures read ahead for this level and not used are freed, whatever the outcome.
     const DropPictures drop_pictures;
@@ -768,6 +852,7 @@ bool load_level(
     read_pack_pictures_ahead(dir);
     start_level(out, dir, options.edited, options.mod_roots);
     out.original_texture_cache = options.original_texture_cache;
+    out.glow_marks = options.glow_marks;
     LevelLoad load(dir, options.edited, out, error);
 
     // A level without a readable manifest fails to load.

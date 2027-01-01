@@ -202,18 +202,91 @@ void UiPainter::carry(std::vector<DirectDraw> draws, std::vector<DirectVertex> v
     m_vertices = std::move(vertices);
 }
 
+// ---- OPENRAC_DUMP_DRAWS: where everything ends up ----
+
+namespace {
+
+// Something drawn, and its first vertex: its place is known once its HUD placement has moved.
+struct DumpedDraw {
+    const char* kind;     // What it is: text, picture, colour, or an area of the frame.
+    std::uint32_t flags;  // The item's flags; an area's blend.
+    std::uint32_t rgba;   // The colour of its last corner.
+    std::uint64_t image;  // The hash of its image, or an area's kept picture; 0 for none.
+    std::uint32_t place;  // Its HUD placement.
+    bool whole;           // Over the whole window, however wide.
+    PixelRect scissor;    // What it is cut to, in the target's pixels.
+    std::size_t first;    // Its first vertex, of six.
+};
+
+// The render worker's own, emptied by each run.
+thread_local std::vector<DumpedDraw> g_dumped;
+
+// Logs what a run drew, in the order drawn: each one's box as parts of the game's picture (0 to 1
+// from its top left; below 0 and past 1 lie in a wider window's sides), and what it is cut to.
+void log_dumped(const std::vector<DirectVertex>& vertices, float width, float height, float wider) {
+    for (const DumpedDraw& d : g_dumped) {
+        if (d.first + 6 > vertices.size()) {
+            continue;
+        }
+
+        const auto drawn = std::span(vertices).subspan(d.first, 6);
+
+        const auto [x0, x1] = std::ranges::minmax(drawn, {}, &DirectVertex::x);
+        const auto [y1, y0] = std::ranges::minmax(drawn, {}, &DirectVertex::y);
+        // A whole-window draw's clip space is the window's.
+        const float scale = d.whole ? wider : 1.0f;
+
+        log::info(
+            "drawn {} ({:.4f},{:.4f})-({:.4f},{:.4f}) cut ({:.4f},{:.4f})-({:.4f},{:.4f}) rgba "
+            "{:08x} flags {:#x} image {:x} place {}{}",
+            d.kind,
+            x0.x * scale / 2.0f + 0.5f,
+            0.5f - y0.y / 2.0f,
+            x1.x * scale / 2.0f + 0.5f,
+            0.5f - y1.y / 2.0f,
+            static_cast<float>(d.scissor.x0) / width,
+            static_cast<float>(d.scissor.y0) / height,
+            static_cast<float>(d.scissor.x1 + 1) / width,
+            static_cast<float>(d.scissor.y1 + 1) / height,
+            d.rgba,
+            d.flags,
+            d.image,
+            d.place,
+            d.whole ? " whole" : ""
+        );
+    }
+
+    g_dumped.clear();
+}
+
+}  // namespace
+
 // ---- The recorder's commands ----
 
-void UiPainter::run(const FrameRecording& recording, std::span<const FrameSplice> splices) {
+void UiPainter::run(
+    const FrameRecording& recording,
+    std::span<const FrameSplice> splices,
+    std::span<const UiItem> items
+) {
+    if (items.empty()) {
+        items = recording.ui_items;
+    }
+
     // Each command in its place; an index past the recording is skipped.
     for (const FrameSplice& splice : splices) {
         // A recording cut short has fewer commands than its list named.
         if (splice.command < recording.commands.size()) {
-            run_command(recording, recording.commands[splice.command]);
+            run_command(recording, recording.commands[splice.command], items);
         }
     }
 
     place_items();
+
+    if (g_dump_draws) {
+        log_dumped(
+            m_vertices, target_width(), target_height(), 1.0f / std::max(m_picture_scale_x, 0.01f)
+        );
+    }
 }
 
 void UiPainter::keep_images(const FrameRecording& recording, std::span<const FrameSplice> splices) {
@@ -235,7 +308,9 @@ void UiPainter::keep_images(const FrameRecording& recording, std::span<const Fra
 }
 
 // NOLINTNEXTLINE(readability-function-size): a dispatch over FrameOp, one call a case.
-void UiPainter::run_command(const FrameRecording& r, const FrameCommand& c) {
+void UiPainter::run_command(
+    const FrameRecording& r, const FrameCommand& c, std::span<const UiItem> items
+) {
     // Each recorded command acts its own way.
     switch (c.op) {
         case FrameOp::World:
@@ -295,10 +370,13 @@ void UiPainter::run_command(const FrameRecording& r, const FrameCommand& c) {
             break;
         case FrameOp::UiItem:
             // An item index past the recording is skipped.
-            if (c.index < r.ui_items.size()) {
-                paint_item(r.ui_items[c.index], r.images);
+            if (c.index < items.size()) {
+                paint_item(items[c.index], r.images);
             }
 
+            break;
+        case FrameOp::ScreenStrip:
+            paint_screen_strip(r, c);
             break;
         case FrameOp::Fill:
             run_fill(c);
@@ -311,6 +389,9 @@ void UiPainter::run_command(const FrameRecording& r, const FrameCommand& c) {
             break;
         case FrameOp::Snapshot:
             push_snapshot(c.index);
+            break;
+        case FrameOp::Previous:
+            push_previous(r, c);
             break;
         case FrameOp::ScreenEffect:
             push_screen_effect(r, c);
@@ -460,6 +541,15 @@ void UiPainter::push_snapshot(std::uint32_t id) {
     d.state.target = m_panel;
     d.first = static_cast<std::uint32_t>(m_vertices.size());
     d.snapshot = id;
+    m_draws.push_back(d);
+}
+
+void UiPainter::push_previous(const FrameRecording& r, const FrameCommand& c) {
+    DirectDraw d;
+
+    d.state.target = m_panel;
+    d.first = static_cast<std::uint32_t>(m_vertices.size());
+    d.previous = {c.index, static_cast<std::uint32_t>(c.value), r.serial};
     m_draws.push_back(d);
 }
 
@@ -891,12 +981,13 @@ bool UiPainter::covers_no_pixel(
     // seen. Their screen is as much wider on each side as the HUD was moved out (the whole pixels of
     // frontend::hud_side): an element the game slides off its edge goes past that edge as it went
     // past the television's, and the part of a pixel the target has beyond it shows no more of it.
+    // What is drawn unclipped (FrameOp::Unclipped) is seen there wherever the HUD is.
     const std::int64_t width = 2 * (kCentre - ofx / kPixel);
 
     // Only a scissor of the screen's whole width reaches past the picture's sides.
-    if (m_wide_2d && !m_picture && m_picture_scale_x > 0.0f && m_picture_scale_x < 1.0f
-        && m_panel == 0 && is_screen_size(static_cast<float>(width)) && sx0 <= 0
-        && sx1 + 1 >= width) {
+    if (((m_wide_2d && !m_picture) || m_unclipped) && m_picture_scale_x > 0.0f
+        && m_picture_scale_x < 1.0f && m_panel == 0 && is_screen_size(static_cast<float>(width))
+        && sx0 <= 0 && sx1 + 1 >= width) {
         const auto extra = static_cast<std::int64_t>(
             (1.0f / m_picture_scale_x - 1.0f) * 0.5f * static_cast<float>(width)
         );
@@ -1311,6 +1402,10 @@ void UiPainter::paint_item(const UiItem& item, std::span<const UiImage> images) 
     if (!flat) {
         // An image index past the list, or an image not there, draws nothing.
         if (item.image >= images.size() || !images[item.image].image) {
+            if (g_dump_draws) {
+                log::info("left out: an item whose image is not known, flags {:#x}", item.flags);
+            }
+
             return;
         }
 
@@ -1330,6 +1425,22 @@ void UiPainter::paint_item(const UiItem& item, std::span<const UiImage> images) 
     start_draw(s);
 
     append_item(item, corners);
+
+    // Its six vertices are the last: place_items may still move them.
+    if (g_dump_draws && m_panel == 0) {
+        g_dumped.push_back(
+            {(item.flags & kUiItemGlyph) != 0 ? "text"
+             : flat                           ? "colour"
+                                              : "picture",
+             item.flags,
+             item.rgba[3],
+             image != nullptr ? image->hash : 0,
+             item.place,
+             s.whole,
+             s.scissor,
+             m_vertices.size() - 6}
+        );
+    }
 }
 
 bool UiPainter::cut_item(const UiItem& item, DirectState& s, DirectVertex (&corners)[4]) const {
@@ -1340,8 +1451,26 @@ bool UiPainter::cut_item(const UiItem& item, DirectState& s, DirectVertex (&corn
     const bool upright = corners[0].x == corners[2].x && corners[1].x == corners[3].x
                          && corners[0].x != corners[1].x;
 
-    // Only an upright item on the screen can be cut by its corners.
-    if (m_panel != 0 || !upright) {
+    if (m_panel != 0) {
+        return true;
+    }
+
+    // Only an upright item can be cut by its corners. What a slanted one is cut to goes out with it,
+    // where the way is known: its element goes as a whole. Deadlocked's radar is cut to its octagon
+    // by four slanted shapes, which were left in the box's old place.
+    if (!upright) {
+        const std::int32_t width = static_cast<std::int32_t>(m_config.screen_width);
+
+        if (item.place != 0 && (item.flags & kUiItemWhole) != 0 && (item.flags & kUiItemView) == 0
+            && (s.scissor.x0 > 0 || s.scissor.x1 < width - 1)) {
+            const auto way = static_cast<std::int32_t>(std::lround(
+                item.side * static_cast<float>(width) / std::max(item.screen_width, 1.0f)
+            ));
+
+            s.scissor.x0 += way;
+            s.scissor.x1 += way;
+        }
+
         return true;
     }
 
@@ -1364,6 +1493,7 @@ bool UiPainter::cut_item(const UiItem& item, DirectState& s, DirectVertex (&corn
     }
 
     const float scale = 2.0f / static_cast<float>(m_config.screen_width);
+
     const bool left = cut_sides(
         corners,
         static_cast<float>(s.scissor.x0) * scale - 1.0f,
@@ -1393,6 +1523,18 @@ DirectState UiPainter::item_state(const UiItem& item, const UiImage* image) {
     if ((item.flags & kUiItemMask) != 0) {
         s.blend = {};
         s.colour_writes = kWriteAlpha;
+    }
+
+    // A shape goes into the depth alone, where the image has any alpha, at the 2D layer's own
+    // depth: the nearest there is.
+    if ((item.flags & kUiItemShape) != 0) {
+        s.colour_writes = 0;
+        s.depth = {true, DepthCompare::Always};
+        s.depth_write = true;
+        s.alpha_test = {Compare::Greater, 0, FailWrites::Nothing};
+    } else if ((item.flags & kUiItemOutside) != 0) {
+        // Never nearer than a shape, and nearer than all else.
+        s.depth = {true, DepthCompare::Greater};
     }
 
     // A textured item samples its image, coloured by its corners.
@@ -1481,6 +1623,12 @@ HudItemsMove UiPainter::item_move(const UiItem& item) {
     HudItemsMove move;
 
     move.across = item.side * sx;
+    move.whole = (item.flags & kUiItemWhole) != 0;
+
+    // One element goes `side` wherever it lies, so the view's middle does not matter.
+    if (move.whole) {
+        return move;
+    }
 
     // In a split-screen view everything is measured from the view's middle, and the middle third is
     // that of the part the game laid its 2D out in: the view without the way out on each side.
@@ -1581,6 +1729,95 @@ void UiPainter::item_corners(
     }
 }
 
+// ---- Strips of the 2D layer ----
+
+DirectState UiPainter::screen_strip_state(const StripRecord& strip, const UiImage* image) {
+    const EffectState& given = strip.state;
+    DirectState s;
+
+    s.target = m_panel;
+    s.whole = m_whole;
+    s.picture = m_picture;
+    s.unclipped = m_unclipped;
+    s.blend = given.blend;
+    s.depth = given.depth;
+    s.depth_write = given.depth_write;
+    s.colour_writes = given.colour_writes;
+    s.scissor = m_scissor.value_or(whole_target());
+
+    if (strip.tested) {
+        s.alpha_test = given.alpha_test;
+    }
+
+    // Without a texture nothing more is read.
+    if (strip.untextured) {
+        return s;
+    }
+
+    s.textured = true;
+    s.tcc = given.texture_alpha;
+    s.combine = given.combine;
+    s.linear_mag = given.linear_mag;
+    s.linear_min = given.linear_min;
+    s.clamp_s = !given.repeat_s;
+    s.clamp_t = !given.repeat_t;
+
+    if (image != nullptr) {
+        s.texture = m_textures.ui_image(image->hash, *image->image, image->indexed.get());
+
+        if (image->passing) {
+            m_textures.set_passing(s.texture);
+        }
+    } else {
+        s.snapshot_picture = strip.snapshot;
+    }
+
+    return s;
+}
+
+void UiPainter::paint_screen_strip(const FrameRecording& r, const FrameCommand& c) {
+    // A strip past the recording is skipped, and one whose vertices are not all there.
+    if (c.index >= r.strips.size()
+        || r.strips[c.index].first + r.strips[c.index].count > r.strip_vertices.size()) {
+        return;
+    }
+
+    const StripRecord& strip = r.strips[c.index];
+    const UiImage* image = nullptr;
+
+    // One that samples an image needs it.
+    if (!strip.untextured && strip.snapshot == 0) {
+        if (strip.image >= r.images.size() || !r.images[strip.image].image) {
+            return;
+        }
+
+        image = &r.images[strip.image];
+    }
+
+    std::vector<DirectVertex> triangles;
+
+    // Every vertex makes a triangle with the two before it.
+    for (std::uint32_t k = 0; k + 2 < strip.count; ++k) {
+        for (const StripVertex& from :
+             std::span(r.strip_vertices).subspan(std::size_t{strip.first} + k, 3)) {
+            DirectVertex v{};
+
+            v.x = from.x / c.screen_width * 2.0f - 1.0f;
+            v.y = 1.0f - from.y / c.screen_height * 2.0f;
+            v.z = depth_clip(from.z, 1.0);
+            v.s = from.s;
+            // A snapshot has its first row at the bottom.
+            v.t = strip.snapshot != 0 ? from.q - from.t : from.t;
+            v.q = from.q;
+            std::memcpy(v.rgba, &from.rgba, 4);
+            triangles.push_back(v);
+        }
+    }
+
+    start_draw(screen_strip_state(strip, image));
+    append_vertices(triangles);
+}
+
 // ---- Rectangles ----
 
 // A rectangle of the recording (a fill, a clear, a picture) as two triangles in the target, with
@@ -1635,6 +1872,14 @@ void UiPainter::paint_area(const FrameCommand& c, const DirectState& given, floa
     }
 
     append_quad(corners);
+
+    if (g_dump_draws && !panel) {
+        const std::uint64_t image = s.snapshot_picture != 0 ? s.snapshot_picture : s.texture;
+
+        g_dumped.push_back(
+            {"area", s.colour_writes, c.rgba, image, 0, s.whole, s.scissor, m_vertices.size() - 6}
+        );
+    }
 }
 
 // ---- Draws and targets ----

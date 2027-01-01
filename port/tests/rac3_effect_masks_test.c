@@ -321,8 +321,12 @@ static void map_strips(void) {
     for (size_t i = 0; i < sizeof kMapDraws / sizeof kMapDraws[0]; ++i) {
         GREF(gaddr, MAP_LIST_POINTER) = LIST;
         s_strips = s_map_game_strips = 0;
+        rac3_draw_callback = 0x1234;
+        rac3_draw_owner = 0x5678;
         kMapDraws[i].frame(0);
+        rac3_draw_callback = rac3_draw_owner = 0;
         CHECK(s_strips == 1 && s_map_game_strips == 0);
+        CHECK(s_strip.owner == 0x123400005678ull);
         CHECK(s_strip.count == 4 && s_strip.image.width == 32);
         CHECK(s_strip.image.pixels == TEXELS + 0x4000u + 64u * 0x20);
     }
@@ -343,6 +347,18 @@ static void map_strips(void) {
 /* Map 39's SendImage body, which the generated header leaves out: nothing here. */
 int mp_func_L39_0059D6B0__game(int a0, int a1, int a2, int a3, int a4, int a5) {
     (void)a0, (void)a1, (void)a2, (void)a3, (void)a4, (void)a5;
+    return 0;
+}
+
+/* The core's EffectTex0 has no image in a map's world pass. */
+long long mp_func_0027E360__game(int n) {
+    (void)n;
+    return 0;
+}
+
+/* Level 39's EffectTex0 has no image in a map's world pass. */
+unsigned long long mp_func_L39_00589890__game(int n) {
+    (void)n;
     return 0;
 }
 

@@ -43,6 +43,9 @@ from pathlib import Path
 
 import menus
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import hidden_run  # noqa: E402
+
 # The walk of a match, in frames after the online menu: the host's way through CREATE GAME, then
 # READY and START; the guest's through FIND GAME to the first game, then READY.
 # A new game is a Deathmatch: Siege is one to the right of it, Capture the Flag one to the left.
@@ -88,9 +91,11 @@ def login(version: str) -> tuple[str, int]:
 def play(name: str, spec: str, a: argparse.Namespace, port: int,
          started: Callable[[subprocess.Popen], None] = lambda process: None,
          extra: Callable[[int], str] = lambda menu: "", address: str = "127.0.0.1",
-         second: Callable[[int], str] | None = None) -> dict:
+         second: Callable[[int], str] | None = None,
+         drive: Callable[[subprocess.Popen, Path], None] | None = None) -> dict:
     """Runs one client and returns what became of it. STARTED is given its process, and EXTRA returns
-    more presses for the frame of the online menu, SECOND those of a second player on this screen."""
+    more presses for the frame of the online menu, SECOND those of a second player on this screen.
+    DRIVE can use --control's stdin and stdout while the game's log goes to the usual file."""
     where = a.out / name
     shutil.rmtree(where, ignore_errors=True)
     for folder in ("shots", "card", "controls", "home"):
@@ -107,6 +112,7 @@ def play(name: str, spec: str, a: argparse.Namespace, port: int,
         "OPENRAC_PRESS": ",".join(filter(None, (way_in, presses(spec, menu), extra(menu)))),
         "OPENRAC_RAC3_PROFILE": name, "OPENRAC_RAC3_MP_SCREENS": "1", "OPENRAC_RAC3_NET_LOG": "1",
     } | menus.own_data_home(where / "home") | dict(pair.split("=", 1) for pair in a.env)
+    hidden_run.local_server(env["OPENRAC_SERVER"])
     if second:
         env["OPENRAC_PRESS2"] = second(menu)
     if getattr(a, "shots", True):
@@ -115,10 +121,18 @@ def play(name: str, spec: str, a: argparse.Namespace, port: int,
                "--controls", str(where / "controls"), "--settings", str(where / "settings.ini"),
                "--no-mods", "--window", "--skip-movies", "--frames", str(menu + a.frames)]
     with (where / "run.log").open("w") as log:
-        process = subprocess.Popen(command, env=env, cwd=where, stdout=log, stderr=subprocess.STDOUT)
+        streams = dict(stdout=log, stderr=subprocess.STDOUT)
+        if drive:
+            command.append("--control")
+            streams = dict(stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
+        process = subprocess.Popen(command, env=env, cwd=where, **streams)
         started(process)
         try:
-            code = process.wait(a.timeout)
+            if drive:
+                # EOF releases a held tick and ends a controlled run like --frames.
+                with process.stdout, process.stdin:
+                    drive(process, where / "run.log")
+            code = process.wait(15 if drive else a.timeout)
         except subprocess.TimeoutExpired:
             process.kill()
             process.wait()

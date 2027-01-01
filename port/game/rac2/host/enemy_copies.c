@@ -24,7 +24,7 @@
  *   - it gives a reward (a save id, +0xB2, and +0xB1's 0x80 clear: SetDeathBits gives nothing
  *     otherwise, so a copy would drop nothing either).
  *
- * The level's file is read as LoadLevelData returns (it decompressed it at g_level_load_context
+ * The level's file is read as LoadLevelData returns (it decompressed it at g_level_memory_l00
  * +0x0C; the wrap below): what follows in the load reuses that memory on some levels (Tabora's).
  * Its pvar table (section 0x5C) has each block's address in the level's heap by then: a placed
  * moby's pvars are the block its record names. The scan holds only when that holds for each placed
@@ -66,7 +66,7 @@
  * side, 0.6 units away (a guard walled in on a ledge). The
  * turn around the original follows the copy's index, so each copy of one moby finds its own spot.
  *
- * Moving platforms. A moby that carries what stands on it (moby_get_private_value_2,
+ * Moving platforms. A moby that carries what stands on it (moby_get_ride,
  * func_002AD0B0: flag 0x20 of its +0x34 and the third word of its pvars, the motion that
  * moby_transform_point_and_rotation_by_parent, func_002AD0E0, moves a rider by) is no floor for a
  * copy: an enemy standing on one (the ground under it found as Siberius's riders look for their
@@ -93,7 +93,7 @@
 
 /* ---- The game's data ---- */
 
-/* g_level_load_context (D_L00_001BF140): +0x0C the gameplay file LoadLevelData read. */
+/* g_level_memory_l00 (D_L00_001BF140): +0x0C the gameplay file LoadLevelData read. */
 #define LOAD_CONTEXT OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001BF140u))
 #define CONTEXT_FILE 0x0Cu
 
@@ -137,9 +137,9 @@
 #define SLOT_PVARS 0x80u
 
 /* SetDeathBits's marks for a save id: its kill count, 3 bits a nibble by id in the map's 1024 bytes
- * (g_moby_nibble_table, D_0019B4A8, by g_current_map_index, the save block's first word), and its
- * byte in the collection table and its checkpoint copy (g_bolt_collection_table, D_00210D40, and
- * g_bolt_collection_checkpoint, D_002119B0, each +0x464 by id). */
+ * (g_moby_kill_counts, D_0019B4A8, by g_current_map_index, the save block's first word), and its
+ * byte in the collection table and its checkpoint copy (g_level_state, D_00210D40, and
+ * g_level_checkpoint, D_002119B0, each +0x464 by id). */
 #define NIBBLES RAC2_ADDR(0x0019B4A8u)
 #define NIBBLE_MAP_BYTES 0x400u
 #define COLLECTED OPENRAC_DATA(RAC2_ADDR(0x00210D40u))
@@ -165,7 +165,7 @@
 #define PLACED_MAX 4096
 /* The pointers into blocks the scan keeps. */
 #define INNER_MAX 8192
-/* g_frame_l00_counter (D_L00_001B19C8): the level loop's ticks, which LoadLevelArchiveResources
+/* g_level_frame_count_l00 (D_L00_001B19C8): the level loop's ticks, which LoadLevelArchiveResources
  * counts from; a scan that found the file gone is tried again a tick later at most. */
 #define TICKS OPENRAC_LDATA(0, RAC2_LADDR(00, 0x001B19C8u))
 
@@ -755,6 +755,11 @@ gaddr func_L00_00300618(int reload) {
 #define GROUP_MEMBERS_MAX 1024
 #define GROUP_ROOM_BYTES 0x40000u
 
+/* The ids of the port's two rooms (openrac_guest_static_site): the groups' lists and the copies'
+ * pvars. */
+#define GROUP_ROOM_SITE 0x5241433243505931ULL
+#define COPY_ROOM_SITE 0x5241433243505932ULL
+
 /* The lists the copies' groups were moved to, in room of the port's (one load's). */
 static struct {
     /* The program load the moved lists belong to, their room, and the bytes of it taken. */
@@ -806,15 +811,11 @@ static int join_group(const rac2_moby_table* t, gaddr m) {
 
     /* The room is taken on the first join of the program. */
     if (lists.room == 0) {
-        /* Taken once for the program: the statics are never given back, and each level load asks again. */
-        static gaddr block;
+        /* Taken once for the program, whichever load asks; the level's lists point into it, so a
+         * save-state keeps its address. */
+        int fresh;
 
-        /* The block is asked for once and kept for every load after. */
-        if (block == 0) {
-            block = openrac_guest_static(GROUP_ROOM_BYTES);
-        }
-
-        lists.room = block;
+        lists.room = openrac_guest_static_site(GROUP_ROOM_BYTES, GROUP_ROOM_SITE, &fresh);
     }
 
     /* No room left: the copy stays off the list. */
@@ -1189,7 +1190,7 @@ static int blocked(const float a[3], const float b[3], gaddr ignore) {
 }
 
 /* A moby that carries what stands on it (the header's moving platforms): flag 0x20 of its +0x34
- * and a motion record, its pvars' third word (moby_get_private_value_2, func_002AD0B0). */
+ * and a motion record, its pvars' third word (moby_get_ride, func_002AD0B0). */
 #define MOBY_FLAGS 0x34u
 #define FLAG_CARRIES 0x20u
 #define CARRIER_MOTION 0x08u
@@ -1640,14 +1641,9 @@ gaddr rac2_copy_make(const rac2_moby_table* t, gaddr orig, int index) {
         /* The room is taken on the first copy of the program that needs it. */
         if (made.room == 0) {
             /* Taken once for the program, as the groups' room is. */
-            static gaddr block;
+            int fresh;
 
-            /* The block is asked for once and kept for every load after. */
-            if (block == 0) {
-                block = openrac_guest_static(ROOM_BYTES);
-            }
-
-            made.room = block;
+            made.room = openrac_guest_static_site(ROOM_BYTES, COPY_ROOM_SITE, &fresh);
         }
 
         /* No room left for these pvars: no copy. */
@@ -1862,4 +1858,44 @@ void func_002A6C58(gaddr moby, int flags, int arg) {
         GREF(uint8_t, collected) = kept[1];
         GREF(uint8_t, checkpoint) = kept[2];
     }
+}
+
+/* The copies and their groups' lists as a save-state carries them. The room both take is the
+ * port's, at an address the state keeps (openrac_guest_static_site). */
+typedef struct {
+    int of_this_load[2]; /* Whether each was of the load running: its count starts over each run. */
+    __typeof__(made) made;
+    __typeof__(lists) lists;
+} CopiesSnapshot;
+
+size_t rac2_copies_snapshot(void* out, const void* in) {
+    static CopiesSnapshot s; /* too large for the stack */
+
+    /* Taking the save-state. */
+    if (out != NULL) {
+        s.of_this_load[0] = made.loads == this_load();
+        s.of_this_load[1] = lists.loads == this_load();
+        s.made = made;
+        s.lists = lists;
+        memcpy(out, &s, sizeof s);
+    }
+
+    /* Loading it: the records are of the load running now if they were of theirs. */
+    if (in != NULL) {
+        memcpy(&s, in, sizeof s);
+
+        /* A bad count leaves no copies or group lists to follow on this load. */
+        if ((unsigned)s.made.count > COPIES_MAX || s.made.room_used > ROOM_BYTES
+            || s.lists.used > GROUP_ROOM_BYTES) {
+            fprintf(stderr, "[warn] savestate: invalid enemy copy counts, dropping copies\n");
+            memset(&s, 0, sizeof s);
+        }
+
+        made = s.made;
+        lists = s.lists;
+        made.loads = this_load() - (s.of_this_load[0] ? 0u : 1u);
+        lists.loads = this_load() - (s.of_this_load[1] ? 0u : 1u);
+    }
+
+    return sizeof s;
 }

@@ -46,6 +46,10 @@ set(OPENRAC_PARITY   "${CMAKE_CURRENT_LIST_DIR}/../trespasser/translator/match/p
 set(OPENRAC_GAME_DIR "${CMAKE_CURRENT_LIST_DIR}/../game")
 set(OPENRAC_REPO_DIR "${CMAKE_CURRENT_LIST_DIR}/../..")
 
+# Each game is up to eighteen thousand files to list and write rules for: all of them made every configure
+# minutes long. A folder that named fewer games than it has built would have Ninja delete the others' files
+# (its cleandead), so tools/build_port.py names those as well.
+set(OPENRAC_GAMES "" CACHE STRING "The games to configure, of port/game (empty: all)")
 set(OPENRAC_TRIAL_GAMES "" CACHE STRING "Games to build as well whose port is being tried (port/game/<id>/hostgen.trial.json)")
 
 # How the games' C is compiled: as the console's C expects (wrapping integers,
@@ -60,6 +64,8 @@ add_library(openrac_game_common STATIC ${openrac_game_common_sources})
 # recorder these replacements hold.
 target_sources(openrac_game_common PRIVATE "${CMAKE_CURRENT_LIST_DIR}/../ui/ui.cpp")
 target_include_directories(openrac_game_common PUBLIC "${OPENRAC_GAME_DIR}/common/include")
+# lib/mp_front_input.c includes the SDK's header.
+target_include_directories(openrac_game_common PRIVATE "${PROJECT_SOURCE_DIR}/../sdk/include")
 # openrac_ps2float: the console's float arithmetic, for the functions hostgen.json "ps2_float" names
 # and the port's own C that computes as the console does (openrac/ps2float.h).
 target_link_libraries(openrac_game_common PUBLIC openrac_runtime openrac_ps2float)
@@ -71,8 +77,14 @@ if(TARGET openrac_assets_disc)
 endif()
 # The multiplayer menus behind openrac/mp_front.h and openrac/mp_ui.h (lib/mp_front.cpp, mp_ui.cpp).
 target_link_libraries(openrac_game_common PUBLIC openrac_mpui)
-# The sound engine the sound library's replacement drives (lib/sound_engine.cpp).
-target_link_libraries(openrac_game_common PUBLIC openrac_audio)
+# Only the disposable profile walk needs the pad driver (tools/game_checks/rac3/profile_walk.py).
+if(OPENRAC_PROFILE_CHECK)
+  set_property(SOURCE "${OPENRAC_GAME_DIR}/common/lib/mp_front.cpp"
+               APPEND PROPERTY COMPILE_DEFINITIONS OPENRAC_PROFILE_CHECK)
+endif()
+# The sound engine behind the games' contract (lib/sound_engine.cpp), and the readers of
+# the disc's data the host program uses.
+target_link_libraries(openrac_game_common PUBLIC openrac_taunter openrac_assets)
 # The moby animation code the blend snapshot runs (lib/moby_snapshot.cpp).
 if(TARGET openrac_assets_geometry)
   target_link_libraries(openrac_game_common PUBLIC openrac_assets_geometry)
@@ -88,9 +100,119 @@ openrac_add_test(ui_core SOURCES tests/ui_core_test.cpp ui/ui.cpp
 openrac_add_test(sound_engine SOURCES "${CMAKE_CURRENT_LIST_DIR}/../tests/sound_engine_test.cpp"
   INCLUDES "${CMAKE_CURRENT_LIST_DIR}/.." LIBS openrac_game_common)
 
+# The sound engine measured and pinned on made-up sounds (docs/taunter/): the bench, and what the
+# games get back from each call. The bench runs without its times as a test, to keep it working.
+add_library(openrac_audio_bench_sounds STATIC tests/taunter/made_up_sounds.cpp)
+target_include_directories(openrac_audio_bench_sounds PUBLIC .)
+target_link_libraries(openrac_audio_bench_sounds PUBLIC openrac_game_common)
+openrac_warnings(openrac_audio_bench_sounds)
+add_executable(openrac_audio_bench tests/taunter/audio_bench.cpp)
+target_link_libraries(openrac_audio_bench PRIVATE openrac_audio_bench_sounds)
+openrac_warnings(openrac_audio_bench)
+# A build of the *_test targets alone builds the bench too, which taunter_bench_smoke runs.
+add_custom_target(taunter_bench_test)
+add_dependencies(taunter_bench_test openrac_audio_bench)
+add_test(NAME taunter_bench_smoke COMMAND openrac_audio_bench --no-time)
+# The game's side of it: what the calls answer on a made-up day (tests/taunter/record.h).
+openrac_add_test(taunter_registry SOURCES tests/taunter/registry.cpp
+                                  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_registry PROPERTIES TIMEOUT 300)
+# The sequencer: each grain by itself, random scripts, and the library as the game knows it.
+openrac_add_test(taunter_grains SOURCES tests/taunter/grains.cpp LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_sequencer
+  SOURCES tests/taunter/sequencer.cpp tests/taunter/bank_player.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_sequencer PROPERTIES TIMEOUT 300)
+openrac_add_test(taunter_library_sounds SOURCES tests/taunter/library_sounds.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_duckers SOURCES tests/taunter/duckers.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The voice, its filters, and the mixer's pools and buses.
+openrac_add_test(taunter_voices SOURCES tests/taunter/voices.cpp LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_resampler SOURCES tests/taunter/resampler.cpp
+  LIBS openrac_audio_bench_sounds)
+openrac_add_test(taunter_buses
+  SOURCES tests/taunter/buses.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The banks from a disc and with packs, all of it made up.
+openrac_add_test(taunter_bank_loader
+  SOURCES tests/taunter/bank_loader.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_sound_replacements SOURCES tests/taunter/sound_replacements.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# When a sound begins after the call, on a made-up device; and runs that repeat.
+openrac_add_test(taunter_timeline SOURCES tests/taunter/timeline.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_timeline PROPERTIES TIMEOUT 120)
+openrac_add_test(taunter_repeatable SOURCES tests/taunter/repeatable.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The reverb and the limiter; and what the mixer thread may do.
+openrac_add_test(taunter_effect_table SOURCES tests/taunter/effect_table.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_effects SOURCES tests/taunter/effects.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_realtime SOURCES tests/taunter/realtime.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The recordings: in pieces as decoded whole, and through a made-up game.
+openrac_add_test(taunter_streams SOURCES tests/taunter/streams.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+set_tests_properties(taunter_streams PROPERTIES TIMEOUT 300)
+# The output on a device that fails in every way, and the clock of what is heard; in made-up time.
+openrac_add_test(taunter_device SOURCES tests/taunter/device.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_clock SOURCES tests/taunter/clock.cpp LIBS openrac_taunter)
+openrac_add_test(taunter_tick_feed SOURCES tests/taunter/tick_feed.cpp LIBS openrac_taunter)
+# Places in the four outputs, and what eight moving voices cost.
+openrac_add_test(taunter_space SOURCES tests/taunter/space.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The mods' and the menu's sounds on the new mixer.
+openrac_add_test(taunter_port_sounds SOURCES tests/taunter/port_sounds.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# A movie's flash and click, on a made-up device in made-up time.
+openrac_add_test(taunter_movie SOURCES tests/taunter/movie.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The engine and its output on real threads, for the thread sanitizer above all.
+openrac_add_test(taunter_output_threads SOURCES tests/taunter/output_threads.cpp LIBS openrac_audio_bench_sounds openrac_taunter)
+# What keeps a scene's recording with its picture: the arithmetic alone, as the plan simulated it.
+openrac_add_test(taunter_scene_lock SOURCES tests/taunter/scene_lock.cpp LIBS openrac_taunter)
+# What makes a recording slower at its own pitch, by itself.
+openrac_add_test(taunter_stretch SOURCES tests/taunter/stretch.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The same from the tick to the speaker: S1 to S7, on a made-up device in made-up time.
+openrac_add_test(taunter_scene_sync SOURCES tests/taunter/scene_sync.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# The player's volume of each kind of sound, and what comes after the mix.
+openrac_add_test(taunter_volumes SOURCES tests/taunter/volumes.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# How loud each version of the console's sound library plays.
+openrac_add_test(taunter_console_levels SOURCES tests/taunter/console_levels.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# That nothing clicks, and that a sound's start is as sharp as ever.
+openrac_add_test(taunter_clicks SOURCES tests/taunter/clicks.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What a program nobody hears answers its game.
+openrac_add_test(taunter_silent SOURCES tests/taunter/silent.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What the game's thread may wait for in the engine: nothing but the disc.
+openrac_add_test(taunter_game_thread SOURCES tests/taunter/game_thread.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+# What the games get back from each call. tests/taunter/watched_engine.cpp puts an engine whose mixer is
+# watched in place of the one the library makes; the test sound_engine above has that one.
+openrac_add_test(taunter_contract
+  SOURCES tests/taunter/contract.cpp tests/taunter/watched_engine.cpp
+  LIBS openrac_audio_bench_sounds openrac_taunter_guard)
+openrac_add_test(taunter_sound_engine_watched
+  SOURCES tests/sound_engine_test.cpp tests/taunter/watched_engine.cpp
+  INCLUDES . LIBS openrac_game_common openrac_taunter_guard)
+openrac_add_test(taunter_scene_sound
+  SOURCES tests/taunter/scene_sound.cpp game/common/program/scene_sound.cpp
+          game/common/program/scene_report.cpp
+  INCLUDES . game/common game/common/include)
+
 # The native sound client's answer/callback order, without a game or audio device.
 openrac_add_test(snd_client SOURCES tests/snd_client_test.cpp tests/snd_client_rac2.c
-                 INCLUDES game/rac2-ntsc/host LIBS openrac_game_common)
+                 tests/snd_client_rac3.c
+                 INCLUDES . game/rac2-ntsc/host game/rac3-ntsc/host LIBS openrac_game_common)
 
 # The decomps are git submodules (docs/SOURCES.md). A build folder made before that keeps its old
 # cached OPENRAC_<ID>_SOURCE; a submodule is empty until it is checked out, and upstream's own
@@ -228,16 +350,11 @@ function(openrac_add_game config)
     message(FATAL_ERROR "hostgen could not list the sources of ${id}")
   endif()
   string(REPLACE "\n" ";" listing "${listing}")
-  set(outputs "")
-  set(sources "")
-  foreach(file IN LISTS listing)
-    if(file)
-      list(APPEND outputs "${gen}/${file}")
-      if(file MATCHES "\\.c$")
-        list(APPEND sources "${gen}/${file}")
-      endif()
-    endif()
-  endforeach()
+  # (At once: to append eighteen thousand names one by one took ten seconds a list.)
+  set(outputs ${listing})
+  list(TRANSFORM outputs PREPEND "${gen}/")
+  set(sources ${outputs})
+  list(FILTER sources INCLUDE REGEX "\\.c$")
 
   file(GLOB_RECURSE inputs CONFIGURE_DEPENDS
     "${game_source}/src/*.c" "${game_source}/src/*.h" "${game_source}/include/*.h"
@@ -251,13 +368,22 @@ function(openrac_add_game config)
       "${game_source}/tools/srcfiles.py" "${game_source}/tools/targets.py" "${game_source}/tools/gp.py")
     list(APPEND inputs ${address_inputs})
   endif()
+  # What the view of rac4-decomp is written from (rac4_view.py).
+  if(id MATCHES "^rac4-")
+    file(GLOB address_inputs CONFIGURE_DEPENDS "${game_source}/config/us/*.tsv" "${game_source}/config/pal/*.tsv"
+      "${game_source}/config/names.tsv" "${game_source}/config/file_names.tsv" "${game_source}/tools/names.py")
+    list(APPEND inputs ${address_inputs})
+  endif()
   # The decompilation's own tables that hostgen.json names.
   string(JSON catalogue_count ERROR_VARIABLE no_catalogues LENGTH "${json}" catalogues)
   if(NOT no_catalogues AND catalogue_count GREATER 0)
     math(EXPR last "${catalogue_count} - 1")
     foreach(i RANGE ${last})
       string(JSON catalogue GET "${json}" catalogues ${i})
-      list(APPEND inputs "${game_source}/${catalogue}")
+      # A table of hostgen's view of rac4-decomp (rac4_view.py) is not in the decompilation.
+      if(EXISTS "${game_source}/${catalogue}")
+        list(APPEND inputs "${game_source}/${catalogue}")
+      endif()
     endforeach()
   endif()
   # Alias tables ("aliases"): headers, or a build's table of derived values outside include/.
@@ -440,6 +566,12 @@ function(openrac_add_game config)
       file(READ "${exe_config}" exe_json)
       openrac_port_headers(exe_headers "${exe_json}" "${exe_dir}")
       list(APPEND exe_tables ${exe_headers} ${links})
+      # Its copies of the first program's functions run that program's C ("frontbin_copies_of"), so an
+      # edit there, handwritten C included, writes this one again too.
+      string(JSON first_program ERROR_VARIABLE no_first_program GET "${exe_json}" frontbin_copies_of)
+      if(NOT no_first_program)
+        list(APPEND exe_tables ${tables} ${hand_inputs})
+      endif()
       add_custom_command(
         OUTPUT "${exe_gen}/hostgen.stamp"
         BYPRODUCTS ${exe_outputs}
@@ -469,14 +601,8 @@ function(openrac_add_game config)
 
   # The game: generated C, and the game's own host C if it has any.
   file(GLOB host CONFIGURE_DEPENDS "${config_dir}/host/*.c")
-  # Host C over functions of the program's modules (hostgen.json "modules": Size Matters' drawing), and the
-  # C++ that it calls.
-  set(level_host_cpp "")
-  if(NOT no_modules)
-    file(GLOB level_host CONFIGURE_DEPENDS "${config_dir}/host/levels/*.c")
-    file(GLOB level_host_cpp CONFIGURE_DEPENDS "${config_dir}/host/levels/*.cpp")
-    list(APPEND host ${level_host})
-  endif()
+  # The C++ that its host C calls.
+  file(GLOB host_cpp CONFIGURE_DEPENDS "${config_dir}/host/*.cpp")
   # The host C as written, for the check that each fix it reads is listed for this disc.
   set(fix_readers ${host})
   # Host C one game shares between its versions ("host_shared": directories relative to the game's,
@@ -489,6 +615,10 @@ function(openrac_add_game config)
     foreach(i RANGE ${last})
       string(JSON shared_dir GET "${json}" host_shared ${i})
       file(GLOB shared_host CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.c")
+      # Its C++ names nothing of the game: each version's program has the same files, with the
+      # version's headers.
+      file(GLOB shared_cpp CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.cpp")
+      list(APPEND host_cpp ${shared_cpp})
       list(APPEND fix_readers ${shared_host})
       list(APPEND shared_includes "${config_dir}/${shared_dir}")
       # Another release of one decompilation (hostgen.json "release"): the shared C in the
@@ -511,9 +641,38 @@ function(openrac_add_game config)
           COMMENT "release_host: ${id}'s shared host C"
           VERBATIM)
         set(shared_host ${renamed})
+        # rac4's shared host C writes addresses plainly, so the table has those too, and the headers
+        # beside it are rewritten as well, but for the ones this version has a copy of its own of.
+        file(STRINGS "${release_names}" release_addresses REGEX "^0x" LIMIT_COUNT 1)
+        if(release_addresses)
+          file(GLOB headers CONFIGURE_DEPENDS "${config_dir}/${shared_dir}/*.h")
+          set(shared_headers "")
+          set(renamed "")
+          foreach(file IN LISTS headers)
+            get_filename_component(file_name "${file}" NAME)
+            if(NOT EXISTS "${config_dir}/host/${file_name}")
+              list(APPEND shared_headers "${file}")
+              list(APPEND renamed "${renamed_dir}/${file_name}")
+            endif()
+          endforeach()
+          add_custom_command(
+            OUTPUT ${renamed}
+            COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/match/release_host.py"
+                    --names "${release_names}" --out "${renamed_dir}" ${shared_headers}
+            DEPENDS ${shared_headers} "${release_names}" "${hostgen_dir}/translator/match/release_host.py"
+            COMMENT "release_host: ${id}'s shared headers"
+            VERBATIM)
+          list(APPEND host ${renamed})
+          list(PREPEND shared_includes "${renamed_dir}")
+        endif()
       endif()
       list(APPEND host ${shared_host})
     endforeach()
+  endif()
+  if(OPENRAC_PROFILE_CHECK AND id MATCHES "^rac3-")
+    set(walk_sources ${host})
+    list(FILTER walk_sources INCLUDE REGEX "/(pad|mp_standins|mp_ui)[.]c$")
+    set_property(SOURCE ${walk_sources} APPEND PROPERTY COMPILE_DEFINITIONS OPENRAC_PROFILE_CHECK)
   endif()
   # Script mods: the game's binding (port/game/<game>/script_binding.c, generated by
   # sdk/tools/gen_binding.py, beside its host C rather than in it: it holds every disc's addresses)
@@ -523,17 +682,22 @@ function(openrac_add_game config)
     set(binding "${OPENRAC_GAME_DIR}/common/script_binding_none.c")
   endif()
   add_library(openrac_${target_id}_game STATIC ${sources} ${host} ${binding})
+  if(OPENRAC_CHECK_GUEST_ACCESS)
+    target_compile_definitions(openrac_${target_id}_game PRIVATE OPENRAC_CHECK_GUEST_ACCESS=1)
+  endif()
   target_include_directories(openrac_${target_id}_game PUBLIC "${gen}")
   target_include_directories(openrac_${target_id}_game PRIVATE "${config_dir}/host" ${shared_includes}
                              "${PROJECT_SOURCE_DIR}/../sdk/include")
   target_link_libraries(openrac_${target_id}_game PUBLIC openrac_game_common)
-  if(level_host_cpp)
-    add_library(openrac_${target_id}_host_cpp STATIC ${level_host_cpp})
+  if(host_cpp)
+    add_library(openrac_${target_id}_host_cpp STATIC ${host_cpp})
     target_link_libraries(openrac_${target_id}_host_cpp PRIVATE openrac_game_common openrac_assets_geometry)
+    target_include_directories(openrac_${target_id}_host_cpp PRIVATE "${config_dir}/host" ${shared_includes})
     target_link_libraries(openrac_${target_id}_game PUBLIC openrac_${target_id}_host_cpp)
   endif()
   # The PAL host and the NTSC release generated from it both carry the server wire.
-  if(host MATCHES "(^|/|;)mp_net[.]c(;|$)")
+  # A game played in step (coop.c) takes its link from there too.
+  if(host MATCHES "(^|/|;)(mp_net|coop)[.]c(;|$)")
     target_link_libraries(openrac_${target_id}_game PUBLIC openrac_transport)
     # Supply the build target only to the card writer, including its generated regional copy.
     foreach(source IN LISTS host)
@@ -550,7 +714,19 @@ function(openrac_add_game config)
   target_compile_options(openrac_${target_id}_game PRIVATE ${OPENRAC_GAME_C_FLAGS})
   add_dependencies(openrac_${target_id}_game openrac_${target_id}_hostgen)
   # The decompilation's C is read as it is: its warnings are its own.
-  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "-w")
+  # It runs on the game's thread alone, which is in the EE's float mode: ps2float.h's inline
+  # functions can be used.
+  set(source_options "-w")
+  set(source_definitions OPENRAC_PS2FLOAT_FAST=1)
+  # A local that the game reads before it sets it is 0 with every compiler and system, in the host's
+  # stack and the game's, for a game that two computers play in step (hostgen.json "locals_from_zero").
+  string(JSON locals_from_zero ERROR_VARIABLE no_locals_from_zero GET "${json}" locals_from_zero)
+  if(NOT no_locals_from_zero AND locals_from_zero)
+    list(APPEND source_options "-ftrivial-auto-var-init=zero")
+    list(APPEND source_definitions OPENRAC_LOCALS_FROM_ZERO=1)
+  endif()
+  set_source_files_properties(${sources} PROPERTIES COMPILE_OPTIONS "${source_options}"
+                              COMPILE_DEFINITIONS "${source_definitions}")
   if(host)
     set_source_files_properties(${host} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;${OPENRAC_C_FORMAT_CHECK}")
   endif()
@@ -600,7 +776,8 @@ function(openrac_add_game config)
     endif()
     # Up Your Arsenal's custom online maps, which its host C asks for (mp_map_store.h).
     if(host MATCHES "(^|/|;)mp_custom_map[.]c(;|$)")
-      target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_store.cpp")
+      target_sources(${target} PRIVATE "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_store.cpp"
+                                       "${OPENRAC_GAME_DIR}/rac3-pal/mp_map_borrowed.cpp")
       target_link_libraries(${target} PRIVATE openrac_online_map)
     endif()
     # The window: the renderer draws what the game holds in memory (game/common/frontend.h).
@@ -610,6 +787,7 @@ function(openrac_add_game config)
                                        "${OPENRAC_GAME_DIR}/common/debug_menu.cpp"
                                        "${OPENRAC_GAME_DIR}/common/debug_overlay.cpp"
                                        "${OPENRAC_GAME_DIR}/common/exit_menu.cpp"
+                                       "${OPENRAC_GAME_DIR}/common/match_room_page.cpp"
                                        "${OPENRAC_GAME_DIR}/common/menu_catalog.cpp"
                                        "${OPENRAC_GAME_DIR}/common/mod_menu.cpp"
                                        "${OPENRAC_GAME_DIR}/common/mod_overlay.cpp"
@@ -621,13 +799,32 @@ function(openrac_add_game config)
       # The scene draws the level and the live mobys.
       # frame.cpp's freecam check (game/common/moby_proc.cpp) is every game's, not only a profile's.
       target_link_libraries(${target} PRIVATE openrac_scene_renderer openrac_viewer_lib
-                                              openrac_renderer_ui openrac_platform openrac_imgui openrac_fsr3
-                                              openrac_game_moby_proc openrac_pack_pictures)
+                                              openrac_renderer_ui openrac_platform openrac_taunter_output openrac_imgui
+                                              openrac_fsr3 openrac_game_moby_proc openrac_pack_pictures)
       # What the window reads of the game's memory: the game's profile (game/common/profile.h), the
       # version's own (port/game/<id>/profile.cpp), else the game's, openrac_game_<game>_profile
       # from port/game/<game>/profile.cpp, else the one that reports no game state.
+      string(JSON shared_profile ERROR_VARIABLE no_shared_profile GET "${json}" profile_shared)
       if(EXISTS "${config_dir}/profile.cpp")
         target_sources(${target} PRIVATE "${config_dir}/profile.cpp")
+        # draw_distance_lists.h (cmake/Window.cmake)
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated" "${config_dir}/host")
+      elseif(NOT no_shared_profile)
+        # Another version's profile in this one's addresses ("profile_shared", from the game's folder).
+        set(release_names "${config_dir}/host/${game_name}_names.tsv")
+        set(renamed_dir "${gen}/profile_shared")
+        add_custom_command(
+          OUTPUT "${renamed_dir}/profile.cpp"
+          COMMAND "${Python3_EXECUTABLE}" "${hostgen_dir}/translator/match/release_host.py"
+                  --names "${release_names}" --out "${renamed_dir}" "${config_dir}/${shared_profile}"
+          DEPENDS "${config_dir}/${shared_profile}" "${release_names}" "${hostgen_dir}/translator/match/release_host.py"
+          COMMENT "release_host: ${id}'s profile"
+          VERBATIM)
+        target_sources(${target} PRIVATE "${renamed_dir}/profile.cpp")
+        # Its includes are from beside the first one; a header of this version's own comes before that.
+        get_filename_component(profile_dir "${config_dir}/${shared_profile}" DIRECTORY)
+        target_include_directories(${target} PRIVATE "${CMAKE_BINARY_DIR}/generated" "${config_dir}/host"
+                                                     "${profile_dir}")
       elseif(TARGET openrac_game_${game_name}_profile)
         target_link_libraries(${target} PRIVATE openrac_game_${game_name}_profile)
       else()
@@ -654,9 +851,6 @@ function(openrac_add_game config)
       # The launcher play's logo intro (game/common/intro.h, frontend/logo_intro.cpp).
       openrac_intro_logo(intro_c)
       target_sources(${target} PRIVATE "${intro_c}" "${OPENRAC_GAME_DIR}/common/intro.cpp")
-      # The art behind the bar while Enhanced's shaders are made (frontend/prepare_draws.cpp).
-      openrac_compile_art(${game_name} art_c)
-      target_sources(${target} PRIVATE "${art_c}")
       # The in-game menu's typefaces (debug/menu_ui.cpp).
       openrac_menu_fonts(fonts_c)
       target_sources(${target} PRIVATE "${fonts_c}")
@@ -760,30 +954,6 @@ extern const unsigned int openrac_intro_logo_svg_size = ${size}u;
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()
 
-# The art of the screen shown while shaders are made, as bytes (openrac_compile_art_jpg,
-# openrac_compile_art_jpg_size): game/common/compile_art/<game>.jpg, the launcher's picture of the
-# game; empty for a game without one, and in the distributed iOS app.
-function(openrac_compile_art game_name out)
-  set(jpg "${OPENRAC_GAME_DIR}/common/compile_art/${game_name}.jpg")
-  set(c "${CMAKE_BINARY_DIR}/generated/openrac_compile_art_${game_name}.cpp")
-  set(bytes "0")
-  set(size 0)
-  if(EXISTS "${jpg}" AND NOT OPENRAC_IOS)
-    set_property(DIRECTORY "${PROJECT_SOURCE_DIR}" APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${jpg}")
-    file(READ "${jpg}" hex HEX)
-    string(LENGTH "${hex}" n)
-    math(EXPR size "${n} / 2")
-    string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
-  endif()
-  file(CONFIGURE OUTPUT "${c}" CONTENT "/* Generated from ${jpg} by cmake/Games.cmake. */
-extern const unsigned char openrac_compile_art_jpg[];
-extern const unsigned int openrac_compile_art_jpg_size;
-const unsigned char openrac_compile_art_jpg[] = {${bytes}};
-const unsigned int openrac_compile_art_jpg_size = ${size}u;
-")
-  set(${out} "${c}" PARENT_SCOPE)
-endfunction()
-
 # The mods built into a game's program (game/common/built_in_mods.h), with a window only: the
 # game's built_in_mods.cpp and its keyboard and mouse (game/<game>/keyboard_mouse), or
 # built_in_mods_none.cpp for a game with none. Ratchet & Clank and Going Commando share one
@@ -873,9 +1043,21 @@ function(openrac_touch_files out)
   set(${out} "${c}" PARENT_SCOPE)
 endfunction()
 
-# Every game in port/game/ (the directories with a hostgen.json), and the ones OPENRAC_TRIAL_GAMES names.
+# Every game in port/game/ (the directories with a hostgen.json) that OPENRAC_GAMES does not leave out, and the
+# ones OPENRAC_TRIAL_GAMES names.
 function(openrac_add_games)
   file(GLOB configs CONFIGURE_DEPENDS "${OPENRAC_GAME_DIR}/*/hostgen.json")
+  if(OPENRAC_GAMES)
+    set(every ${configs})
+    set(configs "")
+    foreach(config IN LISTS every)
+      get_filename_component(game "${config}" DIRECTORY)
+      get_filename_component(game "${game}" NAME)
+      if(game IN_LIST OPENRAC_GAMES)
+        list(APPEND configs "${config}")
+      endif()
+    endforeach()
+  endif()
   foreach(game IN LISTS OPENRAC_TRIAL_GAMES)
     list(APPEND configs "${OPENRAC_GAME_DIR}/${game}/hostgen.trial.json")
   endforeach()

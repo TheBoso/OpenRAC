@@ -62,9 +62,7 @@
       "c1"
     ]
   },
-  "ps2_float": [
-    "func_001FA210"
-  ],
+  "ps2_float": "every",
   "level_hooks": [
     "func_001E92E8",
     "func_001E92F0",

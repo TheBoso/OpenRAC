@@ -46,6 +46,7 @@ const GAMES = [
   { id: "rac2", gold: "Ratchet & Clank", rest: "Going|Commando" },
   { id: "rac3", gold: "Ratchet & Clank", rest: "Up Your|Arsenal" },
   { id: "rac4", gold: "Ratchet:", rest: "Deadlocked" },
+  { id: "rac5", gold: "Ratchet & Clank", rest: "Size|Matters" },
 ];
 
 const css = `

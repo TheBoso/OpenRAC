@@ -8,7 +8,10 @@ use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use super::{now_sec, DiscordIpc, DiscordStatus, GameLog};
+use super::{now_sec, DiscordIpc, DiscordStatus, GameLog, DEFAULT_CLIENT_ID};
+use crate::config::Config;
+use crate::launcher_log;
+use crate::player::ProfileVisibility;
 
 /// Discord takes five updates of a status in twenty seconds (its gateway's limit, which its own
 /// client keeps for the programs on the socket) and drops the rest.
@@ -42,7 +45,7 @@ impl Limit {
 /// A change of what the presence shows.
 enum Change {
     /// The settings: whether it is shown at all, and the Discord application it is shown as.
-    Settings { enabled: bool, client_id: String },
+    Settings { enabled: bool, client_id: String, paused: Option<&'static str> },
     /// What the launcher does now.
     Status(DiscordStatus),
     /// What the running game logged.
@@ -58,27 +61,36 @@ pub struct Presence {
 }
 
 impl Presence {
-    /// Starts the thread, showing the launcher idle since now when `enabled`.
-    pub fn start(enabled: bool, client_id: String) -> Self {
+    /// Starts the thread, showing the launcher idle since now when sharing is allowed.
+    pub fn start(config: &Config, visibility: ProfileVisibility) -> Self {
         let (changes, received) = std::sync::mpsc::channel();
         let app_start = now_sec();
         let presence = Self { changes };
 
-        presence.settings(enabled, client_id.clone());
+        presence.settings(config, visibility);
         presence.status(DiscordStatus::Idle);
         let started = std::thread::Builder::new()
             .name("discord".into())
-            .spawn(move || run(DiscordIpc::new(client_id), app_start, &received));
-        if let Err(e) = started {
-            eprintln!("[discord-rpc] no thread: {e}");
+            .spawn(move || run(DiscordIpc::new(DEFAULT_CLIENT_ID), app_start, &received));
+        if started.is_err() {
+            launcher_log::line("cannot start the Discord worker");
         }
         presence
     }
 
     /// The settings as saved: switched off, the presence is cleared at once; switched on, what
     /// there is to show is shown.
-    pub fn settings(&self, enabled: bool, client_id: String) {
-        self.change(Change::Settings { enabled, client_id });
+    pub fn settings(&self, config: &Config, visibility: ProfileVisibility) {
+        let enabled = config.share_activity(visibility);
+        let client_id = config.discord_client_id.clone().unwrap_or_else(|| DEFAULT_CLIENT_ID.to_owned());
+        let paused = match visibility {
+            _ if !config.discord_rpc => None,
+            ProfileVisibility::Invisible => Some("Discord sharing paused because the profile is invisible to friends"),
+            ProfileVisibility::Locked => Some("Discord sharing paused because the profile is locked"),
+            ProfileVisibility::Unknown => Some("Discord sharing paused because profile visibility is unknown"),
+            ProfileVisibility::Checking | ProfileVisibility::Guest | ProfileVisibility::Visible => None,
+        };
+        self.change(Change::Settings { enabled, client_id, paused });
     }
 
     pub fn status(&self, status: DiscordStatus) {
@@ -101,10 +113,22 @@ impl Presence {
     }
 }
 
+/// Logs the first failure until Discord answers again, even if more updates arrive during backoff.
+fn report(result: Result<(), &'static str>, failed: &mut bool) {
+    if let Err(reason) = result {
+        if !*failed {
+            launcher_log::line(reason);
+        }
+    }
+    *failed = result.is_err();
+}
+
 /// Takes the changes until the launcher lets go of the presence.
 fn run(mut ipc: DiscordIpc, app_start: u64, changes: &Receiver<Change>) {
     let mut limit = Limit::default();
     let mut enabled = false;
+    let mut paused = None;
+    let mut failed = false;
     // Whether what Discord shows is older than what there is to show.
     let mut waiting = false;
 
@@ -116,10 +140,15 @@ fn run(mut ipc: DiscordIpc, app_start: u64, changes: &Receiver<Change>) {
         };
 
         match next {
-            Ok(Change::Settings { enabled: on, client_id }) => {
+            Ok(Change::Settings { enabled: on, client_id, paused: reason }) => {
+                // Saving unrelated settings must not repeat the same explanation.
+                if let Some(line) = reason.filter(|_| reason != paused) {
+                    launcher_log::line(line);
+                }
+                paused = reason;
                 // Switched off, it goes away whatever the limit says.
                 if enabled && !on {
-                    let _ = ipc.clear();
+                    report(ipc.clear(), &mut failed);
                     limit.note(Instant::now());
                 }
                 waiting |= (on && !enabled) | ipc.set_client_id(client_id);
@@ -137,7 +166,9 @@ fn run(mut ipc: DiscordIpc, app_start: u64, changes: &Receiver<Change>) {
             Err(RecvTimeoutError::Timeout) => {
                 waiting = false;
                 // Nothing is sent while no Discord answers, and the limit is for what is.
-                if ipc.show().is_ok() {
+                let result = ipc.show();
+                report(result, &mut failed);
+                if result.is_ok() {
                     limit.note(Instant::now());
                 }
             }

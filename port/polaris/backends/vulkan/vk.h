@@ -434,6 +434,11 @@ std::uint64_t wait_for_pipeline_prewarm();
 // already, off drops what is queued. The thread that draws calls it.
 void prewarm_enhanced(bool on);
 
+// Says how many samples a pixel of the world's target has, 1 for none and 0 where nothing has more,
+// and whether it is in half floats (clamp_colour_writes), so that the seed's keys of such a target
+// are made for it (pipeline_seed.h). Until then those wait. The thread that draws calls it.
+void expect_frame(std::uint32_t samples, bool float_colour);
+
 // Whether the pre-warm workers still have a pipeline to make; false while the backend is closed.
 // A draw waits for its exact variant when a worker is already compiling it.
 bool pipeline_prewarm_busy();
@@ -477,7 +482,7 @@ void present(int width, int height);
 void restore_window_surface();
 #endif
 
-// The wait for the display, as platform::SwapInterval counts it: -1 adaptive, 0 none, 1 vsync.
+// The wait for the display, as platform::SwapInterval counts it: -1 adaptive, 0 none, 1 vsync, 2 mailbox.
 // Returns what the screen allows: the nearest of those.
 int set_swap_interval(int interval);
 

@@ -80,6 +80,15 @@ struct DirectState {
     bool operator==(const DirectState&) const = default;
 };
 
+// The frame before this one as a picture (openrac_frame_previous).
+struct PreviousPicture {
+    std::uint32_t id = 0;      // the picture; the frame is kept as `id` + 1. 0: none is asked for
+    std::uint32_t run = 0;     // the frames that belong together
+    std::uint64_t serial = 0;  // the recording that is drawn (FrameRecording::serial)
+
+    bool operator==(const PreviousPicture&) const = default;
+};
+
 // One draw: a state and the run of vertices drawn with it, or a vertexless step.
 struct DirectDraw {
     DirectState state;        // its state
@@ -99,10 +108,13 @@ struct DirectDraw {
     // Not None: no vertices, a native post pass over the target as drawn so far
     // (openrac_frame_screen_effect, polaris/features/effects/screen_effect.h).
     ScreenEffect screen{};
+    // Its id not 0: no vertices, the kept frame of the recording before becomes that picture.
+    PreviousPicture previous{};
 
-    // Drawn with no vertices of its own: mobys, a snapshot or a screen effect.
+    // Drawn with no vertices of its own: mobys, a snapshot, the frame before or a screen effect.
     [[nodiscard]] bool vertexless() const {
-        return mobys != 0 || snapshot != 0 || screen.kind != ScreenEffectKind::None;
+        return mobys != 0 || snapshot != 0 || previous.id != 0
+               || screen.kind != ScreenEffectKind::None;
     }
 
     // Has something to draw.

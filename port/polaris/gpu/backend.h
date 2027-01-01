@@ -16,6 +16,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "polaris/gpu/buffer.h"
 #include "polaris/gpu/device.h"
@@ -31,6 +32,7 @@ struct Copy;
 struct Draw;
 struct DrawState;
 struct Rect;
+struct SampleCount;
 struct VertexStream;
 
 // The sources of a program: a vertex and a fragment shader, or a compute shader.
@@ -61,6 +63,10 @@ public:
     [[nodiscard]] virtual Limits limits() const = 0;
     [[nodiscard]] virtual bool takes(Format format) const = 0;
     [[nodiscard]] virtual int samples_for(int wanted) const = 0;
+
+    // A backend that cannot tell gives no budget.
+    [[nodiscard]] virtual Memory memory() const { return {}; }
+
     virtual void finish() = 0;
 
     // ---- Programs (program.h) ----
@@ -87,6 +93,9 @@ public:
     // ---- Buffers (buffer.h) ----
 
     [[nodiscard]] virtual unsigned make_buffer() = 0;
+
+    // Immediate backends check the allocation before recording a draw.
+    [[nodiscard]] virtual bool buffer_filled(unsigned name) const { return name != 0; }
 
     // Makes `buffer` hold `size` bytes: those at `bytes`, or for null what the GPU writes later.
     virtual void write_buffer(
@@ -179,12 +188,13 @@ public:
     virtual void finish_writes() = 0;
     virtual float prepare_draws(double seconds, Prepare wanted) = 0;
     virtual void prepare_enhanced(bool on) = 0;
+    virtual void expect_frame(int samples, bool float_colour) = 0;
 
-    // Whether programs the project's own runs drew with were never made on this machine. The
+    // Whether programs the plain or the `enhanced` renderer draws with were never made here. The
     // caller then offers it every program (ProgramSource::ahead), waits for prepare_draws() and
     // calls programs_made().
-    [[nodiscard]] virtual bool wants_programs() const = 0;
-    virtual void programs_made() = 0;
+    [[nodiscard]] virtual bool wants_programs(bool enhanced) const = 0;
+    virtual void programs_made(bool enhanced) = 0;
 
     // ---- Whole passes (draw.h). They leave what the functions above set as it was. ----
 
@@ -192,6 +202,9 @@ public:
     virtual void record_draws(
         unsigned framebuffer, const Rect& area, std::span<const Draw> draws
     ) = 0;
+
+    // Returns the counts of counted draws that came back since the last call (sample_counts.h).
+    [[nodiscard]] virtual std::vector<SampleCount> take_sample_counts() = 0;
 
     // Sets the stencil in `area` of `framebuffer` to 0, inside the pass that is open on it.
     virtual void clear_stencil(unsigned framebuffer, const Rect& area) = 0;

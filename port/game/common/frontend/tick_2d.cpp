@@ -84,6 +84,7 @@ void take_views(DecodedDisplayList& decoded, const renderer::FrameRecording* las
             // Only the recorded view of the same player gives its effects.
             if (own.view == drawn.view) {
                 drawn.screen_effects = own.screen_effects;
+                drawn.world_glow = own.world_glow;
             }
         }
     }
@@ -107,7 +108,7 @@ DecodedDisplayList decode_display_list(
 
     // A matched recording is the list's, with its splices placed by the decode.
     if (recorded != nullptr) {
-        decoded.recording = *recorded;
+        decoded.recording = recorded->for_display();
 
         // A recording still open takes the capture's serial.
         if (recorded == captured.pending) {
@@ -116,12 +117,12 @@ DecodedDisplayList decode_display_list(
     } else if (captured.standalone) {
         // A recording made with no anchors (a frame the game hands over in commands alone): drawn
         // whole and in call order, at the 2D path's start.
-        decoded.recording = *captured.latest;
+        decoded.recording = captured.latest->for_display();
         decoded.recording.serial = captured.serial;
 
         // A world handed over so is its strips.
         if (g->render.profile->world_in_commands()) {
-            take_recorded_strips(decoded.recording, decoded);
+            take_recorded_strips(*captured.latest, decoded);
         }
 
         // Each command splices in at offset 0, in call order.
@@ -287,8 +288,13 @@ std::size_t world_split(
 
     // A game whose menus draw their mobys on the screen late in their 2D path (Going Commando's
     // Ship Shack: its frame saved to a texture first, then its panels, then the ship): what comes
-    // before them is under them, wherever the first panel was.
-    if (mobys_at != SIZE_MAX && g->render.profile->own_mobys_split_the_2d()) {
+    // before them is under them, wherever the first panel was. Models over all of the 2D
+    // (GameProfile::model_window) are drawn in it instead, and split nothing.
+    const bool over_2d = std::ranges::any_of(g->moby_cameras, [](const auto& own) {
+        return own.second.model_window.has_value();
+    });
+
+    if (mobys_at != SIZE_MAX && !over_2d && g->render.profile->own_mobys_split_the_2d()) {
         before_world = mobys_at;
     }
 
@@ -341,6 +347,8 @@ TickPackets capture_2d_path(
 
     k.strip_vertices = std::move(strip_vertices);
     k.strips = std::move(strips);
+    k.strip_previous = std::move(decoded.strip_previous);
+    k.picture_slides = std::move(decoded.picture_slides);
     k.length = decoded.length;
     k.before_world = world_split(ram, level, draws, decoded, k.length);
 

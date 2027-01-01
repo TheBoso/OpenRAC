@@ -16,7 +16,8 @@
  * The program's constants are its LOI immediates, written here as numbers: they are data, the
  * console's words. Its sine folds the angle into [-pi/2, pi/2] and sums its series in two halves,
  * every product and sum the console's (common/lib/vu0_sine.h, OPENRAC_VU0_SINE_HALVES_EE); the
- * matrices are the program's sums in the program's order, in the host's floats. */
+ * matrices are the program's sums in the program's order, in the console's arithmetic too
+ * (common/lib/vu_ops.h). */
 #include "trig.h"
 
 #include <math.h>
@@ -24,6 +25,7 @@
 #include <string.h>
 
 #include "game/common/lib/vu0_sine.h"
+#include "game/common/lib/vu_ops.h"
 #include "game_protos.h"
 #include "mp/game_protos.h"
 #include "openrac/guest.h"
@@ -70,7 +72,9 @@ static void times_rows(float rows[3][4], const float m[3][4]) {
 
         /* All four lanes, w included, as the subroutine at 0xE50 does. */
         for (int j = 0; j < 4; ++j) {
-            out[j] = m[0][j] * rows[i][0] + m[1][j] * rows[i][1] + m[2][j] * rows[i][2];
+            out[j] = vu_madd(
+                vu_madd(vu_mul(m[0][j], rows[i][0]), m[1][j], rows[i][1]), m[2][j], rows[i][2]
+            );
         }
 
         memcpy(rows[i], out, sizeof out);
@@ -90,7 +94,7 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
 
         rows[1][1] = c;
         rows[1][2] = s;
-        rows[2][1] = 0.0f - s;
+        rows[2][1] = vu_sub(0.0f, s);
         rows[2][2] = c;
     }
 
@@ -98,7 +102,7 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
     if (exponent_of(angles[1]) != 0) {
         const float c = rac3_cos(angles[1]), s = rac3_sin(angles[1]);
 
-        const float turn[3][4] = {{c, 0, 0.0f - s, 0}, {0, 1, 0, 0}, {s, 0, c, 0}};
+        const float turn[3][4] = {{c, 0, vu_sub(0.0f, s), 0}, {0, 1, 0, 0}, {s, 0, c, 0}};
         times_rows(rows, turn);
     }
 
@@ -106,27 +110,32 @@ void rac3_euler_rows(float rows[3][4], const float angles[3]) {
     if (exponent_of(angles[2]) != 0) {
         const float c = rac3_cos(angles[2]), s = rac3_sin(angles[2]);
 
-        const float turn[3][4] = {{c, s, 0, 0}, {0.0f - s, c, 0, 0}, {0, 0, 1, 0}};
+        const float turn[3][4] = {{c, s, 0, 0}, {vu_sub(0.0f, s), c, 0, 0}, {0, 0, 1, 0}};
         times_rows(rows, turn);
     }
 }
 
 /* With q' = sqrt(2) q, the cross terms are q'y q'z, q'z q'x, q'x q'y less and plus q'x..z q'w, and
- * the diagonal is 1 less two of the squares 2 x^2, 2 y^2, 2 z^2, in the program's order. */
+ * the diagonal is 1 less two of the squares 2 x^2, 2 y^2, 2 z^2, each times 1, in the program's
+ * order. */
 void rac3_quaternion_rows(float rows[3][4], const float q[4]) {
-    const float x = q[0] * kSqrt2, y = q[1] * kSqrt2, z = q[2] * kSqrt2, w = q[3] * kSqrt2;
-    const float xx = 2.0f * (q[0] * q[0]), yy = 2.0f * (q[1] * q[1]), zz = 2.0f * (q[2] * q[2]);
-    const float yz = y * z, zx = z * x, xy = x * y;
+    const float x = vu_mul(q[0], kSqrt2), y = vu_mul(q[1], kSqrt2), z = vu_mul(q[2], kSqrt2);
+    const float w = vu_mul(q[3], kSqrt2);
+    const float xx = vu_madd(vu_mul(q[0], q[0]), q[0], q[0]);
+    const float yy = vu_madd(vu_mul(q[1], q[1]), q[1], q[1]);
+    const float zz = vu_madd(vu_mul(q[2], q[2]), q[2], q[2]);
+    const float yz = vu_mul(y, z), zx = vu_mul(z, x), xy = vu_mul(x, y);
+    const float less_x = vu_msub(1.0f, 1.0f, xx), less_y = vu_msub(1.0f, 1.0f, yy);
 
-    rows[0][0] = (1.0f - yy) - zz;
-    rows[0][1] = xy - z * w;
-    rows[0][2] = zx + y * w;
-    rows[1][0] = xy + z * w;
-    rows[1][1] = (1.0f - xx) - zz;
-    rows[1][2] = yz - x * w;
-    rows[2][0] = zx - y * w;
-    rows[2][1] = yz + x * w;
-    rows[2][2] = (1.0f - xx) - yy;
+    rows[0][0] = vu_msub(less_y, 1.0f, zz);
+    rows[0][1] = vu_msub(xy, z, w);
+    rows[0][2] = vu_madd(zx, y, w);
+    rows[1][0] = vu_madd(xy, z, w);
+    rows[1][1] = vu_msub(less_x, 1.0f, zz);
+    rows[1][2] = vu_msub(yz, x, w);
+    rows[2][0] = vu_msub(zx, y, w);
+    rows[2][1] = vu_madd(yz, x, w);
+    rows[2][2] = vu_msub(less_x, 1.0f, yy);
     rows[0][3] = rows[1][3] = rows[2][3] = 0.0f;
 }
 
@@ -139,23 +148,30 @@ void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], f
         return;
     }
 
-    const float length2 = (axis[0] * axis[0] + axis[1] * axis[1]) + axis[2] * axis[2];
-    const float half = angle * 0.5f;
-    /* VU0's rsqrt: the sine over the axis's length (an axis of length 0 gives a zero vector). */
-    const float scale = exponent_of(length2) != 0 ? rac3_sin(half) / sqrtf(length2) : 0.0f;
-    const float q[4] = {axis[0] * scale, axis[1] * scale, axis[2] * scale, rac3_cos(half)};
-    const float d[3] = {q[0] + q[0], q[1] + q[1], q[2] + q[2]};
-    const float dw[3] = {d[0] * q[3], d[1] * q[3], d[2] * q[3]};
-    const float dx[3] = {d[0] * q[0], d[1] * q[0], d[2] * q[0]};
-    const float dy1 = d[1] * q[1], dy2 = d[2] * q[1], dz2 = d[2] * q[2];
-    const float r0[3] = {(1.0f - dy1) - dz2, dw[2] + dx[1], (0.0f - dw[1]) + dx[2]};
-    const float r1[3] = {dx[1] - dw[2], (1.0f - dx[0]) - dz2, dw[0] + dy2};
-    const float r2[3] = {dx[2] + dw[1], dy2 - dw[0], (1.0f - dx[0]) - dy1};
+    const float length2 = vu_length2_madd(axis);
+    const float half = vu_mul(angle, 0.5f);
+    /* VU0's rsqrt: the sine over the axis's length. */
+    const float scale = openrac_ps2_rsqrt(rac3_sin(half), length2);
+    const float q[4] =
+        {vu_mul(axis[0], scale),
+         vu_mul(axis[1], scale),
+         vu_mul(axis[2], scale),
+         vu_mul(1.0f, rac3_cos(half))};
+    const float d[3] = {vu_add(q[0], q[0]), vu_add(q[1], q[1]), vu_add(q[2], q[2])};
+    const float dw[3] = {vu_mul(d[0], q[3]), vu_mul(d[1], q[3]), vu_mul(d[2], q[3])};
+    const float dx[3] = {vu_mul(d[0], q[0]), vu_mul(d[1], q[0]), vu_mul(d[2], q[0])};
+    const float dy1 = vu_mul(d[1], q[1]), dy2 = vu_mul(d[2], q[1]), dz2 = vu_mul(d[2], q[2]);
+    const float r0[3] =
+        {vu_sub(vu_sub(1.0f, dy1), dz2), vu_add(dw[2], dx[1]), vu_add(vu_sub(0.0f, dw[1]), dx[2])};
+    const float r1[3] =
+        {vu_sub(dx[1], dw[2]), vu_sub(vu_sub(1.0f, dx[0]), dz2), vu_add(dw[0], dy2)};
+    const float r2[3] =
+        {vu_add(dx[2], dw[1]), vu_sub(dy2, dw[0]), vu_sub(vu_sub(1.0f, dx[0]), dy1)};
     float turned[4];
 
     /* Each lane of v is the sum of the three rows' lanes, as the console sums them. */
     for (int j = 0; j < 3; ++j) {
-        turned[j] = (r0[j] * v[0] + r1[j] * v[1]) + r2[j] * v[2];
+        turned[j] = vu_madd(vu_madd(vu_mul(r0[j], v[0]), r1[j], v[1]), r2[j], v[2]);
     }
 
     turned[3] = v[3];
@@ -166,26 +182,26 @@ void rac3_turn_about_axis(float out[4], const float v[4], const float axis[3], f
  * element as func_003D1DD8 sums it. */
 void rac3_axis_angle_rows(float rows[3][3], const float axis[3], float angle) {
     const float s = rac3_sin(angle), c = rac3_cos(angle);
-    const float t = 1.0f - c;
-    const float as[3] = {axis[0] * s, axis[1] * s, axis[2] * s};
+    const float t = vu_sub(1.0f, c);
+    const float as[3] = {vu_mul(axis[0], s), vu_mul(axis[1], s), vu_mul(axis[2], s)};
 
     /* Every element starts as its part of a a^T (1 - cos t). */
     for (int i = 0; i < 3; ++i) {
         /* One row, one column at a time. */
         for (int j = 0; j < 3; ++j) {
-            rows[i][j] = axis[j] * axis[i] * t;
+            rows[i][j] = vu_mul(vu_mul(axis[j], axis[i]), t);
         }
     }
 
-    rows[0][0] += c;
-    rows[0][1] -= as[2];
-    rows[0][2] += as[1];
-    rows[1][0] += as[2];
-    rows[1][1] += c;
-    rows[1][2] -= as[0];
-    rows[2][0] -= as[1];
-    rows[2][1] += as[0];
-    rows[2][2] += c;
+    rows[0][0] = vu_add(rows[0][0], c);
+    rows[0][1] = vu_sub(rows[0][1], as[2]);
+    rows[0][2] = vu_add(rows[0][2], as[1]);
+    rows[1][0] = vu_add(rows[1][0], as[2]);
+    rows[1][1] = vu_add(rows[1][1], c);
+    rows[1][2] = vu_sub(rows[1][2], as[0]);
+    rows[2][0] = vu_sub(rows[2][0], as[1]);
+    rows[2][1] = vu_add(rows[2][1], as[0]);
+    rows[2][2] = vu_add(rows[2][2], c);
 }
 
 /* ---- Game memory: VU0's quadword loads and stores (lqc2, sqc2) ignore the low four bits. ---- */
@@ -206,6 +222,13 @@ static void store_rows(gaddr address, const float rows[3][4]) {
     for (int i = 0; i < 3; ++i) {
         store_quad(address + 16u * (unsigned)i, rows[i]);
     }
+}
+
+/* A rotation has no translation. Its fourth row is VU0's (0, 0, 0, 1) at byte 48. */
+static void store_fourth_row(gaddr out) {
+    static const float kW[4] = {0, 0, 0, 1};
+
+    store_quad(out + 0x30u, kW);
 }
 
 /* ---- The routines that start the program ---- */
@@ -230,9 +253,16 @@ static void euler_routine(gaddr out, gaddr angles) {
     store_rows(out, rows);
 }
 
+/* The multiplayer maps' matrix_from_angles stores vf23 too. The Hovership sets only x, y and z
+ * of its push, so a stale fourth row lets its w add speed even with the stick centred
+ * (seen in game code: matrix_from_angles, hover_vehicle_fly and vec4_transform). */
+static void euler_matrix_routine(gaddr out, gaddr angles) {
+    euler_routine(out, angles);
+    store_fourth_row(out);
+}
+
 /* func_0038DBF0: the quaternion at `q`, three rows to `out`; func_0038DC10 adds (0, 0, 0, 1). */
 static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
-    static const float kW[4] = {0, 0, 0, 1};
     float in[4];
 
     float rows[3][4];
@@ -242,7 +272,7 @@ static void quaternion_routine(gaddr q, gaddr out, int fourth_row) {
 
     /* func_0038DC10 ends the matrix with the row (0, 0, 0, 1). */
     if (fourth_row) {
-        store_quad(out + 0x30u, kW);
+        store_fourth_row(out);
     }
 }
 
@@ -275,8 +305,8 @@ static void ring_routine(
 
     /* The routine turns about the axis negated and starts from the radius along the vector. */
     for (int j = 0; j < 3; ++j) {
-        axis[j] = 0.0f - axis[j];
-        point[j] *= centre[3];
+        axis[j] = vu_sub(0.0f, axis[j]);
+        point[j] = vu_mul(point[j], centre[3]);
     }
 
     const int32_t steps = count < 1 ? 1 : count;
@@ -291,7 +321,9 @@ static void ring_routine(
 
         /* The next point: the last one times the turn's rows. */
         for (int j = 0; j < 3; ++j) {
-            turned[j] = (rows[0][j] * point[0] + rows[1][j] * point[1]) + rows[2][j] * point[2];
+            turned[j] = vu_madd(
+                vu_madd(vu_mul(rows[0][j], point[0]), rows[1][j], point[1]), rows[2][j], point[2]
+            );
         }
 
         memcpy(point, turned, sizeof turned);
@@ -299,8 +331,8 @@ static void ring_routine(
 
         /* The pair is the point moved to the centre, then that plus the offset. */
         for (int j = 0; j < 3; ++j) {
-            pair[0][j] = point[j] + centre[j];
-            pair[1][j] = pair[0][j] + offset[j];
+            pair[0][j] = vu_add(point[j], centre[j]);
+            pair[1][j] = vu_add(pair[0][j], offset[j]);
         }
 
         memcpy(G(to), pair, sizeof pair);
@@ -339,21 +371,21 @@ static float arc_sine(float x) {
  * the points it turns, all at right angles to the axis. */
 static void arc_rows(float rows[3][3], const float a[3], float angle) {
     const float c = rac3_cos(angle), s = rac3_sin(angle);
-    const float as[3] = {a[0] * s, a[1] * s, a[2] * s};
-    const float f[3] = {1.0f - a[0] * c, 1.0f - a[1] * c, 1.0f - a[2] * c};
+    const float as[3] = {vu_mul(a[0], s), vu_mul(a[1], s), vu_mul(a[2], s)};
+    const float f[3] = {vu_msub(1.0f, a[0], c), vu_msub(1.0f, a[1], c), vu_msub(1.0f, a[2], c)};
 
     /* cos on the diagonal and the sine's cross terms off it; each then gains f[j] a[i]. */
     const float turn[3][3] = {
-        {c, 0.0f - as[2], as[1]},
-        {as[2], c, 0.0f - as[0]},
-        {0.0f - as[1], as[0], c},
+        {c, vu_sub(0.0f, as[2]), as[1]},
+        {as[2], c, vu_sub(0.0f, as[0])},
+        {vu_sub(0.0f, as[1]), as[0], c},
     };
 
     /* Every element gains its share of the axis term. */
     for (int i = 0; i < 3; ++i) {
         /* One row, one column at a time. */
         for (int j = 0; j < 3; ++j) {
-            rows[i][j] = turn[i][j] + f[j] * a[i];
+            rows[i][j] = vu_madd(turn[i][j], f[j], a[i]);
         }
     }
 }
@@ -376,9 +408,10 @@ static gaddr arc_points(
 
         /* Lane by lane: the pair for this point, and the point turned for the next. */
         for (int j = 0; j < 3; ++j) {
-            pair[0][j] = v[j] + centre[j];
-            pair[1][j] = pair[0][j] + offset[j];
-            turned[j] = (rows[0][j] * v[0] + rows[1][j] * v[1]) + rows[2][j] * v[2];
+            pair[0][j] = vu_add(v[j], centre[j]);
+            pair[1][j] = vu_add(pair[0][j], offset[j]);
+            turned[j] =
+                vu_madd(vu_madd(vu_mul(rows[0][j], v[0]), rows[1][j], v[1]), rows[2][j], v[2]);
         }
 
         memcpy(v, turned, 3 * sizeof *v);
@@ -397,10 +430,10 @@ static gaddr arc_ends(
 
     /* The ends sit on either side of the centre, in the order `sign` gives. */
     for (int j = 0; j < 3; ++j) {
-        quads[0][j] = sign < 0 ? centre[j] - r[j] : centre[j] + r[j];
-        quads[1][j] = quads[0][j] + offset[j];
-        quads[2][j] = sign < 0 ? centre[j] + r[j] : centre[j] - r[j];
-        quads[3][j] = quads[2][j] + offset[j];
+        quads[0][j] = sign < 0 ? vu_sub(centre[j], r[j]) : vu_add(centre[j], r[j]);
+        quads[1][j] = vu_add(quads[0][j], offset[j]);
+        quads[2][j] = sign < 0 ? vu_add(centre[j], r[j]) : vu_sub(centre[j], r[j]);
+        quads[3][j] = vu_add(quads[2][j], offset[j]);
     }
 
     memcpy(G(to), quads, sizeof quads);
@@ -430,20 +463,21 @@ static void arc_routine(
     load_quad(b, arc + 0x20u);
     load_quad(offset, offset_at);
     load_quad(axis, axis_at);
-    const float d[4] = {a[0] - b[0], a[1] - b[1], a[2] - b[2], a[3] - b[3]};
+    const float d[4] =
+        {vu_sub(a[0], b[0]), vu_sub(a[1], b[1]), vu_sub(a[2], b[2]), vu_sub(a[3], b[3])};
 
     /* vopmula and vopmsub: axis x d. */
     float n[3] =
-        {axis[1] * d[2] - d[1] * axis[2],
-         axis[2] * d[0] - d[2] * axis[0],
-         axis[0] * d[1] - d[0] * axis[1]};
+        {vu_msub(vu_mul(axis[1], d[2]), d[1], axis[2]),
+         vu_msub(vu_mul(axis[2], d[0]), d[2], axis[0]),
+         vu_msub(vu_mul(axis[0], d[1]), d[0], axis[1])};
 
     /* The arcs turn about the axis negated, as the ring does. */
     for (int j = 0; j < 3; ++j) {
-        axis[j] = 0.0f - axis[j];
+        axis[j] = vu_sub(0.0f, axis[j]);
     }
 
-    const float length = sqrtf((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]);
+    const float length = openrac_ps2_sqrt(vu_length2_madd(n));
     const float inverse = openrac_ps2_div(1.0f, length);
 
     float rows[3][3];
@@ -452,7 +486,7 @@ static void arc_routine(
     int32_t pairs = 0;
 
     /* B's circle lies within A's, so the outline is A's ring alone. */
-    if (!(d[3] - length < 0.0f)) {
+    if (!openrac_ps2_lt(vu_sub(d[3], length), 0.0f)) {
         /* A ring of no points writes nothing. */
         if (n_a != 0) {
             /* 6.28 (0x40C8F5C3) over the count, as the EE's div.s. */
@@ -463,7 +497,7 @@ static void arc_routine(
 
             /* The first point is the start vector at A's radius. */
             for (int j = 0; j < 3; ++j) {
-                v[j] = start[j] * a[3];
+                v[j] = vu_mul(start[j], a[3]);
             }
 
             to = arc_points(to, n_a, v, rows, a, offset);
@@ -472,16 +506,16 @@ static void arc_routine(
     } else {
         /* The circles stand apart: two arcs joined at the tangents; first n is made unit length. */
         for (int j = 0; j < 3; ++j) {
-            n[j] *= inverse;
+            n[j] = vu_mul(n[j], inverse);
         }
 
-        const float phi = 0x1.91eb86p+0f - arc_sine(d[3] * inverse);
-        const float rest = 0x1.91eb86p+1f - phi;
-        const float sweep_a = rest + rest;
-        const float end_a = phi + sweep_a;
-        const float sweep_b = phi + phi;
-        const float ra[3] = {n[0] * a[3], n[1] * a[3], n[2] * a[3]};
-        const float rb[3] = {n[0] * b[3], n[1] * b[3], n[2] * b[3]};
+        const float phi = vu_sub(0x1.91eb86p+0f, arc_sine(vu_mul(d[3], inverse)));
+        const float rest = vu_sub(0x1.91eb86p+1f, phi);
+        const float sweep_a = vu_add(rest, rest);
+        const float end_a = vu_add(phi, sweep_a);
+        const float sweep_b = vu_add(phi, phi);
+        const float ra[3] = {vu_mul(n[0], a[3]), vu_mul(n[1], a[3]), vu_mul(n[2], a[3])};
+        const float rb[3] = {vu_mul(n[0], b[3]), vu_mul(n[1], b[3]), vu_mul(n[2], b[3])};
 
         const struct {
             int32_t count;
@@ -489,8 +523,8 @@ static void arc_routine(
             const float *centre, *r;
             int sign;
         } sides[2] = {
-            {n_a, 0x1.91eb86p+0f + phi, sweep_a, a, ra, -1},
-            {n_b, end_a - 0x1.2d97c6p+2f, sweep_b, b, rb, 1},
+            {n_a, vu_add(0x1.91eb86p+0f, phi), sweep_a, a, ra, -1},
+            {n_b, vu_sub(end_a, 0x1.2d97c6p+2f), sweep_b, b, rb, 1},
         };
 
         /* A's arc first, then B's. */
@@ -508,8 +542,11 @@ static void arc_routine(
 
             /* The side's first point: its radius along n, turned to the arc's start. */
             for (int j = 0; j < 3; ++j) {
-                v[j] = (rows[2][j] * sides[i].r[2] + rows[1][j] * sides[i].r[1])
-                       + rows[0][j] * sides[i].r[0];
+                v[j] = vu_madd(
+                    vu_madd(vu_mul(rows[2][j], sides[i].r[2]), rows[1][j], sides[i].r[1]),
+                    rows[0][j],
+                    sides[i].r[0]
+                );
             }
 
             arc_rows(rows, axis, step);
@@ -585,7 +622,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
 
         /* Blend each lane as the console does: next t + pose - pose t. */
         for (int j = 0; j < 4; ++j) {
-            pose[j] = (next[j] * t + pose[j]) - pose[j] * t;
+            pose[j] = vu_msub(vu_madd(vu_mul(next[j], t), pose[j], 1.0f), pose[j], t);
         }
     } else if (from != GREF(uint8_t, moby + 0x61u)) {
         /* A new frame's offset is read once and cached at +0x80, with the frame at +0x61. */
@@ -601,7 +638,7 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
     if (mirror) {
         /* Lanes x, y and z; w stays 0. */
         for (int j = 0; j < 3; ++j) {
-            rows[1][j] = 0.0f - rows[1][j];
+            rows[1][j] = vu_sub(0.0f, rows[1][j]);
         }
     }
 
@@ -610,22 +647,23 @@ static void moby_routine(gaddr moby, int kept, const MobyCopy* copy) {
 
     /* The sphere is the pose's offset at the moby's scale, the radius in w. */
     for (int j = 0; j < 4; ++j) {
-        sphere[j] = pose[j] * scale;
+        sphere[j] = vu_mul(pose[j], scale);
     }
 
     load_quad(position, moby + 0x10u);
 
     /* The position at +0x10 is in units 1024 times larger than the sphere's. */
     for (int j = 0; j < 3; ++j) {
-        position[j] *= 1024.0f;
+        position[j] = vu_mul(position[j], 1024.0f);
     }
 
     const float offset[3] = {sphere[0], sphere[1], sphere[2]};
 
     /* The sphere's centre is the offset turned by the rows, plus the position. */
     for (int j = 0; j < 3; ++j) {
-        sphere[j] = ((rows[0][j] * offset[0] + rows[1][j] * offset[1]) + rows[2][j] * offset[2])
-                    + position[j];
+        const float two = vu_madd(vu_mul(rows[0][j], offset[0]), rows[1][j], offset[1]);
+
+        sphere[j] = vu_madd(vu_madd(two, rows[2][j], offset[2]), position[j], 1.0f);
     }
 
     store_quad(moby, sphere);
@@ -933,7 +971,7 @@ static void arc_multiplayer(gaddr arc) {
 }
 
 /* One map's copies, by the names of its functions (mp_func_L<map>_<place>). The
- * arguments are the places of the cosine, the sine, the two Euler rows, the quaternion rows and
+ * arguments are the places of the cosine, the sine, the Euler rows and matrix, quaternion rows and
  * matrix, the turn about an axis, the moby matrix and its kept form, the ring, the outline about
  * two circles, and the grid's relink the moby matrix ends in. */
 #define MP_VU0_COPIES(p, c_at, s_at, e_at, e2_at, q_at, q4_at, t_at, m_at, k_at, r_at, a_at, g_at) \
@@ -947,7 +985,7 @@ static void arc_multiplayer(gaddr arc) {
         euler_routine(out, angles);                                                                \
     }                                                                                              \
     void p##e2_at(gaddr out, gaddr angles) {                                                       \
-        euler_routine(out, angles);                                                                \
+        euler_matrix_routine(out, angles);                                                         \
     }                                                                                              \
     void p##q_at(gaddr q, gaddr out) {                                                             \
         quaternion_routine(q, out, 0);                                                             \
@@ -991,9 +1029,9 @@ void mp_func_L39_00590CD8(gaddr out, gaddr angles) {
     euler_routine(out, angles);
 }
 
-/* Writes the rows of the Euler angles at `angles` to `out`: level 39's second copy. */
+/* Writes the 4x4 rotation from `angles` to `out` in level 39. */
 void mp_func_L39_00590CF8(gaddr out, gaddr angles) {
-    euler_routine(out, angles);
+    euler_matrix_routine(out, angles);
 }
 
 /* Writes the rows of the quaternion at `q` to `out`: level 39's copy. */

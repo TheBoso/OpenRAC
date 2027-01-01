@@ -24,14 +24,9 @@ inline bool same_key(const PipelineKey& a, const PipelineKey& b) {
     return std::memcmp(&a, &b, sizeof a) == 0;
 }
 
-// FNV-1a's 64-bit offset basis and prime (documented: the FNV hash's specification).
-inline constexpr std::uint64_t kFnvBasis = 0xCBF29CE484222325u;
-
-inline constexpr std::uint64_t kFnvPrime = 0x100000001B3u;
-
-// The keys the manifest holds at most; past it a new key is not added (assumed far above a run's
-// few hundred pipelines).
-inline constexpr std::size_t kManifestKeys = 4096;
+// The keys the manifest holds at most; past it a new key is not added. Far above the seed's few
+// thousand, which name every kind of device, and a run's few hundred.
+inline constexpr std::size_t kManifestKeys = 16384;
 
 // Returns whether the pre-warm is on (pipeline-prewarm); off, every pipeline is made at its draw.
 inline bool prewarm_enabled() {
@@ -56,6 +51,10 @@ inline bool libraries_enabled() {
 // there was linked from parts, which it replaces. A part goes into its library table. `w.mutex`
 // must be held; a replaced pipeline is deferred to the frame being recorded.
 void take_ready(PipelinePrewarm& w);
+
+// Returns the fragment stage of key `k` of program `p`: into a float frame that stands in for an
+// 8-bit one, the stage that clamps its colour.
+VkShaderModule fragment_stage(Program& p, const PipelineKey& k);
 
 // Starts the pre-warm workers, if they are not running: one for each two of the CPU's threads,
 // from one to eight, so that a level's pipelines are made in parallel behind its loading screen

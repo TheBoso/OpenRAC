@@ -5,11 +5,11 @@
 #include "common.h"
 
 /* The distance in space for an object in the air, else the distance in the plane. */
-f32 func_L05_00355D00(O_354CC8 *o, u128_354CC8 *v) {
-    u128_354CC8 t = *v;
+f32 func_L05_00355D00(struct Moby *o, vu0_q *v) {
+    vu0_q t = *v;
 
-    if (o->x68->x3DA != 0 || ((s32 (*)(O_354CC8 *))func_L05_00355B30)(o) != 0) {
-        return ((f32 (*)(void *, void *))func_0038CF00)(&o->pos, &t);
+    if (((struct SoldierBotVars *)o->pvar)->delayed != 0 || ((s32 (*)(struct Moby *))func_L05_00355B30)(o) != 0) {
+        return ((f32 (*)(void *, void *))func_0038CF00)(&o->position, &t);
     }
-    return ((f32 (*)(void *, void *))func_0038CF38)(&o->pos, &t);
+    return ((f32 (*)(void *, void *))func_0038CF38)(&o->position, &t);
 }

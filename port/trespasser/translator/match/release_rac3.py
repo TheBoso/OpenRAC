@@ -698,7 +698,8 @@ def build(source: Path, cfg: dict, pairs: dict[str, str] | None = None,
             m = release.NAME.fullmatch(renamed)
             if m is not None and m.group(1) != "D":
                 continue
-            if m is None or int(m.group(4), 16) != value:
+            # A marked name says no address of NTSC-U's, even where the level has it at PAL's number.
+            if m is None or "_PAL_" in renamed or int(m.group(4), 16) != value:
                 moved[renamed] = f"0x{value:08X}"
                 if m is None and renamed != name and name[:10] in kept:  # an alias of a global kept at its number
                     moved.setdefault(name, f"0x{value:08X}")

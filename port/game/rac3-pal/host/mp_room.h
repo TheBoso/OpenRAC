@@ -13,14 +13,9 @@
 
 #include "openrac/guest.h"
 
-/* Storage shared with the native scoreboard. The wire extension also keeps
- * its original 24-row layout. This is independent of online admission. */
+/* The players of the largest room. The disc, the server and an optional test setting can only make
+ * it smaller. */
 #define RAC3_ROOM_MAX 24
-/* Deployment ceiling. A PAL test build can opt into 16. The disc, server
- * and optional test setting can only reduce the number admitted. */
-#ifndef RAC3_ROOM_LIMIT
-#define RAC3_ROOM_LIMIT 8
-#endif
 #define RAC3_ROOM_NAME 16 /* a name as the game keeps it: 15 characters and the end */
 #define RAC3_ROOM_CLAN 8  /* a clan tag: the game prints 4 */
 
@@ -72,6 +67,8 @@ int rac3_room_toggle_ready(void);
 /* Changes the team or the skin of this console's player `local` (0 the first), as its slot update
  * on channel 17 would. */
 void rac3_room_team_local(int local, int team);
+/* The host's: puts its bot `session` on a team, where it stays. Returns 1 when the room took it. */
+int rac3_room_bot_team(int32_t session, int team);
 void rac3_room_skin_local(int local, int skin);
 /* The host's START: 1 when every joiner is ready (the settings are written for the match, the
  * game's own START runs next), 0 when it is refused. */
@@ -97,6 +94,8 @@ int rac3_room_ready_count(void);
 int rac3_room_is_host(void);
 /* Returns 1 when the mode plays in teams. */
 int rac3_room_team_play(void);
+/* Returns the number of colours all consoles in staging can use. */
+int rac3_room_teams(void);
 /* The seconds left of the START countdown, -1 when none runs. */
 int rac3_room_countdown(void);
 /* Returns the DME client that holds settings slot `slot`, -1 when the slot is empty. */

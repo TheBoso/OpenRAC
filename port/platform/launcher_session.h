@@ -3,9 +3,9 @@
 //
 // The game's side of a play the launcher started (docs/port/LAUNCHER_SESSION.md). The launcher
 // names the session in OPENRAC_SESSION and reads two lines the game writes on stderr: "shown" once
-// the window shows real frames (the launcher hides then), and "leaving" when the player quits (the
-// launcher comes back then). Before it quits, the game hands the focus back to the launcher, which
-// Windows and macOS do not let a background program take. Nothing here runs per frame past the
+// the window shows real frames (the launcher minimises then), and "leaving" when the player quits
+// (the launcher comes back then). Before it quits, the game hands the focus back to the launcher,
+// which Windows and macOS do not let a background program take. Nothing here runs per frame past the
 // "shown" line, and a run the launcher did not start writes nothing.
 #pragma once
 

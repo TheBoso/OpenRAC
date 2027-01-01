@@ -179,7 +179,7 @@ def main(argv: list[str] | None = None) -> int:
     pal, pal_entry = program(source, "pal")
     us, us_entry = program(source, "us")
     cfg = json.loads((PRIMARY / "mp/hostgen.json").read_text(encoding="utf-8"))
-    text = json.dumps({k: cfg.get(k) for k in ("entry", "roots", "from_assembly", "ps2_float")})
+    text = json.dumps({k: cfg.get(k) for k in ("entry", "roots", "from_assembly")})
     # PAL's C prototypes are still needed by NTSC-U's translation from the disc.
     for table in ("signatures", "c_signatures"):
         text += json.dumps(list(cfg.get("asm", {}).get(table, {})))

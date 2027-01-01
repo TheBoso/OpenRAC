@@ -5,6 +5,7 @@
 // distance limits and owned matrix capture. No retail data or renderer is needed.
 
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <span>
@@ -12,6 +13,7 @@
 
 #include "game/common/frontend/scenery_capture.h"
 #include "openrac/guest.h"
+#include "polaris/features/scene/level_lods.h"
 #include "tests/check.h"
 
 // Synthetic pointer globals use identity relocation and never access a guest runtime.
@@ -121,10 +123,11 @@ void test_listed_ties_keep_the_games_distance() {
     const openrac::host::DrawDistanceList listed{"5\tany\tname\treason\n"};
     constexpr std::array<int, 3> kFarListed{5, 4, 5};
     constexpr std::array<int, 3> kFarOther{5, 4, 4};
+
     // Returns the hidden ties at `scale` with the ties of `classes`.
     const auto hidden = [&](float scale, std::span<const int> classes) {
         return openrac::frontend::capture_scenery(
-                   fixture.ram, kWords, fixture.state, scale, kCounts, -1, 0x48, {classes, &listed}
+                   fixture.ram, kWords, fixture.state, scale, kCounts, -1, {}, {classes, &listed}
         )
             .scenery.tie_hidden;
     };
@@ -177,6 +180,49 @@ void test_terrain_capture_and_distance_units() {
     CHECK(fixture.capture(0.0f).scenery.terrain_far == std::vector<std::uint8_t>({0, 0}));
 }
 
+// The ties' occlusion words and near faces are read only with the table of their classes.
+void test_tie_classes() {
+    Fixture fixture;
+    constexpr std::uint32_t kTable = 0xC00;  // Synthetic class table, header and packets.
+    constexpr std::uint32_t kHeader = 0xC40;
+    constexpr std::uint32_t kPackets = 0xC80;
+
+    const auto captured = [&] {
+        return openrac::frontend::capture_scenery(
+            fixture.ram, kWords, fixture.state, 1.0f, kCounts, -1, {.tie_classes = kTable}
+        );
+    };
+
+    fixture.ram[kTieRecords + 0x10] = 0x12;  // Occlusion bit byte.
+    fixture.ram[kTieRecords + 0x11] = 0x34;  // Occlusion mask-byte index.
+    fixture.ram[kTieRecords + 0x1D] = 2;     // Its class's slot.
+    fixture.put(kTable + 8, kHeader);
+    fixture.put(kHeader, kPackets);
+    fixture.ram[kHeader + 0xC] = 2;
+    fixture.ram[kPackets + 5] = 9;
+    fixture.ram[kPackets + 0x15] = 5;  // The smaller of its packets' distances counts.
+    CHECK(captured().scenery.tie_occlusion == std::vector<std::uint16_t>({0x3412, 0, 0}));
+    CHECK(captured().scenery.tie_near_faces == std::vector<std::uint8_t>({5, 0, 0}));
+    CHECK(fixture.capture().scenery.tie_occlusion.empty());
+    CHECK(fixture.capture().scenery.tie_near_faces.empty());
+}
+
+// The terrain's words stand where the layout says: Deadlocked's one word further from the ties'.
+void test_terrain_place() {
+    Fixture fixture;
+    constexpr std::uint32_t kRecords = 0xA00;
+
+    fixture.put(kWords[2] - 0x48, kRecords);
+    fixture.put(kWords[2] - 0x44, std::uint32_t{1});
+    fixture.ram[kRecords + 0x3A] = 0x12;
+    fixture.ram[kRecords + 0x3B] = 0x34;
+    const auto captured = openrac::frontend::capture_scenery(
+        fixture.ram, kWords, fixture.state, 1.0f, kCounts, -1, {.terrain_before = 0x48}
+    );
+
+    CHECK(captured.scenery.terrain_occlusion == std::vector<std::uint16_t>({0x3412}));
+}
+
 // Terrain in a level's box is far beyond its reach at every draw distance, and only that terrain.
 void test_near_terrain_hides_from_afar() {
     constexpr int kBoxLevel = 3;  // A made-up level's number.
@@ -215,13 +261,122 @@ void test_level_words_and_tie_cap_offset() {
     fixture.put(kWords[3] + kLevelShift + 0x10, 96.0f);
     CHECK(fixture.capture().scenery.tie_hidden.empty());
     const auto captured = openrac::frontend::capture_scenery(
-        fixture.ram, kWords, fixture.state, 1.0f, kCounts, kLevel, 0x40
+        fixture.ram, kWords, fixture.state, 1.0f, kCounts, kLevel, {.tie_cap_after = 0x40}
     );
     CHECK(captured.tie_cap == 96);
     CHECK(captured.shrub_cap == 96.0f);
     CHECK(captured.scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 1}));
     CHECK(captured.scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 1}));
     CHECK(captured.scenery.matrices[0].size() == kCounts[0]);
+}
+
+// Checks that only the named records show again, and that one past the captured records is left out.
+void test_show_hidden() {
+    Fixture fixture;
+    auto scenery = fixture.capture().scenery;
+
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({0, 1, 1}));
+    openrac::frontend::show_hidden(scenery, {.ties = {1, 3}, .shrubs = {2, 0x7FFF}});
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({0, 0, 1}));
+    CHECK(scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 0}));
+}
+
+// Checks that edits keep each original instance's lighting, colour, movement and visibility,
+// leaving added instances as loaded.
+void test_edited_list_follows_its_own_records() {
+    constexpr std::uint16_t kLights = 0xFF21;  // Two point lights.
+    constexpr std::array<float, 2> kLean{0.5f, 0.25f};
+    Fixture fixture;
+
+    // Each record's matrix has its number as its place.
+    for (std::size_t i = 0; i < kCounts[0]; ++i) {
+        fixture.put(0x400 + i * 0x40 + 0x30, static_cast<float>(i));
+        fixture.put(kTieRecords + i * 0x20 + 0x1A, kLights);
+    }
+
+    // The disc's first was removed, and one was added between the other two.
+    constexpr std::array<int, 3> kRecords{1, -1, 2};
+    std::array<openrac::scene::Instance, 3> loaded;
+
+    loaded[1].matrix = {1, 2, 3, 0, 4, 5, 6, 0, 7, 8, 9, 0, 10, 11, 12, 1};
+    auto scenery = fixture.capture().scenery;
+
+    // The second tie has a red vertex which must move with its record.
+    constexpr std::uint32_t kRed = 0x80000080u;
+
+    scenery.tie_colours.vertices = {{0}};
+    scenery.tie_colours.ties = {{}, {kRed, 0}, {}};
+    scenery.sway[0] = {kLean, {}, kLean};
+    openrac::frontend::order_as_loaded(scenery, 0, kRecords, loaded);
+    CHECK(scenery.matrices[0].size() == loaded.size());
+    CHECK(scenery.matrices[0][0][9] == 1.0f);
+    CHECK(scenery.matrices[0][2][9] == 2.0f);
+    const std::array<float, 12> added{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+
+    CHECK(scenery.matrices[0][1] == added);
+    CHECK(scenery.tie_hidden == std::vector<std::uint8_t>({1, 0, 1}));
+    CHECK(scenery.tie_lights == std::vector<std::uint16_t>({kLights, 0xFFFF, kLights}));
+    CHECK(scenery.tie_colours.colour(0) == kRed);
+    CHECK(scenery.tie_colours.colour(1) == 0);
+    const std::vector<std::array<float, 2>> leans{{}, {}, kLean};
+
+    CHECK(scenery.sway[0] == leans);
+    // The other layer is not touched.
+    CHECK(scenery.shrub_hidden == std::vector<std::uint8_t>({0, 1, 1}));
+}
+
+// Checks that a repeated layer still responds to hiding and expands moved columns in capture order.
+void test_repeated_scenery_matrices() {
+    // One full group of sixteen and one instance in the last group.
+    constexpr std::size_t kInstances = 17;
+    constexpr std::size_t kZeroBasis = kInstances - 1;
+    // Both a hidden instance and a zero basis have state two.
+    constexpr std::uint8_t kRemoved = 2;
+    std::array<openrac::scene::Instance, kInstances> loaded{};
+    openrac::scene::SceneryMatrices matrices;
+
+    // Every placement starts at the origin.
+    for (auto& instance : loaded) {
+        instance.matrix = openrac::renderer::identity();
+    }
+
+    std::vector<openrac::scene::SceneryMatrices::Placement> now(kInstances);
+
+    // An identity, a translation and a zero basis with a nonzero translation.
+    now.front() = {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0};
+    now[1] = now.front();
+    now[1].back() = 1.0f;
+    now.back().back() = 1.0f;
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, false) == 0);
+    CHECK(matrices.state(1, false) == 1);
+    CHECK(matrices.state(kZeroBasis, false) == kRemoved);
+    CHECK(matrices.expanded(1) == openrac::renderer::translation({0, 0, 1}));
+
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, true) == kRemoved);
+    CHECK(matrices.state(1, true) == kRemoved);
+    CHECK(matrices.state(1, false) == 1);
+
+    // A sign change on zero affects the moved matrix even when the placement state stays put.
+    now[1][1] = -0.0f;
+    matrices.update(loaded, now);
+    CHECK(std::signbit(matrices.expanded(1)[1]));
+
+    // Change only the last group and keep the earlier move.
+    now.back() = now.front();
+    matrices.update(loaded, now);
+    CHECK(matrices.state(kZeroBasis, false) == 0);
+    CHECK(std::signbit(matrices.expanded(1)[1]));
+
+    // The placement comparison uses a strict tolerance of one thousandth.
+    constexpr float kTolerance = 1.0e-3f;
+
+    now.front().back() = std::nextafter(kTolerance, 0.0f);
+    now[1].back() = kTolerance;
+    matrices.update(loaded, now);
+    CHECK(matrices.state(0, false) == 0);
+    CHECK(matrices.state(1, false) == 1);
 }
 
 }  // namespace
@@ -235,8 +390,13 @@ int main() {
         test_listed_ties_keep_the_games_distance();
         test_matrix_ownership_and_invalid_tables();
         test_terrain_capture_and_distance_units();
+        test_tie_classes();
+        test_terrain_place();
         test_level_words_and_tie_cap_offset();
         test_near_terrain_hides_from_afar();
+        test_show_hidden();
+        test_edited_list_follows_its_own_records();
+        test_repeated_scenery_matrices();
     } catch (...) {
         CHECK(false);
     }

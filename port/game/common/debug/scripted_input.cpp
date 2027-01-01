@@ -144,6 +144,11 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
     event.button.down = event.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
     SDL_PushEvent(&event);
 
+    // The button stays held for what reads the mouse's state, until the script lets go of it.
+    if (env::flag(env::Var::Hidden) && input.action != ScriptedAction::Click) {
+        platform::press_pointer(input.button, event.button.down);
+    }
+
     // A click lets go of the button at once.
     if (input.action == ScriptedAction::Click) {
         event.type = SDL_EVENT_MOUSE_BUTTON_UP;

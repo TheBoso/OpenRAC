@@ -21,6 +21,8 @@ namespace {
 
 // Where place_pointer() put the pointer, in the window's points. Main thread only.
 std::optional<std::pair<float, float>> g_placed_pointer;
+// The mouse buttons press_pointer() holds there, as SDL_BUTTON_MASK bits. Main thread only.
+std::uint32_t g_placed_buttons = 0;
 
 // The most codes typed and not taken (set_typing()) kept: more are dropped.
 constexpr std::size_t kTypedMax = 64;
@@ -1206,19 +1208,24 @@ void Input::hold_back_keyboard_mouse() {
 }
 
 std::uint32_t pointer_state(float& x, float& y) {
-    const auto buttons = static_cast<std::uint32_t>(SDL_GetMouseState(&x, &y));
-
-    // A script's own pointer stands in for the cursor.
+    // A script's own pointer stands in for the cursor, and its buttons for the mouse's.
     if (g_placed_pointer) {
         x = g_placed_pointer->first;
         y = g_placed_pointer->second;
+        return g_placed_buttons;
     }
 
-    return buttons;
+    return static_cast<std::uint32_t>(SDL_GetMouseState(&x, &y));
 }
 
 void place_pointer(float x, float y) {
     g_placed_pointer = {x, y};
+}
+
+void press_pointer(int button, bool down) {
+    const std::uint32_t bit = SDL_BUTTON_MASK(button);
+
+    g_placed_buttons = down ? g_placed_buttons | bit : g_placed_buttons & ~bit;
 }
 
 void Input::begin_capture() {
@@ -1418,7 +1425,7 @@ void Input::update() {
     float mx = 0.0f;
     float my = 0.0f;
     const std::uint32_t buttons = pointer_state(mx, my);
-    const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured;
+    const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured || g_placed_pointer;
 
     m_mouse_latch &= static_cast<std::uint32_t>(buttons);  // let go: free again
     m_km.mouse_held = keyboard_ours && mouse_ours

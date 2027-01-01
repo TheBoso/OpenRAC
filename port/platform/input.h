@@ -89,13 +89,17 @@ enum class PlayerInput : std::uint8_t {
 void apply_keyboard(Pad& pad, std::span<const bool> keys);
 
 // The mouse's buttons, as SDL_GetMouseState has them, and its place in the window's points: where
-// place_pointer() last put it, or the cursor's own.
+// place_pointer() last put it with what press_pointer() holds, or the cursor's own.
 std::uint32_t pointer_state(float& x, float& y);
 
 // Puts the pointer that pointer_state() reads at a place in the window without moving the cursor,
 // for an input script of a game whose window is not shown: the cursor is the user's, at work
 // elsewhere.
 void place_pointer(float x, float y);
+
+// Holds a mouse button (SDL_BUTTON_LEFT...) at the place place_pointer() put the pointer, or lets go
+// of it.
+void press_pointer(int button, bool down);
 
 static_assert(kPlayers == kPadPorts);
 

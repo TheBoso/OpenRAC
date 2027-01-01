@@ -1,0 +1,51 @@
+// Deadlocked's levels, and everybody and everything in them by name, kind and level. No game in here.
+#pragma once
+
+#include <string>
+#include <vector>
+
+namespace sandbox {
+
+enum class Kind { Enemy, Ghost, Boss, Turret, Vehicle, Ally, Character, Animal, Crate, Pickup, Pad, Ship, Prop };
+
+struct Class {
+    int number = 0;
+    Kind kind = Kind::Prop;
+    const char* name = "";
+    unsigned long long levels = 0;   // a bit for each that has it
+};
+
+// The first of the multiplayer's maps: whose program all of them run, and what only they have is taken from.
+inline constexpr int kArenaMap = 41;
+
+const std::vector<Class>& classes();
+const Class* find_class(int number);
+std::string class_name(int number);      // "" for one that the mod does not know
+const char* kind_name(Kind kind);
+bool has_class(int number, int level);
+// The ones it can be taken from, the story's first.
+std::vector<int> levels_with(int number);
+
+// The story's levels and the multiplayer's maps, in the game's order; "" for none of them.
+std::string level_name(int level);
+const std::vector<int>& story_levels();
+const std::vector<int>& maps();
+// Those that have a class of their own to take: the story's, and the first map.
+const std::vector<int>& source_levels();
+
+// Somebody with a mind of its own, who can be on a side.
+bool has_mind(Kind kind);
+// What the hero can drive, and how: nullptr for what he cannot.
+const char* how_to_drive(int number);
+
+// The mods of the weapons. Of an alpha mod a weapon takes several, of an omega mod one.
+struct WeaponMod {
+    enum class Sort { Alpha, Omega };
+    Sort sort;
+    int number;
+    const char* name;
+    const char* note;
+};
+const std::vector<WeaponMod>& weapon_mods();
+
+}  // namespace sandbox

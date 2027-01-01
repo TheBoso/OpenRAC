@@ -1,0 +1,32 @@
+"""src/classes.inc of tools/names.txt and the SDK's list of Deadlocked's classes.
+
+  python tools/catalogue.py [the SDK's folder]
+"""
+import pathlib
+import sys
+
+here = pathlib.Path(__file__).resolve().parent
+sdk = pathlib.Path(sys.argv[1]) if len(sys.argv) > 1 else here.parents[2] / "sdk"
+
+levels = {}
+for line in (sdk / "catalogue/rac4/classes.tsv").read_text(encoding="utf-8").splitlines():
+    if line and not line.startswith("#"):
+        cells = line.split("\t")
+        # Not the menu's own program, nor a split screen's copy of a level.
+        levels[int(cells[0])] = [n for n in map(int, cells[2].split(",")) if 1 <= n <= 15 or 41 <= n <= 54]
+
+rows, seen = [], set()
+for line in (here / "names.txt").read_text(encoding="utf-8").splitlines():
+    if not line or line.startswith("#"):
+        continue
+    number, kind, name = line.split(" ", 2)
+    number = int(number)
+    assert number not in seen, f"{number} is named twice"
+    assert levels.get(number), f"{number} is in no level"
+    seen.add(number)
+    mask = sum(1 << n for n in levels[number])
+    rows.append(f'    {{{number}, Kind::{kind}, "{name}", 0x{mask:X}ull}},')
+(here.parent / "src/classes.inc").write_text(
+    "// Made by tools/catalogue.py of tools/names.txt: a class, its kind, its name and a bit for each level that has it.\n" + "\n".join(rows) + "\n",
+    encoding="utf-8", newline="\n")
+print(len(rows), "classes")

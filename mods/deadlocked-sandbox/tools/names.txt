@@ -1,0 +1,207 @@
+# The classes the sandbox lists: number, kind, name. The enemies' names are the game's own (its results screen's).
+# Kinds, in the menu's order: Enemy, Ghost, Boss, Turret, Vehicle, Ally, Character, Animal, Crate, Pickup, Pad, Ship, Prop.
+# tools/catalogue.py makes src/classes.inc of it, with the levels of sdk/catalogue/rac4/classes.tsv.
+# Not here: 8373 Shellshock, 8382 Reactor and 9734 Gleeman Vox's mech, which stop the game outside their arenas, and the
+# heroes' bodies (8554, 9419, 9870, 9872, 9873, 9875), which have no movement of their own.
+8496 Enemy DZ Striker
+8353 Enemy Executioner
+8273 Enemy Tri-spike Swarmer
+8438 Enemy Robot Zombie
+8506 Enemy Zombie Crawler
+2460 Enemy Blade Ball
+9279 Enemy Cycloid
+9465 Enemy Laser Back
+8388 Enemy Leviathan
+9215 Enemy Shrieker
+9260 Enemy Pincer Ray
+9427 Enemy Tremor
+9584 Enemy Reaper
+9325 Ghost DZ Ghost Striker
+9320 Ghost DZ Ghost Executioner
+9315 Ghost Ghost Zombie
+9328 Ghost Ghost Zombie Crawler
+10070 Ghost Ghost Cycloid
+10072 Ghost Ghost Swarmer
+9402 Boss Eviscerator
+9488 Boss Ace Hardlight
+10018 Enemy Landstalker
+8200 Turret Beam Turret
+10032 Turret Missile Turret
+9241 Turret Tracking Camera
+9258 Turret Hanging Camera
+8248 Vehicle Landstalker
+8292 Vehicle Puma
+8276 Vehicle Hoverbike
+8366 Vehicle Hovership
+8249 Turret Stalker Turret
+9867 Ally Combat Bot
+10 Character Clank
+8484 Character Al
+9865 Character Ace Hardlight
+7109 Character Shellshock's Partner
+9789 Character Gleeman Vox
+9207 Character DreadZone Armour
+8297 Character Headless Combat Bot
+9481 Character Repair Robot
+9429 Character Shellshock Statue
+9953 Character Overlord
+8489 Character DZ Striker
+270 Animal Chicken
+3709 Animal Sheep
+9874 Animal Pig
+7107 Animal Duck
+500 Crate Bolt Crate
+501 Crate Nanotech Crate
+511 Crate Ammo Crate
+503 Crate Explosive Crate
+504 Crate Pyramid Crate
+506 Crate Power Crate
+8359 Crate Armoured Crate
+7558 Crate Breakable Container
+9276 Crate Explosive Barrel
+9785 Crate Steel Barrel
+758 Crate Canister
+6596 Crate Green Canister
+9893 Crate Glowing Barrel
+9491 Crate Explosive Generator
+9492 Crate Explosive Control Box
+8410 Crate Explosive Plank
+8282 Crate Explosive Pipe
+13 Pickup Bolt
+14 Pickup Hex Nut
+16 Pickup Cog
+2903 Pickup Bolt Crank
+5000 Pad Ammo Pad
+5614 Pad Health Pad
+9759 Pad Item Pad
+4291 Pad Multiplayer Pad
+8227 Pad Link Pad
+8299 Pad Beam Link Pad
+8309 Pad Capture Point
+8311 Pad Battle Node
+9530 Pad Multiplayer Node
+8348 Pad Launch Pad
+8519 Pad Teleporter
+8514 Pad Floor Button
+9930 Pad Ring Pad
+10020 Pad Spawn Pad
+8306 Pad Arrow Marker
+9786 Pad Jump Pad
+9781 Pad Swarmer Nest
+5745 Pad Round Platform
+8414 Pad Small Platform
+8432 Pad Hanging Platform
+8342 Pad Tilting Platform
+9355 Pad Hovering Platform
+8471 Pad Checkpoint Ring
+8234 Pad Hatch
+8284 Ship Dropship
+8330 Ship Troop Transport
+10086 Ship Large Troop Transport
+8346 Ship Red Fighter
+8439 Ship Green Fighter
+8486 Ship Red Shuttle
+9478 Ship Red Cruiser
+8491 Ship Grey Freighter
+8492 Ship Grey Tug
+8493 Ship Brown Freighter
+8494 Ship Brown Cargo Ship
+10016 Ship Blue Tug
+9883 Ship Red Racer
+9884 Ship Blue Racer
+9888 Ship Green Racer
+9817 Ship Black Racer
+9467 Ship Grey Van
+8307 Prop Barricade
+8310 Prop Bench
+8424 Prop Long Bench
+8323 Prop Lamp
+9440 Prop Street Lamp
+9899 Prop Traffic Light
+9310 Prop Wall Lamp
+9522 Prop Spotlight
+9224 Prop Hazard Lamp
+9217 Prop Torch
+9886 Prop Energy Column
+9898 Prop Energy Column Base
+9561 Prop Blue Energy Column
+9887 Prop Satellite Dish
+9242 Prop Robot Arm
+9243 Prop Solar Panels
+8443 Prop Big Screen
+9473 Prop Billboard
+9474 Prop Small Billboard
+9277 Prop Monitor
+9521 Prop Wall Panel
+9466 Prop Computer
+9232 Prop Shelf
+9387 Prop Office Chair
+9795 Prop Vendor
+8324 Prop Launching Rocket
+8327 Prop Dome Robot
+9261 Prop Searchlight
+9581 Prop Boiler
+10011 Prop Reactor Core
+9820 Prop Brazier
+9309 Prop Chimney
+9247 Prop Turbine
+8421 Prop Generator
+8300 Prop Shield Generator
+8313 Prop Gas Tanks
+9218 Prop Obelisk
+10059 Prop Temple Ruin
+9226 Prop Spire
+9238 Prop Coral
+8345 Prop Gravestone
+9452 Prop Hero Statue
+9542 Prop DreadZone Banner
+9451 Prop DreadZone Arrow
+8347 Prop Wooden Door
+8344 Prop Steel Gate
+9209 Prop Blast Door
+10007 Prop Wide Blast Door
+9254 Prop Narrow Door
+9562 Prop Double Door Frame
+9823 Prop Reinforced Wall
+9358 Prop Wall Section
+9787 Prop Energy Fence
+9768 Prop Team Barrier
+8349 Prop Spoked Wheel
+9297 Prop Giant Cog
+8368 Prop Clock Face
+9762 Prop Wheel
+8508 Prop Tyre
+9472 Prop Film Reel
+9390 Prop Riser
+8425 Prop Floor Panel
+9416 Prop Giant Thorn
+9442 Prop Dead Tree
+9443 Prop Rock Pillar
+9444 Prop Rock Mound
+9828 Prop Mud Mound
+9818 Prop Swamp Pod
+9831 Prop Torn Flag
+9256 Prop Torn Cloth
+9908 Prop Asteroid
+9909 Prop Large Asteroid
+9866 Prop Slime Ball
+9337 Prop Metal Sphere
+9843 Prop Target Sphere
+8521 Prop Red Spiked Sphere
+8522 Prop Grinning Sphere
+8523 Prop Cage Sphere
+8524 Prop Blue Sphere
+8525 Prop Blue Node Sphere
+8407 Prop Red Sphere
+8419 Prop Lava Ball
+1322 Prop Ice Block
+7257 Prop Egg
+5541 Prop Rocket
+6942 Prop Bomb
+9732 Prop Flag
+9978 Prop Shellshock Card
+9979 Prop Reactor Card
+9980 Prop Eviscerator Card
+9981 Prop Ace Hardlight Card
+9982 Prop Gleeman Vox Card
+10006 Prop Mystery Card

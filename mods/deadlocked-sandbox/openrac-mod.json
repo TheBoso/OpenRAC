@@ -1,0 +1,29 @@
+{
+  "format": 2,
+  "id": "deadlocked-sandbox",
+  "name": "Sandbox",
+  "version": "0.1.0",
+  "author": "TheBoso",
+  "description": "A spawn menu for any planet and multiplayer map: spawn any creature, vehicle, object or scenery from any level, as enemies, allies or props. Grab and move them, set up spawners and battles, give yourself any weapon and mod, travel to any planet, and save scenes to share.",
+  "license": "MIT",
+  "homepage": "https://github.com/TheBoso/OpenRAC",
+  "api": "1.43",
+  "games": { "rac4": ["ntsc"] },
+  "hooks": ["rac4.player.take_damage", "rac4.weapon.take_ammo"],
+  "settings": [
+    { "key": "menu_key", "name": "Spawn menu", "type": "keybind", "default": "KeyQ", "binds": 1,
+      "description": "Hold to show the menu, or tap to keep it open." },
+    { "key": "search_key", "name": "Search", "type": "keybind", "default": "F1", "binds": 1,
+      "description": "Opens the menu with the search box active." },
+    { "key": "grab_key", "name": "Grab mode", "type": "keybind", "default": "KeyC", "binds": 1,
+      "description": "Hold to select objects: drag to move, wheel to rotate, right click for options." },
+    { "key": "undo_key", "name": "Undo", "type": "keybind", "default": "KeyZ", "binds": 1,
+      "description": "Removes the last thing you spawned." },
+    { "key": "menu_pad", "name": "Spawn menu (pad)", "type": "choice", "default": "l3",
+      "choices": [
+        { "value": "l3", "name": "L3" }, { "value": "r3", "name": "R3" }, { "value": "select", "name": "Select" },
+        { "value": "none", "name": "None" }
+      ],
+      "description": "The gamepad button that opens and closes the menu." }
+  ]
+}

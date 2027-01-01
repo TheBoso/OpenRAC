@@ -1539,12 +1539,13 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
 }
 
 /* moby_change_class: a planet has some of its enemies look another way in some missions
- * (moby_apply_class_replacement), and brings that look with those missions only. One a mod made in
- * another keeps the look it has. */
+ * (moby_apply_class_replacement), and brings that look with those missions only. One a mod made keeps the
+ * look of the class that was asked for, and with it the number the mod knows it by. */
 int func_L01_005926C8(gaddr moby, int oclass, int sequences_of) {
     int modelless = 0;
 
-    if ((unsigned)oclass < CLASS_NUMBERS && slot_of_class(oclass, &modelless) == NO_SLOT) {
+    if (s_updating != 0
+        || ((unsigned)oclass < CLASS_NUMBERS && slot_of_class(oclass, &modelless) == NO_SLOT)) {
         return 0;
     }
 

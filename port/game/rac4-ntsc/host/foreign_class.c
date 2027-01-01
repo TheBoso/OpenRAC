@@ -58,6 +58,7 @@ gaddr func_0046B930(int oclass, int pvar_size);
 void func_0046BDD0(gaddr moby);
 gaddr func_0046D428(int oclass, int kind, int size);
 int func_0045CEC8(int id); /* text_id_remap: and a class's other look to the class */
+int func_0045CEC8__game(int id);
 void func_004706F0(gaddr moby);
 void func_004723E0(gaddr moby);
 
@@ -434,6 +435,58 @@ static uint8_t interface_row(int level, int oclass) {
     }
 
     return 0;
+}
+
+/* ---- The looks ---- */
+
+/* The classes that are another's in a new look: a planet's own swarmer. Each has a model and that alone; who
+ * wears it is of the class `of`, whose code runs them (moby_class_replacement_pairs). One of two mobys has both
+ * changed: `part` is what the upper half wears, of class `part_of`. The last is the executioners' leader, which
+ * the game's code counts and names and no list of its data has. */
+static const struct {
+    int16_t look, of, part, part_of;
+} k_looks[] = {
+    {9877, 8273, 0, 0},       /* Claw Tooth Swarmer */
+    {9952, 8273, 0, 0},       /* Rhyno Swarmer */
+    {9935, 8496, 9934, 8499}, /* DZ Berserker */
+    {9937, 8496, 9936, 8499}, /* DZ Viper */
+    {9940, 8496, 9939, 8499}, /* DZ Stinger */
+    {9943, 8496, 9942, 8499}, /* DZ Annihilator */
+    {9953, 8353, 0, 0},       /* Overlord */
+};
+#define LOOKS (sizeof k_looks / sizeof k_looks[0])
+
+/* Returns the class that `oclass` is a look of, or itself. */
+static int worn_by(int oclass) {
+    for (size_t k = 0; k < LOOKS; ++k) {
+        if (oclass == k_looks[k].look) {
+            return k_looks[k].of;
+        }
+
+        if (k_looks[k].part != 0 && oclass == k_looks[k].part) {
+            return k_looks[k].part_of;
+        }
+    }
+
+    return oclass;
+}
+
+/* Returns what a moby of class `oclass` made by one of class `maker` is to wear, 0 for its own look. */
+static int part_look(int maker, int oclass) {
+    for (size_t k = 0; k < LOOKS; ++k) {
+        if (maker == k_looks[k].look && k_looks[k].part != 0 && oclass == k_looks[k].part_of) {
+            return k_looks[k].part;
+        }
+    }
+
+    return 0;
+}
+
+/* text_id_remap: the class a look is of, which the game asks for a class's code by. It knows all but the one. */
+int func_0045CEC8(int id) {
+    const int of = func_0045CEC8__game(id);
+
+    return of == id ? worn_by(id) : of;
 }
 
 /* Returns the slot class `oclass` is registered in, in the tables of the program that runs, and
@@ -1068,13 +1121,14 @@ static Foreign* moby_class(gaddr moby) {
     return f != NULL ? f : find_class(oclass, -1);
 }
 
-/* Whether a moby is of class `oclass`. */
+/* Whether a moby is of class `oclass`, in any look: what wears one moves as its class does. */
 static int in_use(int oclass) {
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
 
     for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
         if (GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
-            && GREF(int16_t, m + MOBY_OCLASS) == oclass) {
+            && (GREF(int16_t, m + MOBY_OCLASS) == oclass
+                || worn_by(GREF(int16_t, m + MOBY_OCLASS)) == oclass)) {
             return 1;
         }
     }
@@ -1227,15 +1281,17 @@ static Foreign* note_class(int oclass, int level) {
         return NULL;
     }
 
+    /* A look is its model: the code is that of the class that wears it. */
+    const int of = worn_by(oclass);
     const int in_level = rac4_find_level_class(level, oclass, &made.is);
-    const int in_program = program_has(level, oclass, &there);
+    const int in_program = program_has(level, of, &there);
 
-    if (!in_level && !in_program) {
+    if (!in_level && (!in_program || of != oclass)) {
         return NULL;
     }
 
     /* The loaded program's own code, or that of the level. */
-    made.native = program_has(s_loaded, oclass, &made.update);
+    made.native = program_has(s_loaded, of, &made.update);
 
     if (!made.native) {
         made.update = there;
@@ -1495,6 +1551,18 @@ static int import_for_hero(int oclass) {
     return native;
 }
 
+/* Gives `moby` look `look` in the program that runs (moby_change_class), which its class is imported for. */
+static void wear(gaddr moby, int look) {
+    const int of = GREF(int16_t, moby + MOBY_OCLASS);
+    rac4_noted_moby* noted = rac4_noted(moby);
+
+    func_L01_005926C8__game(moby, look, of);
+
+    if (noted != NULL) {
+        noted->oclass = (int16_t)look;
+    }
+}
+
 /* moby_init: notes who made the moby. What one of those made here makes of a class the loaded level
  * does not have (its shot) has that imported first; one that cannot be is made as a class with no data
  * and no update, a dead moby. */
@@ -1528,7 +1596,15 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
     }
 
     if (slot_of_class(oclass, &modelless) != NO_SLOT) {
+        const int look =
+            s_updating != 0 ? part_look(GREF(int16_t, s_updating + MOBY_OCLASS), oclass) : 0;
+
         func_0046BA60__game(moby, oclass, is_new);
+
+        if (look != 0 && import_class(look, s_updating_level) != NULL) {
+            wear(moby, look);
+        }
+
         return;
     }
 
@@ -1853,10 +1929,11 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     forget_old_program();
     s_loaded = loaded;
 
-    const Foreign* f = import_class(spawn->oclass, spawn->level);
+    const int of = worn_by(spawn->oclass);
+    const Foreign* f = import_class(of, spawn->level);
 
     /* The level has no such class, or there is no room. */
-    if (f == NULL) {
+    if (f == NULL || (of != spawn->oclass && import_class(spawn->oclass, spawn->level) == NULL)) {
         return -1;
     }
 
@@ -1903,6 +1980,10 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
 
     place_moby(f, moby, spawn);
     free_from_level(moby);
+
+    if (of != spawn->oclass) {
+        wear(moby, spawn->oclass);
+    }
 
     if (f->native) {
         ready_call(moby);

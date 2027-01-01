@@ -35,6 +35,8 @@ Toy scenery_toy(ScenerySort sort, int number, int level);
 std::string name_of(const Toy& toy);
 // Who fights beside the hero unless told otherwise.
 bool usual_ally(const Toy& toy);
+// Whether it comes with a glow, as the game's own enemies do: all but objects and scenery.
+bool glows(const Toy& toy);
 // Something the hero can get on and drive: it is always at work (catalogue.hpp's how_to_drive).
 bool rides(const Toy& toy);
 // "one8496:4", "obj500:1", "scn12:4:0": for favourites and files. None for a code of nothing there is.

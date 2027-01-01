@@ -103,9 +103,7 @@ bool Toybox::war_spawn(const Vec& hero) {
     one.how.side = who->side;
     one.at = *at;
     one.yaw = std::atan2(hero.y - at->y, hero.x - at->x);
-    if (!make(one, kWarGroup).empty()) return false;
-    things_.back().arrives = true;
-    return true;
+    return make(one, kWarGroup).empty();
 }
 
 void Toybox::run_warfare() {

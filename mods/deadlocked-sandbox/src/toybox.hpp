@@ -53,7 +53,7 @@ public:
     int remove(Which which);
     void remove(const Pick& pick);
 
-    std::size_t count() const { return things_.size(); }
+    std::size_t count() const { return things_.size() + later_.size(); }
     std::vector<Stood> all() const;
     // All of a scene's things, a few with each tick.
     void queue(std::vector<Stood> things);
@@ -95,6 +95,7 @@ public:
     struct World {
         bool still = false;         // nobody thinks
         bool chaos = false;         // everybody fights everybody (chaos.cpp)
+        bool covered = false;       // the menu is over it: who is put in comes when it is seen
         float slow = 1;
     };
     World& world() { return world_; }
@@ -119,7 +120,6 @@ private:
         int since = 0, stuck = 0;
         int fetched = 0;            // ticks since it began to fade, 0: it does not
         Vec to;                     // and where it goes
-        bool arrives = false;       // it came to this level with the hero, or out of a spawner, and is not seen yet
         int from = -1;              // the spawner that made it
         bool war = false;           // Warfare put it in
         // Of a spawner: ticks to the next, and how many so far.
@@ -146,8 +146,10 @@ private:
     Thing* find(int id) { return const_cast<Thing*>(std::as_const(*this).find(id)); }
     bool gone(const Thing& thing) const;
     static bool follows(const Thing& thing) { return thing.stood.lives() && thing.stood.how.side == Side::Friend && thing.stood.how.follow; }
-    std::string make(const Stood& stood, int group);
-    std::string live(Thing& thing);
+    std::string make_later(const Stood& stood, int group);
+    // `shown`: with the glow the game's own appear with, where it lives.
+    std::string make(const Stood& stood, int group, bool shown = true);
+    std::string live(Thing& thing, bool shown);
     int send(const Stood& stood, int oclass, int level, std::uint32_t flags, float reach);
     std::vector<int> parts(int slot) const;
     void kill_moby(int slot);
@@ -197,6 +199,7 @@ private:
     std::vector<Thing> things_;
     std::vector<Made> made_;
     std::vector<Stood> waiting_;
+    std::vector<std::pair<Stood, int>> later_;  // put in while the menu covers the world, and the group of each
     std::vector<Stood> along_;          // who came with the hero from another level, and is not made yet
     bool down_ = false;                 // the hero had no health left
     int here_ = 0;                      // ticks of play in this level, as far as it matters

@@ -43,7 +43,7 @@ void Toybox::show(const Thing& thing, float part) const {
 }
 
 void Toybox::follow_hero() {
-    if (std::none_of(things_.begin(), things_.end(), [](const Thing& t) { return t.fetched > 0 || t.arrives || follows(t); })) return;
+    if (std::none_of(things_.begin(), things_.end(), [](const Thing& t) { return t.fetched > 0 || follows(t); })) return;
     openrac_pose hero{};
     hero.size = sizeof hero;
     if (!mod_.hero_pose(hero)) return;
@@ -51,13 +51,6 @@ void Toybox::follow_hero() {
         if (!thing.stood.lives() || gone(thing)) continue;
         if (thing.fetched > 0) {
             go_on_fetching(thing);
-        } else if (thing.arrives) {
-            // Out of sight until it is up.
-            show(thing, 0);
-            if (thing.wake_in > 0) continue;
-            thing.arrives = false;
-            thing.to = place({thing.id, -1});
-            thing.fetched = kFadeTicks;
         } else if (!world_.chaos && follows(thing) && thing.wake_in == 0 && !stopped_.count(thing.slot)) {
             walk(thing, hero);
         }
@@ -159,7 +152,6 @@ void Toybox::bring_along() {
     one.at = *at;
     one.yaw = std::atan2(hero.position[1] - at->y, hero.position[0] - at->x);
     if (const std::string wrong = make(one, ++last_group_); !wrong.empty()) return mod_.warn(name_of(one.toy) + ": " + wrong);
-    things_.back().arrives = true;
 }
 
 }  // namespace sandbox

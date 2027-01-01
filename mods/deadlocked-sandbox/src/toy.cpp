@@ -53,6 +53,11 @@ Toy toy_of_class(int oclass, int level) {
     return toy;
 }
 
+bool glows(const Toy& toy) {
+    const Class* const known = toy.scenery() ? nullptr : find_class(toy.oclass);
+    return known && (toy.lives() || known->kind == Kind::Character || known->kind == Kind::Animal);
+}
+
 Toy scenery_toy(ScenerySort sort, int number, int level) {
     Toy toy;
     toy.form = Toy::Form::Scenery;

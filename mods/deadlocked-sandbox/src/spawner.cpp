@@ -92,9 +92,7 @@ bool Toybox::spawn(int spawner) {
     one.at = spawn_place(one);
     one.spawns.reset();
     if (!make(one, group).empty()) return false;
-    Thing& made = things_.back();
-    made.from = spawner;
-    made.arrives = made.stood.lives();
+    things_.back().from = spawner;
     if (Thing* const still = find(spawner)) ++still->made;
     return true;
 }

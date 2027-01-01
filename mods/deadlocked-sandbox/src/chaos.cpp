@@ -24,7 +24,7 @@ void Toybox::run_chaos() {
         if (!loose_.count(slot) && mod_.moby_fight_all(slot, true)) loose_[slot] = class_in(slot);
     };
     for (const Thing& thing : things_)
-        if (thing.stood.lives() && !gone(thing) && thing.wake_in == 0 && !thing.arrives) take_part(thing.slot);
+        if (thing.stood.lives() && !gone(thing) && thing.wake_in == 0) take_part(thing.slot);
     if (ticks_ % kLooks != 0) return;
     for (int slot = 0, n = rac4::mobys(mod_); slot < n; ++slot) {
         if (loose_.count(slot) || dead(slot)) continue;

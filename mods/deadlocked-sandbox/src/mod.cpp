@@ -606,6 +606,7 @@ void frame() {
     state.endless = wishes.ammo;
     world.still = wishes.still;
     world.chaos = wishes.chaos;
+    world.covered = state.mode == Mode::Menu && !state.menu->dragging();
     tell_tools();
     world.slow = static_cast<float>(1 << wishes.slow);
     state.box->tick();

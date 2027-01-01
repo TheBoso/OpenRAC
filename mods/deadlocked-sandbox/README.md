@@ -56,6 +56,9 @@ Click an item to spawn it where you look, or drag it out of the menu to place it
 as an ally, as a follower, with AI disabled, ten at once, at double size, or add it to your favourites. The tabs are
 at the top, the categories and planets on the left. You can walk around while the menu is open.
 
+Creatures appear with the game's own blue glow, like the enemies a mission sends out. Those you spawn while the menu
+covers the screen appear when you close it.
+
 The panel on the right has the spawn settings: faction ("Default" makes Combat Bots allies and the rest enemies),
 size, health, damage and amount. Below it are the world settings, and at the bottom undo and the remove buttons.
 

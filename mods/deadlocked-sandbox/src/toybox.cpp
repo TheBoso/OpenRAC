@@ -15,6 +15,7 @@ using namespace rac4;
 
 constexpr float kReach = 24.0f;
 constexpr int kWakeTicks = 3, kStillTicks = 20, kSleepsMost = 120;
+constexpr int kGlow = 7721;
 constexpr float kApart = 2.2f, kTurnApart = 2.4f;     // of several at once: a spiral
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
 constexpr float kSkyAbove = 150.0f, kSkyBelow = 150.0f; // how far from where it stands a Hovership of another planet goes
@@ -80,12 +81,20 @@ std::string Toybox::put(const Toy& toy, const How& how, const Vec& at, float yaw
         one.how.count = 1;
         if (i > 0)
             if (const auto floor = ground(one.at, 3.0f, 12.0f)) one.at = *floor;
-        if (std::string wrong = make(one, group); !wrong.empty()) return i ? std::to_string(i) + " of " + std::to_string(how.count) + ": " + wrong : wrong;
+        if (std::string wrong = world_.covered && glows(toy) ? make_later(one, group) : make(one, group); !wrong.empty()) return i ? std::to_string(i) + " of " + std::to_string(how.count) + ": " + wrong : wrong;
     }
     return "";
 }
 
-std::string Toybox::make(const Stood& stood, int group) {
+// Once the menu is closed, for the player to see them appear.
+std::string Toybox::make_later(const Stood& stood, int group) {
+    if (count() >= kThingsMost) return "Object limit reached: remove something first.";
+    if (!mod_.moby_prepare_from(stood.toy.oclass, stood.toy.level)) return "This level has no room for " + class_name(stood.toy.oclass) + ".";
+    later_.emplace_back(stood, group);
+    return "";
+}
+
+std::string Toybox::make(const Stood& stood, int group, bool shown) {
     if (things_.size() >= kThingsMost) return "Object limit reached: remove something first.";
     Thing thing;
     thing.id = ++last_id_;
@@ -99,7 +108,7 @@ std::string Toybox::make(const Stood& stood, int group) {
     } else if (toy.scenery()) {
         if (!scenery_.has(key_of(toy))) return "OpenRAC has not extracted that level yet.";
         if ((thing.scene = stage_.add(key_of(toy), stood.at, stood.yaw, stood.how.scale, stood.how.solid)) < 0) return "This level has no room for more scenery.";
-    } else if (std::string wrong = live(thing); !wrong.empty()) {
+    } else if (std::string wrong = live(thing, shown); !wrong.empty()) {
         return wrong;
     }
     things_.push_back(std::move(thing));
@@ -128,7 +137,7 @@ int Toybox::send(const Stood& stood, int oclass, int level, std::uint32_t flags,
     return slot;
 }
 
-std::string Toybox::live(Thing& thing) {
+std::string Toybox::live(Thing& thing, bool shown) {
     const Toy& toy = thing.stood.toy;
     const How& how = thing.stood.how;
     if (rides(toy) && !drives_on(toy.oclass, mod_.loaded_level())) return "The " + class_name(toy.oclass) + " cannot be driven on this planet.";
@@ -138,6 +147,7 @@ std::string Toybox::live(Thing& thing) {
         flags = OPENRAC_SPAWN_FROM_ALONE | (how.side == Side::Friend ? OPENRAC_SPAWN_FROM_FRIENDLY : OPENRAC_SPAWN_FROM_HOSTILE);
         if (how.side == Side::Calm) flags |= OPENRAC_SPAWN_FROM_NO_HERO;
     }
+    if (shown && glows(toy)) flags |= OPENRAC_SPAWN_FROM_ARRIVE;
     // A war is not fought in one place.
     thing.slot = send(thing.stood, toy.oclass, toy.level, flags, kReach * (thing.war ? 2.0f : 1.0f));
     if (thing.slot < 0) return "This level has no room for " + class_name(toy.oclass) + ".";
@@ -189,7 +199,8 @@ std::vector<int> Toybox::parts(int slot) const {
     const Vec at = vec(mod_, whole + kPosition);
     for (int i = 0, n = mobys(mod_); i < n; ++i) {
         const gaddr each = moby(i);
-        if (i != slot && memory.read<gaddr>(each + kParent) == whole && memory.read<std::uint8_t>(each + kState) < kDead && length(vec(mod_, each + kPosition) - at) < kPartNear) list.push_back(i);
+        // The glow it appears with goes on by itself.
+        if (i != slot && class_in(i) != kGlow && memory.read<gaddr>(each + kParent) == whole && memory.read<std::uint8_t>(each + kState) < kDead && length(vec(mod_, each + kPosition) - at) < kPartNear) list.push_back(i);
     }
     return list;
 }
@@ -264,6 +275,15 @@ void Toybox::kill_made(Fn&& which) {
 std::string Toybox::undo() {
     let_go();
     waiting_.clear();
+    if (!later_.empty()) {
+        const int group = later_.back().second;
+        const std::string name = name_of(later_.back().first);
+        const auto first = std::find_if(later_.begin(), later_.end(), [group](const auto& each) { return each.second == group; });
+        const auto many = later_.end() - first;
+        later_.erase(first, later_.end());
+        // Those of it that are there already go as well.
+        if (std::none_of(things_.begin(), things_.end(), [group](const Thing& each) { return each.group == group; })) return many > 1 ? std::to_string(many) + " objects" : name;
+    }
     // The last that was put in: a spawner goes on making things of an earlier one, and Warfare is not undone.
     if (std::all_of(things_.begin(), things_.end(), [](const Thing& each) { return each.war; })) return "";
     const auto last = std::max_element(things_.begin(), things_.end(), [](const Thing& a, const Thing& b) { return a.group < b.group; });
@@ -284,7 +304,11 @@ int Toybox::remove(Which which) {
     let_go();
     waiting_.clear();
     int count = 0;
-    if (which != Which::Pieces) kill_made([](const Made&) { return true; });
+    if (which != Which::Pieces) {
+        kill_made([](const Made&) { return true; });
+        count += static_cast<int>(later_.size());
+        later_.clear();
+    }
     for (std::size_t i = things_.size(); i-- > 0;)
         if (which == Which::All || things_[i].stood.lives() == (which == Which::Lives)) {
             drop(i);
@@ -310,6 +334,7 @@ std::vector<Stood> Toybox::all() const {
     // What a spawner made it makes again.
     for (const Thing& thing : things_)
         if (const auto one = thing.from < 0 && !thing.war ? stood({thing.id, -1}) : std::nullopt) list.push_back(*one);
+    for (const auto& each : later_) list.push_back(each.first);
     list.insert(list.end(), waiting_.begin(), waiting_.end());
     return list;
 }
@@ -580,7 +605,7 @@ Toybox::Pick Toybox::change(const Pick& pick, const How& how) {
     const int group = pick.id >= 0 ? find(pick.id)->group : ++last_group_;
     const bool still = frozen(pick);
     remove(pick);
-    if (!make(again, group).empty()) return {};
+    if (!make(again, group, false).empty()) return {};
     const Pick made{things_.back().id, -1};
     if (still) freeze(made, true);
     return made;
@@ -668,7 +693,7 @@ void Toybox::hold_everybody() {
     for (const Thing& thing : things_) {
         if (thing.slot < 0) continue;
         ours.insert(thing.slot);
-        if (thing.stood.lives() && !gone(thing) && thing.wake_in == 0 && !thing.arrives) hold_all(thing.slot);
+        if (thing.stood.lives() && !gone(thing) && thing.wake_in == 0) hold_all(thing.slot);
     }
     for (int slot = 0, n = mobys(mod_); slot < n; ++slot)
         if (!ours.count(slot) && !dead(slot) && thinks(slot)) hold_all(slot);
@@ -713,7 +738,12 @@ void Toybox::tick() {
     for (int i = 0; i < kEach && settled && !waiting_.empty(); ++i) {
         const Stood next = waiting_.front();
         waiting_.erase(waiting_.begin());
-        if (const std::string wrong = make(next, waiting_group_); !wrong.empty()) mod_.warn(name_of(next.toy) + ": " + wrong);
+        if (const std::string wrong = make(next, waiting_group_, false); !wrong.empty()) mod_.warn(name_of(next.toy) + ": " + wrong);
+    }
+    for (int i = 0; i < kEach && settled && !world_.covered && !later_.empty(); ++i) {
+        const auto [next, group] = later_.front();
+        later_.erase(later_.begin());
+        if (const std::string wrong = make(next, group); !wrong.empty()) mod_.warn(name_of(next.toy) + ": " + wrong);
     }
     if (settled && !along_.empty()) bring_along();
     if (!things_.empty() || !made_.empty()) note_made();
@@ -751,9 +781,11 @@ void Toybox::forget(To to) {
     if (to == To::Same) {
         for (const Thing& thing : things_)
             if (thing.from < 0 && !thing.war) back.push_back(thing.stood);
+        for (const auto& each : later_) back.push_back(each.first);
         back.insert(back.end(), waiting_.begin(), waiting_.end());
     }
     queue(std::move(back));
+    later_.clear();
     things_.clear();
     made_.clear();
     stopped_.clear();

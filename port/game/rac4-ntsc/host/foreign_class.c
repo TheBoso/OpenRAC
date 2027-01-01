@@ -112,6 +112,7 @@ enum {
     MOBY_LIGHT = 0x38, /* its light and colour, eight bytes */
     MOBY_LAYERS = 0x50,
     MOBY_SCALE = 0x70,
+    MOBY_OWNER = 0x90, /* the record of the hero or the vehicle it is */
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
     MOBY_PARENT = 0xB8, /* who made it or holds it */
@@ -201,6 +202,7 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define HEROES 0x00339500u
 #define HEROES_COUNT 4u
 #define HERO_RECORD 0x31F0u
+#define HERO_OF 0xE0u    /* in its moby's settings: the record */
 #define HERO_NUMBERS 10u /* and how many a table of pointers to them has */
 #define CAMERAS 0x00229A80u
 #define CAMERAS_SIZE 0x9E90u
@@ -210,6 +212,18 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define VIEW_CAMERAS 0x50u /* the camera it has and the one it had */
 #define VEHICLES 0x00345CC0u
 #define VEHICLES_SIZE 0xE900u
+/* A vehicle's record: who drives it, who rides along and who is about to, and what its kind is like, which
+ * is in the program's own data. */
+#define VEHICLE_SIZE 0x340u
+#define VEHICLES_MOST 20u /* vehicle_list_reset clears as many */
+#define VEHICLE_KIND 0x324u
+#define VEHICLE_KIND_SIZE 0x200u /* read up to 0xCC */
+/* By kind of particle the list of its textures, and the lists (particle_texture_table and
+ * particle_texture_data, filled by particle_textures_init); a level's take 0x80 bytes. */
+#define PARTICLE_LISTS 0x00270918u
+#define PARTICLE_KINDS 150u
+#define PARTICLE_TEXTURES 0x00270B70u
+#define PARTICLE_TEXTURES_SIZE 0x100u
 #define FRAME_COUNT 0x0021DDB8u
 #define PROGRAM_LOW 0x0021E180u
 #define PROGRAM_HIGH 0x00780000u
@@ -702,8 +716,8 @@ static void leave_draws(int level) {
 /* ---- What points into a program ---- */
 
 /* The blocks that other things point into, each at a place of its own in each program: the poses, the
- * layers, the cameras, the vehicles and the heroes. */
-#define PARTS 5
+ * layers, the cameras, the vehicles, the heroes and the particles' lists of textures. */
+#define PARTS 6
 
 static const struct {
     gaddr at;
@@ -714,6 +728,7 @@ static const struct {
     {CAMERAS, CAMERAS_SIZE},
     {VEHICLES, VEHICLES_SIZE},
     {HEROES, HEROES_COUNT * HERO_RECORD},
+    {PARTICLE_TEXTURES, PARTICLE_TEXTURES_SIZE},
 };
 
 /* Where the program that runs has them. */
@@ -734,10 +749,28 @@ static gaddr moved_pointer(gaddr value, const gaddr from[PARTS], const gaddr to[
     return value;
 }
 
+/* The moby that the word at `at` names, a hero's or a vehicle's, names its record in turn, a hero's in its
+ * settings too: an enemy comes to the hero by that, to see what they ride. */
+static void relink_owner(gaddr at, int hero, const gaddr from[PARTS], const gaddr to[PARTS]) {
+    const gaddr moby = GREF(gaddr, at);
+
+    if (moby != 0 && rac4_slot_of(moby) >= 0) {
+        GREF(gaddr, moby + MOBY_OWNER) = moved_pointer(GREF(gaddr, moby + MOBY_OWNER), from, to);
+
+        const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+
+        if (hero && settings != 0) {
+            GREF(gaddr, settings + HERO_OF) =
+                moved_pointer(GREF(gaddr, settings + HERO_OF), from, to);
+        }
+    }
+}
+
 /* In the program that runs now: what was carried over from the one that has its parts at `from` names
  * them where this one has them. */
 static void relink(const gaddr from[PARTS], const gaddr to[PARTS]) {
     static const uint32_t k_hero_words[] = {HERO_VEHICLE, HERO_SEAT};
+    static const uint32_t k_vehicle_words[] = {0x2B8u, 0x2BCu, 0x328u, 0x32Cu};
     const gaddr layers = OPENRAC_DATA(LAYERS), used = OPENRAC_DATA(LAYERS_USED);
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
     int any = 0;
@@ -760,10 +793,31 @@ static void relink(const gaddr from[PARTS], const gaddr to[PARTS]) {
         }
     }
 
+    /* Each kind of particle names its list of textures, numbers of the loaded level's: read elsewhere
+     * they are some other texture's, and a blue glow is green. */
+    for (uint32_t i = 0; i < PARTICLE_KINDS; ++i) {
+        const gaddr at = OPENRAC_DATA(PARTICLE_LISTS) + i * 4u;
+
+        GREF(gaddr, at) = moved_pointer(GREF(gaddr, at), from, to);
+    }
+
     /* A hero names a vehicle and a camera. */
     for (uint32_t k = 0; k < HEROES_COUNT; ++k) {
+        relink_owner(OPENRAC_DATA(HEROES) + k * HERO_RECORD + HERO_MOBY, 1, from, to);
+
         for (size_t i = 0; i < sizeof k_hero_words / sizeof k_hero_words[0]; ++i) {
             const gaddr at = OPENRAC_DATA(HEROES) + k * HERO_RECORD + k_hero_words[i];
+
+            GREF(gaddr, at) = moved_pointer(GREF(gaddr, at), from, to);
+        }
+    }
+
+    /* And a vehicle its heroes. */
+    for (uint32_t k = 0; k < VEHICLES_MOST; ++k) {
+        relink_owner(OPENRAC_DATA(VEHICLES) + k * VEHICLE_SIZE + VEHICLE_MOBY, 0, from, to);
+
+        for (size_t i = 0; i < sizeof k_vehicle_words / sizeof k_vehicle_words[0]; ++i) {
+            const gaddr at = OPENRAC_DATA(VEHICLES) + k * VEHICLE_SIZE + k_vehicle_words[i];
 
             GREF(gaddr, at) = moved_pointer(GREF(gaddr, at), from, to);
         }
@@ -899,7 +953,8 @@ static void carry_tables(void) {
         {DYING, DYING_MAX * DYING_SIZE},
         {0x002700C0u, 0x200u},  /* particle_used_bitmap */
         {0x002702C0u, 0x400u},  /* particle_texture_coords */
-        {0x00270918u, 0x258u},  /* particle_texture_table */
+        {PARTICLE_LISTS, PARTICLE_KINDS * 4u},
+        {PARTICLE_TEXTURES, PARTICLE_TEXTURES_SIZE},
         {0x00237540u, 0x400u},  /* shadow_blobs */
         {0x0023F480u, 0x400u},  /* level_directional_lights */
         {0x0023F880u, 0x280u},  /* point_lights and their slots */
@@ -970,6 +1025,30 @@ static void run_call(const Call* call) {
     rac4_apply_side(call->a0);
 }
 
+/* What the vehicles' kinds are like, for a foreign program: an enemy asks how near it is to get to one the
+ * hero is in. Copied where every program can read it. Returns where the copies are. */
+static gaddr copy_kinds(uint32_t* has) {
+    static gaddr copies;
+
+    *has = 0;
+
+    if (copies == 0) {
+        copies = openrac_guest_static(VEHICLES_MOST * VEHICLE_KIND_SIZE);
+    }
+
+    for (uint32_t k = 0; copies != 0 && k < VEHICLES_MOST; ++k) {
+        const gaddr kind =
+            GREF(gaddr, OPENRAC_DATA(VEHICLES) + k * VEHICLE_SIZE + VEHICLE_KIND);
+
+        if (kind >= PROGRAM_LOW && kind < PROGRAM_HIGH) {
+            memcpy(G(copies + k * VEHICLE_KIND_SIZE), G(kind), VEHICLE_KIND_SIZE);
+            *has |= 1u << k;
+        }
+    }
+
+    return copies;
+}
+
 /* Runs `count` calls of level `level`'s program, one after another, and comes back. Returns 0 when the
  * program cannot be swapped in. */
 static int run_foreign(int level, const Call* calls, int count) {
@@ -998,6 +1077,8 @@ static int run_foreign(int level, const Call* calls, int count) {
     }
 
     const gaddr hero = rac4_hero();
+    uint32_t has_kind;
+    const gaddr kinds = copy_kinds(&has_kind);
 
     read_parts(here);
 
@@ -1021,6 +1102,15 @@ static int run_foreign(int level, const Call* calls, int count) {
         openrac_guest_foreign_set(
             OPENRAC_DATA(HERO_POINTERS) + k * 4u, moved_pointer(heroes[k], here, there)
         );
+    }
+
+    for (uint32_t k = 0; k < VEHICLES_MOST; ++k) {
+        if ((has_kind >> k & 1u) != 0) {
+            openrac_guest_foreign_set(
+                OPENRAC_DATA(VEHICLES) + k * VEHICLE_SIZE + VEHICLE_KIND,
+                kinds + k * VEHICLE_KIND_SIZE
+            );
+        }
     }
 
     /* Its own sounds in place of the loaded level's. */

@@ -4996,10 +4996,23 @@ struct RunContext {
     int from;                                // Its level.
     int loaded;                              // The level it runs in.
     const LevelMap& back;                    // The map from the loaded level to `from`.
-    const LevelMap& away;                    // And from `from` to the loaded level.
     const std::vector<ForeignBlock>& whole;  // The tables carried whole.
     const std::vector<gaddr>& starts;        // The pairs' places in the loaded program, in order.
 };
+
+// Returns the port's function at `address` of level `level`'s program, null for none.
+openrac_host_fn function_of(int level, std::uint32_t address) {
+    const auto table = g_functions.overlays.find(level);
+
+    // No functions are registered for this level.
+    if (table == g_functions.overlays.end()) {
+        return nullptr;
+    }
+
+    const auto entry = table->second.find(address);
+
+    return entry == table->second.end() ? nullptr : entry->second.fn;
+}
 
 // Returns true when the paired words at `at` and `there` name two different functions on the disc: each
 // is its own class's table of functions, and not one global. Which function forms which of the two comes
@@ -5007,10 +5020,21 @@ struct RunContext {
 // (Deadlocked's 0x1CD7 and 0x1E29, whose pairs are crossed in level 4).
 bool other_function(const RunContext& c, gaddr at, gaddr there) {
     const std::uint32_t mine = level_reader(c.from, at);
-    const auto theirs = c.back.code.find(level_reader(c.loaded, there));
+    const std::uint32_t theirs = level_reader(c.loaded, there);
+    const openrac_host_fn my_function = function_of(c.from, mine);
+    const openrac_host_fn their_function = function_of(c.loaded, theirs);
 
-    return theirs != c.back.code.end() && theirs->second != mine
-           && c.away.code.find(mine) != c.away.code.end();
+    // No functions, or one.
+    if (my_function == nullptr || their_function == nullptr || my_function == their_function) {
+        return false;
+    }
+
+    // Each level may have a translation of its own of one function. One that is in no pair is a function
+    // the other program has not, or one of several alike: not this one (the lead of Deadlocked's Pincer
+    // Rays, whose table level 4 has another class's in place of).
+    const auto same = c.back.code.find(theirs);
+
+    return same == c.back.code.end() || same->second != mine;
 }
 
 // Returns true when `word`, of the run that starts at the paired word `at` and moves to `there`,
@@ -5125,7 +5149,6 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
     std::vector<ForeignBlock>& out = p.blocks[loaded];
     const auto pairs = pairs_by_word(level_pair_map(from, loaded).data);
     const LevelMap& back = level_pair_map(loaded, from);
-    const LevelMap& away = level_pair_map(from, loaded);
     std::vector<ForeignBlock>& whole = p.whole[loaded];
 
     // The tables carried whole, at their place in each program.
@@ -5148,7 +5171,7 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
 
     std::sort(starts.begin(), starts.end());
 
-    const RunContext context{p, from, loaded, back, away, whole, starts};
+    const RunContext context{p, from, loaded, back, whole, starts};
 
     // Each pair inside the foreign program's data starts a run.
     for (std::size_t i = 0; i < pairs.size(); ++i) {

@@ -23,6 +23,8 @@ namespace {
 std::optional<std::pair<float, float>> g_placed_pointer;
 // The mouse buttons press_pointer() holds there, as SDL_BUTTON_MASK bits. Main thread only.
 std::uint32_t g_placed_buttons = 0;
+// The keys press_key() holds, by scancode. Main thread only.
+std::array<bool, kKeyCount> g_placed_keys{};
 
 // The most codes typed and not taken (set_typing()) kept: more are dropped.
 constexpr std::size_t kTypedMax = 64;
@@ -173,20 +175,25 @@ bool touch_screen_there() {
     return found;
 }
 
-// The keys held now, by scancode; none while the keyboard is not ours. A modifier whose key-up
+// The keys held now, by scancode; a script's alone while the keyboard is not ours. A modifier whose key-up
 // the system took (modifier_keys.h) reads as let go.
 std::array<bool, kKeyCount> keys_held_now() {
-    std::array<bool, kKeyCount> held{};
+    std::array<bool, kKeyCount> held = g_placed_keys;
     int key_count = 0;
     const bool* state = SDL_GetKeyboardState(&key_count);
 
-    // Nothing held while the keyboard is someone else's.
+    // None of the keyboard's while it is someone else's.
     if (state == nullptr || !keyboard_is_ours()) {
         return held;
     }
 
     std::copy_n(state, std::min(static_cast<std::size_t>(key_count), kKeyCount), held.begin());
     drop_released_modifiers(held, system_holds_key);
+
+    // The script's keys are not the system's, which would call its modifiers let go.
+    for (std::size_t k = 0; k < kKeyCount; ++k) {
+        held[k] = held[k] || g_placed_keys[k];
+    }
 
     return held;
 }
@@ -1226,6 +1233,13 @@ void press_pointer(int button, bool down) {
     const std::uint32_t bit = SDL_BUTTON_MASK(button);
 
     g_placed_buttons = down ? g_placed_buttons | bit : g_placed_buttons & ~bit;
+}
+
+void press_key(int scancode, bool down) {
+    // Every key has a place but one SDL does not know.
+    if (scancode > 0 && static_cast<std::size_t>(scancode) < kKeyCount) {
+        g_placed_keys[static_cast<std::size_t>(scancode)] = down;
+    }
 }
 
 void Input::begin_capture() {

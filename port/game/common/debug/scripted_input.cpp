@@ -446,6 +446,14 @@ void run_script(std::uint64_t frame, int held) {
                 push_key(input, window, true);
             }
 
+            // The key stays held for what reads the keys' state, until the script lets go of it.
+            if (env::flag(env::Var::Hidden) && input.action != ScriptedAction::Stroke) {
+                platform::press_key(
+                    static_cast<int>(SDL_GetScancodeFromKey(input.key, nullptr)),
+                    input.action == ScriptedAction::KeyDown
+                );
+            }
+
             // Every key action but keydown lets go.
             if (input.action != ScriptedAction::KeyDown) {
                 push_key(input, window, false);

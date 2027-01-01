@@ -101,6 +101,10 @@ void place_pointer(float x, float y);
 // of it.
 void press_pointer(int button, bool down);
 
+// Holds a key (an SDL scancode) for what reads the keys held, or lets go of it, for the same script:
+// the events it pushes do not change the keyboard's state.
+void press_key(int scancode, bool down);
+
 static_assert(kPlayers == kPadPorts);
 
 // All of the player's input: the gamepads, the keyboard and mouse, the on-screen pad and the gyro,

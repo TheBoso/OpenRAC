@@ -635,6 +635,7 @@ void Toybox::stand(int slot) { stop(slot, [](Stopped& each) { each.itself = true
 bool Toybox::frozen(const Pick& pick) const {
     if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && thing->stood.spawns) return !thing->stood.spawns->on;
     const std::vector<int> all = slots(pick);
+    if (!all.empty() && frozen_.count(all[0])) return true;
     const auto known = all.empty() ? stopped_.end() : stopped_.find(all[0]);
     return known != stopped_.end() && known->second.itself;
 }
@@ -644,13 +645,17 @@ void Toybox::freeze(const Pick& pick, bool on) {
         thing->stood.spawns->on = !on;
         return;
     }
-    for (const int slot : slots(pick)) stop(slot, [on](Stopped& each) { each.itself = on; });
+    for (const int slot : slots(pick)) {
+        stop(slot, [on](Stopped& each) { each.itself = on; });
+        if (on && thinks(slot)) frozen_[slot] = class_in(slot);
+        else frozen_.erase(slot);
+    }
 }
 
 // Whether there is anything in one of the level's own that could be called so.
 bool Toybox::thinks(int slot) const {
     const Class* const known = find_class(class_in(slot));
-    return known && (has_mind(known->kind) || known->kind == Kind::Character) && !heros(slot);
+    return known && (has_mind(*known) || known->kind == Kind::Character) && !heros(slot);
 }
 
 // A hit waits for it, or its last one has it die: that is no thought.
@@ -662,7 +667,31 @@ bool Toybox::hurt(int slot) const {
     return damage && memory.read<std::int32_t>(damage + kHealthFull) > 0 && memory.read<float>(damage + kHealthLeft) <= 0;
 }
 
-// The level's own as well. They can be hurt all the same: for that each runs for a tick.
+// One the player froze can be hurt all the same: for that it runs for a tick, with all that it is made of.
+void Toybox::hold_frozen() {
+    std::map<int, bool> runs;
+    for (auto each = frozen_.begin(); each != frozen_.end();) {
+        if (dead(each->first) || class_in(each->first) != each->second) {
+            each = frozen_.erase(each);
+            continue;
+        }
+        int whole = each->first;
+        for (const auto& other : frozen_)
+            if (word(mod_, moby(each->first) + kParent) == moby(other.first)) whole = other.first;
+        runs[whole] = runs[whole] || hurt(each->first);
+        ++each;
+    }
+    for (const auto& each : frozen_) {
+        int whole = each.first;
+        for (const auto& other : frozen_)
+            if (word(mod_, moby(each.first) + kParent) == moby(other.first)) whole = other.first;
+        const auto known = stopped_.find(each.first);
+        const bool stands = known != stopped_.end() && known->second.itself;
+        if (stands == runs[whole]) stop(each.first, [stands](Stopped& one) { one.itself = !stands; });
+    }
+}
+
+// The level's own as well, and as above.
 void Toybox::hold_everybody() {
     if (!world_.still) {
         std::vector<int> all;
@@ -760,6 +789,7 @@ void Toybox::tick() {
     follow_hero();
     if (settled) run_warfare();
     if (settled) run_chaos();
+    if (!frozen_.empty()) hold_frozen();
     if (world_.still || were_still_) hold_everybody();
     were_still_ = world_.still;
     if (ticks_ % 6 == 0 && std::any_of(things_.begin(), things_.end(), [](const Thing& thing) { return thing.scene >= 0; })) {
@@ -789,6 +819,7 @@ void Toybox::forget(To to) {
     things_.clear();
     made_.clear();
     stopped_.clear();
+    frozen_.clear();
     held_.clear();
     loose_.clear();
     here_ = 0;

@@ -190,6 +190,7 @@ private:
     void stop(int slot, Fn&& why);
     void stand(int slot);           // it does nothing from now on
     void hold_everybody();
+    void hold_frozen();
     bool wild(int slot) const;
     bool ball_of(int slot, Vec& middle, float& radius) const;
 
@@ -205,6 +206,7 @@ private:
     int here_ = 0;                      // ticks of play in this level, as far as it matters
     int waiting_group_ = 0;
     std::map<int, Stopped> stopped_;    // by slot
+    std::map<int, int> frozen_;         // the creatures the player froze: slots, and their classes
     std::vector<int> held_;
     World world_;
     bool were_still_ = false;

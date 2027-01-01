@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (c) 2026 the OpenRAC contributors
 //
-// Finds and reads a level's files on Up Your Arsenal's disc (later_level.h).
+// Finds and reads a level's files on Up Your Arsenal's and Deadlocked's discs (later_level.h).
 
 #include "assets/disc/later_level.h"
 
@@ -31,6 +31,15 @@ constexpr std::size_t kData = 0x10;
 constexpr std::size_t kGameplay = 0x20;
 constexpr std::size_t kSoundBank = 0x18;
 constexpr std::size_t kChunkSoundBanks = 0x48;
+
+// Deadlocked's: the header's size, its fields and the missions it has room for (wads.MISSIONS).
+constexpr u32 kDeadlockedHeader = 0xC68;
+constexpr std::size_t kDeadlockedData = 0x18;
+constexpr std::size_t kDeadlockedSoundBank = 0x20;
+constexpr std::size_t kDeadlockedChunkSoundBanks = 0x40;
+constexpr std::size_t kMissions = 128;
+constexpr std::size_t kMissionData = 0x460;
+constexpr std::size_t kMissionSoundBanks = 0x860;
 
 // Returns the word at `at` of `toc`, 0 past its end.
 s32 word(ByteView toc, std::size_t at) {
@@ -108,6 +117,46 @@ LaterRange range_at(ByteView toc, std::size_t at, u32 file) {
     return {file + static_cast<u32>(first), static_cast<u32>(count)};
 }
 
+// Returns where a level's sound banks are: its own at `own` of the table of contents, its chunks'
+// from `chunks`, in the level file that starts at sector `file`.
+std::array<LaterRange, 4> sound_banks_at(
+    ByteView toc, std::size_t own, std::size_t chunks, u32 file
+) {
+    std::array<LaterRange, 4> banks{};
+
+    banks[0] = range_at(toc, own, file);
+
+    // A level with fewer chunks names no bank for the rest.
+    for (std::size_t chunk = 1; chunk < banks.size(); ++chunk) {
+        banks[chunk] = range_at(toc, chunks + (chunk - 1) * kPair, file);
+    }
+
+    return banks;
+}
+
+// Returns where the files of the Deadlocked level whose header is at `header` of the table of
+// contents start.
+LaterLevelPlace deadlocked_place(ByteView toc, std::size_t header, u32 file) {
+    LaterLevelPlace place;
+
+    place.file = file;
+    place.data = file + static_cast<u32>(word(toc, header + kDeadlockedData));
+    place.deadlocked = true;
+    place.sound_banks = sound_banks_at(
+        toc, header + kDeadlockedSoundBank, header + kDeadlockedChunkSoundBanks, file
+    );
+
+    // A level has fewer missions than the header has room for.
+    for (std::size_t mission = 0; mission < kMissions; ++mission) {
+        place.missions.push_back(range_at(toc, header + kMissionData + mission * kPair, file));
+        place.mission_sound_banks.push_back(
+            range_at(toc, header + kMissionSoundBanks + mission * kPair, file)
+        );
+    }
+
+    return place;
+}
+
 // Returns `bytes` unpacked when they are a WAD stream, else as they are.
 std::vector<u8> unpacked(std::vector<u8> bytes) {
     return is_wad(bytes) ? wad_decompress(bytes) : std::move(bytes);
@@ -157,7 +206,7 @@ std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level, bool de
         const s32 sector = word(toc, at);
 
         // The level's sound or scenes, or nothing.
-        if (header_size(toc, sector) != (deadlocked ? 0xC68u : kLevelHeader)) {
+        if (header_size(toc, sector) != (deadlocked ? kDeadlockedHeader : kLevelHeader)) {
             continue;
         }
 
@@ -171,25 +220,18 @@ std::optional<LaterLevelPlace> find_later_level(ByteView toc, int level, bool de
         const auto file = static_cast<u32>(word(toc, header + kFile));
 
         if (deadlocked) {
-            return LaterLevelPlace{
-                .data = file + static_cast<u32>(word(toc, header + 0x18)), .deadlocked = true
-            };
+            return deadlocked_place(toc, header, file);
         }
 
-        LaterLevelPlace place{
-            file + static_cast<u32>(word(toc, header + kData)),
-            file + static_cast<u32>(word(toc, header + kGameplay)),
-            static_cast<u32>(word(toc, header + kGameplay + sizeof(s32)))
-        };
+        LaterLevelPlace place;
 
-        place.sound_banks[0] = range_at(toc, header + kSoundBank, file);
-
-        // A level with fewer chunks names no bank for the rest.
-        for (std::size_t chunk = 1; chunk < place.sound_banks.size(); ++chunk) {
-            const std::size_t at = header + kChunkSoundBanks + (chunk - 1) * kPair;
-
-            place.sound_banks[chunk] = range_at(toc, at, file);
-        }
+        place.file = file;
+        place.data = file + static_cast<u32>(word(toc, header + kData));
+        place.gameplay = file + static_cast<u32>(word(toc, header + kGameplay));
+        place.gameplay_sectors =
+            static_cast<u32>(word(toc, header + kGameplay + sizeof(s32)));
+        place.sound_banks =
+            sound_banks_at(toc, header + kSoundBank, header + kChunkSoundBanks, file);
 
         return place;
     }
@@ -215,6 +257,11 @@ std::vector<u8> read_later_part(
 }
 
 std::vector<u8> read_later_gameplay(const IsoImage& iso, const LaterLevelPlace& place) {
+    // Deadlocked's is among the level data's parts.
+    if (place.deadlocked) {
+        return read_later_part(iso, place, LaterLevelPart::Gameplay);
+    }
+
     return unpacked(iso.read_sectors(place.gameplay, place.gameplay_sectors));
 }
 
@@ -227,6 +274,43 @@ std::vector<u8> read_later_sound_bank(
     }
 
     return unpacked(iso.read_sectors(place.sound_banks[bank].first, place.sound_banks[bank].count));
+}
+
+std::vector<u8> read_later_mission(
+    const IsoImage& iso, const LaterLevelPlace& place, std::size_t mission, LaterMissionPart part
+) {
+    // The level has no such mission.
+    if (mission >= place.missions.size() || place.missions[mission].count == 0) {
+        return {};
+    }
+
+    const LaterRange range = place.missions[mission];
+    const u64 file = u64{place.file} * kSectorSize;
+    const std::vector<u8> pair =
+        iso.read_bytes(u64{range.first} * kSectorSize + static_cast<u64>(part) * kPair, kPair);
+    const s32 offset = word(pair, 0);
+    const s32 size = word(pair, sizeof(s32));
+
+    // The mission brings none.
+    if (offset <= 0 || size <= 0) {
+        return {};
+    }
+
+    return unpacked(iso.read_bytes(file + static_cast<u64>(offset), static_cast<u64>(size)));
+}
+
+std::vector<u8> read_later_mission_sound_bank(
+    const IsoImage& iso, const LaterLevelPlace& place, std::size_t mission
+) {
+    // The level has no such bank.
+    if (mission >= place.mission_sound_banks.size()
+        || place.mission_sound_banks[mission].count == 0) {
+        return {};
+    }
+
+    const LaterRange range = place.mission_sound_banks[mission];
+
+    return unpacked(iso.read_sectors(range.first, range.count));
 }
 
 }  // namespace openrac::assets::disc

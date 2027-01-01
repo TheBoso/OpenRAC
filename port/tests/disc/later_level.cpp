@@ -107,6 +107,20 @@ void reads_deadlocked() {
     put32(bytes, header, 0xC68);
     put32(bytes, header + 0x10, 0);
     put32(bytes, header + 0x18, kData);
+    put32(bytes, header + 0x20, kGameplay);
+    put32(bytes, header + 0x24, 1);
+
+    // Mission 2's data, whose classes are the level data's second part, and its sound bank.
+    constexpr std::size_t kMission = 2;
+    constexpr std::size_t kMissionFile = 5;
+
+    put32(bytes, header + 0x460 + 8 * kMission, kMissionFile);
+    put32(bytes, header + 0x464 + 8 * kMission, 1);
+    put32(bytes, header + 0x860 + 8 * kMission, kGameplay);
+    put32(bytes, header + 0x864 + 8 * kMission, 1);
+    put32(bytes, (kFile + kMissionFile) * kSs + 8, kData * kSs + 0x400);
+    put32(bytes, (kFile + kMissionFile) * kSs + 12, 16);
+
     const IsoImage iso(image_in_memory(bytes));
     const auto toc = read_later_toc(iso);
     const auto place = find_later_level(toc, kLevel, true);
@@ -116,6 +130,14 @@ void reads_deadlocked() {
 
     if (place) {
         CHECK(read_later_part(iso, *place, LaterLevelPart::Program) == words(9));
+        CHECK(read_later_gameplay(iso, *place).empty());
+        CHECK(read_later_sound_bank(iso, *place, 0) == words(77));
+        CHECK(read_later_sound_bank(iso, *place, 1).empty());
+        CHECK(read_later_mission(iso, *place, kMission, LaterMissionPart::Instances).empty());
+        CHECK(read_later_mission(iso, *place, kMission, LaterMissionPart::Classes) == words(9));
+        CHECK(read_later_mission(iso, *place, 0, LaterMissionPart::Classes).empty());
+        CHECK(read_later_mission_sound_bank(iso, *place, kMission) == words(77));
+        CHECK(read_later_mission_sound_bank(iso, *place, 0).empty());
     }
 
     CHECK(read_frontend_program(iso, toc).empty());

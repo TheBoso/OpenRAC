@@ -139,6 +139,26 @@ std::vector<std::uint8_t> read_level_part(
         );
     }
 
+    // A mission's part: which of them, and the mission's number.
+    if (part >= OPENRAC_LEVEL_PART_MISSION_MOBYS) {
+        using assets::disc::LaterMissionPart;
+        const auto mission = static_cast<std::size_t>(part & 0xFF);
+
+        switch (part - static_cast<int>(mission)) {
+            case OPENRAC_LEVEL_PART_MISSION_MOBYS:
+                return assets::disc::read_later_mission(
+                    iso, place, mission, LaterMissionPart::Instances
+                );
+            case OPENRAC_LEVEL_PART_MISSION_CLASSES:
+                return assets::disc::read_later_mission(
+                    iso, place, mission, LaterMissionPart::Classes
+                );
+            case OPENRAC_LEVEL_PART_MISSION_SOUND_BANK:
+                return assets::disc::read_later_mission_sound_bank(iso, place, mission);
+            default: return {};
+        }
+    }
+
     // Each other part has its own place.
     switch (part) {
         case OPENRAC_LEVEL_PART_PROGRAM:
@@ -319,8 +339,11 @@ extern "C" int openrac_game_level_part(
 #ifdef OPENRAC_HAS_DISC
     std::vector<std::uint8_t> bytes;
 
-    // Up Your Arsenal's disc layout is the only one read here.
-    if (std::string(openrac_game.game) == "rac3" && later_level_part(level, part, &bytes, false)) {
+    const bool deadlocked = std::string(openrac_game.game) == "rac4";
+
+    // Up Your Arsenal's disc layout and Deadlocked's are the ones read here.
+    if ((deadlocked || std::string(openrac_game.game) == "rac3")
+        && later_level_part(level, part, &bytes, deadlocked)) {
         take(user, bytes.data(), bytes.size());
         return 1;
     }

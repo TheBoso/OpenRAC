@@ -92,8 +92,12 @@ void openrac_game_clear_level_programs(void);
  * its core index and core data (its classes' data, by the index's tables), its gameplay file (its
  * placed mobys and their settings), and its sound bank and those of its three chunks (as
  * openrac_sound_load_bank takes them). openrac_game_level_part hands the bytes to `take`, for the
- * call only, and returns 1, or 0 when the disc has no such part (Up Your Arsenal's disc only). Read
- * from the disc at each call: a core data is some 20 MB. */
+ * call only, and returns 1, or 0 when the disc has no such part (Up Your Arsenal's disc and
+ * Deadlocked's only). Read from the disc at each call: a core data is some 20 MB.
+ *
+ * Deadlocked's campaign levels also have up to OPENRAC_LEVEL_MISSIONS missions, each with mobys, the
+ * classes they need and a sound bank of its own: a mission's part is the first one's and the
+ * mission's number. */
 enum {
     OPENRAC_LEVEL_PART_PROGRAM = 0,
     OPENRAC_LEVEL_PART_CORE_INDEX = 1,
@@ -101,6 +105,10 @@ enum {
     OPENRAC_LEVEL_PART_GAMEPLAY = 3,
     OPENRAC_LEVEL_PART_SOUND_BANK = 4, /* and 5, 6, 7: its chunks' */
     OPENRAC_LEVEL_PART_SOUND_BANKS_END = 8,
+    OPENRAC_LEVEL_MISSIONS = 128,
+    OPENRAC_LEVEL_PART_MISSION_MOBYS = 0x100,
+    OPENRAC_LEVEL_PART_MISSION_CLASSES = 0x200,
+    OPENRAC_LEVEL_PART_MISSION_SOUND_BANK = 0x300,
 };
 int openrac_game_level_part(
     int level,

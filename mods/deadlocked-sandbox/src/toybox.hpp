@@ -140,6 +140,7 @@ private:
     openrac::gaddr moby(int slot) const;
     int class_in(int slot) const;
     bool dead(int slot) const;
+    void let_fly(openrac::gaddr vars, float z) const;
     bool vehicle_room() const;
     const Thing* find(int id) const;
     Thing* find(int id) { return const_cast<Thing*>(std::as_const(*this).find(id)); }

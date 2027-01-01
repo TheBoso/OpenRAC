@@ -116,7 +116,7 @@ void say(std::string text) {
 
 void play_noise(Noise noise) {
     if (noise == Noise::None) return;
-    if (const auto sound = state.mod->function_at<void (*)(int, int, int)>(rac4::kSoundPlay)) sound(noise == Noise::Move ? 3 : noise == Noise::Choose ? 4 : 5, 0, 0);
+    if (const auto sound = rac4::game<void (*)(int, int, int)>(*state.mod, rac4::kSoundPlay)) sound(noise == Noise::Move ? 3 : noise == Noise::Choose ? 4 : 5, 0, 0);
 }
 
 // Somebody plays from another machine: there nothing may be put in that only this one has.
@@ -509,7 +509,7 @@ void share_hud() {
     const int from = away ? rac4::kHudPlay : rac4::kHudNone, to = away ? rac4::kHudNone : rac4::kHudPlay;
     state.hud_away = away;
     if (state.mod->memory().read<std::int32_t>(page) != from) return;
-    if (const auto set = state.mod->function_at<void (*)(int, int)>(rac4::kSetPlayerMode)) set(0, to);
+    if (const auto set = rac4::game<void (*)(int, int)>(*state.mod, rac4::kSetPlayerMode)) set(0, to);
 }
 
 void draw_notice() {

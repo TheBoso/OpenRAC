@@ -17,6 +17,7 @@ constexpr float kReach = 24.0f;
 constexpr int kWakeTicks = 3, kStillTicks = 20, kSleepsMost = 120;
 constexpr float kApart = 2.2f, kTurnApart = 2.4f;     // of several at once: a spiral
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
+constexpr float kSkyAbove = 150.0f, kSkyBelow = 150.0f; // how far from where it stands a Hovership of another planet goes
 constexpr int kEach = 3;                              // a tick, of a scene
 constexpr int kSettles = 45;    // ticks of play in a level, before anything is put in
 constexpr float kEyeInWall = 1.0f;
@@ -39,12 +40,13 @@ struct Garage {
     std::array<gaddr, 4> off;     // bytes, 0 for none
     gaddr links;
     int linked;
+    gaddr rule;                   // its byte in the rules of a match
 };
 constexpr Garage kGarages[] = {
-    {8248, 0x35F, 0x2F0, {0x354}, 0, 0},                          // Landstalker (ridden_vehicle_init, walker_reset)
-    {8292, 0x2D4, 0, {0x2D5, 0x334}, 0x354, 7},                   // Puma (turret_vehicle_init)
-    {8276, 0x20F, 0, {0x20E, 0x210, 0x212}, 0, 0},                // Hoverbike (hoverbike_setup)
-    {8366, 0x1D4, 0, {0x1D5, 0x1D6, 0x1DC}, 0x188, 18},           // Hovership (hover_ship_init)
+    {8248, 0x35F, 0x2F0, {0x354}, 0, 0, 3},                        // Landstalker (ridden_vehicle_init, walker_reset)
+    {8292, 0x2D4, 0, {0x2D5, 0x334}, 0x354, 7, 0},                 // Puma (turret_vehicle_init)
+    {8276, 0x20F, 0, {0x20E, 0x210, 0x212}, 0, 0, 2},              // Hoverbike (hoverbike_setup)
+    {8366, 0x1D4, 0, {0x1D5, 0x1D6, 0x1DC}, 0x188, 18, 1},         // Hovership (hover_ship_init)
 };
 
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }
@@ -143,14 +145,30 @@ std::string Toybox::live(Thing& thing) {
         const gaddr vars = word(mod_, moby(thing.slot) + kVars);
         if (!vars) continue;
         mod_.memory().write<std::uint8_t>(vars + each.there, 1);
+        // A match without this vehicle puts it away as it sets itself up.
+        if (const gaddr rules = word(mod_, mod_.relocate(kMatchRules))) mod_.memory().write<std::uint8_t>(rules + each.rule, 1);
         if (each.legs) mod_.memory().write<std::uint8_t>(vars + each.legs, 1);
         for (const gaddr flag : each.off)
             if (flag) mod_.memory().write<std::uint8_t>(vars + flag, 0);
         for (gaddr i = 0; i < static_cast<gaddr>(each.linked); ++i) mod_.memory().write<std::int32_t>(vars + each.links + i * 4, -1);
+        if (each.oclass == kShip && toy.level != mod_.loaded_level()) let_fly(vars, thing.stood.at.z);
     }
     if (toy.lives()) thing.wake_in = kWakeTicks;
     else if (!how.runs) stand(thing.slot);
     return "";
+}
+
+// A Hovership keeps to the sky of the planet it is from: here it gets the sky around where it stands, and
+// an area with no volumes, as the one it names is another here or none.
+void Toybox::let_fly(gaddr vars, float z) const {
+    auto memory = mod_.memory();
+    memory.write<float>(vars + kShipCeiling, z + kSkyAbove);
+    memory.write<float>(vars + kShipFloor, z - kSkyBelow);
+    const gaddr empty = mod_.guest_block("area", kAreaSize * 2);
+    if (!empty) return;
+    for (gaddr i = 0; i < kAreaSize * 2; i += 4) memory.write<std::uint32_t>(empty + i, 0);
+    const auto away = static_cast<std::int32_t>(empty - word(mod_, mod_.relocate(kAreas)) - kAreaFirst), size = static_cast<std::int32_t>(kAreaSize);
+    memory.write<std::int32_t>(vars + kShipArea, away / size + (away % size > 0 ? 1 : 0));
 }
 
 bool Toybox::vehicle_room() const {
@@ -181,7 +199,11 @@ void Toybox::let_off(int slot) const {
         const gaddr vehicle = word(mod_, hero + kHeroVehicle);
         if (!vehicle || word(mod_, vehicle + kVehicleMoby) != moby(slot)) continue;
         const bool drives = word(mod_, vehicle + kVehicleDriver) == hero;
-        if (const auto leave = mod_.function_at<void (*)(gaddr, gaddr, int, int)>(drives ? kExitDriver : kExitPassenger)) leave(vehicle, hero, 1, 0);
+        if (const auto leave = rac4::game<void (*)(gaddr, gaddr, int, int)>(mod_, drives ? kExitDriver : kExitPassenger)) leave(vehicle, hero, 1, 0);
+        // That leaves who rides a Hoverbike as they are, for the game has them thrown off it.
+        if (static_cast<int>(word(mod_, hero + kHeroState)) != kRidesBike) continue;
+        const gaddr set = word(mod_, word(mod_, hero + kHeroMethods) + kSetAction);
+        if (const auto act = mod_.function_at<void (*)(gaddr, int, int, int, int)>(set)) act(hero, kStands, 1, 1, 1);
     }
 }
 

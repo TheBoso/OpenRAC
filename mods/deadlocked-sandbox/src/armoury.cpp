@@ -69,7 +69,7 @@ gaddr Armoury::entry(int item) const {
 
 const std::vector<Arm>& Armoury::all() {
     if (!all_.empty() || !inventory()) return all_;
-    const auto def = mod_.function_at<gaddr (*)(int, int)>(kWeaponDef);
+    const auto def = rac4::game<gaddr (*)(int, int)>(mod_, kWeaponDef);
     if (!def) return all_;
     for (const Known& each : kArms) {
         const gaddr at = def(each.item, 0);
@@ -89,8 +89,8 @@ int Armoury::level(const Arm& arm) const {
 }
 
 void Armoury::fill(const Arm& arm) const {
-    const auto most = mod_.function_at<int (*)(gaddr, int)>(kMaxAmmo);
-    const auto set = mod_.function_at<void (*)(gaddr, int, int)>(kSetAmmo);
+    const auto most = rac4::game<int (*)(gaddr, int)>(mod_, kMaxAmmo);
+    const auto set = rac4::game<void (*)(gaddr, int, int)>(mod_, kSetAmmo);
     const gaddr at = entry(arm.item);
     if (!arm.weapon || !most || !set || !at) return;
     const int full = static_cast<std::int16_t>(most(inventory(), arm.item));
@@ -98,17 +98,17 @@ void Armoury::fill(const Arm& arm) const {
 }
 
 void Armoury::give(const Arm& arm) const {
-    const auto give = mod_.function_at<void (*)(gaddr, int, int, int, int)>(kWeaponGive);
+    const auto give = rac4::game<void (*)(gaddr, int, int, int, int)>(mod_, kWeaponGive);
     if (!inventory() || !give) return;
     if (!has(arm)) give(inventory(), arm.item, 0, 1, 0);
     fill(arm);
     if (!arm.weapon) return;
-    if (const auto hold = mod_.function_at<int (*)(int, int, int)>(kSetCurrent)) hold(0, arm.item, 0);
+    if (const auto hold = rac4::game<int (*)(int, int, int)>(mod_, kSetCurrent)) hold(0, arm.item, 0);
 }
 
 void Armoury::raise(const Arm& arm, int to) const {
     give(arm);
-    if (const auto set = mod_.function_at<void (*)(gaddr, int, int)>(kSetLevel); set && inventory()) set(inventory(), arm.item, std::clamp(to, 1, arm.levels) - 1);
+    if (const auto set = rac4::game<void (*)(gaddr, int, int)>(mod_, kSetLevel); set && inventory()) set(inventory(), arm.item, std::clamp(to, 1, arm.levels) - 1);
     fill(arm);
 }
 
@@ -118,10 +118,10 @@ void Armoury::fill() const {
 }
 
 std::string Armoury::fit(const WeaponMod& mod) const {
-    const auto current = mod_.function_at<int (*)(int)>(kCurrent);
+    const auto current = rac4::game<int (*)(int)>(mod_, kCurrent);
     const bool alpha = mod.sort == WeaponMod::Sort::Alpha;
-    const auto allows = mod_.function_at<int (*)(int, int)>(alpha ? kAlphaAllows : kOmegaAllows);
-    const auto add = mod_.function_at<void (*)(gaddr, int, int, int)>(alpha ? kAlphaAdd : kOmegaUnlock);
+    const auto allows = rac4::game<int (*)(int, int)>(mod_, alpha ? kAlphaAllows : kOmegaAllows);
+    const auto add = rac4::game<void (*)(gaddr, int, int, int)>(mod_, alpha ? kAlphaAdd : kOmegaUnlock);
     if (!current || !allows || !add || !inventory()) return "Cannot fit mods right now.";
     const int item = current(0);
     const auto arm = std::find_if(all_.begin(), all_.end(), [item](const Arm& each) { return each.item == item; });

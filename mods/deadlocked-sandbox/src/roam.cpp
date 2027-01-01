@@ -40,7 +40,7 @@ void Roam::tick(int level) {
     if (asked_) {
         asked_ = false;
         turns_ = true;
-        if (const auto mode = mod_.function_at<void (*)(int, int)>(rac4::kSetPlayerMode)) mode(0, 1);
+        if (const auto mode = rac4::game<void (*)(int, int)>(mod_, rac4::kSetPlayerMode)) mode(0, 1);
     }
     if (!turns_) return;
     const openrac::gaddr blend = mod_.relocate(rac4::kCameraBlend);

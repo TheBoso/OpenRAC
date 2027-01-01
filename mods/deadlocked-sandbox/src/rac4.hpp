@@ -45,6 +45,17 @@ inline constexpr gaddr kVehicleMoby = 0x2B0, kVehicleDriver = 0x2B8;
 // The list of them: the game has room for so many, those of the level among them.
 inline constexpr gaddr kVehicles = 0x00345CC0, kVehicleCount = 0x00220DA0, kVehicleSize = 0x340;
 inline constexpr int kVehiclesMost = 20;
+// The rules of a match, 0 in the campaign; the first bytes are whether each vehicle is in it.
+inline constexpr gaddr kMatchRules = 0x0021DFF0;
+// The level's areas (level_areas): each record lists the volumes of one, how many at +0x12.
+inline constexpr gaddr kAreas = 0x00221378, kAreaFirst = 0x20, kAreaSize = 0x30;
+// A Hovership's own settings: how high and how low it goes, and the area whose volumes turn it back.
+inline constexpr gaddr kShipCeiling = 0x180, kShipFloor = 0x184, kShipArea = 0x1D0;
+inline constexpr int kShip = 8366;
+
+// A hero's own functions: the one that gives them another state, hero_set_action(hero, state, plays its animation, force, ?).
+inline constexpr gaddr kHeroMethods = 0x14, kSetAction = 0x3C;
+inline constexpr int kStands = 0, kRidesBike = 0x31;
 
 // What a line met: whose it is, what that is made of, where, and the way it faces.
 inline constexpr gaddr kHitRecord = 0x00239740, kHitMoby = 0x18, kHitSurface = 0x1C, kHitPoint = 0x20, kHitNormal = 0x40;
@@ -59,6 +70,12 @@ inline constexpr gaddr kHeroTeleport = 0x0051FDC0;       // hero_teleport(hero, 
 inline constexpr gaddr kSoundPlay = 0x004E21D8;          // sound_play_by_index(sound, ?, ?)
 inline constexpr gaddr kTextGet = 0x0045E038;            // text_get(number): the game's own words
 inline constexpr gaddr kSetPlayerMode = 0x00497EB8;      // ui_player_set_mode(player, mode)
+
+// The function of the executable at `address`, as Fn. A level's program may have another of its own at the same
+// address, which Mod::function_at would answer: so by its name.
+void* executable(const openrac::Mod& mod, gaddr address);
+template <class Fn>
+Fn game(const openrac::Mod& mod, gaddr address) { return reinterpret_cast<Fn>(executable(mod, address)); }
 
 inline gaddr word(const openrac::Mod& mod, gaddr at) { return at ? mod.memory().read<gaddr>(at) : 0; }
 inline gaddr moby_in(const openrac::Mod& mod, int slot) { return word(mod, mod.relocate(kMobys)) + static_cast<gaddr>(slot) * kMobySize; }
@@ -93,7 +110,7 @@ inline void put_vec(const openrac::Mod& mod, gaddr at, const Vec& to) {
 }
 
 inline void update_bounds(const openrac::Mod& mod, gaddr moby) {
-    if (const auto update = mod.function_at<void (*)(gaddr)>(kUpdateBounds)) update(moby);
+    if (const auto update = game<void (*)(gaddr)>(mod, kUpdateBounds)) update(moby);
 }
 
 // What the last line met.

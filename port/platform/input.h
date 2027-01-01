@@ -88,6 +88,15 @@ enum class PlayerInput : std::uint8_t {
 // SDL_GetKeyboardState returns it. A stick key overrides the stick's axis.
 void apply_keyboard(Pad& pad, std::span<const bool> keys);
 
+// The mouse's buttons, as SDL_GetMouseState has them, and its place in the window's points: where
+// place_pointer() last put it, or the cursor's own.
+std::uint32_t pointer_state(float& x, float& y);
+
+// Puts the pointer that pointer_state() reads at a place in the window without moving the cursor,
+// for an input script of a game whose window is not shown: the cursor is the user's, at work
+// elsewhere.
+void place_pointer(float x, float y);
+
 static_assert(kPlayers == kPadPorts);
 
 // All of the player's input: the gamepads, the keyboard and mouse, the on-screen pad and the gyro,

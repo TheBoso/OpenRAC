@@ -176,7 +176,7 @@ void point_at_picture(KeyboardMouseView& view, SDL_Window* w) {
     float mx = 0.0f;
     float my = 0.0f;
 
-    SDL_GetMouseState(&mx, &my);
+    platform::pointer_state(mx, my);
     int points_w = 0;
     int points_h = 0;
 

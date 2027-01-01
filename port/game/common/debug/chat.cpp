@@ -791,7 +791,7 @@ const openrac_input* shared_menu_input() {
     result.overlay = keyboard_mouse().overlay;
     float x = 0, y = 0;
 
-    SDL_GetMouseState(&x, &y);
+    platform::pointer_state(x, y);
     const auto p = picture(x, y, true);
 
     result.pointer_x = p.x;

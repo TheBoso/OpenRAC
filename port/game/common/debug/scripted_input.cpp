@@ -14,9 +14,11 @@
 #include <fstream>
 #include <iterator>
 
+#include "common/env.h"
 #include "common/log.h"
 #include "debug/overlay.h"
 #include "debug/script_pause.h"
+#include "platform/input.h"
 
 namespace openrac::frontend::debug_overlay {
 namespace {
@@ -107,8 +109,11 @@ void push_pointer(const ScriptedInput& input, SDL_WindowID window) {
     last = ImVec2{input.x, input.y};
     s.script_pointer = ImVec2{input.x, input.y};
 
-    // SDL's own cursor goes there too: a pushed event leaves SDL_GetMouseState where it was.
-    if (SDL_Window* w = SDL_GetWindowFromID(window)) {
+    // What reads the pointer finds it there too: a pushed event leaves SDL_GetMouseState where it
+    // was. With no window to see, the cursor is the user's, who works elsewhere, and stays.
+    if (env::flag(env::Var::Hidden)) {
+        platform::place_pointer(input.x, input.y);
+    } else if (SDL_Window* w = SDL_GetWindowFromID(window)) {
         SDL_WarpMouseInWindow(w, input.x, input.y);
     }
 

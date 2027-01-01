@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <utility>
 
 #include <SDL3/SDL.h>
@@ -17,6 +18,9 @@
 
 namespace openrac::platform {
 namespace {
+
+// Where place_pointer() put the pointer, in the window's points. Main thread only.
+std::optional<std::pair<float, float>> g_placed_pointer;
 
 // The most codes typed and not taken (set_typing()) kept: more are dropped.
 constexpr std::size_t kTypedMax = 64;
@@ -1201,6 +1205,22 @@ void Input::hold_back_keyboard_mouse() {
     m_mouse_went_down = 0;
 }
 
+std::uint32_t pointer_state(float& x, float& y) {
+    const auto buttons = static_cast<std::uint32_t>(SDL_GetMouseState(&x, &y));
+
+    // A script's own pointer stands in for the cursor.
+    if (g_placed_pointer) {
+        x = g_placed_pointer->first;
+        y = g_placed_pointer->second;
+    }
+
+    return buttons;
+}
+
+void place_pointer(float x, float y) {
+    g_placed_pointer = {x, y};
+}
+
 void Input::begin_capture() {
     // What is held as it begins does not count until let go: the press that asked for the capture
     // is not what it captures.
@@ -1397,7 +1417,7 @@ void Input::update() {
     m_went_down.fill(0);
     float mx = 0.0f;
     float my = 0.0f;
-    const SDL_MouseButtonFlags buttons = SDL_GetMouseState(&mx, &my);
+    const std::uint32_t buttons = pointer_state(mx, my);
     const bool mouse_ours = SDL_GetMouseFocus() != nullptr || m_km.captured;
 
     m_mouse_latch &= static_cast<std::uint32_t>(buttons);  // let go: free again

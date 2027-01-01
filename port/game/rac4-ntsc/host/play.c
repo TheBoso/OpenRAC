@@ -354,11 +354,12 @@ static void moby_pose(gaddr moby, const openrac_game_pose* pose) {
     }
 }
 
-/* Deletes `moby` with the game's moby_delete, unless it is the hero's or not a live moby. */
+/* Deletes `moby` with the game's moby_delete, unless it is the hero's, or not a live moby, or one that waits
+ * in its class's store. */
 static void moby_kill(gaddr moby) {
     /* Only a live moby in the table is deleted, and never the hero's. */
     if (rac4_slot_of(moby) >= 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80
-        && moby != rac4_hero_moby()) {
+        && moby != rac4_hero_moby() && !rac4_is_stored(moby)) {
         rac4_delete_parts(moby);
         rac4_forget_vehicle(moby);
         func_0046BDD0(moby);

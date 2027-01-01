@@ -51,6 +51,8 @@ gaddr func_00490968__game(int type);
 /* moby_change_class, the levels' own (libraries.tsv, wrap). */
 int func_L01_005926C8(gaddr moby, int oclass, int sequences_of);
 int func_L01_005926C8__game(gaddr moby, int oclass, int sequences_of);
+gaddr func_L01_00588BC0(int oclass);
+gaddr func_L01_00588BC0__game(int oclass);
 
 /* moby_class_register_slot, moby_spawn, moby_delete, class_vtable_get, moby_update_bounds and
  * moby_find_light_volume. */
@@ -112,6 +114,7 @@ enum {
     MOBY_SCALE = 0x70,
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
+    MOBY_PARENT = 0xB8, /* who made it or holds it */
     MOBY_ROT = 0xF0
 };
 
@@ -231,6 +234,7 @@ typedef struct {
     gaddr data;          /* its data in the port's memory, 0 for none */
     gaddr update;        /* its update, in the loaded program or its level's; 0 for none */
     gaddr there;         /* its update in its level's program, 0 for none */
+    gaddr stored[2];     /* the first and the last of its store, in its level's program */
     rac4_level_class is; /* the disc's */
     int said;
 } Foreign;
@@ -774,6 +778,93 @@ static void relink(const gaddr from[PARTS], const gaddr to[PARTS]) {
     }
 }
 
+/* ---- The stores ---- */
+
+/* The flying pack's members: a level places a store of them, hidden, and a pack takes its own out of it
+ * (flyer_follower_take_from_pool). Their leader is of the other class. */
+#define PACK_MEMBER 0x242C
+#define PACK_LEADER 0x24B7
+/* In the leader's settings: the first of its members, and of its beams. */
+#define PACK_FIRST 0x244u
+#define PACK_BEAMS 0x264u
+/* What a class's store is (moby_pool_release): its first and its last, and each one's next is where its
+ * parent was. */
+#define INTERFACE_STORE 0xF
+#define INTERFACE_STORE_SIZE 0x10
+enum { STORE_FIRST = 0x08, STORE_LAST = 0x0C };
+#define STORE_MOST 256
+
+int rac4_is_stored(gaddr moby) {
+    return GREF(int16_t, moby + MOBY_OCLASS) == PACK_MEMBER
+           && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD
+           && (GREF(uint16_t, moby + MOBY_MODE) & MODE_NO_UPDATE) != 0;
+}
+
+gaddr rac4_pack_first(gaddr moby) {
+    const gaddr settings = GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER
+                               ? GREF(gaddr, moby + MOBY_SETTINGS)
+                               : 0;
+    const gaddr first = settings != 0 ? GREF(gaddr, settings + PACK_FIRST) : 0;
+
+    return first != 0 && rac4_slot_of(first) >= 0 && GREF(uint8_t, first + MOBY_STATE) < STATE_DEAD
+               ? first
+               : 0;
+}
+
+/* Empties `f`'s store when one in it is gone: the loaded level puts its mobys back when the hero dies,
+ * and another's program does not hear of it. */
+static void check_store(Foreign* f) {
+    gaddr last = 0;
+
+    for (gaddr moby = f->stored[0], k = 0; moby != 0; moby = GREF(gaddr, moby + MOBY_PARENT), ++k) {
+        if (k == STORE_MOST || rac4_slot_of(moby) < 0
+            || GREF(int16_t, moby + MOBY_OCLASS) != f->oclass
+            || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD
+            || (f->oclass == PACK_MEMBER && !rac4_is_stored(moby))) {
+            f->stored[0] = 0;
+            last = 0;
+            break;
+        }
+
+        last = moby;
+    }
+
+    f->stored[1] = last;
+}
+
+/* In the program of `f`'s level, which runs: a class that the loaded level does not have keeps its store
+ * to itself. The code that returns a store is the same few words in every class that has one, and the
+ * runtime may take one class's for another's in the other program. */
+static void swap_store(Foreign* f, int entering) {
+    const gaddr store =
+        f->own || f->slot == NO_SLOT
+            ? 0
+            : func_0046D428(f->oclass, INTERFACE_STORE, INTERFACE_STORE_SIZE);
+
+    if (store == 0) {
+        return;
+    }
+
+    if (entering) {
+        check_store(f);
+    } else {
+        f->stored[0] = GREF(gaddr, store + STORE_FIRST);
+        f->stored[1] = GREF(gaddr, store + STORE_LAST);
+    }
+
+    openrac_guest_foreign_set(store + STORE_FIRST, f->stored[0]);
+    openrac_guest_foreign_set(store + STORE_LAST, f->stored[1]);
+}
+
+/* The same for every class of level `level` that was imported. */
+static void swap_stores(int level, int entering) {
+    for (int k = 0; k < s_foreign_count; ++k) {
+        if (s_foreign[k].level == level) {
+            swap_store(&s_foreign[k], entering);
+        }
+    }
+}
+
 /* ---- Running a foreign program ---- */
 
 /* Tells the runtime which of the engine's tables a foreign call takes whole: those foreign code reads
@@ -938,6 +1029,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     }
 
     enter_interfaces(level);
+    swap_stores(level, 1);
     s_draw_count = 0;
     const uint32_t dying = GREF(uint32_t, OPENRAC_DATA(DYING_COUNT));
 
@@ -946,6 +1038,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     }
 
     leave_dying(dying);
+    swap_stores(level, 0);
     leave_interfaces();
     openrac_guest_foreign_leave();
     s_running = -1;
@@ -1328,6 +1421,7 @@ static Foreign* import_class(int oclass, int level) {
     }
 
     Foreign* f = find_class(oclass, level);
+    const int asked_in_level = f == NULL && s_running == level;
 
     f = f != NULL ? f : note_class(oclass, level);
 
@@ -1373,10 +1467,15 @@ static Foreign* import_class(int oclass, int level) {
             openrac_game_class_imported(oclass, first->level);
         }
 
-        return f;
+    } else {
+        share_slot(f);
     }
 
-    share_slot(f);
+    /* One that another of its level asks for: its program runs already. */
+    if (asked_in_level) {
+        swap_store(f, 1);
+    }
+
     return f;
 }
 
@@ -1597,12 +1696,39 @@ static void keep_there(gaddr moby, int oclass) {
     }
 }
 
+/* `moby`'s place in the table is a new moby's: whoever still has the old one for its parent has none.
+ * The shots of one a mod deleted are still about, and one that makes its next in that place would be that
+ * one's parent and child; the game goes up that chain until it ends. */
+static void leave_orphans(gaddr moby) {
+    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+
+    for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        rac4_noted_moby* noted = rac4_noted(m);
+
+        if (GREF(uint8_t, m + MOBY_STATE) >= STATE_DEAD) {
+            continue;
+        }
+
+        if (GREF(gaddr, m + MOBY_PARENT) == moby) {
+            GREF(gaddr, m + MOBY_PARENT) = 0;
+        }
+
+        if (noted != NULL && noted->maker == moby) {
+            noted->maker = 0;
+        }
+    }
+}
+
 /* moby_init: notes who made the moby. What one of those made here makes of a class the loaded level
  * does not have (its shot) has that imported first; one that cannot be is made as a class with no data
  * and no update, a dead moby. */
 void func_0046BA60(gaddr moby, int oclass, int is_new) {
     rac4_noted_moby* noted = rac4_noted(moby);
     int modelless = 0;
+
+    if (is_new && s_foreign_count != 0) {
+        leave_orphans(moby);
+    }
 
     if (noted != NULL) {
         memset(noted, 0, sizeof *noted);
@@ -1785,10 +1911,28 @@ static gaddr spawn_record(gaddr moby, gaddr* table) {
     return get != 0 ? (gaddr)call2(get, moby, 0) : 0;
 }
 
+/* A pack's leader empties the store of beams that all the packs share as it starts (flyer_leader_init):
+ * the level's all start at once. The others about would have beams in their lists that it gives out
+ * again, and a list that comes back on itself. */
+static void drop_beams(void) {
+    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+
+    for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        if (GREF(int16_t, m + MOBY_OCLASS) == PACK_LEADER
+            && GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD && GREF(gaddr, m + MOBY_SETTINGS) != 0) {
+            GREF(gaddr, GREF(gaddr, m + MOBY_SETTINGS) + PACK_BEAMS) = 0;
+        }
+    }
+}
+
 /* Before its first update: `moby` is of no encounter, and is to be up from the start. */
 static void ready_call(gaddr moby) {
     gaddr table;
     const gaddr record = spawn_record(moby, &table);
+
+    if (GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER) {
+        drop_beams();
+    }
 
     if (record != 0) {
         GREF(uint8_t, record + RECORD_OWN) = 1;
@@ -1822,6 +1966,11 @@ static void setup_call(gaddr moby) {
         call2(send, moby, 0);
     }
 
+    /* A pack is up from its first update: started over, it takes as many again and loses the first. */
+    if (GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER) {
+        return;
+    }
+
     const gaddr restart = GREF(gaddr, table + 24u);
 
     /* One that waves send out (encounter_wave_spawn_one) has its looks from that, which starts it over:
@@ -1830,6 +1979,12 @@ static void setup_call(gaddr moby) {
         && func_0046D428(
                func_0045CEC8(GREF(int16_t, moby + MOBY_OCLASS)), INTERFACE_WAVE, INTERFACE_WAVE_SIZE
            ) != 0) {
+        /* Some wait for the wave in their setup, still (the Ghost Zombie). */
+        if ((GREF(uint16_t, moby + MOBY_MODE) & MODE_NO_UPDATE) != 0) {
+            call2(OPENRAC_LCODE(1, 0x005A8A28u), moby, 0); /* moby_unit_enable */
+            GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_NO_UPDATE;
+        }
+
         call2(restart, moby, 0);
         return;
     }
@@ -1950,6 +2105,84 @@ static void free_from_level(gaddr moby) {
     }
 }
 
+/* In the program that runs: makes one of class `oclass` for the store, as the level places it. Returns
+ * whether it did. */
+static int fill_store(int oclass) {
+    const Foreign* f = import_class(oclass, s_updating_level);
+    openrac_game_spawn_from spawn = {0};
+
+    if (f == NULL || f->is.placed == NULL || f->update == 0) {
+        return 0;
+    }
+
+    const gaddr moby = func_0046B930(oclass, 0);
+    const gaddr settings = moby != 0 ? make_settings(f, moby) : 0;
+    rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
+
+    if (settings == 0 || noted == NULL) {
+        if (moby != 0) {
+            func_0046BDD0(moby);
+        }
+
+        return 0;
+    }
+
+    for (unsigned i = 0; i < 3; ++i) {
+        spawn.position[i] = GREF(float, s_updating + MOBY_POS + 4u * i);
+    }
+
+    noted->level = (uint8_t)(f->level + 1);
+    GREF(gaddr, moby + MOBY_SETTINGS) = settings;
+    GREF(gaddr, moby + MOBY_UPDATE) = SPAWNED_UPDATE;
+    place_moby(f, moby, &spawn);
+    free_from_level(moby);
+
+    /* Its first update puts it in the store. */
+    openrac_guest_call_a0(s_running >= 0 ? f->there : f->update, moby);
+    return 1;
+}
+
+/* moby_list_take_stored: a pack made here finds the store empty on a planet that has none, and after
+ * its level's are all out. What it takes is on its side, and goes when it is deleted. A class the loaded
+ * level does not have has no store: the game would take one out of another class's. */
+gaddr func_L01_00588BC0(int oclass) {
+    int modelless = 0;
+
+    if (s_updating == 0) {
+        return func_L01_00588BC0__game(oclass);
+    }
+
+    if (oclass == PACK_MEMBER) {
+        import_class(oclass, s_updating_level);
+    }
+
+    if (slot_of_class(oclass, &modelless) == NO_SLOT) {
+        return 0;
+    }
+
+    if (oclass != PACK_MEMBER) {
+        return func_L01_00588BC0__game(oclass);
+    }
+
+    gaddr moby = func_L01_00588BC0__game(oclass);
+
+    if (moby == 0 && fill_store(oclass)) {
+        moby = func_L01_00588BC0__game(oclass);
+    }
+
+    rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
+    const rac4_noted_moby* leader = rac4_noted(s_updating);
+
+    if (noted != NULL && leader != NULL) {
+        noted->maker = s_updating;
+        noted->side = leader->side;
+        noted->no_hero = leader->no_hero;
+        noted->fight_all = leader->fight_all;
+    }
+
+    return moby;
+}
+
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     const int loaded = openrac_game_loaded_overlay();
     const struct mp_client* network = rac4_mp_client();
@@ -2037,7 +2270,8 @@ int32_t rac4_moby_maker(int32_t slot) {
     const gaddr moby = rac4_in_level() ? rac4_moby_in(slot) : 0;
     const rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
 
-    if (noted == NULL || noted->maker == 0 || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
+    if (noted == NULL || noted->maker == 0 || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD
+        || rac4_is_stored(moby)) {
         return -1;
     }
 
@@ -2049,12 +2283,14 @@ void rac4_delete_parts(gaddr moby) {
 
     rac4_end_arena(moby);
 
-    /* A part has no settings and no update: its maker moves it. */
+    /* A part has no settings and no update: its maker moves it. A pack's member out of the store has
+     * both, and only its leader moves it. */
     for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
         const rac4_noted_moby* noted = rac4_noted(m);
 
         if (noted != NULL && noted->maker == moby && GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
-            && GREF(gaddr, m + MOBY_SETTINGS) == 0 && GREF(gaddr, m + MOBY_UPDATE) == 0) {
+            && ((GREF(gaddr, m + MOBY_SETTINGS) == 0 && GREF(gaddr, m + MOBY_UPDATE) == 0)
+                || (noted->oclass == PACK_MEMBER && !rac4_is_stored(m)))) {
             func_0046BDD0(m);
         }
     }

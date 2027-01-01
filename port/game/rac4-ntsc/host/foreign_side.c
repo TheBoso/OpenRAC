@@ -21,6 +21,7 @@ int func_0047F8A0__game(gaddr moby, __int128 goal, int mode, float speed, float 
 
 gaddr func_00476690(gaddr moby);    /* moby_get_damage_vars */
 void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
+void func_L00_005F15B8(int moby);   /* frame_queue_push */
 gaddr rac4_hero_moby(void);
 
 enum {
@@ -28,8 +29,8 @@ enum {
     MOBY_STATE = 0x20,
     MOBY_MODE = 0x34,
     MOBY_LIGHT = 0x38,
-    MOBY_PARENT = 0x8C,
-    MOBY_SETTINGS = 0xAC
+    MOBY_SETTINGS = 0xAC,
+    MOBY_PARENT = 0xB8
 };
 
 #define STATE_DEAD 0x80u
@@ -177,6 +178,13 @@ void rac4_list_heroes(void) {
 
 void rac4_apply_side(gaddr moby) {
     rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr member = rac4_pack_first(moby);
+
+    /* A flying pack's members do not list themselves among those who can be looked for, as everyone else
+     * does: nobody would fight back. One at a time does, as the list has few places. */
+    if (member != 0) {
+        func_L00_005F15B8(member);
+    }
 
     if (noted == NULL || (noted->side == RAC4_SIDE_OWN && !noted->fight_all)
         || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {

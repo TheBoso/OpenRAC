@@ -48,6 +48,12 @@ gaddr rac4_updating(void);
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn);
 int32_t rac4_moby_maker(int32_t slot);
 
+/* Whether `moby` waits, hidden, in its class's store: whoever needs one takes it from there. */
+int rac4_is_stored(gaddr moby);
+
+/* Returns the first member of the flying pack that `moby` leads, 0 for none. */
+gaddr rac4_pack_first(gaddr moby);
+
 /* Deletes the mobys that are only a part of `moby`, which it made: a walker's upper half. */
 void rac4_delete_parts(gaddr moby);
 

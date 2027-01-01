@@ -598,6 +598,7 @@ coop_other	campaign	coop_other	host	Any other holder of this item	int (void *, i
 func_0046BA60	mobys	MobyInit	wrap	every moby made: notes who made it, and imports a class the level does not have (host/foreign_class.c); rac3 func_L01_00437690	void (unsigned int, int, int)
 func_0045CEC8	mobys	ClassOfLook	wrap	text_id_remap: the class a look is of, for the one its table lacks too (host/foreign_class.c)	int (int)
 func_L01_005926C8	mobys	MobyChangeClass	wrap	a moby given another class's look: left as it is when the level does not have that (host/foreign_class.c)	int (unsigned int, int, int)
+func_L01_00588BC0	mobys	MobyTakeStored	wrap	a stored moby taken out: a flying pack made for a mod has its members made when there are none (host/foreign_class.c)	unsigned int (int)
 func_L01_006ACC90	mobys	VehicleStateCreate	wrap	a vehicle's record: one given back is used before a new one (host/vehicle_list.c)	unsigned int (unsigned int, unsigned int)
 func_004493E8	draw	CallbackListAppend	wrap	what draws by itself in the frame: kept for its own level's program (host/foreign_class.c)	void (unsigned int, unsigned int, unsigned int)
 func_00490968	effects	ParticleAlloc	wrap	a new particle: one of another level's code is noted (host/foreign_class.c)	unsigned int (int)

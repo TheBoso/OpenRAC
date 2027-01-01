@@ -28,6 +28,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "foreign_arena.h"
 #include "foreign_level.h"
 #include "mp_net.h"
 #include "openrac/foreign.h"
@@ -92,7 +93,7 @@ int32_t rac4_slot_of(gaddr moby);
 #define BLOBS GUEST_PORT_CLASSES
 #define BLOBS_SIZE GUEST_PORT_CLASSES_SIZE
 #define SETTINGS GUEST_PORT_LOW
-#define SETTINGS_SIZE 0x2000u /* the biggest class's is 0x1980 (measured) */
+#define SETTINGS_SIZE (RAC4_ARENA_AT + RAC4_ARENA_SIZE) /* the biggest class's is 0x1980 (measured) */
 #define SETTINGS_SLOTS 256u
 
 /* A moby (0x100 bytes; moby_init). */
@@ -864,7 +865,9 @@ static void run_call(const Call* call) {
     }
 
     s_updating = call->a0;
+    rac4_enter_arena(call->a0, s_running);
     openrac_guest_call_a0(call->function, call->a0);
+    rac4_leave_arena();
     s_updating = 0;
     leave_particles();
     leave_update(call->a0);
@@ -1427,6 +1430,7 @@ static void stay_awake(gaddr moby) { GREF(uint8_t, moby + MOBY_IN_VIEW) = 1; }
  * run once (moby_list_take_stored). Returns how many calls there are. */
 static int add_update(const Foreign* f, gaddr moby, Call calls[CALLS_MAX], int count) {
     stay_awake(moby);
+    rac4_move_arena(moby);
     calls[count++] = (Call){f->native ? f->there : f->update, moby, 0, 1};
 
     if (take_due(moby)) {
@@ -1466,7 +1470,10 @@ static void run_native(const Foreign* f, gaddr moby) {
     s_updating = moby;
     s_updating_level = f->level;
     stay_awake(moby);
+    rac4_move_arena(moby);
+    rac4_enter_arena(moby, s_loaded);
     openrac_guest_call_a0(f->update, moby);
+    rac4_leave_arena();
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
         setup_call(moby);
@@ -1719,7 +1726,7 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
         ++tried;
     }
 
-    if (tried == SETTINGS_SLOTS || f->is.settings_size > SETTINGS_SIZE) {
+    if (tried == SETTINGS_SLOTS || f->is.settings_size > RAC4_ARENA_AT) {
         return 0;
     }
 
@@ -2008,6 +2015,7 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
 
     place_moby(f, moby, spawn);
     free_from_level(moby);
+    rac4_make_arena(moby, of);
 
     if (of != spawn->oclass) {
         wear(moby, spawn->oclass);
@@ -2038,6 +2046,8 @@ int32_t rac4_moby_maker(int32_t slot) {
 
 void rac4_delete_parts(gaddr moby) {
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+
+    rac4_end_arena(moby);
 
     /* A part has no settings and no update: its maker moves it. */
     for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {

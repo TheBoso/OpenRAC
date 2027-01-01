@@ -26,6 +26,7 @@ typedef struct {
     uint8_t no_hero;   /* the hero is nobody to it */
     uint8_t due;       /* an encounter's setup is due after its first update, which makes it ready */
     uint8_t fight_all; /* it fights whoever is near, on any side */
+    uint8_t looked;    /* updates since it last looked who is nearest, with fight_all */
     uint8_t follow;    /* it goes to the hero when it has nobody to fight */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;

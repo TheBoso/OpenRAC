@@ -40,7 +40,16 @@ enum {
 #define HERO_DAMAGE 0x1F9Cu
 /* A target record: whom it is after, and the flags it looks for. */
 #define TARGET_CHOSEN 0x10u
+#define TARGET_MODE 0x16u
 #define TARGET_KINDS 0x1Au
+#define TARGET_INDEX 0x3Du
+/* Those it knows of, and how well it sees each (target_list_update): 0 to 100, of which it wants so much. */
+#define TARGET_WANTED 0x4Cu
+#define TARGET_SLOTS 0x50u
+#define TARGET_SEEN 0x70u
+#define TARGET_SLOT_COUNT 8u
+/* The mode of one that is after somebody. */
+#define MODE_AFTER 2
 
 /* The target flags: the heroes' three, the enemies', and the other enemies' (flyers, turrets). */
 #define FLAGS_HERO 1
@@ -50,6 +59,10 @@ enum {
 #define FLAGS_ENEMIES (FLAGS_ENEMY | 0x10)
 /* A team nobody of the game's is on. */
 #define TEAM_ENEMIES 9
+/* The game's own for no team at all, whose mobys do hit each other (moby_resolve_hit). */
+#define TEAM_NONE 10
+/* Updates from one look at who is nearest to the next. */
+#define LOOK_EVERY 60u
 
 /* How many makers a hit is followed through: a shot of a turret of a carrier. */
 #define MADE_BY 4
@@ -66,8 +79,53 @@ static gaddr target_record(gaddr moby) {
                : 0;
 }
 
+/* Returns the square of the distance between two mobys. */
+static float apart(gaddr a, gaddr b) {
+    float sum = 0.0f;
+
+    for (gaddr k = 0; k < 12u; k += 4u) {
+        const float d = GREF(float, a + MOBY_POS + k) - GREF(float, b + MOBY_POS + k);
+
+        sum += d * d;
+    }
+
+    return sum;
+}
+
+/* Turns `moby` to the nearest it sees of those it knows of. By itself it stays after the first it chose
+ * for as long as it sees that one, so in a fight of all against all everyone would stay after the hero. */
+static void turn_to_nearest(gaddr moby, gaddr target) {
+    float least = 0.0f;
+    gaddr best = 0;
+
+    if (GREF(int16_t, target + TARGET_MODE) != MODE_AFTER) {
+        return;
+    }
+
+    for (gaddr k = 0; k < TARGET_SLOT_COUNT; ++k) {
+        const gaddr other = GREF(gaddr, target + TARGET_SLOTS + k * 4u);
+
+        if (other == 0 || GREF(uint8_t, other + MOBY_STATE) >= STATE_DEAD
+            || GREF(float, target + TARGET_SEEN + k * 4u) < GREF(float, target + TARGET_WANTED)) {
+            continue;
+        }
+
+        const float far = apart(moby, other);
+
+        if (best == 0 || far < least) {
+            best = other;
+            least = far;
+            GREF(uint8_t, target + TARGET_INDEX) = (uint8_t)k;
+        }
+    }
+
+    if (best != 0) {
+        GREF(gaddr, target + TARGET_CHOSEN) = best;
+    }
+}
+
 void rac4_apply_side(gaddr moby) {
-    const rac4_noted_moby* noted = rac4_noted(moby);
+    rac4_noted_moby* noted = rac4_noted(moby);
 
     if (noted == NULL || (noted->side == RAC4_SIDE_OWN && !noted->fight_all)
         || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
@@ -88,7 +146,7 @@ void rac4_apply_side(gaddr moby) {
     /* Everyone's enemy, and everyone is its. */
     if (noted->fight_all) {
         flags = FLAGS_ENEMY;
-        team = TEAM_ENEMIES;
+        team = TEAM_NONE;
         kinds = FLAGS_HEROS | FLAGS_ENEMIES;
     }
 
@@ -99,6 +157,11 @@ void rac4_apply_side(gaddr moby) {
 
     if (target != 0) {
         GREF(int16_t, target + TARGET_KINDS) = (int16_t)kinds;
+
+        if (noted->fight_all && ++noted->looked >= LOOK_EVERY) {
+            noted->looked = 0;
+            turn_to_nearest(moby, target);
+        }
     }
 }
 

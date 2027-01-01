@@ -15,6 +15,7 @@ using openrac::gaddr;
 inline constexpr gaddr kBall = 0x00, kPosition = 0x10, kState = 0x20, kOpacity = 0x23, kClassData = 0x24, kWaitingHit = 0x2C, kInView = 0x31, kDrawFrom = 0x32,
                        kMode = 0x34, kBoundsSeq = 0x56, kScale = 0x70, kClassBall = 0x80, kHits = 0x98, kUpdate = 0xA8, kVars = 0xAC, kParent = 0xB8, kClass = 0xBC,
                        kRotation = 0xF0, kYaw = 0xF8;
+inline constexpr float kBallUnit = 1024;                 // kBall is in parts of a unit
 inline constexpr std::uint16_t kUnseen = 0x01, kHasRecords = 0x20;
 inline constexpr std::uint8_t kDead = 0x80, kNoHit = 0xFF, kSolidOpacity = 0x80;
 inline constexpr std::uint32_t kMobySize = 0x100;

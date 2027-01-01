@@ -292,8 +292,8 @@ std::optional<Vec> Toybox::aim(const Ray& ray, float most) const {
 // Where the game has it round what is seen.
 bool Toybox::ball_of(int slot, Vec& middle, float& radius) const {
     const gaddr at = moby(slot);
-    middle = vec(mod_, at + kBall);
-    radius = mod_.memory().read<float>(at + kBall + 12);
+    middle = vec(mod_, at + kBall) * (1 / kBallUnit);
+    radius = mod_.memory().read<float>(at + kBall + 12) / kBallUnit;
     return std::isfinite(radius) && radius > 0.05f && radius < 100.0f;
 }
 

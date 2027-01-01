@@ -195,6 +195,8 @@ void put(const Order& order, const Hands& hands) {
 // ---- what the menu asks for -----------------------------------------------------------------------------------
 
 void travel(int level, bool missions = false) {
+    // A match is set up by the game's own pages: its map is no place to leave for a planet.
+    if (state.mod->memory().read<std::int32_t>(state.mod->relocate(rac4::kIsMultiplayer))) return say("Leave the match to travel to another planet.");
     const int result = state.mod->play_travel(level);
     if (result != OPENRAC_HOOK_OK) return say("Cannot travel there right now.");
     state.travelled = true;

@@ -148,6 +148,10 @@ enum { HEADER_TARGET = 0x0C, HEADER_MOTION = 0x10 };
  * own, its two zones, and that an encounter sent it (encounter_member_setup). */
 #define INTERFACE_ENCOUNTER 0xE
 #define INTERFACE_ENCOUNTER_SIZE 0x1C
+/* And the one a wave sends its members out with. */
+#define INTERFACE_WAVE 0xD
+#define INTERFACE_WAVE_SIZE 4
+
 enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SENT = 0x4C };
 
 /* The engine's tables, at the main program's addresses (OPENRAC_DATA). */
@@ -1707,10 +1711,20 @@ static void setup_call(gaddr moby) {
         call2(send, moby, 0);
     }
 
-    /* One with no record is not an encounter's but waits, hidden, for whoever brings it in: that
-     * shows it and starts it over. */
     const gaddr restart = GREF(gaddr, table + 24u);
 
+    /* One that waves send out (encounter_wave_spawn_one) has its looks from that, which starts it over:
+     * a robot zombie its head and its plates. */
+    if (restart != 0 && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD
+        && func_0046D428(
+               func_0045CEC8(GREF(int16_t, moby + MOBY_OCLASS)), INTERFACE_WAVE, INTERFACE_WAVE_SIZE
+           ) != 0) {
+        call2(restart, moby, 0);
+        return;
+    }
+
+    /* One with no record is not an encounter's but waits, hidden, for whoever brings it in: that
+     * shows it and starts it over. */
     if (record == 0 && restart != 0 && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD
         && (GREF(uint16_t, moby + MOBY_MODE) & MODE_HIDDEN) != 0) {
         call2(OPENRAC_LCODE(1, 0x005A8A28u), moby, 0); /* moby_unit_enable */

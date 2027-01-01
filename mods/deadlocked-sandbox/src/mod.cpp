@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <filesystem>
 #include <memory>
@@ -67,6 +68,7 @@ struct State {
     std::unique_ptr<Toybox> box;
     std::unique_ptr<Armoury> armoury;
     std::unique_ptr<Roam> roam;
+    bool direct = false;                // the game was started on a level, which is to be free as one travelled to
     std::unique_ptr<SpawnMenu> menu;
     std::unique_ptr<Hand> hand;
     Slate slate;
@@ -484,6 +486,7 @@ void arrive() {
     using To = Toybox::To;
     state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
     state.shelf->set_level(play.level);
+    if (play.level > 0 && std::exchange(state.direct, false)) state.roam->go(play.level, false);
 }
 
 // What goes on or off for the whole level is said.
@@ -655,6 +658,8 @@ void load(openrac::Mod& mod) {
     state.menu = std::make_unique<SpawnMenu>(*state.shelf, state.brush->letters());
     state.menu->set_war(state.folder->warfare());
     state.roam = std::make_unique<Roam>(mod);
+    const char* const direct = std::getenv("OPENRAC_DIRECT");
+    state.direct = direct && *direct == '1';
     state.hand = std::make_unique<Hand>(*state.box, state.brush->letters());
     // Over the scenes too: a planet's title is there while its own begins.
     if (!mod.on_overlay_phases(&draw, nullptr, OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_SCENE)) mod.on_overlay(&draw);

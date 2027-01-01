@@ -30,6 +30,7 @@ find_package(Threads REQUIRED)
 target_link_libraries(deadlocked_sandbox PRIVATE Threads::Threads)
 if(WIN32)
   target_link_libraries(deadlocked_sandbox PRIVATE user32)
+  target_compile_definitions(deadlocked_sandbox PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
 option(SANDBOX_BUILD_TESTS "Build the host tests" OFF)

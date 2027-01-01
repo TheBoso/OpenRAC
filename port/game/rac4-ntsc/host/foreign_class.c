@@ -179,6 +179,17 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define MOBYS_END 0x00221410u
 #define LIGHT_VOLUMES 0x002213B8u
 #define SOUND_DEFS 0x0022130Cu /* the sounds the code plays by number */
+/* The two packet buffers and how far the display list has come (packet_buffers, display_list_cursor to
+ * packet_buffer_index). They are numbers, not places in a program: a match's buffers are where another level
+ * has code, and a cursor taken for a function there and moved leaves a list cut in two. */
+#define PACKET_BUFFERS 0x00221E18u
+#define PACKET_BUFFERS_SIZE 0x18u
+/* The calls left for the end of the frame, a level's own (deferred_callbacks_run): a creature puts itself on
+ * the tactical map by one. */
+#define CALLBACKS_COUNT 0x00222380u
+#define CALLBACKS 0x00244F00u
+#define CALLBACKS_MAX 32u
+#define CALLBACK_SIZE 0x0Cu
 #define DYING_COUNT 0x002210C8u
 #define DYING 0x00227920u
 #define DYING_MAX 64u
@@ -674,6 +685,24 @@ static void leave_dying(uint32_t before) {
     }
 }
 
+/* The same for the calls it left for the end of the frame, of which there were `before`: each goes to the
+ * loaded level's copy of its function, or to none. What they paint is the loaded level's map: that of the
+ * foreign program was never set up. */
+static void leave_callbacks(uint32_t before) {
+    const uint32_t now = GREF(uint32_t, OPENRAC_LDATA(0, CALLBACKS_COUNT));
+
+    for (uint32_t k = before; k < now && k < CALLBACKS_MAX; ++k) {
+        const gaddr action = OPENRAC_LDATA(0, CALLBACKS) + k * CALLBACK_SIZE;
+        const gaddr function = GREF(gaddr, action);
+
+        /* The list is carried back, and what names a function then names the copy. */
+        if (function >= PROGRAM_LOW && function < PROGRAM_HIGH
+            && openrac_guest_foreign_code(function) == 0) {
+            GREF(gaddr, action) = 0;
+        }
+    }
+}
+
 /* In the loaded program again: the draw callbacks the foreign code added go in its lists, each list's
  * as one that runs them all in level `level`'s program. What they draw may name that program's tables,
  * so they run there even where the loaded one has a copy. */
@@ -956,6 +985,7 @@ static void carry_tables(void) {
         {POSES, POSES_SIZE},
         {0x0026AFC0u, 0x100u}, /* anim_cache_blocks */
         {DYING, DYING_MAX * DYING_SIZE},
+        {PACKET_BUFFERS, PACKET_BUFFERS_SIZE},
         {0x002700C0u, 0x200u},  /* particle_used_bitmap */
         {0x002702C0u, 0x400u},  /* particle_texture_coords */
         {PARTICLE_LISTS, PARTICLE_KINDS * 4u},
@@ -1127,12 +1157,14 @@ static int run_foreign(int level, const Call* calls, int count) {
     swap_stores(level, 1);
     s_draw_count = 0;
     const uint32_t dying = GREF(uint32_t, OPENRAC_DATA(DYING_COUNT));
+    const uint32_t callbacks = GREF(uint32_t, OPENRAC_LDATA(0, CALLBACKS_COUNT));
 
     for (int k = 0; k < count; ++k) {
         run_call(&calls[k]);
     }
 
     leave_dying(dying);
+    leave_callbacks(callbacks);
     swap_stores(level, 0);
     leave_interfaces();
     openrac_guest_foreign_leave();

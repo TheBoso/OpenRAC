@@ -28,6 +28,7 @@ typedef struct {
     uint8_t fight_all; /* it fights whoever is near, on any side */
     uint8_t looked;    /* updates since it last looked who is nearest, with fight_all */
     uint8_t follow;    /* it goes to the hero when it has nobody to fight */
+    uint8_t walks;     /* and is on its way to them */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;
     int16_t own_kinds;

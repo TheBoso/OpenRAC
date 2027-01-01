@@ -47,6 +47,10 @@ void func_004493E8__game(gaddr list, gaddr function, gaddr argument);
 gaddr func_00490968(int type);
 gaddr func_00490968__game(int type);
 
+/* moby_change_class, the levels' own (libraries.tsv, wrap). */
+int func_L01_005926C8(gaddr moby, int oclass, int sequences_of);
+int func_L01_005926C8__game(gaddr moby, int oclass, int sequences_of);
+
 /* moby_class_register_slot, moby_spawn, moby_delete, class_vtable_get, moby_update_bounds and
  * moby_find_light_volume. */
 void func_004631B8(gaddr data, gaddr textures, gaddr mapping, int oclass);
@@ -1344,9 +1348,14 @@ static int take_due(gaddr moby) {
     return due;
 }
 
+/* Some of the game's enemies with nobody to fight do nothing while out of sight (bot_update), and a level
+ * places them where the hero comes by. One made here is to fight and follow behind the hero too. */
+static void stay_awake(gaddr moby) { GREF(uint8_t, moby + MOBY_IN_VIEW) = 1; }
+
 /* Adds `moby`'s update to `calls`, and its setup when that is due: the game sends out mobys that have
  * run once (moby_list_take_stored). Returns how many calls there are. */
 static int add_update(const Foreign* f, gaddr moby, Call calls[CALLS_MAX], int count) {
+    stay_awake(moby);
     calls[count++] = (Call){f->update, moby, 0, 1};
 
     if (take_due(moby)) {
@@ -1384,6 +1393,7 @@ static void run_native(const Foreign* f, gaddr moby) {
 
     s_updating = moby;
     s_updating_level = f->level;
+    stay_awake(moby);
     openrac_guest_call_a0(f->update, moby);
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
@@ -1526,6 +1536,19 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
     func_0046BA60__game(moby, oclass, is_new);
     GREF(gaddr, update) = was;
     GREF(uint8_t, by_class) = was_slot;
+}
+
+/* moby_change_class: a planet has some of its enemies look another way in some missions
+ * (moby_apply_class_replacement), and brings that look with those missions only. One a mod made in
+ * another keeps the look it has. */
+int func_L01_005926C8(gaddr moby, int oclass, int sequences_of) {
+    int modelless = 0;
+
+    if ((unsigned)oclass < CLASS_NUMBERS && slot_of_class(oclass, &modelless) == NO_SLOT) {
+        return 0;
+    }
+
+    return func_L01_005926C8__game(moby, oclass, sequences_of);
 }
 
 /* callback_list_append: what the foreign program adds is kept for leave_draws. */

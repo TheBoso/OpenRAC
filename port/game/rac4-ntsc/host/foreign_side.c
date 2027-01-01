@@ -8,14 +8,16 @@
  * flags (the heroes and who fights for them have one of the first three bits) and its team, which spares
  * it the hits of its own. Its target record says which target flags it looks for (target_query_accepts).
  * A class's own code writes them as it starts, so they are written again after its updates. */
+#include <math.h>
 #include <string.h>
 
 #include "foreign_class.h"
 #include "rac4_game.h"
 
-/* moby_walk_to (libraries.tsv, wrap): a step of a moby on the ground toward `goal`. */
-void func_00480EC8(gaddr moby, __int128 goal, float speed);
-void func_00480EC8__game(gaddr moby, __int128 goal, float speed);
+/* moby_mover_update (libraries.tsv, wrap): a step of a moby toward `goal`, turning to `yaw`. Mode 0 is on
+ * the ground. Who stands still takes one too, toward its own place. */
+int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw);
+int func_0047F8A0__game(gaddr moby, __int128 goal, int mode, float speed, float yaw);
 
 gaddr func_00476690(gaddr moby); /* moby_get_damage_vars */
 void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
@@ -70,9 +72,11 @@ enum {
 
 /* How many makers a hit is followed through: a shot of a turret of a carrier. */
 #define MADE_BY 4
-/* One that follows stops this far from the hero, and walks this fast a tick at the least. */
-#define FOLLOW_NEAR 6.0f
-#define FOLLOW_SPEED 0.1f
+/* One that follows sets out when the hero is so far, stops this near, and walks this fast a tick at the
+ * least. */
+#define FOLLOW_NEAR 7.0f
+#define FOLLOW_STOP 4.5f
+#define FOLLOW_SPEED 0.12f
 
 /* Returns the target record of `moby`, 0 for none. */
 static gaddr target_record(gaddr moby) {
@@ -216,25 +220,28 @@ float rac4_damage_times(gaddr attacker) {
     return 1.0f;
 }
 
-/* One that follows the hero and has nobody to fight walks to the hero, where its code would have it
- * wander. */
-void func_00480EC8(gaddr moby, __int128 goal, float speed) {
-    const rac4_noted_moby* noted = rac4_noted(moby);
+/* One that follows the hero and has nobody to fight goes to the hero and stands by, where its code would
+ * have it wander about its own place. */
+int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw) {
+    rac4_noted_moby* noted = rac4_noted(moby);
     const gaddr target = noted != NULL && noted->follow ? target_record(moby) : 0;
     const gaddr hero = target != 0 ? rac4_hero_here() : 0;
 
     if (hero != 0 && GREF(gaddr, target + TARGET_CHOSEN) == 0) {
         const float x = GREF(float, hero + HERO_POSITION) - GREF(float, moby + MOBY_POS);
         const float y = GREF(float, hero + HERO_POSITION + 4u) - GREF(float, moby + MOBY_POS + 4u);
+        const float near = noted->walks ? FOLLOW_STOP : FOLLOW_NEAR;
 
-        /* Near him it does as it likes. */
-        if (x * x + y * y > FOLLOW_NEAR * FOLLOW_NEAR) {
-            goal = GREF(__int128, hero + HERO_POSITION);
+        noted->walks = x * x + y * y > near * near;
+        goal = noted->walks ? GREF(__int128, hero + HERO_POSITION) : GREF(__int128, moby + MOBY_POS);
+
+        if (noted->walks) {
             speed = speed < FOLLOW_SPEED ? FOLLOW_SPEED : speed;
+            yaw = atan2f(y, x);
         }
     }
 
-    func_00480EC8__game(moby, goal, speed);
+    return func_0047F8A0__game(moby, goal, mode, speed, yaw);
 }
 
 /* ---- openrac_game_play's calls ---- */

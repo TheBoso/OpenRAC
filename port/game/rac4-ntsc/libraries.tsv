@@ -596,7 +596,8 @@ coop_pickup	campaign	coop_pickup	host	Temporary weapon index	void * (void *, int
 coop_other	campaign	coop_other	host	Any other holder of this item	int (void *, int, int)
 # Mobys of any level's classes, made for a mod (host/foreign_class.c, host/foreign_side.c).
 func_0046BA60	mobys	MobyInit	wrap	every moby made: notes who made it, and imports a class the level does not have (host/foreign_class.c); rac3 func_L01_00437690	void (unsigned int, int, int)
+func_L01_005926C8	mobys	MobyChangeClass	wrap	a moby given another class's look: left as it is when the level does not have that (host/foreign_class.c)	int (unsigned int, int, int)
 func_L01_006ACC90	mobys	VehicleStateCreate	wrap	a vehicle's record: one given back is used before a new one (host/vehicle_list.c)	unsigned int (unsigned int, unsigned int)
 func_004493E8	draw	CallbackListAppend	wrap	what draws by itself in the frame: kept for its own level's program (host/foreign_class.c)	void (unsigned int, unsigned int, unsigned int)
 func_00490968	effects	ParticleAlloc	wrap	a new particle: one of another level's code is noted (host/foreign_class.c)	unsigned int (int)
-func_00480EC8	mobys	MobyWalkTo	wrap	a moby's step on the ground: one that follows the hero goes to the hero (host/foreign_side.c)
+func_0047F8A0	mobys	MobyMoverUpdate	wrap	a moby's step: one that follows the hero goes to the hero (host/foreign_side.c)	int (unsigned int, __int128, int, float, float)

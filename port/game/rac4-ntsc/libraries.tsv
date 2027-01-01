@@ -600,4 +600,7 @@ func_L01_005926C8	mobys	MobyChangeClass	wrap	a moby given another class's look: 
 func_L01_006ACC90	mobys	VehicleStateCreate	wrap	a vehicle's record: one given back is used before a new one (host/vehicle_list.c)	unsigned int (unsigned int, unsigned int)
 func_004493E8	draw	CallbackListAppend	wrap	what draws by itself in the frame: kept for its own level's program (host/foreign_class.c)	void (unsigned int, unsigned int, unsigned int)
 func_00490968	effects	ParticleAlloc	wrap	a new particle: one of another level's code is noted (host/foreign_class.c)	unsigned int (int)
+func_00442EC0	collision	CollLineMobys	wrap	every moby a line touches: the hits it queues, as a mod has the two fight (host/foreign_side.c)	int (unsigned int, unsigned int, unsigned int, unsigned int, unsigned int, unsigned int)
+func_00443A38	collision	CollSphereMobys	wrap	the same for a sphere (host/foreign_side.c)	int (unsigned int, unsigned int, unsigned int, unsigned int, float)
+func_L00_005A7230	collision	CollSphereMobys	wrap	the same in a level's program (host/foreign_side.c)	int (unsigned int, unsigned int, unsigned int, unsigned int, float)
 func_0047F8A0	mobys	MobyMoverUpdate	wrap	a moby's step: one that follows the hero goes to the hero (host/foreign_side.c)	int (unsigned int, __int128, int, float, float)

@@ -19,7 +19,7 @@
 int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw);
 int func_0047F8A0__game(gaddr moby, __int128 goal, int mode, float speed, float yaw);
 
-gaddr func_00476690(gaddr moby); /* moby_get_damage_vars */
+gaddr func_00476690(gaddr moby);    /* moby_get_damage_vars */
 void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
 gaddr rac4_hero_moby(void);
 
@@ -39,8 +39,13 @@ enum {
 /* A damage record. */
 #define DAMAGE_FLAGS 0x2Cu
 #define DAMAGE_TEAM 0x2Eu
+/* The kinds of hits that count for it (moby_damage_get takes the bits both have). */
+#define DAMAGE_TAKES 0x78u
 /* A hero's, in his own record (moby_get_damage_vars). */
 #define HERO_DAMAGE 0x1F9Cu
+/* What a hit is: one on a hero, and one of a hero's on whoever is no hero. */
+#define HIT_ON_HERO 0x1
+#define HIT_BY_HERO 0x800
 #define HEROES_MOST 10u
 /* The ticks (game_frame_count). */
 #define FRAME_COUNT 0x0021DDB8u
@@ -77,6 +82,23 @@ enum {
 #define FOLLOW_NEAR 7.0f
 #define FOLLOW_STOP 4.5f
 #define FOLLOW_SPEED 0.12f
+
+/* The queue of hits (damage_queue), the place of the next, and in a hit: who hits, what kind of hit it is, how
+ * hard, and whom. */
+#define HITS 0x002397C0u
+#define HIT_NEXT 0x00239754u
+#define HITS_MOST 64u
+#define HIT_SIZE 0x40u
+#define HIT_ATTACKER 0x20u
+#define HIT_FLAGS 0x24u
+#define HIT_DAMAGE 0x2Cu
+#define HIT_MOBY 0x3Cu
+
+int func_00442EC0__game(
+    gaddr from, gaddr to, uint32_t flags, uint32_t moby, uint32_t record, gaddr touches
+);
+int func_00443A38__game(gaddr at, uint32_t flags, uint32_t moby, uint32_t record, float radius);
+int func_L00_005A7230__game(gaddr at, uint32_t flags, uint32_t moby, uint32_t record, float radius);
 
 /* Returns the target record of `moby`, 0 for none. */
 static gaddr target_record(gaddr moby) {
@@ -220,6 +242,106 @@ float rac4_damage_times(gaddr attacker) {
     return 1.0f;
 }
 
+/* Returns the target flags of whom a hit by `attacker` is from, and whether a mod has a say in them (`told`)
+ * and has them fight everyone (`all`). */
+static int fighter_flags(gaddr attacker, int* told, int* all) {
+    int flags = 0;
+
+    for (int k = 0; k < MADE_BY && attacker != 0; ++k) {
+        const rac4_noted_moby* noted = rac4_noted(attacker);
+
+        if (noted == NULL) {
+            break;
+        }
+
+        *told |= noted->side != RAC4_SIDE_OWN || noted->fight_all;
+        *all |= noted->fight_all;
+
+        if (flags == 0) {
+            const gaddr damage = func_00476690(attacker);
+
+            flags = damage != 0 ? GREF(uint16_t, damage + DAMAGE_FLAGS) : 0;
+        }
+
+        attacker = belongs_to(attacker);
+    }
+
+    return flags;
+}
+
+/* An enemy's attacks are made to hit heroes: the bite of a swarmer is of a kind that counts for a hero alone,
+ * and another enemy loses nothing by it. Between two who fight because a mod has them do so it counts as a
+ * hit of a hero's. */
+int rac4_hit_flags(gaddr moby, gaddr attacker, int flags) {
+    const gaddr damage = attacker != 0 && moby != attacker ? func_00476690(moby) : 0;
+
+    if (damage == 0) {
+        return flags;
+    }
+
+    const int takes = GREF(int32_t, damage + DAMAGE_TAKES);
+    int told = 0, all = 0;
+
+    if ((flags & takes) != 0 || (flags & HIT_ON_HERO) == 0) {
+        return flags;
+    }
+
+    const int from = fighter_flags(attacker, &told, &all), to = fighter_flags(moby, &told, &all);
+
+    if (!told || (!all && ((from & FLAGS_HEROS) != 0) == ((to & FLAGS_HEROS) != 0))) {
+        return flags;
+    }
+
+    return flags | (takes & HIT_BY_HERO);
+}
+
+/* Goes over the hits a collision query put in the queue, from place `first` on: the bite of a swarmer and a
+ * striker's shot get there that way, past moby_damage_queue (host/mp_hits.c). */
+void rac4_told_hits(uint32_t first) {
+    const uint32_t end = rac4_hits_next();
+
+    for (uint32_t k = first; k != end; k = (k + 1u) % HITS_MOST) {
+        const gaddr hit = OPENRAC_DATA(HITS) + k * HIT_SIZE;
+        const gaddr attacker = GREF(gaddr, hit + HIT_ATTACKER);
+
+        GREF(int, hit + HIT_FLAGS) =
+            rac4_hit_flags(GREF(gaddr, hit + HIT_MOBY), attacker, GREF(int, hit + HIT_FLAGS));
+        GREF(float, hit + HIT_DAMAGE) *= rac4_damage_times(attacker);
+    }
+}
+
+uint32_t rac4_hits_next(void) {
+    return GREF(uint32_t, OPENRAC_DATA(HIT_NEXT)) % HITS_MOST;
+}
+
+/* coll_test_line_mobys, every moby a line touches, and coll_sphere_mobys, every one a sphere does. */
+int func_00442EC0(
+    gaddr from, gaddr to, uint32_t flags, uint32_t moby, uint32_t record, gaddr touches
+) {
+    const uint32_t first = rac4_hits_next();
+    const int count = func_00442EC0__game(from, to, flags, moby, record, touches);
+
+    rac4_told_hits(first);
+    return count;
+}
+
+int func_00443A38(gaddr at, uint32_t flags, uint32_t moby, uint32_t record, float radius) {
+    const uint32_t first = rac4_hits_next();
+    const int count = func_00443A38__game(at, flags, moby, record, radius);
+
+    rac4_told_hits(first);
+    return count;
+}
+
+/* The same for a sphere, in a level's program. */
+int func_L00_005A7230(gaddr at, uint32_t flags, uint32_t moby, uint32_t record, float radius) {
+    const uint32_t first = rac4_hits_next();
+    const int count = func_L00_005A7230__game(at, flags, moby, record, radius);
+
+    rac4_told_hits(first);
+    return count;
+}
+
 /* One that follows the hero and has nobody to fight goes to the hero and stands by, where its code would
  * have it wander about its own place. */
 int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw) {
@@ -233,7 +355,8 @@ int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw) {
         const float near = noted->walks ? FOLLOW_STOP : FOLLOW_NEAR;
 
         noted->walks = x * x + y * y > near * near;
-        goal = noted->walks ? GREF(__int128, hero + HERO_POSITION) : GREF(__int128, moby + MOBY_POS);
+        goal =
+            noted->walks ? GREF(__int128, hero + HERO_POSITION) : GREF(__int128, moby + MOBY_POS);
 
         if (noted->walks) {
             speed = speed < FOLLOW_SPEED ? FOLLOW_SPEED : speed;

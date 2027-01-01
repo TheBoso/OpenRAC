@@ -7,6 +7,7 @@
  */
 #include "../../common/lib/coll_line.h"
 
+#include "foreign_class.h"
 #include "openrac/guest.h"
 
 /* The moby table's first spawned moby and its end, and the query's hit record. */
@@ -19,5 +20,10 @@ int func_00441088__game(int from, int to, int flags, int moby, int x);
 int func_00441088(int from, int to, int flags, int moby, int x) {
     openrac_coll_line_skip_unbounded(GREF(gaddr, MOBY_FIRST), GREF(gaddr, MOBY_END), LINE_HIT);
 
-    return openrac_coll_line(func_00441088__game, from, to, flags, moby, x);
+    const uint32_t first = rac4_hits_next();
+    const int hit = openrac_coll_line(func_00441088__game, from, to, flags, moby, x);
+
+    /* A line of a shot queues its hit on the moby it meets. */
+    rac4_told_hits(first);
+    return hit;
 }

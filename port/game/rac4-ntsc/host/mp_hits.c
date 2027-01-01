@@ -101,13 +101,18 @@ const struct openrac_net_hits_game mp_hits_game = {
     .send = send,
 };
 
-/* In a record: who hits, and how hard. */
+/* In a record: who hits, what kind of hit it is, and how hard. */
 #define RECORD_ATTACKER 0x10u
+#define RECORD_FLAGS 0x14u
 #define RECORD_DAMAGE 0x1Cu
 
 void func_00474488(gaddr moby, gaddr record) {
     const float strength = GREF(float, record + RECORD_DAMAGE);
     const float times = rac4_damage_times(GREF(gaddr, record + RECORD_ATTACKER));
+    const int flags = GREF(int, record + RECORD_FLAGS);
+
+    GREF(int, record + RECORD_FLAGS) =
+        rac4_hit_flags(moby, GREF(gaddr, record + RECORD_ATTACKER), flags);
 
     /* As hard as a mod has it hit; the game may queue a record again. */
     if (times != 1.0f) {
@@ -117,6 +122,8 @@ void func_00474488(gaddr moby, gaddr record) {
     if (openrac_net_hits_queue(moby, record)) {
         func_00474488__hooked(moby, record);
     }
+
+    GREF(int, record + RECORD_FLAGS) = flags;
 
     if (times != 1.0f) {
         GREF(float, record + RECORD_DAMAGE) = strength;
@@ -129,6 +136,7 @@ void func_00474580(
     GFRAME(at, 16);
     GREF(__int128, at) = push;
     strength *= rac4_damage_times((gaddr)source);
+    flags = rac4_hit_flags(moby, (gaddr)source, flags);
 
     if (openrac_net_hits_add(moby, (gaddr)source, flags, at, strength)) {
         func_00474580__game(moby, source, flags, place, push, strength);

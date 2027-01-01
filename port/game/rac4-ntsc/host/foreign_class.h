@@ -61,6 +61,15 @@ void rac4_list_heroes(void);
 /* Returns how many times its own damage a hit by `attacker` does. */
 float rac4_damage_times(gaddr attacker);
 
+/* Returns the flags a hit by `attacker` on `moby` is queued with: `flags`, and that of a kind that counts for
+ * `moby` where a mod has the two fight. */
+int rac4_hit_flags(gaddr moby, gaddr attacker, int flags);
+
+/* Returns the place of the next hit in the queue, and does the above with those put there since `first` was
+ * it: a collision query's (foreign_side.c). */
+uint32_t rac4_hits_next(void);
+void rac4_told_hits(uint32_t first);
+
 /* openrac_game_play's calls of the same names. */
 int32_t rac4_moby_damage(int32_t slot, float times);
 int32_t rac4_moby_follow(int32_t slot, int32_t enabled);

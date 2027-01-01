@@ -204,6 +204,11 @@ enum {
     MOBY_ROT = 0xF0
 };
 
+/* The port's memory for a level, which Deadlocked puts nothing in. */
+static gaddr level_block(uint32_t size) {
+    return rac4_in_level() && size <= GUEST_PORT_WORLDS_SIZE ? GUEST_PORT_WORLDS : 0;
+}
+
 /* Reads the level's moby table. 0 when there is none or it reads as junk. */
 static int moby_table(gaddr* base, gaddr* dynamic, gaddr* end) {
     /* The table is only filled in a level. */
@@ -556,6 +561,7 @@ static const openrac_game_play play = {
     .camera_shake = rac4_mod_camera_shake,
     .weapon_record = rac4_mod_weapon_record,
     .mod_blocks = 1,
+    .level_block = level_block,
     .moby_spawn_from = rac4_moby_spawn_from,
     .moby_maker = rac4_moby_maker,
     .moby_damage = rac4_moby_damage,

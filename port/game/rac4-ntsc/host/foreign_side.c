@@ -17,7 +17,7 @@
 void func_00480EC8(gaddr moby, __int128 goal, float speed);
 void func_00480EC8__game(gaddr moby, __int128 goal, float speed);
 
-gaddr func_00476690(gaddr moby); /* moby_get_damage_vars: a hero's too */
+gaddr func_00476690(gaddr moby); /* moby_get_damage_vars */
 gaddr rac4_hero_moby(void);
 
 enum {
@@ -36,6 +36,8 @@ enum {
 /* A damage record. */
 #define DAMAGE_FLAGS 0x2Cu
 #define DAMAGE_TEAM 0x2Eu
+/* A hero's, in his own record (moby_get_damage_vars). */
+#define HERO_DAMAGE 0x1F9Cu
 /* A target record: whom it is after, and the flags it looks for. */
 #define TARGET_CHOSEN 0x10u
 #define TARGET_KINDS 0x1Au
@@ -73,14 +75,13 @@ void rac4_apply_side(gaddr moby) {
     }
 
     const gaddr damage = func_00476690(moby), target = target_record(moby);
-    const gaddr hero = rac4_hero_moby();
-    const gaddr heros = hero != 0 ? func_00476690(hero) : 0;
+    const gaddr hero = rac4_hero_here();
     int flags = FLAGS_ENEMY, team = TEAM_ENEMIES;
     int kinds = noted->no_hero ? FLAGS_HEROS & ~FLAGS_HERO : FLAGS_HEROS;
 
     if (noted->side == RAC4_SIDE_HEROS) {
         flags = FLAGS_ALLY;
-        team = heros != 0 ? GREF(int16_t, heros + DAMAGE_TEAM) : 0;
+        team = hero != 0 ? GREF(int16_t, hero + HERO_DAMAGE + DAMAGE_TEAM) : 0;
         kinds = FLAGS_ENEMIES;
     }
 
@@ -132,7 +133,7 @@ float rac4_damage_times(gaddr attacker) {
 void func_00480EC8(gaddr moby, __int128 goal, float speed) {
     const rac4_noted_moby* noted = rac4_noted(moby);
     const gaddr target = noted != NULL && noted->follow ? target_record(moby) : 0;
-    const gaddr hero = target != 0 ? rac4_hero() : 0;
+    const gaddr hero = target != 0 ? rac4_hero_here() : 0;
 
     if (hero != 0 && GREF(gaddr, target + TARGET_CHOSEN) == 0) {
         const float x = GREF(float, hero + HERO_POSITION) - GREF(float, moby + MOBY_POS);

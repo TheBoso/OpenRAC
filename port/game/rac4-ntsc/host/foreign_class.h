@@ -60,4 +60,7 @@ int32_t rac4_moby_damage(int32_t slot, float times);
 int32_t rac4_moby_follow(int32_t slot, int32_t enabled);
 int32_t rac4_moby_fight_all(int32_t slot, int32_t enabled);
 
+/* This console's hero, in the loaded level's program and in a foreign one while that runs; 0 for none. */
+gaddr rac4_hero_here(void);
+
 #endif

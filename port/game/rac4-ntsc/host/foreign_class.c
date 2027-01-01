@@ -777,6 +777,11 @@ static uint64_t call2(gaddr address, gaddr a0, gaddr a1) {
     return openrac_guest_call_regs(address, ints, floats, &result, 0);
 }
 
+/* This console's hero where the program that runs has the heroes' records, 0 for none. */
+static gaddr s_hero;
+
+gaddr rac4_hero_here(void) { return s_running >= 0 ? s_hero : rac4_hero(); }
+
 /* Runs one of the calls of a swap, in the foreign program. */
 static void run_call(const Call* call) {
     s_made_count = 0;
@@ -834,6 +839,8 @@ static int run_foreign(int level, const Call* calls, int count) {
                                             : CALLS_NONE;
     }
 
+    const gaddr hero = rac4_hero();
+
     read_parts(here);
 
     for (uint32_t k = 0; k < HERO_NUMBERS; ++k) {
@@ -849,6 +856,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     s_updating_level = level;
     read_parts(there);
     relink(here, there);
+    s_hero = moved_pointer(hero, here, there);
 
     /* The heroes by number are where this program has them. */
     for (uint32_t k = 0; k < HERO_NUMBERS; ++k) {

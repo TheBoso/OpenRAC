@@ -15,6 +15,7 @@ namespace sandbox {
 namespace {
 
 
+constexpr int kRay = 9260, kRayLeader = 9399;
 constexpr std::int64_t kFloats = 5126, kBytes = 5121, kShorts = 5122;
 
 // By columns, as the files have them.
@@ -257,6 +258,8 @@ Stance rest_of(int oclass) {
 }
 
 std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette, const Stance& stance) {
+    // Who leads the Pincer Rays is not to be seen: they are.
+    if (oclass == kRayLeader) oclass = kRay;
     char name[48];
     std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
     try {

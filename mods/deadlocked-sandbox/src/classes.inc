@@ -16,7 +16,7 @@
     {9465, Kind::Enemy, "Laser Back", 0xA442ull},
     {8388, Kind::Enemy, "Leviathan", 0x132ull},
     {9215, Kind::Enemy, "Shrieker", 0x2012ull},
-    {9260, Kind::Enemy, "Pincer Ray", 0x40A0ull},
+    {9399, Kind::Enemy, "Pincer Rays", 0x80ull},
     {9427, Kind::Enemy, "Tremor", 0x8022ull},
     {9584, Kind::Enemy, "Reaper", 0x2002ull},
     {8507, Kind::Enemy, "DZ Striker Legs", 0x8406ull},

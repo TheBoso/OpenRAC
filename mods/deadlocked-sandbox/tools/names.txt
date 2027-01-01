@@ -20,7 +20,8 @@
 9465 Enemy Laser Back
 8388 Enemy Leviathan
 9215 Enemy Shrieker
-9260 Enemy Pincer Ray
+# Who leads the Pincer Rays, and brings them: one of them alone (9260) waits for a leader.
+9399 Enemy Pincer Rays
 9427 Enemy Tremor
 9584 Enemy Reaper
 8507 Enemy DZ Striker Legs

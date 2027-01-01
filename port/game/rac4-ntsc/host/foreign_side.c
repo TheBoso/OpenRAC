@@ -24,6 +24,16 @@ void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
 void func_L00_005F15B8(int moby);   /* frame_queue_push */
 gaddr rac4_hero_moby(void);
 
+/* squad_get, and what is wrapped of the squad's (libraries.tsv): squad_bot_init, squad_update and
+ * squad_set_member_goal. */
+gaddr func_0047D4E8(void);
+int func_L01_004A1F90(gaddr moby);
+int func_L01_004A1F90__game(gaddr moby);
+void func_L01_005A5A08(void);
+void func_L01_005A5A08__game(void);
+void func_L01_005A5538(int member, __int128 goal, int a2, int keep_off);
+void func_L01_005A5538__game(int member, __int128 goal, int a2, int keep_off);
+
 enum {
     MOBY_POS = 0x10,
     MOBY_STATE = 0x20,
@@ -34,8 +44,15 @@ enum {
 };
 
 #define STATE_DEAD 0x80u
+#define MOBYS 0x002213F4u
+#define MOBYS_END 0x00221410u
+#define MOBY_SIZE 0x100u
 #define MODE_HEADER 0x20u
 #define HEADER_TARGET 0x0Cu
+/* In the combat bots' squad: how many places are taken, who is near them, and the places. */
+#define SQUAD_COUNT 0x08u
+#define SQUAD_MEMBERS 0x1D0u
+#define SQUAD_PLACES 4
 
 /* A damage record. */
 #define DAMAGE_FLAGS 0x2Cu
@@ -375,6 +392,83 @@ int func_0047F8A0(gaddr moby, __int128 goal, int mode, float speed, float yaw) {
     }
 
     return func_0047F8A0__game(moby, goal, mode, speed, yaw);
+}
+
+/* Whether `moby` is a combat bot that is about and has place `place` of the squad. */
+static int has_place(gaddr moby, int place) {
+    const rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
+
+    return noted != NULL && noted->squad == place + 1 && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD;
+}
+
+/* squad_bot_init: a combat bot takes the next place of the squad. The game has two bots and never takes one
+ * away. A mod makes more and deletes them: one takes a place that is free, and past the four there are it
+ * shares one, which its orders and where it stands then come from. */
+int func_L01_004A1F90(gaddr moby) {
+    const gaddr squad = func_0047D4E8();
+    const int count = GREF(int32_t, squad + SQUAD_COUNT);
+    rac4_noted_moby* noted = rac4_noted(moby);
+    static uint32_t s_shared;
+    int place = 0;
+
+    while (place < SQUAD_PLACES
+           && has_place(GREF(gaddr, squad + SQUAD_MEMBERS + (gaddr)place * 4u), place)) {
+        ++place;
+    }
+
+    if (place == SQUAD_PLACES) {
+        place = (int)(s_shared++ % SQUAD_PLACES);
+    }
+
+    GREF(int32_t, squad + SQUAD_COUNT) = place;
+
+    const int result = func_L01_004A1F90__game(moby);
+
+    /* In a co-op campaign it deletes itself. */
+    if (noted != NULL && GREF(int32_t, squad + SQUAD_COUNT) > place) {
+        noted->squad = (uint8_t)(place + 1);
+    }
+
+    if (GREF(int32_t, squad + SQUAD_COUNT) < count && count <= SQUAD_PLACES) {
+        GREF(int32_t, squad + SQUAD_COUNT) = count;
+    }
+
+    return result;
+}
+
+/* squad_update: a place whose bot is gone goes to another that shares it, or is nobody's. The game would
+ * read the next moby in that one's place of the moby table as a bot. */
+void func_L01_005A5A08(void) {
+    const gaddr squad = func_0047D4E8();
+    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+
+    for (int place = 0; place < SQUAD_PLACES; ++place) {
+        const gaddr at = squad + SQUAD_MEMBERS + (gaddr)place * 4u;
+
+        if (GREF(gaddr, at) == 0 || has_place(GREF(gaddr, at), place)) {
+            continue;
+        }
+
+        GREF(gaddr, at) = 0;
+
+        for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+            if (has_place(m, place)) {
+                GREF(gaddr, at) = m;
+                break;
+            }
+        }
+    }
+
+    func_L01_005A5A08__game();
+}
+
+/* squad_set_member_goal: the place a combat bot goes to. The game's two are always there; of a mod's the
+ * first may be gone. */
+void func_L01_005A5538(int member, __int128 goal, int a2, int keep_off) {
+    if (member >= 0 && member < SQUAD_PLACES
+        && GREF(gaddr, func_0047D4E8() + SQUAD_MEMBERS + (gaddr)member * 4u) != 0) {
+        func_L01_005A5538__game(member, goal, a2, keep_off);
+    }
 }
 
 /* ---- openrac_game_play's calls ---- */

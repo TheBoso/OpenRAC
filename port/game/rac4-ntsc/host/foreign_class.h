@@ -31,6 +31,7 @@ typedef struct {
     uint8_t walks;     /* and is on its way to them */
     uint8_t arrives;   /* it is to appear as the game has one do, after its setup */
     uint8_t solid;     /* a part of one that appears: 1 + its opacity when it does not (FADE_*) */
+    uint8_t squad;     /* a combat bot: 1 + its place in the squad */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;

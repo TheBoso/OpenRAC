@@ -53,6 +53,10 @@ void rac4_delete_parts(gaddr moby);
  * over; called after each of its updates. */
 void rac4_apply_side(gaddr moby);
 
+/* foreign_side.c: lets those who look for a hero find the heroes of a match; called in the loaded program
+ * before the update of a moby made by a mod. */
+void rac4_list_heroes(void);
+
 /* Returns how many times its own damage a hit by `attacker` does. */
 float rac4_damage_times(gaddr attacker);
 

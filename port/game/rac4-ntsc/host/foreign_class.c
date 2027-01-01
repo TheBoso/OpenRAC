@@ -1405,6 +1405,10 @@ static void spawned_update(gaddr moby) {
         return;
     }
 
+    if (s_running < 0) {
+        rac4_list_heroes();
+    }
+
     if (f->native) {
         run_native(f, moby);
         return;

@@ -18,6 +18,7 @@ void func_00480EC8(gaddr moby, __int128 goal, float speed);
 void func_00480EC8__game(gaddr moby, __int128 goal, float speed);
 
 gaddr func_00476690(gaddr moby); /* moby_get_damage_vars */
+void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
 gaddr rac4_hero_moby(void);
 
 enum {
@@ -38,6 +39,9 @@ enum {
 #define DAMAGE_TEAM 0x2Eu
 /* A hero's, in his own record (moby_get_damage_vars). */
 #define HERO_DAMAGE 0x1F9Cu
+#define HEROES_MOST 10u
+/* The ticks (game_frame_count). */
+#define FRAME_COUNT 0x0021DDB8u
 /* A target record: whom it is after, and the flags it looks for. */
 #define TARGET_CHOSEN 0x10u
 #define TARGET_MODE 0x16u
@@ -121,6 +125,27 @@ static void turn_to_nearest(gaddr moby, gaddr target) {
 
     if (best != 0) {
         GREF(gaddr, target + TARGET_CHOSEN) = best;
+    }
+}
+
+/* Lists the heroes of a match among those who can be looked for, once a tick, in the loaded program. Their
+ * updates do so in the campaign only, as in a match nobody looks for them. */
+void rac4_list_heroes(void) {
+    static uint32_t s_listed;
+    const uint32_t now = GREF(uint32_t, FRAME_COUNT);
+
+    if (RAC4_HERE(int32_t, MULTIPLAYER) == 0 || now == s_listed) {
+        return;
+    }
+
+    s_listed = now;
+
+    for (gaddr i = 0; i < HEROES_MOST; ++i) {
+        const gaddr hero = RAC4_HERE(gaddr, HERO_POINTERS + i * 4u);
+
+        if (hero != 0) {
+            func_L00_006B7048(hero);
+        }
     }
 }
 

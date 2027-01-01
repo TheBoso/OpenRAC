@@ -42,6 +42,9 @@ inline constexpr gaddr kCameraBlend = 0x002211D0;        // the camera's weight 
 inline constexpr gaddr kHeroState = 0x25CC, kHeroLocal = 0x266D, kHeroInventory = 0x26E4, kHeroHealth = 0x2E20, kHeroMoby = 0x2EF0, kHeroVehicle = 0x2EF4,
                        kHeroMaxHealth = 0x2F24;
 inline constexpr gaddr kVehicleMoby = 0x2B0, kVehicleDriver = 0x2B8;
+// The list of them: the game has room for so many, those of the level among them.
+inline constexpr gaddr kVehicles = 0x00345CC0, kVehicleCount = 0x00220DA0, kVehicleSize = 0x340;
+inline constexpr int kVehiclesMost = 20;
 
 // What a line met: whose it is, what that is made of, where, and the way it faces.
 inline constexpr gaddr kHitRecord = 0x00239740, kHitMoby = 0x18, kHitSurface = 0x1C, kHitPoint = 0x20, kHitNormal = 0x40;

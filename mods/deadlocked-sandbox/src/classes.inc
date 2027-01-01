@@ -29,7 +29,6 @@
     {8292, Kind::Vehicle, "Puma", 0x24140000002010ull},
     {8276, Kind::Vehicle, "Hoverbike", 0x24140000000414ull},
     {8366, Kind::Vehicle, "Hovership", 0x48A000000048A0ull},
-    {8249, Kind::Turret, "Stalker Turret", 0x840000000ED76ull},
     {9867, Kind::Ally, "Combat Bot", 0xEDF6ull},
     {10, Kind::Character, "Clank", 0x2ull},
     {8484, Kind::Character, "Al", 0x2ull},

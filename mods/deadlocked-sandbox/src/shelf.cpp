@@ -33,6 +33,14 @@ std::string where(const std::vector<int>& levels) {
     return text;
 }
 
+// Where a vehicle can be driven.
+std::string roads(int number) {
+    std::vector<int> levels;
+    for (const int level : story_levels())
+        if (drives_on(number, level)) levels.push_back(level);
+    return where(levels) + ", and every multiplayer map";
+}
+
 Item item_of(const Toy& toy, std::string note) {
     Item item;
     item.toy = toy;
@@ -47,7 +55,7 @@ void add_class(std::vector<Item>& to, const Class& known, int level) {
     const std::vector<int> levels = levels_with(known.number);
     if (levels.empty() || (level && !has_class(known.number, level))) return;
     const char* const how = how_to_drive(known.number);
-    to.push_back(item_of(toy_of_class(known.number, level ? level : levels.front()), std::string(how ? how : kind_name(known.kind)) + ". " + where(levels)));
+    to.push_back(item_of(toy_of_class(known.number, level ? level : levels.front()), how ? std::string(how) + ". Drives on " + roads(known.number) : std::string(kind_name(known.kind)) + ". " + where(levels)));
 }
 
 std::string small(std::string text) {

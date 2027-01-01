@@ -27,12 +27,18 @@ constexpr Level kLevels[] = {
 struct Drive {
     int number;
     const char* how;
+    std::uint64_t levels;     // the story levels whose own code drives it, by number; the multiplayer maps' code has them all
 };
+constexpr std::uint64_t on(std::initializer_list<int> levels) {
+    std::uint64_t all = 0;
+    for (const int level : levels) all |= std::uint64_t{1} << level;
+    return all;
+}
 constexpr Drive kDrives[] = {
-    {8292, "Triangle to enter and exit. R1: fire, L1: use the second weapon"},
-    {8276, "Triangle to enter and exit. R1: fire, L1: boost"},
-    {8248, "Triangle to enter and exit. R1: fire, L1: lob a shell"},
-    {8366, "Triangle to enter and exit. R1: fire, L1: lob a shell"},
+    {8292, "Triangle to enter and exit. R1: guns, L1: turret", on({4, 13})},
+    {8276, "Triangle to enter and exit. R1: guns, L1 or Cross: jump, L2 and R2: strafe", on({2, 4, 10})},
+    {8248, "Triangle to enter and exit. R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep", on({1, 2, 4, 5, 6, 8, 10, 11, 13, 14, 15})},
+    {8366, "Triangle to enter and exit. R1: guns, hold L1: lock on, let go: missiles, R2 and L2: up and down", on({5, 7, 11, 14})},
 };
 
 constexpr WeaponMod kMods[] = {
@@ -129,6 +135,11 @@ bool has_mind(Kind kind) { return kind == Kind::Enemy || kind == Kind::Ghost || 
 const char* how_to_drive(int number) {
     const auto at = std::find_if(std::begin(kDrives), std::end(kDrives), [number](const Drive& each) { return each.number == number; });
     return at == std::end(kDrives) ? nullptr : at->how;
+}
+
+bool drives_on(int number, int level) {
+    const auto at = std::find_if(std::begin(kDrives), std::end(kDrives), [number](const Drive& each) { return each.number == number; });
+    return at != std::end(kDrives) && level > 0 && (level >= kFirstMap || (at->levels >> level & 1u));
 }
 
 const std::vector<WeaponMod>& weapon_mods() {

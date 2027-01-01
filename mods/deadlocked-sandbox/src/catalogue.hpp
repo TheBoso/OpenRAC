@@ -37,6 +37,8 @@ const std::vector<int>& source_levels();
 bool has_mind(Kind kind);
 // What the hero can drive, and how: nullptr for what he cannot.
 const char* how_to_drive(int number);
+// Whether a level has the code of its seat, camera and gauges: no other level's can stand in for it.
+bool drives_on(int number, int level);
 
 // The mods of the weapons. Of an alpha mod a weapon takes several, of an omega mod one.
 struct WeaponMod {

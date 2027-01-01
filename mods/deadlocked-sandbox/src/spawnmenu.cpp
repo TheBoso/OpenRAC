@@ -510,6 +510,7 @@ void SpawnMenu::draw_tile(const Item& item, float x, float y, float w, float h) 
     if (item.what == Item::What::Arm)
         if (const int level = facts_->has ? facts_->has(shelf_.arms()[static_cast<std::size_t>(item.number)]) : 0) mark = shelf_.arms()[static_cast<std::size_t>(item.number)].levels > 1 ? "V" + std::to_string(level) : "Owned";
     if (item.what == Item::What::Planet && item.number == facts_->level) mark = "Current";
+    if (item.what == Item::What::Toy && rides(item.toy) && !drives_on(item.toy.oclass, facts_->level)) mark = "Not here";
     if (item.what == Item::What::Toy && war_page() && war_.find(item.toy) != war_.who.end()) mark = "Added";
     if (!mark.empty()) slate_->text(x + 6, y + 5, kSmall, Face::Narrow, kCalm, mark);
     if (!here) return;

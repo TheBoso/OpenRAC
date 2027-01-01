@@ -128,6 +128,8 @@ int Toybox::send(const Stood& stood, int oclass, int level, std::uint32_t flags,
 std::string Toybox::live(Thing& thing) {
     const Toy& toy = thing.stood.toy;
     const How& how = thing.stood.how;
+    if (rides(toy) && !drives_on(toy.oclass, mod_.loaded_level())) return "The " + class_name(toy.oclass) + " cannot be driven on this planet.";
+    if (rides(toy) && !vehicle_room()) return "Vehicle limit reached: remove one first.";
     std::uint32_t flags = 0;
     if (toy.lives()) {
         flags = OPENRAC_SPAWN_FROM_ALONE | (how.side == Side::Friend ? OPENRAC_SPAWN_FROM_FRIENDLY : OPENRAC_SPAWN_FROM_HOSTILE);
@@ -149,6 +151,14 @@ std::string Toybox::live(Thing& thing) {
     if (toy.lives()) thing.wake_in = kWakeTicks;
     else if (!how.runs) stand(thing.slot);
     return "";
+}
+
+bool Toybox::vehicle_room() const {
+    const int count = static_cast<int>(word(mod_, mod_.relocate(kVehicleCount)));
+    if (count < kVehiclesMost) return true;
+    for (int i = 0; i < kVehiclesMost; ++i)
+        if (!word(mod_, mod_.relocate(kVehicles) + static_cast<gaddr>(i) * kVehicleSize + kVehicleMoby)) return true;
+    return false;
 }
 
 // What it is made of beside itself: a walker's upper half, what somebody holds.

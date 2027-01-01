@@ -33,7 +33,6 @@
 8292 Vehicle Puma
 8276 Vehicle Hoverbike
 8366 Vehicle Hovership
-8249 Turret Stalker Turret
 9867 Ally Combat Bot
 10 Character Clank
 8484 Character Al

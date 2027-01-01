@@ -118,7 +118,7 @@ void say(std::string text) {
 
 void play_noise(Noise noise) {
     if (noise == Noise::None) return;
-    if (const auto sound = rac4::game<void (*)(int, int, int)>(*state.mod, rac4::kSoundPlay)) sound(noise == Noise::Move ? 3 : noise == Noise::Choose ? 4 : 5, 0, 0);
+    if (const auto sound = rac4::game<void (*)(int, int, int)>(*state.mod, rac4::kSoundPlay)) sound(noise == Noise::Move ? 0 : noise == Noise::Choose ? 7 : 8, 0, 0);
 }
 
 // Somebody plays from another machine: there nothing may be put in that only this one has.

@@ -1,0 +1,185 @@
+# D-Mod: the other games in Deadlocked's sandbox
+
+D-Mod lets Deadlocked's sandbox use what is on the player's other Ratchet & Clank discs: their
+objects, and their creatures, which move and fight with Deadlocked's code. The idea is the mounted
+games of Garry's Mod and s&box: a game you own adds its content to the menus, and one you do not own
+is only not there.
+
+This page is the design: what the games have in common, how a disc is mounted, how a creature is
+described, what changes in the engine and in which order, and what may go wrong. The state of each
+part is in [the steps](#the-steps).
+
+## What the other two do
+
+| | Garry's Mod | s&box | D-Mod |
+|---|---|---|---|
+| Which games | `mount.cfg` and the games installed | a mount class per game (`BaseGameMount`), which says whether it is installed | the games installed in the launcher |
+| Content | read from the game's own files, same engine | listed first, each thing converted when it is first used (`ResourceLoader`) | classes converted once, models read when first used |
+| Names | the game's own paths | `mount://game/path` | a Deadlocked class number of its own, the same on every PC |
+| A game not there | its things are missing or an error model | the mount stays off | nothing of it is listed |
+
+What is taken from them: a list that is cheap to read, work put off until a thing is used, names that do
+not change (a saved scene finds its things again), and no error for a game that is missing.
+
+## What the discs say
+
+Measured on a disc of each game (Ratchet & Clank PAL v2.00, Going Commando NTSC v2.00, Up Your Arsenal
+PAL, Deadlocked NTSC), every moby class of every level.
+
+| | R&C 1 | R&C 2 | R&C 3 | Deadlocked |
+|---|---|---|---|---|
+| levels | 19 | 27 | 51 | 47 |
+| classes with data | 1196 | 1244 | 1208 | 556 |
+| of these with more than one version | 0 | 0 | 9 | 90 |
+| size: median, 90 %, biggest | 11 K, 95 K, 1.05 M | 13 K, 112 K, 0.61 M | 17 K, 151 K, 1.9 M | 19 K, 137 K, 0.81 M |
+| all of them | 44 MB | 51 MB | 73 MB | 31 MB |
+| with no joints (most objects) | 618 | 725 | 688 | 332 |
+| most joints | 111 | 111 | 112 | 111 |
+| animated | 230 | 514 | 493 | 252 |
+| with collision | 641 | 744 | 813 | 368 |
+| with sounds | 451 | 531 | 577 | 341 |
+| with detachable parts (bangles) | 0 | 217 | 336 | 223 |
+| with key frames nobody has decoded | 0 | 3 | 1 | 0 |
+
+- **A class is the same in every level of its game** (but for nine of R&C 3). So content does not belong
+  to a level, and one copy is enough.
+- **The same number is another thing in another game.** R&C 3 and Deadlocked share 130 numbers and no data.
+  So each class needs a number of its own in Deadlocked.
+- **The collision, the joint lists and the sound rows are the same** in all four games. Deadlocked's own
+  conversions of older classes (4248, 6369, 500) show it: 5 of the 28 collision blocks that two games have
+  are the same bytes.
+- **The skeleton and the key frames are not.** Deadlocked keeps a bind matrix turned and in three rows,
+  names a parent by its number, and packs a sequence in rows. `extractor/mount_class.py` writes them anew.
+- **Time is the same.** A frame lasts a whole number of ticks of 1/60 s in every game, on PAL discs too.
+- **The code is not the same.** What a creature does is in its game's program, and its settings mean
+  something else in each. That is why the behaviour here is data, read by Deadlocked's own code.
+- **Deadlocked has room.** Below 10240, where its tables end, 9591 numbers are free. It has slots for 240
+  classes with data, and a level with its mission uses 171 at most.
+
+### How Deadlocked picks an animation
+
+Every sequence of Deadlocked names a record (the word at `+0x18`) that says what the sequence is for.
+`moby_motion_update` reads it: whether it is for standing, walking or the air, which way, which action
+it belongs to, how hard a hit it answers, and how fast it moves. Another record of it says how a hit
+throws the creature. The three older games have no such record: their code names its sequences by
+number. So a creature's definition gives the use of each sequence, and the converter writes the records.
+
+## The parts
+
+```text
+ disc ──► extract.py port ──► level_NN/mobys/moby_N.glb       (the launcher does this already)
+   └────► mount.py ─────────► mounts/<game>/classes.bin       data in Deadlocked's layout
+ extractor/mounts/<game>.tsv ►              mount.json        what there is, and how it behaves
+ extractor/mounts/<game>.json►
+                                   │
+                    port/game/common/mounts.cpp               finds the mounts, reads the lists
+                                   │
+             ┌─────────────────────┼─────────────────────┐
+   foreign_class.c          mounted.c                openrac_api
+   registers a class        runs a creature          lists the content
+   in the loaded level      from its definition      for the spawn menu
+```
+
+### A mount
+
+A mount is a folder in Deadlocked's data folder:
+
+```text
+<data>/mounts/rac3/mount.json     the disc's version, its classes, its creatures
+<data>/mounts/rac3/classes.bin    the classes' data, one after another
+```
+
+`mount.py` makes it from the player's disc. It is made once and is 25 MB for R&C 3. It is game data: it
+stays on the player's PC and is never shared ([LEGAL.md](../../LEGAL.md)).
+
+- **Found.** At start the port looks in `mounts/` for each game it knows. The models are those the
+  launcher extracted for that game (`active/<game>/data/port/<version>`), so they are not stored
+  twice. `mount.json` may name another folder.
+- **Checked.** The format, the game and the size of `classes.bin` must fit, and every class must lie inside
+  it. A mount that does not fit is left out, with one line in the log.
+- **Read late.** At start only `mount.json` is read. A class's data is read when the class is first used, and
+  its model when it is first drawn.
+- **Missing.** No mount, no entries in the menu. A saved scene with things of it keeps them out and says so.
+
+Each class has a fixed number of Deadlocked's: the games share the longest free runs, a third each (1286
+numbers), in the order of their own numbers. Where the sandbox names a class together with its level,
+the level of a mounted one is 200 and the game's number: 203 for R&C 3.
+
+### A creature
+
+What is a creature's own is data, in `extractor/mounts/<game>.json`. It is written by us from what the game
+does, and holds no game data.
+
+| Part | Says |
+|---|---|
+| `scale`, `health`, `body` | how big it is, what it stands, its radius and the steps it climbs |
+| `move` | its speed, how fast it speeds up and turns |
+| `sight` | how far and how high it sees |
+| `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
+| `fidgets` | the actions it plays when nothing is about |
+| `attacks` | each attack: its kind, its action, from how far, on which frames it hurts, where, how hard |
+
+`mounted.c` reads it. It is one state machine for all of them: look about, go to the target, attack, be
+hit, die. It is made of Deadlocked's own parts: its target list, its mover, its picking of animations, its
+queue of hits, its death. So a mounted creature is on a team, is hit by every weapon, and fights the
+creatures of Deadlocked and the other way round, without a line about it.
+
+A creature that the data cannot say gets a small function of its own, named in its definition. The order is:
+first the data, then a new kind of attack or movement that others can use too, then a function.
+
+### No code per planet
+
+Nothing of this asks which level is loaded. A mounted class is registered in the slots that no level
+uses, its data is in the port's own memory, and its update is a function of the port. The functions of
+Deadlocked it calls are those of the loaded level's program, which every level has.
+
+### The spawn menu
+
+The sandbox has headings in **Creatures** and **Objects**, and a list by planet. It gets a heading **By
+game**, with an entry for each mounted game, and under each of these the same kinds as for Deadlocked. The
+search finds them all. Without a mount the heading is not there.
+
+### The playground
+
+A flat level to try things in: the loaded level's own terrain, objects and creatures are taken away and a
+plain floor with walls is put in, made by the port. It needs nothing in the repository that is from a game.
+It is a mode of the sandbox and not a new level file, as Deadlocked needs one of its levels loaded for its
+program.
+
+## What the engine must change
+
+| Change | Where |
+|---|---|
+| Find and read the mounts | new `port/game/common/mounts.cpp`, C interface `openrac/mounts.h` |
+| A class that comes from a mount and not from a level | `foreign_class.c`: one branch where a class is noted |
+| Its model from the other game's folder, drawn under its new number | `prop_meshes.cpp` |
+| Settings for a creature with none on the disc | new `mounted.c` |
+| The creature's update | new `mounted.c` |
+| The list for mods | two calls at the end of `openrac_api` |
+
+## The steps
+
+1. **Convert a class.** Done for R&C 3: every class but five converts, and its poses are those of the
+   source. Four of the five have joints and no skeleton, one has the frames nobody has decoded.
+2. **Mount a disc.** `mount.py` and the reader in the port.
+3. **One object and one creature** stand in Deadlocked: R&C 3's wooden crate (500) and its one-eyed
+   Tyhrranoid (5821).
+4. **The creature fights**, in the playground.
+5. **The spawn menu** by game.
+6. Sounds: the class's own rows with its level's bank, as for a creature of another level.
+7. More creatures of R&C 3, and with them ranged attacks, flying, and parts that come off.
+8. R&C 2 and R&C 1: the converter reads them already, their creatures need their definitions.
+9. The launcher makes the mounts when another game is installed.
+10. Weapons and gadgets of the other games. Not designed yet.
+
+## What may go wrong
+
+| Risk | What is done |
+|---|---|
+| A class slot for each kind, 64 at most at once | the slot of a class nobody uses goes to the next, as for the creatures of other levels |
+| The port's memory for classes fills up | the biggest class is 1.9 MB; what does not fit is refused with a message |
+| A scale of a joint that reaches its children in some sequences only (26 classes of R&C 3) | approximated; only seen when that joint is scaled |
+| A number that a later mod or map takes | the numbers are in one table in `mount.py`, and a test checks that no class of Deadlocked has one |
+| A creature that feels wrong, as its numbers are for another game's hero | health and damage are in Deadlocked's scale in the definition, the distances and times are the game's |
+| The data of one version of a disc used with another | the version is in `mount.json`; the numbers do not depend on it |
+| Online play | as for creatures of other levels: not in a match over the network |

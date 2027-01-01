@@ -45,6 +45,7 @@ in [port/](../../port/README.md).
 | [MULTIPLAYER_LOBBY.md](MULTIPLAYER_LOBBY.md) | Up Your Arsenal's own lobby under the online menus: its screens by number, the ways between them, what a server can describe |
 | [TEAM_PINGS.md](TEAM_PINGS.md) | Team pings in a match: how to use them, how they are drawn, what the server checks |
 | [MODS.md](MODS.md) | Native and script mods, their manifest, hook points, purist mode, the [SDK](../../sdk/README.md) |
+| [DMOD.md](DMOD.md) | Mounting the other games in Deadlocked's sandbox: what their discs have in common, creatures as data, what changes in the engine |
 | [MOD_API.md](MOD_API.md) | Adding a call to the mods' interface: where each part goes, naming, tests, the version |
 | [TEXTURE_PACKS.md](TEXTURE_PACKS.md) | Replacing the game's textures with your own pictures |
 | [SHARED_MAPS.md](SHARED_MAPS.md) | Maps made in OpenRAC Editor: adding one in the launcher, the file, the built-in player of their cutscenes ([CUTSCENE_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/CUTSCENE_FORMAT.md)) and moving objects ([BEHAVIOUR_FORMAT.md](https://git.openrac.dev/OpenRAC/openrac-editor/src/branch/main/docs/BEHAVIOUR_FORMAT.md)) |

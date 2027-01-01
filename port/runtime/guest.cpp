@@ -4996,9 +4996,22 @@ struct RunContext {
     int from;                                // Its level.
     int loaded;                              // The level it runs in.
     const LevelMap& back;                    // The map from the loaded level to `from`.
+    const LevelMap& away;                    // And from `from` to the loaded level.
     const std::vector<ForeignBlock>& whole;  // The tables carried whole.
     const std::vector<gaddr>& starts;        // The pairs' places in the loaded program, in order.
 };
+
+// Returns true when the paired words at `at` and `there` name two different functions on the disc: each
+// is its own class's table of functions, and not one global. Which function forms which of the two comes
+// from the functions' code, and two classes may have the same few words to return their tables
+// (Deadlocked's 0x1CD7 and 0x1E29, whose pairs are crossed in level 4).
+bool other_function(const RunContext& c, gaddr at, gaddr there) {
+    const std::uint32_t mine = level_reader(c.from, at);
+    const auto theirs = c.back.code.find(level_reader(c.loaded, there));
+
+    return theirs != c.back.code.end() && theirs->second != mine
+           && c.away.code.find(mine) != c.away.code.end();
+}
 
 // Returns true when `word`, of the run that starts at the paired word `at` and moves to `there`,
 // is carried. A word after the paired one whose value on the disc is not the loaded program's there
@@ -5013,7 +5026,7 @@ bool carried_word(const RunContext& c, gaddr word, gaddr at, gaddr there) {
 
     // The paired word is carried.
     if (word == at) {
-        return true;
+        return !other_function(c, at, there);
     }
 
     const std::uint32_t mine = level_reader(c.from, word);
@@ -5112,6 +5125,7 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
     std::vector<ForeignBlock>& out = p.blocks[loaded];
     const auto pairs = pairs_by_word(level_pair_map(from, loaded).data);
     const LevelMap& back = level_pair_map(loaded, from);
+    const LevelMap& away = level_pair_map(from, loaded);
     std::vector<ForeignBlock>& whole = p.whole[loaded];
 
     // The tables carried whole, at their place in each program.
@@ -5134,7 +5148,7 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
 
     std::sort(starts.begin(), starts.end());
 
-    const RunContext context{p, from, loaded, back, whole, starts};
+    const RunContext context{p, from, loaded, back, away, whole, starts};
 
     // Each pair inside the foreign program's data starts a run.
     for (std::size_t i = 0; i < pairs.size(); ++i) {

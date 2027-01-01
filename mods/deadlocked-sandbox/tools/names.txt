@@ -1,11 +1,19 @@
 # The classes the sandbox lists: number, kind, name. The enemies' names are the game's own (its results screen's).
 # Kinds, in the menu's order: Enemy, Ghost, Boss, Turret, Vehicle, Ally, Character, Animal, Crate, Pickup, Pad, Ship, Prop.
+# "9935:8496" is a class that is another look of 8496, whose code runs it: it is in the levels that have both.
 # tools/catalogue.py makes src/classes.inc of it, with the levels of sdk/catalogue/rac4/classes.tsv.
 # Not here: 8373 Shellshock, 8382 Reactor and 9734 Gleeman Vox's mech, which stop the game outside their arenas, and the
 # heroes' bodies (8554, 9419, 9870, 9872, 9873, 9875), which have no movement of their own.
 8496 Enemy DZ Striker
+9935:8496 Enemy DZ Berserker
+9937:8496 Enemy DZ Viper
+9940:8496 Enemy DZ Stinger
+9943:8496 Enemy DZ Annihilator
 8353 Enemy Executioner
+9953:8353 Enemy Overlord
 8273 Enemy Tri-spike Swarmer
+9877:8273 Enemy Claw Tooth Swarmer
+9952:8273 Enemy Rhyno Swarmer
 8438 Enemy Robot Zombie
 8506 Enemy Zombie Crawler
 2460 Enemy Blade Ball
@@ -43,7 +51,6 @@
 8297 Character Headless Combat Bot
 9481 Character Repair Robot
 9429 Character Shellshock Statue
-9953 Character Overlord
 8489 Character DZ Striker
 270 Animal Chicken
 3709 Animal Sheep

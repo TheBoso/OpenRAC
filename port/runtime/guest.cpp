@@ -4998,6 +4998,7 @@ struct RunContext {
     const LevelMap& back;                    // The map from the loaded level to `from`.
     const std::vector<ForeignBlock>& whole;  // The tables carried whole.
     const std::vector<gaddr>& starts;        // The pairs' places in the loaded program, in order.
+    gaddr loaded_low;                        // Where the loaded program starts.
 };
 
 // Returns the port's function at `address` of level `level`'s program, null for none.
@@ -5087,6 +5088,14 @@ void add_run(
     }
 
     const gaddr there = at + static_cast<gaddr>(pairs[i].second);
+
+    // What lies under the loaded program is every program's, at one address: a pair of it and a global
+    // of this one's own is of two functions that only look alike (Deadlocked's level 15 had a word of
+    // its boss's in place of the save screen's state).
+    if (there < c.loaded_low) {
+        return;
+    }
+
     const auto next = std::upper_bound(c.starts.begin(), c.starts.end(), there);
 
     // And where the loaded program has its next one.
@@ -5171,7 +5180,14 @@ const std::vector<ForeignBlock>& foreign_blocks(ForeignProgram& p, int from, int
 
     std::sort(starts.begin(), starts.end());
 
-    const RunContext context{p, from, loaded, back, whole, starts};
+    gaddr loaded_low = UINT32_MAX;
+
+    // The loaded program's start, from its pieces.
+    for (const Chunk& c : level_program(loaded)) {
+        loaded_low = std::min(loaded_low, static_cast<gaddr>(c.base));
+    }
+
+    const RunContext context{p, from, loaded, back, whole, starts, loaded_low};
 
     // Each pair inside the foreign program's data starts a run.
     for (std::size_t i = 0; i < pairs.size(); ++i) {

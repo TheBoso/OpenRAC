@@ -26,6 +26,7 @@
 #include "rac4_game.h"
 #include "rac4_version.h"
 #include "save_format.h"
+#include "vehicle_list.h"
 
 void func_0046BDD0(gaddr moby); /* moby_delete */
 
@@ -359,6 +360,7 @@ static void moby_kill(gaddr moby) {
     if (rac4_slot_of(moby) >= 0 && GREF(uint8_t, moby + MOBY_STATE) < 0x80
         && moby != rac4_hero_moby()) {
         rac4_delete_parts(moby);
+        rac4_forget_vehicle(moby);
         func_0046BDD0(moby);
     }
 }

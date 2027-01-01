@@ -1450,6 +1450,31 @@ static void spawned_update(gaddr moby) {
     }
 }
 
+/* Whether class `oclass`, made outside any moby's update, is what an imported one makes and the loaded
+ * level lacks: a vehicle fires from its driver's update. Imports it when it can be had, from a level
+ * that gave a class the loaded program runs. */
+static int import_for_hero(int oclass) {
+    int modelless = 0, native = 0;
+
+    if (s_foreign_count == 0 || s_loads != rac4_program_loads()
+        || slot_of_class(oclass, &modelless) != NO_SLOT) {
+        return 0;
+    }
+
+    /* The list grows as a class is imported. */
+    for (int k = 0, count = s_foreign_count; k < count; ++k) {
+        if (s_foreign[k].native) {
+            native = 1;
+
+            if (import_class(oclass, s_foreign[k].level) != NULL) {
+                break;
+            }
+        }
+    }
+
+    return native;
+}
+
 /* moby_init: notes who made the moby. What one of those made here makes of a class the loaded level
  * does not have (its shot) has that imported first; one that cannot be is made as a class with no data
  * and no update, a dead moby. */
@@ -1468,7 +1493,8 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
     }
 
     /* The game's own mobys, in every level that imports nothing. */
-    if ((s_updating == 0 && s_running < 0) || (unsigned)oclass >= CLASS_NUMBERS) {
+    if ((unsigned)oclass >= CLASS_NUMBERS
+        || (s_updating == 0 && s_running < 0 && !import_for_hero(oclass))) {
         func_0046BA60__game(moby, oclass, is_new);
         return;
     }
@@ -1477,7 +1503,7 @@ void func_0046BA60(gaddr moby, int oclass, int is_new) {
         s_made[s_made_count++] = moby;
     }
 
-    if (slot_of_class(oclass, &modelless) == NO_SLOT) {
+    if ((s_updating != 0 || s_running >= 0) && slot_of_class(oclass, &modelless) == NO_SLOT) {
         import_class(oclass, s_updating_level);
     }
 

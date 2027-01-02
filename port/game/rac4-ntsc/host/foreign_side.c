@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "foreign_class.h"
+#include "foreign_helpers.h"
 #include "rac4_game.h"
 
 /* moby_mover_update (libraries.tsv, wrap): a step of a moby toward `goal`, turning to `yaw`. Mode 0 is on
@@ -48,6 +49,7 @@ enum {
 #define MOBYS_END 0x00221410u
 #define MOBY_SIZE 0x100u
 #define MODE_HEADER 0x20u
+#define MODE_HIDDEN 0x1u
 #define HEADER_TARGET 0x0Cu
 /* In the combat bots' squad: how many places are taken, who is near them, and the places. */
 #define SQUAD_COUNT 0x08u
@@ -248,6 +250,41 @@ static gaddr belongs_to(gaddr moby) {
     const rac4_noted_moby* noted = rac4_noted(moby);
 
     return noted != NULL && noted->maker != 0 ? noted->maker : GREF(gaddr, moby + MOBY_PARENT);
+}
+
+gaddr rac4_nearest_foe(gaddr moby, float reach) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr own = func_00476690(moby), end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+    float least = reach * reach;
+    int kinds = FLAGS_HEROS;
+    gaddr best = 0;
+
+    if (noted != NULL && noted->fight_all) {
+        kinds = FLAGS_HEROS | FLAGS_ENEMIES;
+    } else if (own != 0 && (GREF(int16_t, own + DAMAGE_FLAGS) & FLAGS_HEROS) != 0) {
+        kinds = FLAGS_ENEMIES;
+    } else if (noted != NULL && noted->no_hero) {
+        kinds &= ~FLAGS_HERO;
+    }
+
+    for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        if (m == moby || GREF(uint8_t, m + MOBY_STATE) >= STATE_DEAD
+            || (GREF(uint16_t, m + MOBY_MODE) & MODE_HIDDEN) != 0) {
+            continue;
+        }
+
+        const float far = apart(moby, m);
+        const gaddr damage = far < least ? func_00476690(m) : 0;
+
+        /* Its health comes first in the record. */
+        if (damage != 0 && GREF(float, damage) > 0.0f
+            && (GREF(int16_t, damage + DAMAGE_FLAGS) & kinds) != 0) {
+            best = m;
+            least = far;
+        }
+    }
+
+    return best;
 }
 
 float rac4_damage_times(gaddr attacker) {

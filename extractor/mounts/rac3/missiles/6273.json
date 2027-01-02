@@ -3,7 +3,7 @@
   "scale": 1.5,
   "size": 0.2,
   "life": 3,
-  "homes": {"turn": 360},
+  "homes": {"turn": 360, "up": 45},
   "trail": "smoke",
   "trail_size": 0.45,
   "glow": 0.28,

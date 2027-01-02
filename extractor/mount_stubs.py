@@ -12,7 +12,8 @@ ISO is your own disc, LEVELS its levels extracted for the port (extract.py port)
 
 The stub decides nothing. Who takes one reads the code it points to, fills in the definition and adds
 it as mounts/GAME/CLASS.json (docs/port/DMOD.md, "Making a creature"). The pictures are of the game's
-models: never commit or share OUT (LEGAL.md). Only Up Your Arsenal's decomp has the lists this reads.
+models: never commit or share OUT (LEGAL.md). Going Commando's and Up Your Arsenal's decomps have the
+lists this reads.
 """
 
 import argparse
@@ -46,18 +47,22 @@ LACKS = (
     ("burrowing", r"\b(burrows?|digs?|emerges?|underground)\b"),
     ("a second moby", r"\b(rider|upper half|linked object|carries)\b"),
 )
-ANIM_CALL = re.compile(r"\b\w*(?:anim|seq)\w*\(\s*moby\s*,\s*(0x[0-9A-Fa-f]+|\d+)\s*[,)]")
-FRAME_CALL = re.compile(r"^(?!extern).*\b(?:anim_frame_reached|moby_anim_frame|moby_anim_frame_number)\w*\(.*$", re.M)
+ANIM_CALL = re.compile(r"\b\w*(?:anim|seq)\w*\(\s*\w+\s*,\s*(0x[0-9A-Fa-f]+|\d+)\s*[,)]")
+FRAME_CALL = re.compile(r"^(?!extern).*\b(?:anim_frame_reached|moby_anim_frame|moby_anim_frame_number|moby_anim_passes|"
+                        r"moby_get_anim_value)\w*\(.*$", re.M)
 CALL = re.compile(r"\b([A-Za-z_]\w+)\s*\(")
 DEFINITION = re.compile(r"^[A-Za-z_][\w \*]*?\b(\w+)\([^;{]*\)\s*\{", re.M)
+# Where a decomp keeps what only another release has: every release has the rest. Nearly all of these are the
+# same function with the release's own speeds and addresses.
+RELEASES = {"ntsc": "us", "ntsc2": "us2", "pal": "pal", "jp": "jp", "kr": "kr"}
 STATE_TABLE = re.compile(r"\bstate_table|_state_table\b")
 MOST_FUNCTIONS = 60
 
 
 def strengths(gameplay: bytes) -> dict[int, tuple[int, int]]:
-    """Class number -> the health and the damage of the first of it that a level of Up Your Arsenal
-    places, for the classes that take hits. Their settings begin with where their damage record is:
-    the health left, the most of it, and at +0x14 what its attacks take."""
+    """Class number -> the health and the damage of the first of it that a level of Going Commando or Up
+    Your Arsenal places, for the classes that take hits. Their settings begin with where their damage
+    record is: the health left, the most of it, and at +0x14 what its attacks take."""
     def words(at: int, count: int = 1) -> tuple[int, ...]:
         return struct.unpack_from(f"<{count}I", gameplay, at)
 
@@ -115,6 +120,7 @@ class Known:
     update: str = ""
     placed: int = 0
     text: str = ""
+    pages: list[str] = field(default_factory=list)  # parts of pages that are about it
 
 
 def page_rows(text: str):
@@ -125,10 +131,35 @@ def page_rows(text: str):
             yield [int(n) for n in cells[0].split(", ")], cells[1:]
 
 
+def read_class_list(pages: Path) -> dict[int, Known]:
+    """Class number -> what the pages of docs/game/ say of it, for Going Commando: one page lists every class
+    with its update, and the pages of the levels say what each does."""
+    known: dict[int, Known] = {}
+    for numbers, cells in page_rows((pages / "moby-classes.md").read_text(encoding="utf-8")):
+        update = re.search(r"`(\w+)`", cells[1])
+        placed = re.fullmatch(r"\d+", cells[3])
+        known[numbers[0]] = Known(update[1] if update else "", int(placed[0]) if placed else 0)
+    for path in (*sorted((pages / "levels").glob("*.md")), pages / "shared-enemies.md", pages / "shared_objects.md"):
+        text = path.read_text(encoding="utf-8")
+        for numbers, cells in page_rows(text):
+            # A row that says what it does, and not only how many there are.
+            says = next((c for c in cells if len(c.split()) > 5), "")
+            for number in numbers:
+                if number in known:
+                    known[number].text = known[number].text or says
+        for heading in re.findall(r"^##+ (.*)$", text, re.M):
+            for number in re.findall(r"\b\d{3,4}\b", heading):
+                if int(number) in known:
+                    known[int(number)].pages.append(f"docs/game/{path.relative_to(pages).as_posix()}, \"{heading}\"")
+    return known
+
+
 def read_pages(decomp: Path) -> dict[int, Known]:
     """Class number -> what the pages of docs/game/ say of it."""
     known: dict[int, Known] = {}
     pages = decomp / "docs/game"
+    if (pages / "moby-classes.md").is_file():
+        return read_class_list(pages)
     for path in (pages / "shared_enemies.md", pages / "shared_objects.md", *sorted((pages / "levels").glob("[0-9]*.md"))):
         for numbers, cells in page_rows(path.read_text(encoding="utf-8")):
             name = re.search(r"`(\w+)`", cells[0])
@@ -156,12 +187,15 @@ class Function:
 class Code:
     """The decomp's C, by function."""
 
-    def __init__(self, decomp: Path):
+    def __init__(self, decomp: Path, release: str = ""):
         self.root = decomp
         self.functions: dict[str, Function] = {}
+        # A function's name -> the file of it that RELEASE, the disc's, has for its own.
+        self.others = {path.stem: path.relative_to(decomp).as_posix()
+                       for path in sorted((decomp / "src" / release).rglob("*.c"))} if release else {}
         for folder in ("src", "nonmatching"):
             for path in sorted((decomp / folder).rglob("*.c")):
-                if "us" in path.relative_to(decomp).parts[1:2]:
+                if path.relative_to(decomp).parts[1] in RELEASES.values():
                     continue
                 text = path.read_text(encoding="utf-8", errors="replace")
                 starts = [(m.start(), m[1]) for m in DEFINITION.finditer(text)]
@@ -176,7 +210,7 @@ class Code:
         which is not in the code, every function with the stem is one of them."""
         if update not in self.functions:
             return []
-        stem = re.sub(r"(_update|_00[0-9A-Fa-f]{6}|_l\d\d)+$", "", update)
+        stem = re.sub(r"(_state_machine|_update|_00[0-9A-Fa-f]{6}|_l\d\d)+$", "", update)
         order, todo = [], [update]
         while todo and len(order) < MOST_FUNCTIONS:
             name = todo.pop(0)
@@ -297,6 +331,8 @@ def facts(stub: Stub, code: Code) -> list[str]:
     own = struct.unpack_from("<i", found.data, 0x10)[0] > 0
     rows = [("Kind", stub.kind), ("Levels", ", ".join(map(str, found.levels))),
             ("Placed at the start of a level", known.placed), ("Its code", where),
+            ("As this disc has it", code.others.get(known.update, "")),
+            ("More of it", "; ".join(known.pages)),
             ("The same code runs", ", ".join(map(str, stub.same))), ("Health and damage there", strength),
             ("Height standing", f"{stub.height:.2f}"), ("Scale of the class", f"{class_scale(found.data):.3f}"),
             ("Collision of its own", "yes" if own else "no"), ("The port may lack", ", ".join(stub.lacks))]
@@ -368,11 +404,11 @@ def overview(title: str, stubs: list[Stub], made: set[int], code: Code) -> str:
     return "\n".join(lines) + "\n"
 
 
-def build(disc: Disc, game: str, files: Path, out: Path, kinds: set[str], only: set[int], pictures: bool, say) -> int:
+def build(disc: Disc, game: str, version: str, files: Path, out: Path, kinds: set[str], only: set[int], pictures: bool, say) -> int:
     """Writes the stubs in OUT and returns how many."""
     decomp = ROOT / f"games/{game}/decomp"
     names, made = class_names(game), set(creatures(game))
-    known, code = read_pages(decomp), Code(decomp)
+    known, code = read_pages(decomp), Code(decomp, RELEASES.get(version, ""))
     if not known or not code.functions:
         raise FormatError(f"games/{game}/decomp is not there: git submodule update --init games/{game}/decomp")
     found = read_disc(disc, only or {oclass for oclass, (kind, _) in names.items() if kind in kinds}, say)
@@ -409,10 +445,10 @@ def main() -> None:
             raise FormatError("the stubs have pictures of the game's models: write them outside the repository")
         with Disc(args.iso) as disc:
             later = wads.identify(disc)
-            if later is None or later.game != "rac3":
-                raise FormatError("only Up Your Arsenal's creatures have stubs so far")
+            if later is None or later.game not in ("rac2", "rac3"):
+                raise FormatError("only the creatures of Going Commando and Up Your Arsenal have stubs so far")
             args.out.mkdir(parents=True, exist_ok=True)
-            count = build(disc, later.game, args.levels, args.out, set(args.kinds.split(",")), set(args.only),
+            count = build(disc, later.game, later.key, args.levels, args.out, set(args.kinds.split(",")), set(args.only),
                           not args.no_pictures, lambda text: print(text, flush=True))
         print(f"{args.out}: {count} stubs")
     except (OSError, FormatError, gltf_read.GltfError, struct.error) as exc:

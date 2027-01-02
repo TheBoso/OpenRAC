@@ -76,6 +76,22 @@ class StubTests(unittest.TestCase):
         self.assertEqual(lacks(known[5002]), [])
         self.assertEqual(lacks(Known("a_update"), {"a_lob_grenade", "walker_jump_step"}), ["lobbed shots"])
 
+    def test_class_list(self):
+        """Going Commando's pages: one list of every class, and what each does on the pages of the levels."""
+        pages = self.root / "docs/game"
+        (pages / "moby-classes.md").write_text(
+            "| Class | Name | Update | Levels | Placed | pvars | Struct |\n|---:|---|---|---|---:|---:|---|\n"
+            "| 2859 | Muckdweller | `muckdweller_update` | 1 | 41 | 0x200 |  |\n| 2860 | | | 1 | | | |\n", encoding="utf-8")
+        (pages / "levels/oozla.md").write_text(
+            "## Muckdweller (2859) and another\n\n| 2859 | Muckdweller | 41 |\n"
+            "| 2859 | `muckdweller_update` | It comes up out of the mud and leaps. |\n", encoding="utf-8")
+        (pages / "shared-enemies.md").write_text("", encoding="utf-8")
+        known = read_pages(self.root)
+        self.assertEqual((known[2859].update, known[2859].placed), ("muckdweller_update", 41))
+        self.assertIn("out of the mud", known[2859].text)
+        self.assertEqual(known[2859].pages, ['docs/game/levels/oozla.md, "Muckdweller (2859) and another"'])
+        self.assertEqual((known[2860].update, known[2860].placed), ("", 0))
+
     def test_code(self):
         code = Code(self.root)
         names = code.own("biter_update")

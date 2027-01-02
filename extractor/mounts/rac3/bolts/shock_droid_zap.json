@@ -1,0 +1,25 @@
+{
+  "life": 0.34,
+  "tail": "joint",
+  "fades": 0.16,
+  "charges": 0.77,
+  "path": {"points": 10, "bow": 3, "bow_turns": 45, "far": 10, "holds": 0.08},
+  "layers": [
+    {"shape": "arc", "picture": 16, "colour": "4080ff46", "width": 0.15, "tapers": true, "overlaps": 0.2},
+    {"shape": "arc", "picture": 14, "colour": "7f7f7f46", "width": 0.04, "tapers": true},
+    {"shape": "arc", "picture": 16, "colour": "1010ff20", "width": 0.09, "tapers": true, "overlaps": 0.2, "copies": 2, "strays": 0.05},
+    {"shape": "arc", "picture": 14, "colour": "7f7f7f20", "width": 0.03, "tapers": true, "copies": 2, "strays": 0.05}
+  ],
+  "leaves": [
+    {"picture": "19.0", "at": "tail", "rate": 50, "count": 10, "colour": "4080ff7f", "colour_end": "4080ff10", "life": 0.04, "size": [0.25, 0.4], "spin": 0.4},
+    {"picture": "68.0", "at": "tail", "rate": 50, "count": 10, "colour": "4080ff7f", "colour_end": "4080ff10", "life": 0.04, "size": [0.25, 0.4], "spin": -0.2}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 50, "colour": "2040807f", "life": 0.06, "size": [0.75, 1.2]},
+    {"picture": "35.0", "rate": 50, "colour": "7f7f7f7f", "life": 0.06, "size": [0.3, 0.65]}
+  ],
+  "impact": [
+    {"picture": "17.0", "blend": "normal", "count": 20, "colour": "20202030", "life": 1.5, "size": [0.3, 0.75], "size_end": [0.7, 1.8], "up": [0.2, 3], "strays": 0.2},
+    {"picture": "5C.1", "count": 20, "colour": "4080ff7f", "colour_end": "4080ff10", "life": [0.3, 0.75], "size": [0.05, 0.1], "bursts": [1, 4], "gravity": 6}
+  ]
+}

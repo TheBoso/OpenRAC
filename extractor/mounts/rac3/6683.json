@@ -1,0 +1,23 @@
+{
+  "class": 6683,
+  "scale": [1.0, 1.0],
+  "health": 10,
+  "dies": "explodes",
+  "flies": {"height": 0.8, "over": -0.6},
+  "body": {"radius": 0.6, "height": 1.5, "step": 0.5},
+  "move": {"speed": 8.0, "roams": 3.0, "acceleration": 14.0, "turn": 17.5, "turn_acceleration": 25.1, "retreats": 12},
+  "sight": {"range": 28, "height": 14},
+  "sequences": {
+    "0": {"for": "stand"},
+    "5": {"for": "walk", "speed": 3.0, "plays": 2},
+    "2": {"for": "walk", "speed": 8.0},
+    "3": {"for": "act", "action": 3},
+    "4": {"for": "flinch", "strength": 2, "speed": 3, "rise": 0, "ends": 26},
+    "1": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "melee", "action": 3, "reach": 3.0, "rest": [100, 100], "angle": 45, "from": 9, "to": 14, "ends": 14,
+     "joint": 3, "radius": 0.3, "damage": 2, "push": 3, "zap": {"length": 3.5, "light": "20ff20", "bolt": "shock_droid_zap"}}
+  ]
+}

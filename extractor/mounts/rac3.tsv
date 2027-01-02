@@ -83,7 +83,7 @@
 2943	effect	Fireball
 3168	prop	Green Teleporter
 3169	prop	Old Lift Rail
-3262	-	-
+3262	enemy	Siege Base Computer
 3291	pickup	Ammo (Flat)
 3322	-	-
 3330	effect	Lightning Barrier
@@ -119,7 +119,7 @@
 4247	-	-
 4248	-	-
 4249	-	-
-4250	enemy	Roller Ball
+4250	enemy	Ball Bot
 4253	enemy	Squad Battledrone
 4254	character	Ranger Upper Half (Multiplayer)
 4255	enemy	Galactic Ranger (Multiplayer)
@@ -131,7 +131,7 @@
 4269	-	-
 4270	-	-
 4290	-	-
-4291	-	-
+4291	enemy	Siege Teleporter
 4292	-	-
 4294	unseen	Invisible Helper 10C6
 4308	gear	Armour Piece (Shoulder)
@@ -493,14 +493,14 @@
 6637	prop	Net Floor
 6641	enemy	Tyhrranoid Gun Pod
 6642	character	Sasha (Obani)
-6646	-	-
+6646	enemy	Ball Bot Spawner
 6651	effect	Rocket (Vid-Comic)
 6666	boss	Giant Klunk
 6675	boss	Daxx Dropship
 6679	vehicle	Turboslider
 6680	boss	Scorpio
 6681	enemy	Shell Cannon (Tyhrranosis)
-6683	-	-
+6683	enemy	Siege Shock Droid
 6684	boss	The Twins
 6687	boss	The Twins (second)
 6694	prop	Robot Pirate (Museum)
@@ -553,7 +553,7 @@
 6798	prop	Laser Gate Emitter
 6799	prop	Speeder Statue
 6800	enemy	Tyhrranoid Dropship
-6801	-	-
+6801	enemy	Shock Droid Spawner
 6802	enemy	Galactic Ranger
 6804	pickup	Dissolving Canister
 6808	effect	Slime Grenade
@@ -584,7 +584,7 @@
 6864	prop	Hacker Turret Node
 6866	gear	Mutant's Eyes
 6869	prop	Mounted Turret
-6870	-	-
+6870	enemy	Siege Gatling Turret
 6874	character	Agent of Doom
 6875	unseen	Laserbot (Arena Intro)
 6876	-	-
@@ -695,7 +695,7 @@
 7093	vehicle	Red Monorail Car
 7094	enemy	Rocket Tank (Holostar)
 7095	enemy	Battle Tank (Holostar)
-7101	-	-
+7101	enemy	Siege Vulcan Turret
 7102	unseen	Invisible Helper 1BBE
 7103	character	Movie Director
 7105	prop	Veldin Boulder
@@ -789,7 +789,7 @@
 7250	prop	Wooden Shutter (Broken)
 7251	prop	Dark Wall Panel B (Vid-Comic)
 7252	prop	Pipe Bank
-7255	-	-
+7255	enemy	Siege Power Core
 7256	prop	Dark Shard
 7257	pickup	Duck Egg
 7261	prop	Dark Cube

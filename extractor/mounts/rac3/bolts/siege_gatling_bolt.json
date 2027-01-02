@@ -1,0 +1,25 @@
+{
+  "life": 0.34,
+  "layers": [
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808080", "colour_behind": "80808000", "width": 0.1, "from": -6, "to": -5.4, "scroll": -5},
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808080", "width": 0.1, "from": -5.4, "to": -0.6, "scroll": -5},
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808000", "colour_behind": "80808080", "width": 0.1, "from": -0.6, "to": 0, "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ff400080", "colour_behind": "ff400000", "width": 0.6, "from": -6, "to": -3, "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ff400000", "colour_behind": "ff400080", "width": 0.6, "from": -3, "to": 0, "scroll": -5}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "804020bf", "life": 0.14, "quick": 0.1, "size": 0.1, "size_end": 5.25, "spin": 0.2},
+    {"picture": "35.0", "colour": "a04020bf", "life": 0.14, "quick": 0.1, "size": 0.1, "size_end": 3.75, "spin": -0.2},
+    {"picture": "35.0", "colour": "ffffffc0", "life": 0.14, "quick": 0.1, "size": 0.1, "size_end": 2.625, "spin": 0.2},
+    {"picture": "35.0", "colour": "ffffffb0", "life": 0.14, "quick": 0.1, "size": 0.1, "size_end": 1.875, "spin": -0.2},
+    {"picture": "5C.2", "colour": "78787846", "life": 0.16, "quick": 0.12, "size": 0.84, "size_end": 2.04, "spin": -0.2},
+    {"picture": "5C.2", "colour": "7878782d", "life": 0.16, "quick": 0.12, "size": 1.8, "size_end": 2.4, "spin": 0.2},
+    {"picture": "17.0", "blend": "normal", "colour": "1010107f", "life": 0.6, "size": 0.43, "size_end": 1.14, "bursts": 2.2, "after": [0, 0.08], "count": 5}
+  ],
+  "flash": {"bolt": "emplacement_flash", "size": 1},
+  "impact": [
+    {"picture": "17.0", "blend": "normal", "colour": "404040ff", "life": 0.6, "size": 0.43, "size_end": 1.14, "bursts": 2.2, "on": "wall"},
+    {"picture": "61.10", "among": 3, "blend": "normal", "colour": "3834267f", "colour_end": "3834267f", "life": [1.5, 2.5], "size": [0.06, 0.22], "speed": [2, 5], "up": [2, 8], "gravity": 15.6, "on": "wall", "count": [4, 5]},
+    {"picture": "2C.0", "colour": "7f7f7f7f", "life": 0.5, "size": [0.05, 0.2], "size_end": [0.1, 0.26], "bursts": [0.5, 1], "strays": 0.1, "on": "somebody", "count": 15}
+  ]
+}

@@ -179,6 +179,13 @@ void openrac_game_select_destination(int index);
 extern const char* openrac_game_scene_dir;
 /* Sets that folder to a copy of `dir` (NULL: none). The level is read again only when it changed. */
 void openrac_game_set_scene_dir(const char* dir);
+
+/* The extracted level whose sky, terrain, ties and shrubs are drawn in place of those of the level
+ * loaded, NULL for its own: a map of a mounted game (openrac/mounts.h). */
+extern const char* openrac_game_scenery_dir;
+
+/* Sets it; another folder than before has the level read again. NULL for none. */
+void openrac_game_set_scenery_dir(const char* dir);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
 

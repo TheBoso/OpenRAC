@@ -23,13 +23,13 @@ namespace openrac::scene {
 namespace fs = std::filesystem;
 
 bool read_placements(LevelLoad& load) {
-    const json::Value& name = load.manifest["placements"];
+    const json::Value& name = load.scenery_manifest()["placements"];
 
     load.placements_file = name.is_string() ? name.string() : "placements.json";
 
     // A level without readable placements fails to load.
     if (!json::parse_file(
-            (load.dir / load.placements_file).string(), load.placements, load.error
+            (load.scenery / load.placements_file).string(), load.placements, load.error
         )) {
         return false;
     }
@@ -442,7 +442,7 @@ bool moby_bake_static(const LevelLoad& load, int id, const json::Value& p) {
 // (Going Commando's one per vertex of its class, the manifest's tie_vertex_colours; Ratchet &
 // Clank's one per light slot, 64) or a shrub's 24.
 void add_light_colours(LevelLoad& load, Layer layer, const json::Value& p, Instance& instance) {
-    const bool vertex_tie_colours = load.manifest["tie_vertex_colours"].boolean(false);
+    const bool vertex_tie_colours = load.scenery_manifest()["tie_vertex_colours"].boolean(false);
     const std::size_t lit = p["colours"].items().size();
     const bool tie_lit = vertex_tie_colours ? lit > 0 : lit == 64;
 
@@ -681,6 +681,11 @@ bool place_instances(LevelLoad& load) {
 
     // Each family, from the mod's list when it has one.
     for (const PlacedFamily& family : families) {
+        // The mobys of the level the scenery is from are of classes this one does not have.
+        if (family.layer == Layer::Mobys && !load.other_manifest.is_null()) {
+            continue;
+        }
+
         const json::Value& list =
             family.from_mod ? load.edits[family.key] : load.placements[family.key];
 

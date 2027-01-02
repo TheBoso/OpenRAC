@@ -617,20 +617,20 @@ public:
         };
         std::vector<std::string> models;
 
-        const auto add = [&](const json::Value& mesh) {
+        const auto add = [&](const fs::path& dir, const json::Value& mesh) {
             // A class or a sky without a mesh reads nothing.
             if (mesh.is_string()) {
-                models.push_back(resolve(load.dir / mesh.string()));
+                models.push_back(resolve(dir / mesh.string()));
             }
         };
 
-        add(load.manifest["sky"]["mesh"]);
-        add(load.manifest["terrain"]);
+        add(load.scenery, load.scenery_manifest()["sky"]["mesh"]);
+        add(load.scenery, load.scenery_manifest()["terrain"]);
 
         // Each class of each family, as read_classes takes them.
-        for (const auto& [family, table] : class_families(load)) {
-            for (const auto& [key, cls] : load.manifest["classes"][family].members()) {
-                add(cls["mesh"]);
+        for (const ClassFamily& family : class_families(load)) {
+            for (const auto& [key, cls] : family.manifest["classes"][family.key].members()) {
+                add(family.dir, cls["mesh"]);
             }
         }
 
@@ -650,7 +650,7 @@ private:
 // Reads the level's sky, terrain, classes, placements and their edits, in that order. False, with
 // the error set, at the first that cannot be read.
 bool read_level_parts(LevelLoad& load) {
-    read_light_sets(load.manifest, load.out);
+    read_light_sets(load.scenery_manifest(), load.out);
 
     // The sky, the terrain, then the classes: the manifest's, the mods', the imported ones.
     if (!read_sky(load) || !read_terrain(load) || !read_classes(load) || !read_mod_classes(load)) {
@@ -779,7 +779,8 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
     // From a place the editor added, or where a tie, shrub or moby stood, the disc's visibility
     // would hide what is in plain sight. The game's own mask is the disc's too.
     out.pvs.edited = out.pvs.edited || load.edits["ties"].is_array()
-                     || load.edits["shrubs"].is_array() || load.edits["mobys"].is_array();
+                     || load.edits["shrubs"].is_array() || load.edits["mobys"].is_array()
+                     || !load.other_manifest.is_null();
 
     if (out.pvs.edited) {
         log::info("level {}: edited, so the disc's visibility hides nothing", out.level);
@@ -873,6 +874,21 @@ bool load_level(
     // A level without a readable manifest fails to load.
     if (!json::parse_file((dir / "manifest.json").string(), load.manifest, error)) {
         return false;
+    }
+
+    // And one without the scenery it is to have.
+    if (!options.scenery.empty()) {
+        load.scenery = options.scenery;
+        read_pack_pictures_ahead(load.scenery);
+
+        if (!json::parse_file(
+                (load.scenery / "manifest.json").string(), load.other_manifest, error
+            )
+            || !format_read(
+                static_cast<int>(load.other_manifest["format"].number(-1)), load.scenery, error
+            )) {
+            return false;
+        }
     }
 
     out.game = load.manifest["game"].string();

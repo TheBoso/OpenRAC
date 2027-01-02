@@ -251,22 +251,28 @@ std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::pa
     return std::make_shared<const renderer::AtmosphereSettings>(result);
 }
 
-std::array<std::pair<const char*, std::map<int, ClassModel>*>, 3> class_families(LevelLoad& load) {
-    return {{{"tie", &load.ties}, {"shrub", &load.shrubs}, {"moby", &load.mobys}}};
+std::array<ClassFamily, 3> class_families(LevelLoad& load) {
+    const json::Value& scenery = load.scenery_manifest();
+
+    return {{
+        {"tie", &load.ties, load.scenery, scenery},
+        {"shrub", &load.shrubs, load.scenery, scenery},
+        {"moby", &load.mobys, load.dir, load.manifest},
+    }};
 }
 
 namespace {
 
-// Loads the model a manifest entry names (or a mod's in its place); empty, with the error set, when
-// it cannot be read.
-std::optional<std::uint32_t> model_at(LevelLoad& load, const json::Value& file) {
+// Loads the model an entry of the manifest in `dir` names (or a mod's in its place); empty, with the
+// error set, when it cannot be read.
+std::optional<std::uint32_t> model_at(LevelLoad& load, const fs::path& dir, const json::Value& file) {
     // An entry that is not a file name names no model.
     if (!file.is_string()) {
         return std::nullopt;
     }
 
     return load_model(
-        override_of(load.dir / file.string(), load.out, &load.out.overridden_models),
+        override_of(dir / file.string(), load.out, &load.out.overridden_models),
         load.out,
         load.error
     );
@@ -553,7 +559,7 @@ namespace {
 // counted as missing.
 void read_sky_panorama(LevelLoad& load, const json::Value& file) {
     LevelData& out = load.out;
-    const auto path = override_of(load.dir / file.string(), out, &out.overridden_images);
+    const auto path = override_of(load.scenery / file.string(), out, &out.overridden_images);
     int width = 0;
     int height = 0;
     int channels = 0;
@@ -572,7 +578,7 @@ void read_sky_panorama(LevelLoad& load, const json::Value& file) {
 }  // namespace
 
 bool read_sky(LevelLoad& load) {
-    const json::Value& sky = load.manifest["sky"];
+    const json::Value& sky = load.scenery_manifest()["sky"];
 
     // A level without a sky has nothing to read.
     if (!sky.is_object()) {
@@ -591,7 +597,7 @@ bool read_sky(LevelLoad& load) {
 
     // The sky shells' mesh, when the level has one.
     if (sky["mesh"].is_string()) {
-        auto model = model_at(load, sky["mesh"]);
+        auto model = model_at(load, load.scenery, sky["mesh"]);
 
         // A sky mesh that cannot be read fails the load.
         if (!model) {
@@ -608,15 +614,17 @@ bool read_sky(LevelLoad& load) {
 
 bool read_terrain(LevelLoad& load) {
     // A level without terrain has nothing to read.
-    if (!load.manifest["terrain"].is_string()) {
+    const json::Value& terrain = load.scenery_manifest()["terrain"];
+
+    if (!terrain.is_string()) {
         return true;
     }
 
-    auto model = model_at(load, load.manifest["terrain"]);
+    auto model = model_at(load, load.scenery, terrain);
     int edited_terrain = 0;
 
     // A mod's terrain in place of the level's was not there when the visibility was baked.
-    override_of(load.dir / load.manifest["terrain"].string(), load.out, &edited_terrain);
+    override_of(load.scenery / terrain.string(), load.out, &edited_terrain);
     load.out.pvs.edited = edited_terrain > 0;
 
     // A terrain that cannot be read fails the load.
@@ -653,7 +661,7 @@ bool read_shrub_billboard(LevelLoad& load, int id, const json::Value& cls) {
 
     // A shrub class with a billboard sprite has its own mesh for it.
     if (cls["billboard"]["mesh"].is_string()) {
-        auto model = model_at(load, cls["billboard"]["mesh"]);
+        auto model = model_at(load, load.scenery, cls["billboard"]["mesh"]);
 
         // A billboard mesh that cannot be read fails the load.
         if (!model) {
@@ -713,15 +721,13 @@ void read_tie_relight(LevelLoad& load, int id, const json::Value& r) {
     load.out.tie_relight_classes.push_back(std::move(relight));
 }
 
-// Reads class `key` of the manifest into `table`, one of the class tables of `load`: its
+// Reads class `key` of `family`'s manifest into its table: its
 // billboard and relighting data, and its model, or the stand-in box when it has no mesh. False,
 // with the error set, when a mesh cannot be read.
 bool read_class(
-    LevelLoad& load,
-    std::map<int, ClassModel>* table,
-    const std::string& key,
-    const json::Value& cls
+    LevelLoad& load, const ClassFamily& family, const std::string& key, const json::Value& cls
 ) {
+    std::map<int, ClassModel>* const table = family.table;
     const int id = std::atoi(key.c_str());
     const auto scale = static_cast<float>(cls["scale"].number(1.0));
 
@@ -742,7 +748,7 @@ bool read_class(
 
     // A class with a mesh loads it; one without is drawn as the stand-in box.
     if (cls["mesh"].is_string()) {
-        auto model = model_at(load, cls["mesh"]);
+        auto model = model_at(load, family.dir, cls["mesh"]);
 
         // A class mesh that cannot be read fails the load.
         if (!model) {
@@ -766,14 +772,12 @@ bool read_class(
 }  // namespace
 
 bool read_classes(LevelLoad& load) {
-    const json::Value& classes = load.manifest["classes"];
-
     // Each family of classes.
-    for (const auto& [family, table] : class_families(load)) {
+    for (const ClassFamily& family : class_families(load)) {
         // Each class of the family, by its class number.
-        for (const auto& [key, cls] : classes[family].members()) {
+        for (const auto& [key, cls] : family.manifest["classes"][family.key].members()) {
             // A class that cannot be read fails the load.
-            if (!read_class(load, table, key, cls)) {
+            if (!read_class(load, family, key, cls)) {
                 return false;
             }
         }
@@ -788,7 +792,7 @@ namespace {
 // with the error set, when a class has no mesh or its mesh cannot be read.
 bool read_mod_class_file(LevelLoad& load, const fs::path& file, const json::Value& added) {
     // The mod's ties, shrubs and mobys, as in the manifest.
-    for (const auto& [family, table] : class_families(load)) {
+    for (const auto& [family, table, dir, manifest] : class_families(load)) {
         // Each class of the family, by its class number.
         for (const auto& [key, cls] : added[family].members()) {
             // A mod's class has to have a mesh.
@@ -797,7 +801,7 @@ bool read_mod_class_file(LevelLoad& load, const fs::path& file, const json::Valu
                 return false;
             }
 
-            auto model = model_at(load, cls["mesh"]);
+            auto model = model_at(load, load.dir, cls["mesh"]);
 
             // A mod's class mesh that cannot be read fails the load.
             if (!model) {

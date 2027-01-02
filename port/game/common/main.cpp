@@ -305,6 +305,9 @@ std::string g_campaign_mount;
 // What openrac_game_scene_dir points to.
 std::string g_scene_dir;
 
+// And openrac_game_scenery_dir.
+std::string g_scenery_dir;
+
 // NOLINTEND(cppcoreguidelines-avoid-non-const-global-variables)
 }  // namespace
 
@@ -318,6 +321,7 @@ unsigned openrac_game_destination_count = 0;
 int openrac_game_active_destination = -1;
 unsigned openrac_game_mods_generation = 0;
 const char* openrac_game_scene_dir = nullptr;
+const char* openrac_game_scenery_dir = nullptr;
 
 void openrac_game_set_scene_dir(const char* dir) {
     const std::string wanted = dir != nullptr ? dir : "";
@@ -329,6 +333,18 @@ void openrac_game_set_scene_dir(const char* dir) {
 
     g_scene_dir = wanted;
     openrac_game_scene_dir = g_scene_dir.empty() ? nullptr : g_scene_dir.c_str();
+    ++openrac_game_mods_generation;
+}
+
+void openrac_game_set_scenery_dir(const char* dir) {
+    const std::string wanted = dir != nullptr ? dir : "";
+
+    if (wanted == g_scenery_dir) {
+        return;
+    }
+
+    g_scenery_dir = wanted;
+    openrac_game_scenery_dir = g_scenery_dir.empty() ? nullptr : g_scenery_dir.c_str();
     ++openrac_game_mods_generation;
 }
 

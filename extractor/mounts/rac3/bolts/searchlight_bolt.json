@@ -1,0 +1,14 @@
+{
+  "life": 2,
+  "ends": true,
+  "size": 0.2,
+  "layers": [
+    {"shape": "strip", "picture": 14, "colour": "80700080", "colour_behind": "80400000", "width": 0.1, "from": -1},
+    {"shape": "ball", "picture": 11, "colour": "80800080", "size": 0.2}
+  ],
+  "impact": [
+    {"picture": "17.0", "colour": "ff8f004f", "colour_end": "7f5f002f", "life": [0.5, 0.74], "size": 0, "size_end": 0.95, "bursts": [0, 0.9], "count": 3},
+    {"picture": "17.0", "colour": "ff8f004f", "life": [0.24, 0.34], "size": 0.3, "size_end": 0.57, "bursts": [2.4, 3]},
+    {"picture": "17.0", "colour": "ffffff7f", "life": [0.08, 0.16], "size": 0.3, "size_end": 0.57, "bursts": [1.2, 1.5]}
+  ]
+}

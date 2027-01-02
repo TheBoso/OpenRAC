@@ -51,6 +51,8 @@ constexpr Garage kGarages[] = {
     {9790, 0x14C, 0, {0xCB, 0x272, 0x273}, 0, 0, 0},               // Hover Turret (turret_setup)
 };
 
+constexpr int kLegs = 8507, kGhostLegs = 9329, kLegsAway = 3;     // the lower half of a trooper, and its state when it is put away
+
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }
 
 }  // namespace
@@ -68,7 +70,9 @@ bool Toybox::gone(const Thing& thing) const {
     // A spawner goes on without its pad.
     if (thing.stood.spawns) return false;
     if (thing.stood.toy.scenery()) return !stage_.has(thing.scene);
-    return dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass;
+    if (dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass) return true;
+    // A pair of legs that is shot is put away unseen, for the next trooper that comes apart (home_wanderer_die).
+    return (thing.stood.toy.oclass == kLegs || thing.stood.toy.oclass == kGhostLegs) && mod_.memory().read<std::uint8_t>(moby(thing.slot) + kState) == kLegsAway;
 }
 
 // ---- making and taking away --------------------------------------------------------------------------------
@@ -232,7 +236,7 @@ void Toybox::kill_moby(int slot) {
 
 void Toybox::kill(Thing& thing) {
     if (thing.scene >= 0) stage_.drop(thing.scene);
-    else if (!dead(thing.slot) && !gone(thing)) kill_moby(thing.slot);
+    else if (!dead(thing.slot) && class_in(thing.slot) == thing.stood.toy.oclass) kill_moby(thing.slot);
 }
 
 void Toybox::drop(std::size_t index) {

@@ -1,0 +1,39 @@
+{
+  "class": 3019,
+  "scale": [0.85, 0.85],
+  "health": 12,
+  "body": {"radius": 0.85, "height": 1.9, "step": 1.0},
+  "move": {"speed": 7.5, "roams": 3.0, "acceleration": 12.0, "turn": 3.49, "turn_acceleration": 60.0},
+  "sight": {"range": 20, "height": 12.8},
+  "sequences": {
+    "14": {"for": "stand"},
+    "12": {"for": "walk", "speed": 4.1},
+    "15": {"for": "walk", "speed": 5.88, "plays": 10, "backwards": true},
+    "2": {"for": "act", "action": 3},
+    "4": {"for": "act", "action": 4},
+    "5": {"for": "act", "action": 5},
+    "10": {"for": "act", "action": 6, "rate": 1.5},
+    "3": {"for": "act", "action": 7},
+    "13": {"for": "flinch", "strength": 2, "speed": 7, "rise": 3.5, "ends": 8},
+    "8": {"for": "die", "speed": 14, "rise": 8, "highest": 6, "lands": 12, "ends": 38}
+  },
+  "fidgets": [3],
+  "attacks": [
+    {"kind": "melee", "often": 2, "action": 4, "reach": 3.0, "angle": 60, "from": 6, "to": 7, "radius": 0.95, "joint": 5,
+     "damage": 3, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 6, "repeats": 2, "reach": 20, "shots": [], "rest": [0, 0],
+     "leap": {"speed": -4.5, "rise": 0, "from": 0, "highest": 0, "lands": 19}},
+    {"kind": "melee", "often": 2, "action": 5, "reach": 3.0, "angle": 60, "from": 6, "to": 7, "radius": 0.95, "joint": 4,
+     "damage": 3, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 6, "repeats": 2, "reach": 20, "shots": [], "rest": [0, 0],
+     "leap": {"speed": -4.5, "rise": 0, "from": 0, "highest": 0, "lands": 19}},
+    {"kind": "melee", "action": 4, "reach": 3.0, "angle": 60, "from": 6, "to": 7, "radius": 0.95, "joint": 5,
+     "damage": 3, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 6, "repeats": 2, "reach": 20, "shots": [], "then": 7, "rest": [0, 30],
+     "leap": {"speed": -4.5, "rise": 0, "from": 0, "highest": 0, "lands": 19}},
+    {"kind": "melee", "action": 5, "reach": 3.0, "angle": 60, "from": 6, "to": 7, "radius": 0.95, "joint": 4,
+     "damage": 3, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 6, "repeats": 2, "reach": 20, "shots": [], "then": 7, "rest": [0, 30],
+     "leap": {"speed": -4.5, "rise": 0, "from": 0, "highest": 0, "lands": 19}}
+  ]
+}

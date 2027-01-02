@@ -18,6 +18,14 @@ def close(a, b, by=1e-3):
     return all(abs(x - y) < by for x, y in zip(a, b))
 
 
+def turn(q, v):
+    """V turned by the quaternion Q (x, y, z, w)."""
+    x, y, z, w = q
+    u = (2 * (y * v[2] - z * v[1]), 2 * (z * v[0] - x * v[2]), 2 * (x * v[1] - y * v[0]))
+    return (v[0] + w * u[0] + y * u[2] - z * u[1], v[1] + w * u[1] + z * u[0] - x * u[2],
+            v[2] + w * u[2] + x * u[1] - y * u[0])
+
+
 class ConvertTests(unittest.TestCase):
     def test_bind_pose_and_keys(self):
         old, new = fixture(), convert_class(fixture())
@@ -56,6 +64,21 @@ class ConvertTests(unittest.TestCase):
         struct.pack_into("<i", data, 0x4C, 0)
         first, second = struct.unpack_from("<2i", convert_class(bytes(data)), 0x48)
         self.assertTrue(first > 0 and second > first)
+
+    def test_a_front_elsewhere(self):
+        """One that faces y is turned a quarter back: what was at y is at x."""
+        old, new = fixture(), convert_class(fixture(), faces=90.0)
+        skeleton, common = struct.unpack_from("<2i", new, 0x14)
+        rest = bind_pose(new, 2, skeleton, common, True)[1]
+        for (_, _, before), (_, _, after) in zip(class_sequences(old), class_sequences(new), strict=True):
+            values, turned = keys(old, before, 2, rest)[1], packed_keys(new, after, 2, rest, [False, False])[1]
+            for a, b in zip(values, turned):
+                x, y, z = a[(0, "translation")]
+                self.assertTrue(close(b[(0, "translation")], (y, -x, z), 2e-3))
+                for axis in ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)):
+                    x, y, z = turn(a[(0, "rotation")], axis)
+                    self.assertTrue(close(turn(b[(0, "rotation")], axis), (y, -x, z), 2e-3))
+                self.assertTrue(close(a[(1, "rotation")], b[(1, "rotation")]))
 
     def test_no_model(self):
         new = convert_class(fixture())

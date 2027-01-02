@@ -152,10 +152,8 @@ enum {
 
 #define TICKS 60.0f
 #define PI 3.14159265f
-/* How far from its place it walks about, and the ticks between two attacks. */
+/* How far from its place it walks about. */
 #define ROAMS 6.0f
-#define REST_LEAST 20
-#define REST_MOST 50
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
 #define TURNED_AWAY 1.05f
 #define LINE_GROUND 2 /* coll_test_line: the level, and no moby */
@@ -244,7 +242,7 @@ static void set_motion(gaddr at, const openrac_creature* c) {
     GREF(float, at + 0x110u) = 0.8f;
 }
 
-static void set_reaction(gaddr at) {
+static void set_reaction(gaddr at, const openrac_creature* c) {
     GREF(uint8_t, at + 0x11u) = 1;
     GREF(uint8_t, at + 0x15u) = STATE_GONE; /* what a death leaves it in */
     GREF(uint8_t, at + 0x16u) = 0xFF;
@@ -256,7 +254,7 @@ static void set_reaction(gaddr at) {
     GREF(int32_t, at + 0x30u) = 0x281A; /* the grounds that kill it */
     GREF(float, at + 0x3Cu) = 0.1f;
     GREF(int32_t, at + 0x44u) = -1;
-    GREF(int32_t, at + 0x48u) = 1; /* it fades when it is dead */
+    GREF(int32_t, at + 0x48u) = c->dies;
     GREF(int16_t, at + 0x4Cu) = -1;
     GREF(int16_t, at + 0x4Eu) = -1;
     GREF(int16_t, at + 0x5Eu) = -1;
@@ -293,7 +291,7 @@ void rac4_mounted_start(gaddr moby, const openrac_creature* c) {
     GREF(float, settings + AT_SHAPE + 0x04u) = 1.5f;
     GREF(int32_t, settings + AT_SHAPE + 0x08u) = 4;
     set_target(settings + AT_TARGET, c);
-    set_reaction(settings + AT_REACTION);
+    set_reaction(settings + AT_REACTION, c);
     set_damage(settings + AT_DAMAGE, c);
 
     GREF(float, settings + OWN_SIZE) = func_004725D8(c->scale[0], c->scale[1]);
@@ -621,7 +619,7 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
     GREF(int32_t, settings + OWN_HIT) = 0;
     GREF(int32_t, settings + OWN_FIRED) = 0;
     GREF(float, settings + OWN_SWING + 12u) = 0.0f;
-    GREF(int32_t, settings + OWN_REST) = func_00472590(REST_LEAST, REST_MOST);
+    GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
     return start_phase(
         moby, settings, before ? PHASE_BEFORE : PHASE_ATTACK, before ? attack->before : attack->action
     );

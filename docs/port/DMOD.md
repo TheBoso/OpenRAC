@@ -113,6 +113,8 @@ us from what the game does, and holds no game data.
 | Part | Says |
 |---|---|
 | `scale`, `health`, `body` | how big it is, what it stands, its radius and the steps it climbs |
+| `faces` | where its front is, in degrees from the model's x axis, when that is not 0 |
+| `dies` | `explodes` for one that blows up where it is; else it fades |
 | `also` | other classes that behave so |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights |
 | `sight` | how far and how high it sees |
@@ -122,8 +124,8 @@ us from what the game does, and holds no game data.
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
 
 An attack has one to three actions: `before`, `action` and `then`. Of the attacks its target is in reach of,
-one is picked at random. A frame is 1/30 s, as the games count them. With `held` the joint is one of what it
-holds. The kinds:
+one is picked at random; `rest` is how many frames go by after it, at the least and at the most. A frame is
+1/30 s, as the games count them. With `held` the joint is one of what it holds. The kinds:
 
 | Kind | Does | Has |
 |---|---|---|

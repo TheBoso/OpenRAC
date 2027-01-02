@@ -23,6 +23,9 @@ extern "C" {
 /* The kinds of attacks. */
 enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
 
+/* What is left to do of one that is dead, as the game numbers it: it fades, or blows up where it is. */
+enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2 };
+
 /* An attack of a creature. Lengths are in the world's units, angles in radians, times in frames of its
  * sequence. */
 typedef struct openrac_creature_attack {
@@ -37,6 +40,7 @@ typedef struct openrac_creature_attack {
     float angle;    /* and how far off straight ahead at the most */
     float damage;   /* of each shot, for shots */
     float back;     /* how fast it goes back in the action after it, a second */
+    int32_t rest_least, rest_most; /* the ticks from its end to the next attack */
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
@@ -57,6 +61,7 @@ typedef struct openrac_creature_attack {
 typedef struct openrac_creature {
     float scale[2]; /* how many times its class's size it is, from and to */
     float health;
+    int32_t dies; /* OPENRAC_DIES_* */
     float radius, height; /* its body */
     float step, drop;     /* how high a step it climbs, and how deep one it goes down */
     float speed, acceleration;

@@ -95,7 +95,9 @@ def traits(creature: dict) -> dict[int, Traits]:
         elif use == "flinch":
             made = Traits(reaction=what["strength"], hit=Throw(speed=what["speed"], rise=what["rise"], ends=what["ends"]))
         elif use == "die":
-            made = Traits(reaction=5, hit=Throw(highest=what["highest"], lands=what["lands"], ends=what["ends"]))
+            made = Traits(reaction=5, hit=Throw(
+                speed=what.get("speed", Throw.speed), rise=what.get("rise", Throw.rise),
+                highest=what["highest"], lands=what["lands"], ends=what["ends"]))
         else:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
         result[int(number)] = made
@@ -104,7 +106,7 @@ def traits(creature: dict) -> dict[int, Traits]:
 
 def mind_of(creature: dict, given: dict[int, int]) -> dict:
     """What the port reads of a creature: what it holds goes by its number here."""
-    mind = {k: v for k, v in creature.items() if k not in ("class", "also", "sequences")}
+    mind = {k: v for k, v in creature.items() if k not in ("class", "also", "faces", "sequences")}
     if "holds" in mind:
         held = mind["holds"]
         if held["class"] not in given:
@@ -153,7 +155,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
             left_out.append({"class": oclass, "why": "no number is left for it"})
             continue
         try:
-            made = convert_class(data, traits(mind) if mind else None)
+            made = convert_class(data, traits(mind) if mind else None, mind.get("faces", 0.0) if mind else 0.0)
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})
             continue

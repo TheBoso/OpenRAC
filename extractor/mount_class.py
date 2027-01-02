@@ -123,6 +123,21 @@ def one_side(keys: list[Key]) -> None:
                      for q, p in zip(key.turns, before.turns)]
 
 
+def turn_roots(keys: list[Key], roots: set[int], rest: list[tuple[int, int, int]], yaw: float) -> None:
+    """Turns the whole figure by YAW degrees about the vertical axis: the joints that hang on none."""
+    sine, cosine = math.sin(math.radians(yaw)), math.cos(math.radians(yaw))
+    s, c = math.sin(math.radians(yaw) / 2), math.cos(math.radians(yaw) / 2)
+    for key in keys:
+        for j in roots:
+            # The games store the inverse of a joint's turn, so the new one comes after it.
+            x, y, z, w = key.turns[j]
+            turned = (c * x - s * y, c * y + s * x, c * z - s * w, c * w + s * z)
+            key.turns[j] = tuple(max(-0x7FFF, min(0x7FFF, round(v))) for v in turned)
+            x, y, z = key.moves.get(j, rest[j])
+            if x or y:
+                key.moves[j] = (round(cosine * x - sine * y), round(sine * x + cosine * y), z)
+
+
 def channel_data(keys: list[Key], joints: int, rest: list[tuple[int, int, int]]) -> bytes:
     """The rows of a sequence (moby_anim.packed_keys): a head, then the same number for each key."""
     scaled = sorted({j for key in keys for j in key.scales})
@@ -183,10 +198,12 @@ def traits_block(traits: Traits | None) -> bytes:
 
 
 def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]], inherited: set[int],
-             traits: Traits | None) -> bytes:
+             traits: Traits | None, roots: set[int], yaw: float) -> bytes:
     """The sequence at AT of DATA in Deadlocked's layout."""
     keys = frames(data, at, joints, inherited)
     check(bool(keys), "a moby sequence with no frames")
+    if yaw:
+        turn_roots(keys, roots, rest, yaw)
     one_side(keys)
     count, sound, triggers = unpack("<3B", data, at + 0x10)
     out = bytearray(span(data, at, 16))
@@ -252,8 +269,9 @@ def collision_block(data: bytes, at: int) -> bytes:
     return span(data, at, 16 + shapes + faces + points)
 
 
-def convert_class(data: bytes, traits: dict[int, Traits] | None = None) -> bytes:
-    """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence."""
+def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0) -> bytes:
+    """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence. FACES
+    is where its front is, in degrees from the x axis, which is where a creature goes."""
     traits = traits or {}
     joints, count, sounds = data[8], data[0xC], data[0xD]
     check(len(data) >= HEADER + 4 * count, "a moby class cut short")
@@ -263,10 +281,11 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None) -> bytes
     offsets = unpack(f"<{count}i", data, HEADER) if joints else ()
     inherited: set[int] = set()
     if joints:
-        rest = skeleton(data, joints, inherited)[2]
+        _, parents, rest = skeleton(data, joints, inherited)
+        roots = {j for j in range(joints) if unpack("<I", parents, 16 * j + 12)[0] == NO_PARENT}
         # The game looks at every sequence of a class: one that is not there is its first once more.
         first = next((at for at in offsets if at > 0), 0)
-        made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i))
+        made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces)
                 for i, at in enumerate(offsets) if first > 0]
     else:
         made = []

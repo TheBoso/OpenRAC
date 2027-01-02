@@ -105,6 +105,12 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.damage = number(from, "damage", 1.0f);
     out.push = number(from, "push");
     out.back = number(from, "back");
+    // Written in frames, of two ticks each, as all that is in a definition.
+    const json::Value& rest = from["rest"];
+
+    out.rest_least = std::max(0, static_cast<int>(rest[std::size_t{0}].number(10.0) * 2.0));
+    out.rest_most =
+        std::max(out.rest_least, static_cast<int>(rest[std::size_t{1}].number(25.0) * 2.0));
     return out.action > 0;
 }
 
@@ -118,6 +124,7 @@ openrac_creature read_creature(const json::Value& from) {
     out.scale[0] = static_cast<float>(scale[std::size_t{0}].number(1.0));
     out.scale[1] = static_cast<float>(scale[std::size_t{1}].number(out.scale[0]));
     out.health = std::max(1.0f, number(from, "health", 1.0f));
+    out.dies = from["dies"].string() == "explodes" ? OPENRAC_DIES_EXPLODES : OPENRAC_DIES_FADES;
     out.radius = number(body, "radius", 0.5f);
     out.height = number(body, "height", 1.0f);
     out.step = number(body, "step", 0.5f);

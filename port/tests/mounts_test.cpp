@@ -20,7 +20,7 @@ namespace {
 constexpr const char* kClasses = R"([
   {"class": 5821, "number": 5481, "level": 1, "at": 96, "size": 80, "kind": "enemy", "name": "Noid",
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
-   "move": {"speed": 4}, "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5},
+   "move": {"speed": 4}, "dies": "explodes", "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5, "rest": [20, 30]},
    {"kind": "song", "action": 6}, {"kind": "shot", "before": 7, "action": 8, "held": true, "shots": [1, 5.5],
     "speed": 22, "strays": 2, "light": "4090ff"}], "holds": {"number": 5228, "joint": 1}}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
@@ -73,6 +73,10 @@ void test_a_mount() {
     CHECK(noid != nullptr && noid->creature->fidget_count == 2 && noid->creature->fidgets[1] == 4);
     // An attack of a kind this version does not know is left out.
     CHECK(noid != nullptr && noid->creature->attack_count == 2);
+    CHECK(noid != nullptr && noid->creature->dies == OPENRAC_DIES_EXPLODES);
+    CHECK(noid != nullptr && noid->creature->attacks[0].rest_least == 40);
+    CHECK(noid != nullptr && noid->creature->attacks[0].rest_most == 60);
+    CHECK(noid != nullptr && noid->creature->attacks[1].rest_most == 50);
     CHECK(noid != nullptr && noid->creature->holds == 5228 && noid->creature->holds_joint == 1);
 
     if (noid != nullptr) {

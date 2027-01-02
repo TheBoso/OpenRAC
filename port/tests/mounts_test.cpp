@@ -40,7 +40,7 @@ constexpr const char* kBolts = R"([
   {"layers": []}])";
 
 constexpr const char* kMaps = R"([
-  {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "parts": [4, 2, 1, 1],
+  {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "parts": [4, 2, 1, 1], "plan": [5, 6, 7],
    "match": {"host": 42, "nodes": 1, "mobys": [[8309, 1, 2, 3, 0, 0, 0.5, 1, 7, 10, 20, 30]], "words": [[0, 8, -1], [1, 0, 5], [0, 3, 5]]}},
   {"level": 7, "name": "Nowhere", "host": 5, "settings": "0", "lights": "xx", "start": [], "at": 0, "parts": [4]}])";
 
@@ -167,6 +167,7 @@ void test_maps() {
     CHECK(map.ground_size == 4 && map.ground[0] == 'd' && map.ground[3] == 'd');
     CHECK(map.sky_size == 2 && map.sky[1] == 'e');
     CHECK(map.cuboids_size == 1 && map.cuboids[0] == 'f' && map.paths_size == 1 && map.paths[0] == 'g');
+    CHECK(map.plan == nullptr && map.plan_square[2] == 7.0f);
     CHECK(map.match_host == 42 && map.nodes == 1 && map.moby_count == 1 && map.mobys[0].oclass == 8309);
     CHECK(map.mobys[0].position[2] == 3.0f && map.mobys[0].rotation[2] == 0.5f && map.mobys[0].colour[2] == 30);
     // A word of no moby and one that is no whole word's are left out.

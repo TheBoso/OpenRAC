@@ -507,6 +507,9 @@ func_L00_007644A8	menu	MatchMapPlace	wrap	the place in the list of a level's map
 func_L00_00764330	menu	MatchMapName	wrap	the name of a level's map (host/mounted_match.c)	unsigned int (int)
 func_L00_00764E48	menu	MatchMapVehicles	wrap	the vehicles a map has (host/mounted_match.c)	unsigned int (int)
 func_L00_0072EDC0	menu	MatchMapPictures	wrap	the create screen's two pictures of a map (host/mounted_match.c)	void (unsigned int, int)
+func_L00_00744BC8	menu	MatchRoomPictures	wrap	the staging room's (host/mounted_match.c)	void (unsigned int, int)
+func_L00_007483A8	menu	MatchJoinPictures	wrap	the room list's (host/mounted_match.c)	void (unsigned int, int)
+func_004AD448	menu	MapPlan	wrap	the plan of the level for the radar (host/mounted_plan.c)	void (int, int)
 func_0054D5E0	menu	LoadingMapName	wrap	the name of the map being loaded (host/mounted_match.c)	unsigned int (int)
 # The C library's hand-written assembly and the 32 MB console's memory map, as Up Your Arsenal's rows (rac4/h3).
 func_0011A518	libc	memset	host	rac3-pal func_0011A264

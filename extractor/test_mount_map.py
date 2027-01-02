@@ -5,8 +5,10 @@ from pathlib import Path
 import struct
 import tempfile
 import unittest
+from unittest import mock
 
 import collision
+import map_plan
 from games import UYA_MOBY
 from mount_map import LIGHT, LIGHTS, ground, lights, maps, match_of, places
 
@@ -69,13 +71,13 @@ class MapTests(unittest.TestCase):
         placed = [moby(1, 10), moby(2, 90), moby(2, 13), moby(3, 30), moby(4, 40, 0), moby(5, 50), moby(9, 60, 1)]
         parts = {0x4C: struct.pack("<4i", len(placed), 0, 0, 0) + b"".join(placed),
                  92: struct.pack("<4i", 0, 8, 8, 928), 96: data,
-                 104: struct.pack("<4i", 1, 0, 0, 0) + b"c" * 128, 120: struct.pack("<4i", 1, 32, 4, 0) + b"p" * 20 + b"x"}
+                 104: struct.pack("<4i", 9, 0, 0, 0) + b"".join(struct.pack("<32f", *[10 * k] * 32) for k in range(9)), 120: struct.pack("<4i", 1, 32, 4, 0) + b"p" * 20 + b"x"}
         file = bytearray(128)
         for word, part in parts.items():
             struct.pack_into("<I", file, word, len(file))
             file += part
         level = type("Level", (), {"game": "rac3", "gameplay": bytes(file)})
-        match, cuboids, paths = match_of(level, says)
+        match, cuboids, paths, rect = match_of(level, says)
         self.assertEqual([m[0] for m in match["mobys"]], [11, 13, 14, 19, 20])
         self.assertEqual([m[1] for m in match["mobys"]], [13, 30, 40, 60, 60])
         self.assertEqual([m[7:9] for m in match["mobys"][:2]], [[1.0, 0], [0.5, 0]])
@@ -83,7 +85,26 @@ class MapTests(unittest.TestCase):
         self.assertEqual((words[1, 0], words[2, 4]), (6, 71))
         self.assertEqual([words[3, 4 * k] for k in range(9)], [5, 5, 5, 6, 6, 6, 7, 8, -1])
         self.assertEqual([words[3, 4 * k] for k in (96, 97, 128, 129, 130)], [0, 0, 3, 4, -1])
-        self.assertEqual((match["nodes"], len(cuboids), paths[-20:]), (1, 144, b"p" * 20))
+        self.assertEqual((match["nodes"], len(cuboids), paths[-20:]), (1, 16 + 9 * 128, b"p" * 20))
+        self.assertEqual(rect, [46.5, 40.0, 160.0])
+
+    def test_a_plan(self):
+        """The first row is the furthest along y, a step has a line, and what is too low or a liquid is not there."""
+        def square(x, y, side, z, kind):
+            p, q, r, s = ((a * 64, b * 64, z * 64) for a, b in ((x, y), (x + side, y), (x + side, y + side), (x, y + side)))
+            return [(p, q, r, kind), (p, r, s, kind)]
+
+        ground = square(0, 0, 32, 10, 31) + square(0, 0, 8, 14, 31) + square(40, 40, 8, 1, 31) + square(0, 40, 8, 10, 11)
+        with mock.patch("collision.decode", return_value=collision.Collision(triangles=ground)):
+            packed = map_plan.plan(b"", (32, 32, 64), 5, [11])
+        seen = [n for byte in packed for n in (byte & 15, byte >> 4)]
+
+        def at(x, y):
+            return seen[(511 - 8 * y) * 512 + 8 * x]
+
+        self.assertEqual([at(16, 31), at(16, 4), at(8, 4), at(4, 4)], [1, 1, 1, 6])
+        self.assertEqual([seen[(511 - 32) * 512 + k] for k in (62, 63, 64, 255)], [6, map_plan.EDGE, 1, map_plan.RIM])
+        self.assertEqual([at(42, 42), at(4, 42), at(60, 4)], [0, 0, 0])
 
 
 if __name__ == "__main__":

@@ -26,6 +26,8 @@ int func_L00_007644A8__game(int level);
 gaddr func_L00_00764330__game(int level);
 gaddr func_L00_00764E48__game(int place);
 void func_L00_0072EDC0__game(gaddr menu, int level);
+void func_L00_00744BC8__game(gaddr menu, int level);
+void func_L00_007483A8__game(gaddr menu, int level);
 gaddr func_0054D5E0__game(int level);
 
 /* How many mounted maps there are to play a match on. */
@@ -125,10 +127,25 @@ gaddr func_L00_00764E48(int place) {
     return func_L00_00764E48__game(place);
 }
 
-/* create_game_menu_set_map_images: the pictures of no map for one that the disc has none of. */
-void func_L00_0072EDC0(gaddr menu, int level) {
-    func_L00_0072EDC0__game(menu, place_of(level) != 0 ? -1 : level);
+/* Has `show` show the pictures of no map for a mounted one in `level`, and its plan over the second. */
+static void show_pictures(void (*show)(gaddr, int), gaddr menu, int level) {
+    const int place = place_of(level);
+
+    show(menu, place != 0 ? -1 : level);
+
+    if (place != 0) {
+        rac4_map_menu_plan(openrac_game_match_map(place - MAPS));
+    }
 }
+
+/* create_game_menu_set_map_images */
+void func_L00_0072EDC0(gaddr menu, int level) { show_pictures(func_L00_0072EDC0__game, menu, level); }
+
+/* mp_menu_set_map_images: the same in the staging room. */
+void func_L00_00744BC8(gaddr menu, int level) { show_pictures(func_L00_00744BC8__game, menu, level); }
+
+/* mp_join_set_map_images: the list of rooms shows no plan. */
+void func_L00_007483A8(gaddr menu, int level) { func_L00_007483A8__game(menu, place_of(level) != 0 ? -1 : level); }
 
 /* loading_screen_map_name_get */
 gaddr func_0054D5E0(int level) {

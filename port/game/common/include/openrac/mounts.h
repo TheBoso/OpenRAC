@@ -338,6 +338,12 @@ int openrac_game_mounted_class(int oclass, int level, openrac_mounted_class* out
 
 /* A moby that a match on a map has, and a word that it is given: the rest is that of the first moby of
  * its class in the level that the match is loaded in. */
+#define OPENRAC_PLAN_SIZE 512 /* the pixels a side */
+#define OPENRAC_PLAN_FLOORS 11
+#define OPENRAC_PLAN_SLOPE 12
+#define OPENRAC_PLAN_EDGE 13
+#define OPENRAC_PLAN_RIM 15
+
 typedef struct openrac_map_moby {
     int32_t oclass; /* the running game's */
     float position[3], rotation[3], scale;
@@ -376,6 +382,11 @@ typedef struct openrac_mounted_map {
     uint32_t cuboids_size;
     const uint8_t* paths;
     uint32_t paths_size;
+    /* How it looks from above, a shade a pixel, two in a byte and the first in the low half, the row furthest
+     * along y first: 0 for no ground, then OPENRAC_PLAN_FLOORS floors from the lowest to the highest, a slope,
+     * a step, and the ground's end. NULL for none. */
+    const uint8_t* plan;
+    float plan_square[3]; /* the middle of what it shows, and its side */
 } openrac_mounted_map;
 
 /* Finds the map of number `number`. Returns 1 and writes it to `out`, or 0: no such map, or a ground

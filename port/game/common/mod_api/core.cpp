@@ -519,6 +519,26 @@ int api_mount_class(openrac_mod* mod, int mount, int index, openrac_mount_class*
     return OPENRAC_OK;
 }
 
+// openrac_api.mount_map. Since 1.44.
+int api_mount_map(openrac_mod* mod, int mount, int index, openrac_mount_map* out) {
+    const mounts::Mount* from = mount_at(mount);
+
+    // A game that cannot be played on them has none.
+    if (mod == nullptr || out == nullptr || out->size < sizeof *out || from == nullptr
+        || g_play == nullptr || g_play->map_now == nullptr || index < 0
+        || static_cast<std::size_t>(index) >= from->maps.size()) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    const mounts::Map& map = from->maps[static_cast<std::size_t>(index)];
+
+    out->number = map.number;
+    out->own_level = map.level;
+    out->flags = g_play->map_now() == map.number ? OPENRAC_MOUNT_MAP_LOADED : 0u;
+    write_text(out->name, map.name);
+    return OPENRAC_OK;
+}
+
 // openrac_api.mount_folder. Since 1.44.
 int api_mount_folder(openrac_mod* mod, int mount, char* out, std::uint32_t size) {
     const mounts::Mount* from = mount_at(mount);

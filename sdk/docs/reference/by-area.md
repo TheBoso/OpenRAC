@@ -41,6 +41,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `mount_info` | 1.44 | experimental | yes | yes | yes | yes |
 | `mount_class` | 1.44 | experimental | yes | yes | yes | yes |
 | `mount_folder` | 1.44 | experimental | yes | yes | yes | yes |
+| `mount_map` | 1.44 | experimental | no | no | no | yes |
 
 ## settings
 
@@ -162,7 +163,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `play_status` | 1.8 | stable | yes | yes | yes | yes |
 | `level_name` | 1.8 | stable | yes | yes | yes | yes |
 | `play_start` | 1.8 | stable | yes | yes | yes | yes |
-| `play_travel` | 1.8 | stable | yes | yes | yes | yes |
+| `play_travel` | 1.8 | stable | part | part | part | yes |
 | `bolts` | 1.9 | stable | yes | yes | yes | yes |
 | `play_overlay_pause` | 1.9 | stable | yes | no | no | no |
 | `play_skip` | 1.9 | stable | yes | part | part | part |

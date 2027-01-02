@@ -5,6 +5,7 @@
 // sdk/api/members.tsv puts in this area, and what only they use.
 
 #include "mod_api/internal.h"
+#include "mounts.h"
 
 using namespace openrac;
 
@@ -78,8 +79,10 @@ int api_play_travel(openrac_mod* mod, int level) {
         return OPENRAC_HOOK_TAKEN;
     }
 
-    // From inside a level only, to a level the game has or -1 for the title.
-    if (!in_a_level(phase_now(&now)) || level < -1 || level >= g_play->levels) {
+    // From inside a level only, to a level the game has, a mounted game's map, or -1 for the title.
+    const bool map = g_play->map_now != nullptr && mounts::find_map(level) != nullptr;
+
+    if (!in_a_level(phase_now(&now)) || level < -1 || (level >= g_play->levels && !map)) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 

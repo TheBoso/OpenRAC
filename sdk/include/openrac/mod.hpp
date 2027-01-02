@@ -1550,10 +1550,10 @@ public:
                && m_api->moby_fight_all(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
     }
 
-    // Since 1.44: whether the port has mount_info(), mount_class() and mount_folder().
+    // Since 1.44: whether the port has mount_info(), mount_class(), mount_folder() and mount_map().
     bool has_mounts() const {
         return m_api->api_minor >= 44
-               && m_api->size >= offsetof(openrac_api, mount_folder) + sizeof(void*);
+               && m_api->size >= offsetof(openrac_api, mount_map) + sizeof(void*);
     }
 
     // Since 1.44: writes mounted game `index` (from 0) to `out`: another game of the player's, whose
@@ -1570,6 +1570,14 @@ public:
         out = {};
         out.size = sizeof out;
         return has_mounts() && m_api->mount_class(m_handle, mount, index, &out) == OPENRAC_OK;
+    }
+
+    // Since 1.44: writes map `index` (from 0) of mounted game `mount` to `out`: a level of its game that
+    // play_travel() goes to by its number. False past the last one.
+    bool mount_map(int mount, int index, openrac_mount_map& out) const {
+        out = {};
+        out.size = sizeof out;
+        return has_mounts() && m_api->mount_map(m_handle, mount, index, &out) == OPENRAC_OK;
     }
 
     // Since 1.44: the folder of mounted game `mount`'s extracted levels, where a class's model is

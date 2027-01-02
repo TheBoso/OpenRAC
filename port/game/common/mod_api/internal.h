@@ -1091,5 +1091,6 @@ int api_mount_info(openrac_mod* mod, int index, openrac_mount* out);
 int api_mount_class(openrac_mod* mod, int mount, int index, openrac_mount_class* out);
 
 int api_mount_folder(openrac_mod* mod, int mount, char* out, std::uint32_t size);
+int api_mount_map(openrac_mod* mod, int mount, int index, openrac_mount_map* out);
 
 }  // namespace openrac::mods::detail

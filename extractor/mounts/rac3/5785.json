@@ -1,0 +1,31 @@
+{
+  "class": 5785,
+  "scale": [2.0, 2.0],
+  "health": 40,
+  "dies": "explodes",
+  "body": {"radius": 1.2, "height": 5.0, "step": 1.25, "drop": 2.5},
+  "move": {"speed": 5.0, "roams": 5.0, "acceleration": 14.0, "turn": 12.57, "turn_acceleration": 25.1,
+           "circles": {"near": 12, "far": 30, "waits": [45, 90]}},
+  "sight": {"range": 40, "height": 20},
+  "holds": {"class": 5787, "joint": 0, "plays": {"2": 10, "20": 10}},
+  "sequences": {
+    "2": {"for": "stand"},
+    "3": {"for": "act", "action": 3},
+    "17": {"for": "act", "action": 4},
+    "13": {"for": "act", "action": 5},
+    "15": {"for": "act", "action": 6},
+    "16": {"for": "act", "action": 7},
+    "20": {"for": "walk", "speed": 2.5},
+    "18": {"for": "flinch", "strength": 4, "speed": 0, "rise": 0, "ends": 39},
+    "19": {"for": "die", "speed": 0, "rise": 0, "ends": 78}
+  },
+  "fidgets": [3, 4],
+  "attacks": [
+    {"kind": "shot", "above": {"plays": 11}, "repeats": 5, "reach": 30, "angle": 15, "shots": [1, 2],
+     "rest": [54, 72], "held": true, "joint": 7, "other": 8, "damage": 1, "push": 1, "speed": 35, "spread": 3.5,
+     "colour": 2, "flash": 0.9, "light": "40ff20"},
+    {"kind": "shot", "before": 5, "action": 6, "then": 7, "repeats": 8, "near": 15, "reach": 40, "angle": 180, "shots": [6],
+     "rest": [10, 30], "held": true, "joint": 0, "other": 1, "damage": 2, "push": 2, "speed": 10, "spread": 6,
+     "missile": 5959, "flash": 0.9, "light": "ff8020"}
+  ]
+}

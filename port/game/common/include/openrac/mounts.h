@@ -68,6 +68,7 @@ typedef struct openrac_creature {
     float scale[2]; /* how many times its class's size it is, from and to */
     float health;
     int32_t dies; /* OPENRAC_DIES_* */
+    int32_t parts; /* the parts of its model that are drawn beside its mesh, a bit for each */
     int32_t palette[OPENRAC_SIDES]; /* the palette of its class it is drawn with, 0 for the first */
     float radius, height; /* its body */
     float step, drop;     /* how high a step it climbs, and how deep one it goes down */
@@ -77,6 +78,7 @@ typedef struct openrac_creature {
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
     float sight, sight_height; /* how far it sees, and how far up and down */
     int32_t holds, holds_joint; /* the class of what it holds, 0 for nothing, and the joint it is at */
+    int32_t holds_parts; /* as parts, of what it holds */
     int32_t upper; /* what it holds is its upper half: it stands upright there, and moves as it does, */
     int8_t upper_plays[OPENRAC_CREATURE_SEQUENCES]; /* with this sequence to each of its own, -1 for none */
     int32_t fidget_count, attack_count;

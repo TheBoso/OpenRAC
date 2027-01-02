@@ -115,6 +115,7 @@ us from what the game does, and holds no game data.
 | `scale`, `health`, `body` | how big it is, what it stands, its radius and the steps it climbs |
 | `faces` | where its front is, in degrees from the model's x axis, when that is not 0 |
 | `palette` | which of its class's palettes it is drawn with |
+| `parts` | the numbers of the parts of its model that are drawn beside its mesh (a helmet, a shoulder plate), as its code turns them on; `holds` may have it too |
 | `dies` | `explodes` for one that blows up where it is; else it fades |
 | `also` | other classes that behave so |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said) |

@@ -64,6 +64,19 @@ const json::Value& of_side(const json::Value& from, int side) {
     return from.items().empty() ? from : from[static_cast<std::size_t>(side)];
 }
 
+// Reads which parts of a model are drawn: a list of their numbers, as a bit for each.
+int parts_of(const json::Value& from) {
+    int parts = 0;
+
+    for (const json::Value& part : from["parts"].items()) {
+        const double number = part.number(-1.0);
+
+        parts |= number >= 0.0 && number < 15.0 ? 1 << static_cast<int>(number) : 0;
+    }
+
+    return parts;
+}
+
 // Reads what only an attack with shots has.
 void read_shots(const json::Value& from, openrac_creature_attack& out) {
     for (const json::Value& frame : from["shots"].items()) {
@@ -137,6 +150,7 @@ openrac_creature read_creature(const json::Value& from) {
     out.scale[1] = static_cast<float>(scale[std::size_t{1}].number(out.scale[0]));
     out.health = std::max(1.0f, number(from, "health", 1.0f));
     out.dies = from["dies"].string() == "explodes" ? OPENRAC_DIES_EXPLODES : OPENRAC_DIES_FADES;
+    out.parts = parts_of(from);
 
     for (int side = 0; side < OPENRAC_SIDES; ++side) {
         out.palette[side] = static_cast<int>(
@@ -158,6 +172,7 @@ openrac_creature read_creature(const json::Value& from) {
     out.sight_height = number(sight, "height", 10.0f);
     out.holds = whole(from["holds"], "number");
     out.holds_joint = whole(from["holds"], "joint");
+    out.holds_parts = parts_of(from["holds"]);
     std::fill(std::begin(out.upper_plays), std::end(out.upper_plays), std::int8_t{-1});
     std::size_t sequence = 0;
 

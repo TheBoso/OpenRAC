@@ -81,6 +81,7 @@ enum {
     MOBY_FRAME = 0x44,
     MOBY_PLAYS = 0x54,
     MOBY_SCALE = 0x70,
+    MOBY_PARTS = 0x74, /* those of its model that are drawn beside its mesh, a bit for each */
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
     MOBY_MATRIX = 0xC0
@@ -311,6 +312,7 @@ void rac4_mounted_start(gaddr moby, const openrac_creature* c) {
 
     GREF(float, settings + OWN_SIZE) = func_004725D8(c->scale[0], c->scale[1]);
     GREF(float, moby + MOBY_SCALE) *= GREF(float, settings + OWN_SIZE);
+    GREF(int16_t, moby + MOBY_PARTS) = (int16_t)c->parts;
     func_004706F0(moby);
     func_00484098(moby);
     set_motion(settings + AT_MOTION, c);
@@ -563,6 +565,7 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
             return;
         }
 
+        GREF(int16_t, held + MOBY_PARTS) = (int16_t)c->holds_parts;
         GREF(float, held + MOBY_SCALE) *= GREF(float, settings + OWN_SIZE);
         GREF(int16_t, held + MOBY_DRAW_DISTANCE) = GREF(int16_t, moby + MOBY_DRAW_DISTANCE);
     }

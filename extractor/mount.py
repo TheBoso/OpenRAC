@@ -148,6 +148,8 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
         if held["class"] not in given:
             raise FormatError(f"what it holds, {held['class']}, is not on the disc")
         mind["holds"] = {"number": given[held["class"]], "joint": held["joint"]}
+        if "parts" in held:
+            mind["holds"]["parts"] = held["parts"]
         if "plays" in held:
             mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature["class"]], sequences[held["class"]])
     return mind

@@ -2,6 +2,7 @@
   "class": 7176,
   "scale": [0.5, 0.5],
   "health": 30,
+  "parts": [0, 1, 2, 3, 4, 5, 6],
   "dies": "explodes",
   "body": {"radius": 1.2, "height": 5.5, "step": 1.0, "drop": 1.0},
   "move": {"speed": 10.0, "acceleration": 30.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 15},

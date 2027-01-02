@@ -6,7 +6,7 @@
   "body": {"radius": 0.9, "height": 2.6, "step": 1.25, "drop": 2.19},
   "move": {"speed": 7.5, "roams": 2.6, "acceleration": 30.0, "turn": 8.73, "turn_acceleration": 52.4, "keeps": 8},
   "sight": {"range": 20, "height": 14},
-  "holds": {"class": 5648, "joint": 1, "plays": {}},
+  "holds": {"class": 5648, "joint": 1, "parts": [0, 1, 2], "plays": {}},
   "sequences": {
     "2": {"for": "stand"},
     "3": {"for": "act", "action": 3},

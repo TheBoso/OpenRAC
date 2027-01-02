@@ -1,0 +1,13 @@
+{
+  "class": 7180,
+  "scale": 0.4,
+  "size": 0.3,
+  "blast": 1.7,
+  "life": 4,
+  "homes": {"turn": 30},
+  "trail": "flame",
+  "trail_size": 0.5,
+  "trail_light": "ffa060",
+  "behind": 0.8,
+  "burst": 0.8
+}

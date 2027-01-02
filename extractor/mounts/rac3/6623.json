@@ -1,0 +1,40 @@
+{
+  "class": 6623,
+  "scale": [1.0, 1.0],
+  "health": 200,
+  "body": {"radius": 3.0, "height": 6.0, "step": 1.5, "drop": 2.5},
+  "move": {"speed": 12.0, "roams": 5.5, "acceleration": 36.0, "turn": 4.19, "turn_acceleration": 25.1, "keeps": 9},
+  "sight": {"range": 50, "height": 24},
+  "holds": {"class": 6641, "joint": 1, "plays": {"0": 0, "1": 0, "2": 0, "3": 0, "4": 0, "6": 0, "9": 0, "10": 0}},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "9": {"for": "act", "action": 4, "rate": 0.75},
+    "10": {"for": "act", "action": 5},
+    "6": {"for": "act", "action": 6},
+    "2": {"for": "walk", "speed": 5.5},
+    "3": {"for": "walk", "speed": 12.0},
+    "4": {"for": "die", "speed": 0, "rise": 0, "highest": 1, "lands": 2, "ends": 40}
+  },
+  "fidgets": [3],
+  "attacks": [
+    {"kind": "melee", "action": 4, "often": 2, "reach": 16, "angle": 20, "from": 31, "to": 71, "rest": [20, 40],
+     "joint": 3, "radius": 3.5, "damage": 2, "push": 3, "dash": {"speed": 7, "from": 0, "to": 81, "follows": true}},
+    {"kind": "shot", "before": 3, "action": 5, "near": 4, "reach": 22, "angle": 30, "shots": [], "joint": 0,
+     "leap": {"rise": 8, "from": 14, "highest": 22, "lands": 90}},
+    {"kind": "melee", "follows": true, "action": 6, "then": 3, "reach": 40, "angle": 180, "from": 13, "to": 22,
+     "rest": [20, 40], "joint": 0, "radius": 3.5, "damage": 2, "push": 3,
+     "leap": {"near": 2, "rise": 0, "from": 0, "highest": 9, "lands": 17}},
+    {"kind": "shot", "above": {"plays": 1, "then": 0}, "repeats": 13, "often": 2, "reach": 40, "angle": 30,
+     "shots": [0, 1.2, 2.4, 3.6, 4.8, 6, 7.2, 8.4, 9.6, 10.8, 12, 13.2, 14.4, 15.6, 16.8, 18],
+     "rest": [30, 50], "held": true, "joint": 10, "damage": 1, "push": 1, "speed": 60, "spread": 12, "bolt": "gunship_bolt"},
+    {"kind": "shot", "above": {"plays": 2, "then": 0}, "repeats": 13, "reach": 40, "angle": 30,
+     "shots": [0, 1.2, 2.4, 3.6, 4.8, 6, 7.2, 8.4, 9.6, 10.8, 12, 13.2, 14.4, 15.6, 16.8, 18],
+     "rest": [30, 50], "held": true, "joint": 10, "other": 14, "damage": 1, "push": 1, "speed": 60, "spread": 20,
+     "bolt": "gunship_bolt"},
+    {"kind": "shot", "above": {"plays": 3}, "repeats": 4, "reach": 40, "angle": 30, "shots": [2, 12],
+     "rest": [30, 50], "held": true, "joint": 8, "other": 12, "damage": 3, "push": 3, "speed": 28, "spread": 6, "missile": 7180},
+    {"kind": "shot", "above": {"plays": 3, "then": 0}, "repeats": 1, "reach": 40, "angle": 30, "shots": [2],
+     "rest": [5, 15], "held": true, "joint": 8, "damage": 3, "push": 3, "speed": 28, "missile": 7180}
+  ]
+}

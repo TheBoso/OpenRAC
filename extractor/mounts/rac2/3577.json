@@ -1,0 +1,42 @@
+{
+  "class": 3577,
+  "scale": [1.0, 1.0],
+  "health": 14,
+  "parts": [0],
+  "sheds": {"0": 0.6},
+  "body": {"radius": 1.0, "height": 2.0, "step": 0.5},
+  "move": {"speed": 4.25, "roams": 4.0, "acceleration": 12.0, "turn": 6.28, "turn_acceleration": 4.19},
+  "sight": {"range": 30, "height": 12},
+  "sequences": {
+    "0": {"for": "stand"},
+    "2": {"for": "walk", "speed": 4.0},
+    "3": {"for": "walk", "speed": 4.25},
+    "1": {"for": "act", "action": 3},
+    "4": {"for": "act", "action": 6},
+    "5": {"for": "act", "action": 7},
+    "6": {"for": "act", "action": 8},
+    "103": {"for": "act", "action": 9, "plays": 3},
+    "7": {"for": "flinch", "strength": 4, "speed": 6, "rise": 4, "ends": 37},
+    "8": {"for": "die", "speed": 6, "rise": 4, "ends": 36}
+  },
+  "fidgets": [],
+  "notices": {"action": 3, "often": 0.5},
+  "attacks": [
+    {"kind": "melee", "action": 8, "reach": 2.7, "angle": 20, "from": 10, "to": 15, "radius": 1.0, "joint": 1,
+     "damage": 1, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "often": 8, "action": 9, "near": 4.5, "reach": 10, "angle": 40, "shots": [], "joint": 0, "speed": 10, "rest": [0, 0],
+     "dash": {"speed": 4.25, "acceleration": 12.0, "from": 0, "to": 19, "follows": true}},
+    {"kind": "melee", "action": 6, "often": 1, "repeats": 1, "near": 4.5, "reach": 7, "angle": 22, "from": 0, "to": 19, "radius": 0.8, "joint": 1,
+     "damage": 3, "push": 5.0, "taunt": 7, "rest": [0, 0],
+     "dash": {"speed": 12.0, "acceleration": 24.0, "from": 0, "to": 19, "follows": false}},
+    {"kind": "melee", "action": 6, "often": 1, "repeats": 2, "near": 7, "reach": 10, "angle": 22, "from": 0, "to": 19, "radius": 0.8, "joint": 1,
+     "damage": 3, "push": 5.0, "taunt": 7, "rest": [0, 0],
+     "dash": {"speed": 12.0, "acceleration": 24.0, "from": 0, "to": 19, "follows": false}},
+    {"kind": "melee", "action": 6, "often": 1, "repeats": 2, "near": 10, "reach": 16, "angle": 22, "from": 0, "to": 19, "radius": 0.8, "joint": 1,
+     "damage": 3, "push": 5.0, "taunt": 7, "rest": [0, 0],
+     "dash": {"speed": 12.0, "acceleration": 24.0, "from": 0, "to": 19, "follows": false}},
+    {"kind": "melee", "action": 6, "often": 1, "repeats": 3, "near": 16, "reach": 30, "angle": 22, "from": 0, "to": 19, "radius": 0.8, "joint": 1,
+     "damage": 3, "push": 5.0, "taunt": 7, "rest": [0, 0],
+     "dash": {"speed": 12.0, "acceleration": 24.0, "from": 0, "to": 19, "follows": false}}
+  ]
+}

@@ -41,10 +41,11 @@ struct Map {
     std::string name;
     std::string scenery;    // the folder of its extracted level
     std::uint32_t at = 0;   // where its ground is in maps.bin
-    std::array<std::uint32_t, 4> parts{};  // the sizes of its ground, its sky, its cuboids and its paths, in that order
+    std::array<std::uint32_t, 5> parts{};  // the sizes of its ground, its sky, its cuboids, its paths and its plan
     std::vector<std::uint8_t> settings;  // as openrac_mounted_map has them
     std::vector<std::uint8_t> lights;
     std::array<float, 4> start{};
+    std::array<float, 3> plan{};
     int match_host = 0;  // what a match on it needs, as openrac_mounted_map has it
     int nodes = 0;
     std::vector<openrac_map_moby> mobys;

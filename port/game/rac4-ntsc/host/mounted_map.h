@@ -26,6 +26,9 @@ uint32_t rac4_map_ground(void);
 /* A file of `size` bytes was unpacked from `source` to `destination`: one of a level's becomes the
  * map's. */
 void rac4_map_unpacked(gaddr source, gaddr destination, uint32_t size);
+/* Draws the plan of map `number` over the one of no map, which the menus have just unpacked
+ * (mounted_plan.c). */
+void rac4_map_menu_plan(int number);
 /* Each frame: puts the hero where the map begins. */
 void rac4_map_tick(void);
 

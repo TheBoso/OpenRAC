@@ -8,7 +8,7 @@ OUT is the mounts' folder in Deadlocked's data folder (mounts/); the game's own 
 
     mount.json    which disc it is of, its classes, and how its creatures behave
     classes.bin   the classes' data in Deadlocked's layout (mount_class.py), one after another
-    maps.bin      the ground, the sky, the cuboids and the paths of each of its maps (mount_map.py)
+    maps.bin      the ground, the sky, the cuboids, the paths and the plan of each of its maps (mount_map.py)
 
 The models are not in it: they are the game's levels extracted for the port (extract.py port), which
 the port finds beside the game's own data, or in DIR. docs/port/DMOD.md says how it is used.

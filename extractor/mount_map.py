@@ -10,15 +10,18 @@ from pathlib import Path
 import struct
 
 import collision
+import map_plan
 from formats import FormatError, check, unpack
 from games import FORMATS, LEVEL_NAMES
 
 # The settings both games begin their gameplay file with: the background's and the fog's colours, the fog's four
 # numbers and the height a fall ends at. What follows is another in each.
 SETTINGS = 0x2C
+LOWEST = 0x28   # the height among them
 LIGHT = 0x40  # two colours and two ways
 LIGHTS = 12   # as many as a level of Deadlocked's has
 CUBOID = 0x80
+MARGIN = 40.0  # how much a plan shows around the places of a match
 
 
 def maps(folder: Path) -> dict:
@@ -100,9 +103,15 @@ def there(moby: dict) -> tuple[float, float, float]:
     return moby["x"], moby["y"], moby["z"]
 
 
-def match_of(level, says: dict) -> tuple[dict, bytes, bytes]:
-    """What a match on LEVEL needs: its mobys as Deadlocked's, and the tables of its cuboids and paths, which have
-    the same layout in both games. A moby gets all it does not say here from the host level's first of its class."""
+def rect_of(points: list[tuple[float, ...]]) -> list[float]:
+    """The square that the plan of a map with POINTS shows: its middle and its side."""
+    ends = [(min(p[k] for p in points), max(p[k] for p in points)) for k in range(2)]
+    return [round(v, 2) for v in (*(sum(end) / 2 for end in ends), max(b - a for a, b in ends) + 2 * MARGIN)]
+
+
+def match_of(level, says: dict) -> tuple[dict, bytes, bytes, list[float]]:
+    """What a match on LEVEL needs: its mobys as Deadlocked's, the tables of its cuboids and paths, which have the
+    same layout in both games, and the square it is played in. A moby gets all it does not say here from the host level's first of its class."""
     match, every = says["match"], mobys(level)
     placed, own, nodes = [], [], []
 
@@ -133,6 +142,8 @@ def match_of(level, says: dict) -> tuple[dict, bytes, bytes]:
     told = [homes[0]] * 3 + [homes[1]] * 3 + (others + [-1] * 8)[:8]
     ends = (nodes[0], nodes[-1]) if nodes else (-1, -1)
     told = dict(enumerate(told)) | dict(zip((96, 97), ends)) | dict(enumerate((spots + [-1] * 64)[:64], 128))
+    spawns = places(level.gameplay, says["cuboids"])
+    rect = rect_of([one[1:3] for one in placed] + [spawns[v] for v in homes + others + spots])
     add(match["setup"], place, {4 * k: v for k, v in told.items()})
     for number in match["keeps"]:
         add(number, place, scale=1.0)
@@ -145,24 +156,27 @@ def match_of(level, says: dict) -> tuple[dict, bytes, bytes]:
     cuboids = level.gameplay[at:at + 16 + count * CUBOID]
     at, (_, data, size) = table(match["paths"])
     return ({"host": match["host"], "nodes": len(nodes), "mobys": placed, "words": own},
-            bytes(cuboids), bytes(level.gameplay[at:at + data + size]))
+            bytes(cuboids), bytes(level.gameplay[at:at + data + size]), rect)
 
 
 def map_of(level, says: dict) -> tuple[dict, list[bytes]]:
-    """What mount.json says of LEVEL as a map, and what maps.bin has of it: its ground, its sky, empty for none, and
-    the cuboids and the paths a match needs."""
+    """What mount.json says of LEVEL as a map, and what maps.bin has of it: its ground, its sky, empty for none,
+    the cuboids and the paths a match needs, and its plan."""
     own = says["maps"][str(level.id)]
     surfaces = {int(k): v for k, v in says["surfaces"].items()}
     block = level.block(unpack("<I", level.index, 0x14)[0])
     sky, = unpack("<I", level.index, 0x10)
     settings, = unpack("<I", level.gameplay, 0)
     check(settings > 0, "a map without settings")
-    match, cuboids, paths = match_of(level, says)
-    parts = [ground(block, surfaces), bytes(level.block(sky)) if sky else b"", cuboids, paths]
+    match, cuboids, paths, rect = match_of(level, says)
+    lowest, = unpack("<f", level.gameplay, settings + LOWEST)
+    plan = map_plan.plan(block, rect, lowest, says["match"]["unseen"])
+    parts = [ground(block, surfaces), bytes(level.block(sky)) if sky else b"", cuboids, paths, plan]
     return {
         "level": level.id, "name": own.get("name") or LEVEL_NAMES[level.game][level.id],
         "host": own.get("host", says["host"]),
         "settings": level.gameplay[settings:settings + SETTINGS].hex(),
         "lights": lights(level.gameplay, FORMATS[level.game].lights).hex(),
-        "start": start(level, says, own), "parts": [len(part) for part in parts], "match": match,
+        "start": start(level, says, own), "plan": rect,
+        "parts": [len(part) for part in parts], "match": match,
     }, parts

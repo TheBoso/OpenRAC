@@ -763,6 +763,10 @@ bool read_map(const json::Value& from, const Mount& mount, std::uintmax_t bytes,
         out.start[i] = static_cast<float>(from["start"][i].number());
     }
 
+    for (std::size_t i = 0; i < out.plan.size(); ++i) {
+        out.plan[i] = static_cast<float>(from["plan"][i].number());
+    }
+
     const std::string folder = "level_" + std::string(out.level < 10 ? "0" : "") + std::to_string(out.level);
     const std::u8string scenery = (mount.levels / folder).u8string();
 
@@ -952,6 +956,8 @@ extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     out->cuboids_size = map->parts[2];
     out->paths = out->cuboids + out->cuboids_size;
     out->paths_size = map->parts[3];
+    out->plan = map->parts[4] == OPENRAC_PLAN_SIZE * OPENRAC_PLAN_SIZE / 2 ? out->paths + out->paths_size : nullptr;
+    std::ranges::copy(map->plan, out->plan_square);
     out->settings = map->settings.data();
     out->settings_size = static_cast<std::uint32_t>(map->settings.size());
     out->lights = map->lights.data();

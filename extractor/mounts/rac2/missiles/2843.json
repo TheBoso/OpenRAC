@@ -1,0 +1,14 @@
+{
+  "class": 2843,
+  "scale": 0.32,
+  "size": 0.2,
+  "blast": 0.5,
+  "life": 4.5,
+  "trail": "glow",
+  "trail_size": 0.5,
+  "trail_light": "308010",
+  "behind": 0.3,
+  "glow": 0.5,
+  "light": "308010",
+  "burst": 0.75
+}

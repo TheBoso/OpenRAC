@@ -1,0 +1,17 @@
+{
+  "life": 1.5,
+  "size": 0.1,
+  "level": 0.6,
+  "speeds": [{"until": 0.02, "head": 90, "tail": 90}, {"head": 12, "tail": 12}],
+  "layers": [
+    {"shape": "ball", "picture": 11, "colour": "ff50107f", "size": 0.12, "turns": "any"}
+  ],
+  "leaves": [
+    {"picture": "55.0", "count": 5, "rate": 50, "along": [0, 0.24], "strays": 0.06, "colour": "80808020", "colour_end": "80808000", "life": 0.25, "size": [0.1, 0.3], "size_end": [0.02, 0.06], "spin": 10}
+  ],
+  "impact": [
+    {"picture": "17.0", "count": 20, "blend": "normal", "strays": 0.2, "colour": "20202030", "colour_end": "20202000", "life": 1.5, "size": [0.3, 0.75], "up": [0.2, 3]},
+    {"picture": "2C.0", "count": 20, "strays": 0.1, "colour": "7f7f7f7f", "life": 0.5, "size": [0.1, 0.5], "speed": [0.3, 2], "within": 80, "up": [0, 1.9]},
+    {"picture": "35.0", "count": 2, "colour": "8070207f", "life": 0.08, "size": 2.5}
+  ]
+}

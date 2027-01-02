@@ -32,8 +32,8 @@
 #include "foreign_helpers.h"
 #include "foreign_level.h"
 #include "foreign_ship.h"
-#include "mp_net.h"
 #include "foreign_walker.h"
+#include "mp_net.h"
 #include "openrac/foreign.h"
 #include "openrac/sound_engine.h"
 #include "rac4_game.h"
@@ -1055,7 +1055,9 @@ static void run_call(const Call* call) {
     s_updating = call->a0;
     rac4_enter_arena(call->a0, s_running);
     rac4_helper_before(call->a0);
+    rac4_walker_before(call->a0);
     openrac_guest_call_a0(call->function, call->a0);
+    rac4_walker_after(call->a0);
     rac4_helper_after(call->a0);
     rac4_leave_arena();
     rac4_ship_leave(call->a0);
@@ -1179,9 +1181,7 @@ static int run_foreign(int level, const Call* calls, int count) {
     swap_stores(level, 0);
     leave_interfaces();
     openrac_guest_foreign_leave();
-    rac4_walker_before(call->a0);
     s_running = -1;
-    rac4_walker_after(call->a0);
     openrac_game_restore_overlay(loaded);
     relink(there, here);
     leave_draws(level);
@@ -1724,7 +1724,9 @@ static void run_native(const Foreign* f, gaddr moby) {
     rac4_move_arena(moby);
     rac4_enter_arena(moby, s_loaded);
     rac4_helper_before(moby);
+    rac4_walker_before(moby);
     openrac_guest_call_a0(f->update, moby);
+    rac4_walker_after(moby);
     rac4_helper_after(moby);
     rac4_leave_arena();
     rac4_ship_leave(moby);
@@ -1858,9 +1860,7 @@ static void keep_there(gaddr moby, int oclass) {
  * one's parent and child; the game goes up that chain until it ends. */
 static void leave_orphans(gaddr moby) {
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
-    rac4_walker_before(moby);
 
-    rac4_walker_after(moby);
     for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
         rac4_noted_moby* noted = rac4_noted(m);
 
@@ -2439,6 +2439,35 @@ static int make_fly(const Foreign* f, gaddr ship, const openrac_game_spawn_from*
     return 0;
 }
 
+/* `gun`, of class `f`, which `spawn` put on a side, is to go and fight, with a gunner of its level. Returns 0
+ * when it cannot. */
+static int make_walk(const Foreign* f, gaddr gun, const openrac_game_spawn_from* spawn) {
+    const Foreign* of = import_class(RAC4_GUNNER, f->level);
+    const gaddr gunner = of != NULL && of->update != 0 ? func_0046B930(RAC4_GUNNER, 0) : 0;
+    const gaddr settings = gunner != 0 ? make_settings(of, gunner) : 0;
+    rac4_noted_moby* noted = gunner != 0 ? rac4_noted(gunner) : NULL;
+
+    if (settings != 0 && noted != NULL) {
+        noted->level = (uint8_t)(of->level + 1);
+        noted->maker = gun;
+        /* A match's program has the gunner and no gun: the two are to be in one. */
+        noted->there = of->native && !f->native && of->there != 0;
+        GREF(gaddr, gunner + MOBY_SETTINGS) = settings;
+        GREF(gaddr, gunner + MOBY_UPDATE) = SPAWNED_UPDATE;
+        place_moby(of, gunner, spawn);
+
+        if (rac4_walker_make(gun, gunner)) {
+            return 1;
+        }
+    }
+
+    if (gunner != 0) {
+        func_0046BDD0(gunner);
+    }
+
+    return 0;
+}
+
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     const int loaded = openrac_game_loaded_overlay();
     const struct mp_client* network = rac4_mp_client();
@@ -2518,6 +2547,11 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
         return -1;
     }
 
+    if (rac4_walker_fights(f->oclass, spawn->flags) && !make_walk(f, moby, spawn)) {
+        func_0046BDD0(moby);
+        return -1;
+    }
+
     if (of != spawn->oclass) {
         wear(moby, spawn->oclass);
     }
@@ -2556,6 +2590,7 @@ void rac4_delete_parts(gaddr moby) {
 
     rac4_end_arena(moby);
     rac4_ship_end(moby);
+    rac4_walker_end(moby);
 
     /* A part has no settings and no update: its maker moves it. A pack's member out of the store has
      * both, and only its leader moves it; so has a drone of a ring. */
@@ -2619,35 +2654,6 @@ static void register_stand_ins(void) {
         entries[n].address = LATER_BASE + (gaddr)k * 16u;
         entries[n].fn = (openrac_host_fn)k_later[k];
         entries[n].name = "foreign_class_later";
-/* `gun`, of class `f`, which `spawn` put on a side, is to go and fight, with a gunner of its level. Returns 0
- * when it cannot. */
-static int make_walk(const Foreign* f, gaddr gun, const openrac_game_spawn_from* spawn) {
-    const Foreign* of = import_class(RAC4_GUNNER, f->level);
-    const gaddr gunner = of != NULL && of->update != 0 ? func_0046B930(RAC4_GUNNER, 0) : 0;
-    const gaddr settings = gunner != 0 ? make_settings(of, gunner) : 0;
-    rac4_noted_moby* noted = gunner != 0 ? rac4_noted(gunner) : NULL;
-
-    if (settings != 0 && noted != NULL) {
-        noted->level = (uint8_t)(of->level + 1);
-        noted->maker = gun;
-        /* A match's program has the gunner and no gun: the two are to be in one. */
-        noted->there = of->native && !f->native && of->there != 0;
-        GREF(gaddr, gunner + MOBY_SETTINGS) = settings;
-        GREF(gaddr, gunner + MOBY_UPDATE) = SPAWNED_UPDATE;
-        place_moby(of, gunner, spawn);
-
-        if (rac4_walker_make(gun, gunner)) {
-            return 1;
-        }
-    }
-
-    if (gunner != 0) {
-        func_0046BDD0(gunner);
-    }
-
-    return 0;
-}
-
     }
 
     for (size_t i = 0; i < sizeof k_own / sizeof k_own[0]; ++i, ++n) {
@@ -2658,9 +2664,3 @@ static int make_walk(const Foreign* f, gaddr gun, const openrac_game_spawn_from*
 
     openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, n);
 }
-    if (rac4_walker_fights(f->oclass, spawn->flags) && !make_walk(f, moby, spawn)) {
-        func_0046BDD0(moby);
-        return -1;
-    }
-
-    rac4_walker_end(moby);

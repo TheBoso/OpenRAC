@@ -18,8 +18,8 @@
 #include "coop.h"
 #include "foreign_class.h"
 #include "foreign_ship.h"
-#include "mod_calls.h"
 #include "foreign_walker.h"
+#include "mod_calls.h"
 #include "mp_protocol.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
@@ -584,9 +584,9 @@ static void play_frame(unsigned frame) {
     rac4_mod_hero_place_tick();
     rac4_appear_tick();
     rac4_ship_tick();
+    rac4_walker_tick();
 
     /* The hook that was there before keeps running. */
-    rac4_walker_tick();
     if (s_previous_frame != NULL) {
         s_previous_frame(frame);
     }

@@ -32,7 +32,7 @@ import errors  # noqa: E402
 from disc import Disc  # noqa: E402
 from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
-from mount_class import HEADER, Throw, Traits, convert_class, with_joints  # noqa: E402
+from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_joints  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -279,6 +279,8 @@ def traits(creature: dict) -> dict[int, Traits]:
         else:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
         made.aloft = "flies" in creature
+        made.plays = what.get("plays", -1)
+        made.spins = Spin(**what["spins"]) if "spins" in what else None
         result[int(number)] = made
     return result
 

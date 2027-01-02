@@ -33,7 +33,6 @@ std::vector<Mount> g_mounts;
 // The data of the classes used so far, by number: the numbers of two games are never the same.
 std::map<int, std::vector<std::uint8_t>> g_data;
 
-// Returns a member that is a number, `fallback` for one that is not there or not finite.
 // "x", "-y": 1 to 3, less than 0 for against the axis. Without one it is x.
 int axis_of(std::string_view name) {
     const int axis = name.ends_with('y') ? 2 : name.ends_with('z') ? 3 : 1;
@@ -41,6 +40,7 @@ int axis_of(std::string_view name) {
     return name.starts_with('-') ? -axis : axis;
 }
 
+// Returns a member that is a number, `fallback` for one that is not there or not finite.
 float number(const json::Value& of, std::string_view key, float fallback = 0.0f) {
     const auto value = static_cast<float>(of[key].number(fallback));
 

@@ -125,7 +125,7 @@ us from what the game does, and holds no game data.
 | `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body` |
 | `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
-| `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
+| `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard. There may be none |
 | `tints` | its bolts in other colours than their files say (`{"ff2020": "20ff20"}`), a variant's for the most; or a list, of which each creature has one at random |
 
 A `palette`, and a shot's `colour` and `light`, may be a list of two: a foe's, and that of one on the hero's
@@ -145,6 +145,11 @@ before Deadlocked play every walk so at the creature's full speed, so it is that
 of two walks, `roams` is the slow one's and `speed` the fast one's. Measured at the feet it can be more: those
 games let them slide. An act has a `rate` when the class's code plays it slower or
 faster than it is stored (`0.75`); the frames of the attack are still those of the sequence.
+
+A class with one sequence and several uses for it has more in its `sequences`, each with the number of the one it
+`plays`. What the class's code turns while a sequence plays (a rotor, a shell that rolls) is its `spins`:
+`{"joint": 0, "axis": "z", "turns": -4}` is four turns back in the time of the sequence, and `above` says how
+high over the ground the axis is when it is the whole figure that rolls.
 
 An attack has one to three actions: `before`, `action` and `then`. One that `follows` is made right after the one
 before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes

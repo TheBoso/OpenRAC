@@ -632,12 +632,16 @@ static void fire(
         return;
     }
 
-    const int second = attack->other >= 0 && ((k + GREF(int32_t, settings + OWN_REPEATED)) & 1) != 0;
+    const int before = GREF(int32_t, settings + OWN_REPEATED) * attack->shot_count;
+    const int second = attack->other >= 0 && ((k + before) & 1) != 0;
 
     func_0046C880(of, second ? attack->other : attack->joint, joint);
 
+    const int drops = rac4_mounted_drops(moby, attack);
+
     /* A muzzle in a wall, and a friend before it. */
-    if (!sees_point(moby, settings, c, joint + 0x30u) || !may_shoot(moby, settings, attack)) {
+    if (!sees_point(moby, settings, c, joint + 0x30u)
+        || (!drops && !may_shoot(moby, settings, attack))) {
         return;
     }
 
@@ -673,7 +677,7 @@ static void fire(
         const rac4_missile_launch launch = {
             .attack = attack,
             .by = moby,
-            .after = lost ? 0 : GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN),
+            .after = lost && !drops ? 0 : GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN),
             .at = joint + 0x30u,
             .target_at = at,
             .velocity = velocity,
@@ -1039,7 +1043,7 @@ static int start_attack(gaddr moby, gaddr settings, const openrac_creature* c, i
 
     GREF(int32_t, settings + OWN_RUNS) = RUNS_NOT;
 
-    if (stands_to_shoot(c)) {
+    if (c->circles_far > 0.0f) {
         GREF(int32_t, settings + OWN_WAIT) = func_00472590(c->waits_least, c->waits_most);
     }
 
@@ -1072,9 +1076,10 @@ int rac4_mounted_act(gaddr moby, int told) {
         back_off(moby, c, attack->back, facing);
     } else if (told == TOLD_FRAME) {
         static const openrac_creature_step none = {0};
-        const openrac_creature_step* aside = phase == PHASE_BEFORE  ? &attack->step
-                                             : phase == PHASE_AFTER ? &attack->step_after
-                                                                    : &none;
+        const openrac_creature_step* aside = phase == PHASE_BEFORE   ? &attack->step
+                                             : phase == PHASE_ATTACK ? &attack->step_in
+                                             : phase == PHASE_AFTER  ? &attack->step_after
+                                                                     : &none;
         const float time = func_0046C060(moby);
         float far, yaw = facing;
 

@@ -6,5 +6,5 @@
   "gravity": 9.8,
   "rolls": 200,
   "tumbles": 360,
-  "burst": 0.9
+  "burst": 0.75
 }

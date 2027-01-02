@@ -4,11 +4,10 @@
   "size": 0.2,
   "blast": 1.5,
   "life": 5,
-  "gravity": 24,
-  "lands": 2.5,
+  "drops": {"after": 2, "ahead": 0.2, "marks": 1.2, "mark": 0.8, "from": 24, "strays": 1.75, "straight": 0.25},
   "rolls": 320,
   "trail": "flame",
   "trail_size": 0.8,
   "trail_light": "ffa060",
-  "burst": 1.1
+  "burst": 0.8
 }

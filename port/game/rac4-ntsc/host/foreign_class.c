@@ -2931,6 +2931,7 @@ static void register_stand_ins(void) {
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
         {MOUNTED_UPDATE, rac4_mounted_update, "mounted_update"},
         {RAC4_MISSILE_UPDATE, rac4_mounted_missile_update, "mounted_missile_update"},
+        {RAC4_MARK_DRAW, rac4_mounted_mark_draw, "mounted_mark_draw"},
         {RAC4_BOLT_UPDATE, rac4_mounted_bolt_update, "mounted_bolt_update"},
         {RAC4_BOLT_DRAW, rac4_mounted_bolt_draw, "mounted_bolt_draw"},
         {RAC4_BLADES_DRAW, rac4_mounted_blades_draw, "mounted_blades_draw"},

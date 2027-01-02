@@ -2,11 +2,14 @@
  * Copyright (c) 2026 the OpenRAC contributors
  *
  * Deadlocked: a missile of a mounted game (docs/port/DMOD.md), a moby of its own class that a creature
- * fires (mounted.c). How it flies is data (openrac/mounts.h): straight on, in an arc, or after its target.
+ * fires (mounted.c). How it flies is data (openrac/mounts.h): straight on, in an arc, after its target, or
+ * down on it from above.
  * What it meets, hurts and leaves behind is the game's code.
  *
  * One that homes does so as Up Your Arsenal's rockets do: it flies above its target, climbs as it is
- * near, and dives on it. */
+ * near, and dives on it. One that drops does as the shells of its Megabots, which are those of
+ * Shellshock's arena too (artillery_shell_update): it goes up until it is out of sight, a mark shows on the
+ * ground at its target, and it comes down there. */
 #include <math.h>
 
 #include "foreign_class.h"
@@ -25,6 +28,9 @@ int func_004742D8(
 /* coll_test_line, coll_sphere_mobys, rand_int and rand_range. */
 int func_00441088(gaddr from, gaddr to, int what, gaddr skip, int extra);
 int func_00443A38(gaddr at, unsigned int mask, unsigned int skip, unsigned int record, float radius);
+/* collision_ground_height and callback_list_append. */
+float func_00473FE8(__int128 at, int flags, gaddr moby, float above, float below);
+void func_004493E8(gaddr list, gaddr function, gaddr argument);
 int func_00472590(int least, int most);
 float func_004725D8(float least, float most);
 /* particle_spawn_falling_flame, particle_spawn_drifting_smoke, particle_spawn_growing,
@@ -55,6 +61,9 @@ gaddr func_0041B500(
     int source, __int128 drift
 );
 
+#define DRAW_CALLBACKS OPENRAC_DATA(0x0022121Cu)
+#define HIT_PLACE OPENRAC_DATA(0x00239760u)
+
 enum {
     MOBY_POS = 0x10,
     MOBY_STATE = 0x20,
@@ -71,6 +80,7 @@ enum {
 };
 
 #define MODE_NO_UPDATE 0x2u
+#define MODE_HIDDEN 0x41u
 #define MODE_MATRIX 0x100u /* its matrix is what is written in it */
 #define STATE_DEAD 0x80u
 #define UPDATE_ALWAYS 0xFFu
@@ -102,16 +112,28 @@ enum {
     OWN_AHEAD = 0x60,
     OWN_TRAIL = 0x70,
     OWN_DRIFT = 0x80,
-    OWN_SIZE = 0x90
+    OWN_SPOT = 0x90,  /* for what drops: where its target is, and then where it comes down, */
+    OWN_SHARE = 0xA0, /* how much of its size it has, */
+    OWN_SCALE = 0xA4, /* and its full size */
+    OWN_SIZE = 0xB0
 };
 
-enum { STAGE_FLIES, STAGE_RISES, STAGE_DIVES };
+enum { STAGE_FLIES, STAGE_RISES, STAGE_DIVES, STAGE_GOES_UP, STAGE_IS_GONE, STAGE_MARKS, STAGE_DROPS };
 
 #define TICKS 60.0f
 #define PI 3.14159265f
 #define PARTICLE 210000.0f /* a unit of the world, in the size of a particle */
 #define STEPS 8            /* the most places it looks at on its way of a tick */
 #define SPLASH_DROPS 24
+#define GONE_TICKS 12       /* from when what drops is out of sight until its mark shows, */
+#define MARKED_TICKS 6      /* and from when that is done until it is there again */
+#define DROPS_LIFE 300
+#define DROPS_GROWS 1.5f    /* of its size a second */
+#define DROPS_TRIES 8
+#define DROPS_OFF_WALL 0.8f
+#define DROPS_OFF_OWNER 2.0f
+#define MARK_PICTURE 39     /* a crosshair, the same in both games */
+#define MARK_OVER 0.1f
 #define OWN_MISSILE_LEVEL 1
 #define OWN_MISSILE_SIZE 0.5f
 #define OWN_MISSILE_TURN 2.1f /* radians a second */
@@ -275,7 +297,7 @@ void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour) {
 /* What it leaves behind, and how it glows. */
 static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
     const gaddr at = own + OWN_TRAIL, drift = own + OWN_DRIFT, velocity = own + OWN_VELOCITY;
-    const float size = m->trail_size * PARTICLE;
+    const float wide = m->trail_size * GREF(float, own + OWN_SHARE), size = wide * PARTICLE;
     float way[3];
 
     way_of(own, way);
@@ -310,7 +332,7 @@ static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
             );
 
             for (uint32_t k = 0; k < 3u; ++k) {
-                GREF(float, at + k * 4u) += func_004725D8(-0.15f, 0.15f) * m->trail_size;
+                GREF(float, at + k * 4u) += func_004725D8(-0.15f, 0.15f) * wide;
             }
         }
     } else if (m->trail == OPENRAC_TRAIL_GLOW) {
@@ -376,7 +398,7 @@ static void burst(gaddr moby, gaddr own, const openrac_missile* m, gaddr at) {
 
     if (m->burst > 0.0f) {
         /* The bigger, the more of it: pieces, smoke, sparks. */
-        const int few = m->burst < 1.0f;
+        const int few = m->burst < 0.8f;
         const int many = few ? 2 : 20;
         const __int128 none = 0;
 
@@ -411,7 +433,9 @@ static int meets(gaddr moby, gaddr own, const openrac_missile* m) {
     }
 
     /* Over its target it meets only the ground: it is there that it bursts. */
-    for (int step = 1; step <= steps && GREF(int32_t, own + OWN_STAGE) == STAGE_FLIES; ++step) {
+    const int stage = GREF(int32_t, own + OWN_STAGE);
+
+    for (int step = 1; step <= steps && stage != STAGE_RISES && stage != STAGE_DIVES; ++step) {
         for (uint32_t k = 0; k < 3u; ++k) {
             GREF(float, ahead + k * 4u) =
                 GREF(float, moby + MOBY_POS + k * 4u)
@@ -427,6 +451,160 @@ static int meets(gaddr moby, gaddr own, const openrac_missile* m) {
     return 0;
 }
 
+/* ---- What drops ---- */
+
+static uint32_t between(uint32_t from, uint32_t to, float by) {
+    uint32_t out = 0;
+
+    for (uint32_t shift = 0; shift < 32u; shift += 8u) {
+        const float a = (float)(from >> shift & 0xFFu), b = (float)(to >> shift & 0xFFu);
+
+        out |= (uint32_t)(a + (b - a) * by + 0.5f) << shift;
+    }
+
+    return out;
+}
+
+/* Two crosshairs close in on each other, flash and spin away from a third that stays. All four are drawn
+ * each tick, clear when they are not seen: a picture between two ticks has them between two places. */
+void rac4_mounted_mark_draw(gaddr moby) {
+    const openrac_missile* m = missile_of(moby);
+    const gaddr own = GREF(gaddr, moby + MOBY_SETTINGS);
+
+    if (m == NULL || own == 0 || GREF(uint8_t, moby + MOBY_STATE) >= STATE_DEAD) {
+        return;
+    }
+
+    const int marks = GREF(int32_t, own + OWN_STAGE) == STAGE_MARKS;
+    const float left = (float)(GREF(int32_t, own + OWN_LIFE) - MARKED_TICKS) / (m->drops_marks * TICKS);
+    const float done = marks ? fminf(1.0f, fmaxf(0.0f, 1.0f - left)) : 1.0f;
+    const float half = m->drops_size, spin = PI / 12.0f;
+    const float far = done < 0.5f ? (1.0f - done * 2.0f) * 0.5f : (done - 0.5f) * 0.5f;
+    const float turn = done < 0.5f ? (1.0f - done * 2.0f) * PI * 0.25f : (done - 0.5f) * 2.0f * spin;
+    const uint32_t pair = done < 0.5f ? between(0x20C03030u, 0x80C03030u, done * 2.0f)
+                          : done < 1.0f ? between(0x80800080u, 0x04F00060u, (done - 0.5f) * 2.0f)
+                                        : 0;
+    const float flash = (done - 0.5f) / 0.4f;
+    const uint32_t flashes = flash >= 0.0f && flash < 1.0f ? between(0x6000F0F0u, 0x0000F0F0u, flash) : 0;
+    const uint32_t stays =
+        done < 0.5f ? 0 : between(0x102040D0u, 0x802050F0u, fminf((done - 0.5f) / 0.2f, 1.0f));
+    const gaddr at = own + OWN_SPOT;
+
+    rac4_mounted_square(at, half * (1.0f + far), turn, MARK_PICTURE, pair);
+    rac4_mounted_square(at, half * (1.0f - far), -turn, MARK_PICTURE, pair);
+    rac4_mounted_square(at, half * (1.0f + 0.05f * fmaxf(flash, 0.0f)), 0.0f, MARK_PICTURE, flashes);
+    rac4_mounted_square(at, half, 0.0f, MARK_PICTURE, stays);
+}
+
+/* Finds where it comes down: on its target, or beside it, on ground with the sky above and not at who fired
+ * it. Returns 0 when there is no such place. */
+static int find_spot(gaddr moby, gaddr own, const openrac_missile* m) {
+    const gaddr after = still_there(own + OWN_AFTER), by = still_there(own + OWN_BY);
+    const gaddr spot = own + OWN_SPOT, place = own + OWN_NEXT, above = own + OWN_AHEAD;
+    const int straight = func_004725D8(0.0f, 1.0f) < m->drops_straight;
+
+    if (after != 0) {
+        GREF(__int128, spot) = GREF(__int128, after + MOBY_POS);
+        GREF(float, spot + 8u) += GREF(float, own + OWN_AFTER_UP);
+    }
+
+    for (int go = 0; go < DROPS_TRIES; ++go) {
+        const float way = func_004725D8(-PI, PI), x = cosf(way), y = sinf(way);
+        const float off = go == 0 && straight ? 0.0f : m->drops_strays;
+
+        GREF(__int128, place) = GREF(__int128, spot);
+        GREF(float, place) += x * off;
+        GREF(float, place + 4u) += y * off;
+
+        if (off > 0.0f && func_00441088(spot, place, LINE_GROUND, 0, 0)) {
+            GREF(float, place) = GREF(float, HIT_PLACE) - x * DROPS_OFF_WALL;
+            GREF(float, place + 4u) = GREF(float, HIT_PLACE + 4u) - y * DROPS_OFF_WALL;
+        }
+
+        if (by != 0
+            && hypotf(
+                   GREF(float, place) - GREF(float, by + MOBY_POS),
+                   GREF(float, place + 4u) - GREF(float, by + MOBY_POS + 4u)
+               ) < DROPS_OFF_OWNER) {
+            continue;
+        }
+
+        GREF(__int128, above) = GREF(__int128, place);
+        GREF(float, above + 8u) += m->drops_from;
+
+        if (func_00441088(place, above, LINE_GROUND, 0, 0)) {
+            continue;
+        }
+
+        const float ground = func_00473FE8(GREF(__int128, place), 0, moby, 0.5f, 32.0f);
+
+        if (ground > 0.0f) {
+            GREF(__int128, spot) = GREF(__int128, place);
+            GREF(float, spot + 8u) = ground + MARK_OVER;
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+static void resize(gaddr moby, gaddr own, float share) {
+    GREF(float, own + OWN_SHARE) = share;
+    GREF(float, moby + MOBY_SCALE) = GREF(float, own + OWN_SCALE) * share;
+}
+
+/* What it does until it comes down. Returns 0 when it flies on as others do. */
+static int drop(gaddr moby, gaddr own, const openrac_missile* m) {
+    const gaddr velocity = own + OWN_VELOCITY;
+    const int stage = GREF(int32_t, own + OWN_STAGE);
+    const int left = stage == STAGE_DROPS ? 1 : --GREF(int32_t, own + OWN_LIFE);
+
+    if (stage == STAGE_DROPS) {
+        resize(moby, own, fminf(1.0f, GREF(float, own + OWN_SHARE) + DROPS_GROWS / TICKS));
+        func_004493E8(DRAW_CALLBACKS, RAC4_MARK_DRAW, moby);
+        return 0;
+    }
+
+    if (stage == STAGE_GOES_UP) {
+        resize(moby, own, fmaxf((float)left / (m->drops_after * TICKS), 0.01f));
+        face(moby, own);
+
+        for (uint32_t k = 0; k < 3u; ++k) {
+            GREF(float, moby + MOBY_POS + k * 4u) += GREF(float, velocity + k * 4u);
+        }
+
+        leave_trail(moby, own, m);
+
+        if (left <= 0) {
+            GREF(uint16_t, moby + MOBY_MODE) |= MODE_HIDDEN;
+            GREF(int32_t, own + OWN_STAGE) = STAGE_IS_GONE;
+            GREF(int32_t, own + OWN_LIFE) = GONE_TICKS;
+        }
+    } else if (stage == STAGE_IS_GONE && left <= 0) {
+        if (!find_spot(moby, own, m)) {
+            func_0046BDD0(moby);
+            return 1;
+        }
+
+        GREF(__int128, moby + MOBY_POS) = GREF(__int128, own + OWN_SPOT);
+        GREF(float, moby + MOBY_POS + 8u) += m->drops_from;
+        GREF(int32_t, own + OWN_STAGE) = STAGE_MARKS;
+        GREF(int32_t, own + OWN_LIFE) = (int32_t)(m->drops_marks * TICKS) + MARKED_TICKS;
+    } else if (stage == STAGE_MARKS) {
+        func_004493E8(DRAW_CALLBACKS, RAC4_MARK_DRAW, moby);
+
+        if (left <= 0) {
+            GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_HIDDEN;
+            GREF(int32_t, own + OWN_STAGE) = STAGE_DROPS;
+            GREF(int32_t, own + OWN_LIFE) = DROPS_LIFE;
+            GREF(float, own + OWN_PITCH) = -PI * 0.5f;
+            head_on(own);
+        }
+    }
+
+    return 1;
+}
+
 void rac4_mounted_missile_update(gaddr moby) {
     const openrac_missile* m = missile_of(moby);
     const gaddr own = GREF(gaddr, moby + MOBY_SETTINGS), next = own + OWN_NEXT;
@@ -440,6 +618,10 @@ void rac4_mounted_missile_update(gaddr moby) {
     GREF(float, own + OWN_ROLL) = clamp_angle(GREF(float, own + OWN_ROLL) + m->rolls / TICKS);
     GREF(float, own + OWN_TUMBLE) =
         clamp_angle(GREF(float, own + OWN_TUMBLE) + m->tumbles / TICKS);
+
+    if (m->drops_from > 0.0f && drop(moby, own, m)) {
+        return;
+    }
 
     if (m->turn > 0.0f) {
         home(moby, own, m);
@@ -479,6 +661,15 @@ static void launch_own(const rac4_missile_launch* launch) {
         OWN_MISSILE_TURN / TICKS, launch->after, (int)(attack->reach * 1.5f / attack->speed * TICKS), 10, 1.0f
     );
     rac4_make_as_of(was);
+}
+
+int rac4_mounted_drops(gaddr by, const openrac_creature_attack* attack) {
+    openrac_mounted_class of;
+    const rac4_noted_moby* noted = rac4_noted(by);
+
+    return attack->missile != 0 && attack->missile != OPENRAC_MISSILE_OWN && noted != NULL
+           && openrac_game_mounted_class(attack->missile, noted->level - 1, &of) && of.missile != NULL
+           && of.missile->drops_from > 0.0f;
 }
 
 void rac4_mounted_launch(const rac4_missile_launch* launch) {
@@ -530,6 +721,16 @@ void rac4_mounted_launch(const rac4_missile_launch* launch) {
     GREF(float, own + OWN_TUMBLE) = m->tumbles > 0.0f ? func_004725D8(-PI, PI) : 0.0f;
     GREF(float, own + OWN_YAW) = atan2f(launch->way[1], launch->way[0]);
     GREF(float, own + OWN_PITCH) = atan2f(launch->way[2], hypotf(launch->way[0], launch->way[1]));
+    GREF(float, own + OWN_SHARE) = 1.0f;
+    GREF(float, own + OWN_SCALE) = GREF(float, moby + MOBY_SCALE);
+    GREF(__int128, own + OWN_SPOT) = GREF(__int128, to);
+
+    if (m->drops_from > 0.0f) {
+        GREF(float, own + OWN_PITCH) = atan2f(1.0f, m->drops_ahead);
+        GREF(int32_t, own + OWN_STAGE) = STAGE_GOES_UP;
+        GREF(int32_t, own + OWN_LIFE) = (int32_t)(m->drops_after * TICKS);
+    }
+
     head_on(own);
 
     /* An arc goes up by as much as it falls until it is there. */

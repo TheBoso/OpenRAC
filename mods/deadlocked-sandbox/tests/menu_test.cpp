@@ -148,7 +148,7 @@ void pages() {
     }
     CHECK(desk.shelf.items(Tab::Creatures, 0).size() > 40);
     CHECK(desk.shelf.items(Tab::Objects, 0).size() > 100);
-    CHECK(desk.shelf.items(Tab::Planets, 0).size() == story_levels().size());
+    CHECK(desk.shelf.items(Tab::Planets, 0).size() == story_levels().size() + 1);
     // To another planet in two clicks.
     desk.click("Planets");
     desk.menu.set_category(0);
@@ -157,6 +157,8 @@ void pages() {
     desk.click("Sarathos", true);
     orders = desk.click("Travel and choose a mission");
     CHECK(orders.size() == 1 && orders[0].what == Do::Travel && orders[0].number == 4 && orders[0].missions);
+    orders = desk.click("Flat map");
+    CHECK(orders.size() == 1 && orders[0].what == Do::Travel && orders[0].number == 0);
 }
 
 void searching() {

@@ -18,6 +18,8 @@
 #include "armoury.hpp"
 #include "brush.hpp"
 #include "catalogue.hpp"
+#include "field.hpp"
+#include "flat.hpp"
 #include "clipboard.hpp"
 #include "folder.hpp"
 #include "hand.hpp"
@@ -68,6 +70,7 @@ struct State {
     std::unique_ptr<Toybox> box;
     std::unique_ptr<Armoury> armoury;
     std::unique_ptr<Roam> roam;
+    std::unique_ptr<Flat> flat;
     bool direct = false;                // the game was started on a level, which is to be free as one travelled to
     std::unique_ptr<SpawnMenu> menu;
     std::unique_ptr<Hand> hand;
@@ -196,7 +199,21 @@ void put(const Order& order, const Hands& hands) {
 
 // ---- what the menu asks for -----------------------------------------------------------------------------------
 
+// The flat map where the hero is, or the planet again.
+void go_flat() {
+    if (state.flat->on()) {
+        state.flat->leave();
+        return say("Back on " + level_name(state.level));
+    }
+    const Vec at = hero();
+    const auto floor = state.box->ground(at, 1.0f, 60.0f);
+    const std::string wrong = state.flat->enter(floor ? *floor : at);
+    say(wrong.empty() ? "Flat map. Choose it again to leave" : wrong);
+    if (wrong.empty()) set_mode(Mode::None);
+}
+
 void travel(int level, bool missions = false) {
+    if (level == kFlatMap) return go_flat();
     // A match is set up by the game's own pages: its map is no place to leave for a planet.
     if (state.mod->memory().read<std::int32_t>(state.mod->relocate(rac4::kIsMultiplayer))) return say("Leave the match to travel to another planet.");
     const int result = state.mod->play_travel(level);
@@ -484,6 +501,7 @@ void arrive() {
     set_mode(Mode::None);
     const auto& levels = story_levels();
     using To = Toybox::To;
+    state.flat->forget();
     state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
     state.shelf->set_level(play.level);
     if (play.level > 0 && std::exchange(state.direct, false)) state.roam->go(play.level, false);
@@ -610,6 +628,7 @@ void frame() {
     tell_tools();
     world.slow = static_cast<float>(1 << wishes.slow);
     state.box->tick();
+    state.flat->tick();
     state.armoury->tick(wishes.ammo);
     state.portraits->prepare(state.slate);
     share_mouse(input);
@@ -669,6 +688,7 @@ void load(openrac::Mod& mod) {
     show_scenes();
     state.portraits = std::make_unique<Portraits>(mod, levels, own);
     state.box = std::make_unique<Toybox>(mod, *state.scenery);
+    state.flat = std::make_unique<Flat>(mod, own, [](int slot) { return state.box->theirs(slot); });
     state.armoury = std::make_unique<Armoury>(mod);
     state.menu = std::make_unique<SpawnMenu>(*state.shelf, state.brush->letters());
     state.menu->set_war(state.folder->warfare());
@@ -696,5 +716,6 @@ OPENRAC_MOD_CPP("deadlocked-sandbox", "0.1.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);
+    if (state.flat) state.flat->leave();
     state.portraits.reset();
 }

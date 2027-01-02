@@ -95,11 +95,13 @@ void set_mounts(std::vector<Mount> mounts) {
     all.assign(std::begin(kClasses), std::end(kClasses));
     for (Mount& game : mounted()) {
         std::sort(game.classes.begin(), game.classes.end(), [](const Mounted& a, const Mounted& b) { return a.number < b.number; });
-        for (const Mounted& each : game.classes) {
-            const auto sort = std::find_if(std::begin(kSorts), std::end(kSorts), [&each](const Sorted& one) { return each.kind == one.name; });
-            if (sort == std::end(kSorts) || each.name.empty()) continue;
-            all.push_back({each.number, sort->kind, each.name.c_str(), 0, game.level, each.lives});
-        }
+        // Those with a mind first.
+        for (const bool lives : {true, false})
+            for (const Mounted& each : game.classes) {
+                const auto sort = std::find_if(std::begin(kSorts), std::end(kSorts), [&each](const Sorted& one) { return each.kind == one.name; });
+                if (each.lives != lives || sort == std::end(kSorts) || each.name.empty()) continue;
+                all.push_back({each.number, sort->kind, each.name.c_str(), 0, game.level, each.lives});
+            }
     }
 }
 

@@ -144,10 +144,11 @@ A mod gets the list from `mount_info` and `mount_class`, and the folder of the m
 
 ### The playground
 
-A flat level to try things in: the loaded level's own terrain, objects and creatures are taken away and a
-plain floor with walls is put in, made by the port. It needs nothing in the repository that is from a game.
-It is a mode of the sandbox and not a new level file, as Deadlocked needs one of its levels loaded for its
-program.
+A flat level to try things in: **Flat map**, first in the sandbox's **Planets**. The loaded level's own
+terrain, objects and creatures are taken away, and a floor of 240 by 240 with walls is put in where the hero
+stands; choosing it again puts the level back. Floor and walls are made by the mod, model and collision, so
+nothing of it is from a game. The planet's sky stays. It is a mode of the sandbox and not a new level file,
+as Deadlocked needs one of its levels loaded for its program.
 
 ## What the engine must change
 

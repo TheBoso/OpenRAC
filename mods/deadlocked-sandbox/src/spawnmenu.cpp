@@ -5,6 +5,7 @@
 #include <cstdio>
 
 #include "catalogue.hpp"
+#include "field.hpp"
 #include "look.hpp"
 
 namespace sandbox {
@@ -304,7 +305,7 @@ void SpawnMenu::ask_item(const Item& item) {
             lines.push_back({"Level " + std::to_string(level), [this, item, level] { order(Order::Do::Raise, item, level); }});
     } else if (item.what == Item::What::Mod) {
         lines.push_back({"Fit to current weapon", [this, item] { order(Order::Do::Mod, item, item.number); }});
-    } else if (item.what == Item::What::Planet) {
+    } else if (item.what == Item::What::Planet && item.number != kFlatMap) {
         lines.push_back({"Travel", [this, item] { order(Order::Do::Travel, item, item.number); }});
         lines.push_back({"Travel and choose a mission", [this, item] {
                              order(Order::Do::Travel, item, item.number);

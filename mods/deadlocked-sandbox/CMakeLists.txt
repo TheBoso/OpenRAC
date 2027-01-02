@@ -18,10 +18,10 @@ endif()
 find_package(OpenRACMod 1.44 REQUIRED)
 
 # What needs neither the game nor the SDK.
-set(model src/area.cpp src/catalogue.cpp src/figure.cpp src/folder.cpp src/json.cpp src/letters.cpp
+set(model src/area.cpp src/catalogue.cpp src/field.cpp src/figure.cpp src/folder.cpp src/grid.cpp src/json.cpp src/letters.cpp
   src/look.cpp src/model.cpp
   src/pixels.cpp src/scenery.cpp src/shelf.cpp src/spawnmenu.cpp src/toy.cpp src/walk.cpp src/war.cpp)
-set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/chaos.cpp src/clipboard.cpp src/follow.cpp src/hand.cpp
+set(game src/mod.cpp src/armoury.cpp src/brush.cpp src/chaos.cpp src/clipboard.cpp src/flat.cpp src/follow.cpp src/hand.cpp
   src/portraits.cpp src/rac4.cpp src/roam.cpp src/spawner.cpp src/stage.cpp src/toybox.cpp src/warfare.cpp)
 
 openrac_add_mod(deadlocked_sandbox MANIFEST openrac-mod.json SOURCES ${game} ${model})

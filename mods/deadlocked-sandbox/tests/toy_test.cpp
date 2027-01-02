@@ -7,6 +7,7 @@
 
 #include "catalogue.hpp"
 #include "check.hpp"
+#include "field.hpp"
 #include "figure.hpp"
 #include "folder.hpp"
 #include "toy.hpp"
@@ -217,9 +218,25 @@ void vehicles() {
     CHECK(found == 5 && story_levels().size() == 12);
 }
 
+// The flat map: its ground is up and its walls are seen from within; and the game's collision of it.
+void flat() {
+    const Mesh mesh = field_mesh();
+    CHECK(mesh.parts.size() == 1 && mesh.parts[0].count == mesh.indices.size() && mesh.corners.size() == mesh.ways.size() && mesh.corners.size() == mesh.lights.size());
+    for (std::size_t i = 0; i < mesh.corners.size(); ++i) {
+        const Vec &at = mesh.corners[i], &way = mesh.ways[i];
+        CHECK(way.z > 0.99f || (way.z == 0 && dot(at, way) < 0));
+    }
+    const auto ground = field_ground({400, 250, 31.5f}), other = field_ground({-400, 250, 31.5f});
+    CHECK(ground.size() > 1000 && ground.size() < 0x80000 && !other.empty());
+    // The first cell up is the one its ground is in, or the one under that.
+    const int first = static_cast<std::int16_t>(ground[0] | ground[1] << 8), count = ground[2] | ground[3] << 8;
+    CHECK(first == 7 && count == 4);
+}
+
 }  // namespace
 
 int main() {
+    flat();
     vehicles();
     rests();
     walks();

@@ -15,6 +15,7 @@ spawn anything from any planet. A mod for OpenRAC. Up Your Arsenal has [one of i
 - **Scenery**: buildings, rocks and plants from every planet, with collision, to build with.
 - **Weapons**: any weapon at any level, and every Alpha and Omega mod.
 - **Planets**: travel to any of them, or go there and choose a mission.
+- **Flat map**: a wide empty floor to try things on, under **Planets**. Choose it again to leave.
 - **Saves**: save what you spawned as a scene, load it later, or share it as text.
 - **Spawners**: spawn points with a faction, an interval, a maximum alive, a total limit and more.
 - **Warfare**: a list of NPCs with factions and weights that keep spawning around you and fight.

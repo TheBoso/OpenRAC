@@ -6,6 +6,7 @@
 #include <iterator>
 
 #include "catalogue.hpp"
+#include "field.hpp"
 
 namespace sandbox {
 namespace {
@@ -162,6 +163,13 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             all.push_back(std::move(item));
         }
     } else if (tab == Tab::Planets) {
+        Item field;
+        field.what = Item::What::Planet;
+        field.name = "Flat map";
+        field.note = "An empty field on this planet. Once more to leave it";
+        field.code = "lvl" + std::to_string(kFlatMap);
+        field.number = kFlatMap;
+        all.push_back(std::move(field));
         for (const int level : story_levels()) {
             Item item;
             item.what = Item::What::Planet;

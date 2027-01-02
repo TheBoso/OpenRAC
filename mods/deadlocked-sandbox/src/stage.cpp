@@ -13,7 +13,6 @@ using openrac::gaddr;
 
 // The moby that a part of it is made of: a crate, of whose class nothing stays but what any moby's has.
 constexpr int kBaseClass = 500, kBaseLevel = 1;
-constexpr std::uint32_t kMemory = 0x200000;      // for the shapes of what is solid now
 // How near the hero it is solid, and until how far; so much nearer for anyone else. And how many parts at once.
 constexpr float kSolidFrom = 48.0f, kSolidUntil = 60.0f, kOthersLess = 34.0f;
 constexpr int kHullsMost = 100;
@@ -92,7 +91,7 @@ gaddr Stage::take_block(const SceneryKey& key, std::size_t shell, gaddr base) {
     }
     const auto& memory = mod_.memory();
     const Shell& from = scenery_.shells(key)[shell];
-    const gaddr all = mod_.level_block(kMemory);
+    const gaddr all = mod_.level_block(kStageMemory);
     const auto size = (rac4::kClassHeader + static_cast<std::uint32_t>(from.bytes.size()) + 15u) & ~15u;
     if (!all) return 0;
     // The first gap it goes in. One that nobody uses stays until its room is wanted.
@@ -101,7 +100,7 @@ gaddr Stage::take_block(const SceneryKey& key, std::size_t shell, gaddr base) {
         gaddr at = all;
         auto next = blocks_.begin();
         while (next != blocks_.end() && next->at - at < size) at = next->at + next->size, ++next;
-        if (next == blocks_.end() && at + size > all + kMemory) continue;
+        if (next == blocks_.end() && at + size > all + kStageMemory) continue;
         std::memcpy(memory.pointer(at), memory.pointer(base), rac4::kClassHeader);
         std::memcpy(memory.pointer(at + rac4::kClassHeader), from.bytes.data(), from.bytes.size());
         memory.write<gaddr>(at + rac4::kClassHits, at + rac4::kClassHeader);
@@ -191,7 +190,7 @@ void Stage::tend(const std::vector<Vec>& about) {
         const Near& each = near[i];
         if (each.away > (each.piece->hulls[each.shell].block ? kSolidUntil : kSolidFrom)) continue;
         filled += rac4::kClassHeader + 16u + static_cast<std::uint32_t>(scenery_.shells(each.piece->key)[each.shell].bytes.size());
-        stays[i] = filled <= kMemory && ++hulls <= kHullsMost;
+        stays[i] = filled <= kStageMemory && ++hulls <= kHullsMost;
     }
     for (std::size_t i = 0; i < near.size(); ++i)
         if (!stays[i]) soften(near[i].piece->hulls[near[i].shell]);

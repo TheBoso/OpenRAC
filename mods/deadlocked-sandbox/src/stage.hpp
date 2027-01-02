@@ -10,6 +10,8 @@
 
 namespace sandbox {
 
+inline constexpr std::uint32_t kStageMemory = 0x200000;   // of the mod's block: the shapes of what is solid now
+
 class Stage {
 public:
     Stage(openrac::Mod& mod, Scenery& scenery) : mod_(mod), scenery_(scenery) {}

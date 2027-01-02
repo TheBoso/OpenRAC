@@ -397,6 +397,13 @@ bool Toybox::heros(int slot) const {
     });
 }
 
+bool Toybox::theirs(int slot) const {
+    if (dead(slot) || class_in(slot) == 0 || heros(slot) || stage_.ours(slot)) return false;
+    if (std::any_of(made_.begin(), made_.end(), [slot](const auto& each) { return each.slot == slot; })) return false;
+    const gaddr at = moby(slot), parent = word(mod_, at + kParent);
+    return std::none_of(things_.begin(), things_.end(), [&](const Thing& thing) { return thing.slot >= 0 && (thing.slot == slot || (parent && parent == moby(thing.slot))); });
+}
+
 // One of the level's own that there is something to see of.
 bool Toybox::wild(int slot) const {
     const auto& memory = mod_.memory();

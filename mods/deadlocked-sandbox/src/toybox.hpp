@@ -65,6 +65,8 @@ public:
     // The first of them on a ray.
     Pick pick(const Ray& ray, float most) const;
     bool there(const Pick& pick) const;
+    // Of the level: no hero's, and nothing that was put in.
+    bool theirs(int slot) const;
     std::string name(const Pick& pick) const;
     // The ball it is in.
     bool ball(const Pick& pick, Vec& middle, float& radius) const;

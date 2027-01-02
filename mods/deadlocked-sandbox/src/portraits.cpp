@@ -5,6 +5,7 @@
 #include <exception>
 
 #include "catalogue.hpp"
+#include "field.hpp"
 #include "figure.hpp"
 #include "scenery.hpp"
 #include "shelf.hpp"
@@ -106,6 +107,7 @@ void Portraits::work() {
 
 Picture Portraits::draw(const std::string& of) {
     // A planet is what the fullest part of it is.
+    if (of == "lvl" + std::to_string(kFlatMap)) return portrait_of(field_mesh(), kWide, kHigh);
     if (of.rfind("lvl", 0) == 0) {
         const auto& areas = scenery_.areas(std::atoi(of.c_str() + 3));
         return areas.empty() ? Picture{} : scenery_.portrait(areas.front().key, kWide, kHigh);

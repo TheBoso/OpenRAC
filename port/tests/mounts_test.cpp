@@ -22,7 +22,7 @@ constexpr const char* kClasses = R"([
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
    "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "start": 2, "ends": 9, "walks": true, "at_health": [0.66, 0.33], "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
    {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}, "health": [0.25, 0.5], "turn": 1, "sweeps": [40, -40]}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": [true, 1], "shots": [1, 5.5],
-    "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1], "also": [{"number": 5228, "joint": 2, "above": true, "turned": "yz", "scale": 0.75, "spins": [180, 360]}]},
+    "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1], "also": [{"number": 5228, "joint": 2, "above": true, "turned": "yz", "scale": 0.75, "spins": [180, 360], "at": [0, 0, 1.5], "sequence": 4, "trails": 2.5, "until": 0.5}]},
    "sheds": {"3": 0.5}, "notices": {"action": 4, "often": 0.25}, "jumps": 3,
    "tints": 2, "blades": [{"bolt": 1, "from": 2, "to": 3, "length": -2.5}]}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate",
@@ -141,6 +141,9 @@ void test_a_mount() {
           && noid->creature->held[0].number == 5228 && noid->creature->held[0].joint == 1);
     CHECK(noid != nullptr && noid->creature->held[0].scale == 1.0f && noid->creature->held[1].scale == 0.75f);
     CHECK(noid != nullptr && noid->creature->held[1].spins[1] > 6.28f && noid->creature->held[1].spins[1] < 6.29f);
+    CHECK(noid != nullptr && noid->creature->held[1].trails == 2.5f && noid->creature->held[1].until == 0.5f);
+    CHECK(noid != nullptr && noid->creature->held[1].sequence == 4 && noid->creature->held[1].at[2] == 1.5f);
+    CHECK(noid != nullptr && noid->creature->held[0].sequence == -1 && noid->creature->held[0].trails == 0.0f);
     CHECK(noid != nullptr && noid->creature->held[1].above == 1 && noid->creature->held[1].turned == 6);
     CHECK(noid != nullptr && noid->creature->held[0].above == 0 && noid->creature->attacks[0].ends == 9.0f);
     CHECK(noid != nullptr && noid->creature->sheds[3] == 0.5f && noid->creature->sheds[0] == 0.0f);

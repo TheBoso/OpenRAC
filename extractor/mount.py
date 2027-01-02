@@ -318,7 +318,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
 def thing_held(says: dict, given: dict[int, int]) -> dict:
     """One thing a creature holds, by its number here."""
     return {"number": given[says["class"]], "joint": says["joint"]} | {
-        k: says[k] for k in ("parts", "scale", "spins", "above", "turned", "at", "sequence") if k in says}
+        k: says[k] for k in ("parts", "scale", "spins", "above", "turned", "at", "sequence", "trails", "until") if k in says}
 
 
 def joints_there(creature: dict, own: int, has: dict[int, int]) -> None:

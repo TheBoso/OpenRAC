@@ -23,7 +23,7 @@ extern "C" {
 #define OPENRAC_ATTACK_MARKS 4
 #define OPENRAC_CREATURE_SEQUENCES 128
 #define OPENRAC_CREATURE_BLADES 4
-#define OPENRAC_CREATURE_HELD 4
+#define OPENRAC_CREATURE_HELD 12
 #define OPENRAC_CREATURE_PARTS 15
 
 /* What differs between one that fights the hero and one on the hero's side. */
@@ -135,6 +135,9 @@ typedef struct openrac_creature_held {
     int32_t number, joint; /* joint: -1 for where the creature itself is, and turned as it is */
     float at[3];           /* how far from there, along the axes there, at the creature's own size */
     int32_t sequence;      /* what it plays by itself, over and over, -1 for nothing */
+    float trails; /* it goes after the one before it in the list, the first after the creature, and stays so far
+                   * behind: a chain; 0 for one that is at its joint */
+    float until;  /* the share of the creature's health under which it is gone, 0: never */
     int32_t above;  /* that is a joint of the first thing it holds, its upper half */
     int32_t turned; /* the axes of the joint that are turned round for it, a bit for each */
     int32_t parts;

@@ -128,9 +128,9 @@ enum {
  * Then: what its upper half does by itself (ABOVE_*), where that looks, whether it runs to its goal, whether it is
  * in a leap, how high that began, for how many ticks it has loaded what it attacks with, how fast it leaps,
  * for how many ticks it has been dying, and its way through the air when another let it out, which is over
- * when the last of its four numbers is 0. Then: how far each thing it holds has turned, and those it holds beside
- * the first. Last: whose turn it is of the attacks that take turns, for how many ticks that could not be made,
- * and how often each attack was that is made as it loses health, a byte for each. */
+ * when the last of its four numbers is 0. Then: whose turn it is of the attacks that take turns, for how many
+ * ticks that could not be made, and how often each attack was that is made as it loses health, a byte for each.
+ * Last: how far each thing it holds has turned, and those it holds beside the first. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -158,11 +158,11 @@ enum {
     OWN_LEAP_SPEED = AT_OWN + 0xEC,
     OWN_DYING = AT_OWN + 0xF0,
     OWN_THROWN = AT_OWN + 0x100,
-    OWN_TURNED = AT_OWN + 0x110,
-    OWN_ALSO = AT_OWN + 0x120,
-    OWN_TURN = AT_OWN + 0x12C,
-    OWN_TURN_WAITS = AT_OWN + 0x130,
-    OWN_MARKS = AT_OWN + 0x134
+    OWN_TURN = AT_OWN + 0x110,
+    OWN_TURN_WAITS = AT_OWN + 0x114,
+    OWN_MARKS = AT_OWN + 0x118,
+    OWN_TURNED = OWN_MARKS + OPENRAC_CREATURE_ATTACKS,
+    OWN_ALSO = OWN_TURNED + OPENRAC_CREATURE_HELD * 4
 };
 
 /* What it does on its way from place to place (OWN_RUNS): nothing of it, runs, or is there and is to attack. */
@@ -983,12 +983,63 @@ static void place_held(gaddr moby, gaddr settings, gaddr held, const openrac_cre
     func_00470870(held);
 }
 
+/* Puts a piece of a chain where it was before, `from`, drawn after the one ahead of it, and turned to that. */
+static void trail(gaddr ahead, gaddr settings, gaddr held, const openrac_creature_held* what, const float from[3]) {
+    const gaddr pos = held + MOBY_POS, rows = held + MOBY_MATRIX, front = ahead + MOBY_POS;
+    const float behind = what->trails * GREF(float, settings + OWN_SIZE);
+    float x[3], y[3], far = 0.0f;
+
+    for (int k = 0; k < 3; ++k) {
+        x[k] = GREF(float, front + (uint32_t)k * 4u) - from[k];
+        far += x[k] * x[k];
+    }
+
+    /* A new one, one whose creature was put somewhere else, and one right at it: straight behind. */
+    if (far < 1e-4f || far > behind * behind * 9.0f) {
+        memcpy(x, G(ahead + MOBY_MATRIX), sizeof x);
+    }
+
+    unit(x);
+    y[0] = -x[1];
+    y[1] = x[0];
+    y[2] = 0.0f;
+
+    /* Straight up or down it keeps the side the one ahead has. */
+    if (fabsf(x[0]) + fabsf(x[1]) < 1e-3f) {
+        memcpy(y, G(ahead + MOBY_MATRIX + 0x10u), sizeof y);
+    }
+
+    unit(y);
+    const float z[3] = {x[1] * y[2] - x[2] * y[1], x[2] * y[0] - x[0] * y[2], x[0] * y[1] - x[1] * y[0]};
+
+    memcpy(G(rows), x, sizeof x);
+    memcpy(G(rows + 0x10u), y, sizeof y);
+    memcpy(G(rows + 0x20u), z, sizeof z);
+
+    for (int k = 0; k < 3; ++k) {
+        GREF(float, pos + (uint32_t)k * 4u) = GREF(float, front + (uint32_t)k * 4u) - x[k] * behind;
+    }
+
+    func_00470870(held);
+}
+
 /* Spawns what it holds, and keeps it in its place: it is a part of the creature, and goes with it. */
 static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
+    gaddr ahead = moby; /* of a chain: the piece before */
+
     for (int k = 0; k < c->held_count; ++k) {
         const openrac_creature_held* what = &c->held[k];
         const gaddr at = held_at(settings, k), by = what->above ? GREF(gaddr, settings + OWN_HELD) : moby;
         gaddr held = GREF(gaddr, at);
+
+        if (GREF(float, settings + AT_DAMAGE) < c->health * what->until) {
+            if (held != 0) {
+                func_0046BDD0(held);
+                GREF(gaddr, at) = 0;
+            }
+
+            continue;
+        }
 
         if (held == 0 || GREF(int16_t, held + MOBY_OCLASS) != what->number
             || GREF(uint8_t, held + MOBY_STATE) >= STATE_DEAD) {
@@ -1014,9 +1065,15 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
             continue;
         }
 
+        float was[3];
+
+        memcpy(was, G(held + MOBY_POS), sizeof was);
         func_00479820(by, held, what->joint < 0 ? 0 : what->joint, what->turned);
 
-        if (what->joint < 0 || what->at[0] != 0.0f || what->at[1] != 0.0f || what->at[2] != 0.0f) {
+        if (what->trails > 0.0f) {
+            trail(ahead, settings, held, what, was);
+            ahead = held;
+        } else if (what->joint < 0 || what->at[0] != 0.0f || what->at[1] != 0.0f || what->at[2] != 0.0f) {
             place_held(by, settings, held, what);
         }
 

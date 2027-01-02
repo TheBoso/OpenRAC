@@ -95,6 +95,8 @@ bool read_held(const json::Value& from, openrac_creature_held& out) {
     out.number = whole(from, "number");
     out.joint = whole(from, "joint");
     out.sequence = whole(from, "sequence", -1);
+    out.trails = number(from, "trails");
+    out.until = number(from, "until");
     out.above = from["above"].boolean(false) ? 1 : 0;
     out.parts = parts_of(from);
     out.scale = number(from, "scale", 1.0f);

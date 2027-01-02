@@ -1,0 +1,7 @@
+{
+  "layers": [
+    {"shape": "strip", "picture": 14, "colour": "6b00967f", "width": [0.06, 0.08], "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ffffff6f", "width": [0.026, 0.035], "scroll": -5},
+    {"shape": "trail", "picture": 5, "colour": "6b009620", "colour_behind": "30004500", "places": 16, "between": true, "repeats": 0, "edges": [0.45, -2.25]}
+  ]
+}

@@ -1,0 +1,11 @@
+{
+  "class": 5980,
+  "size": 0.35,
+  "life": 1.5,
+  "homes": {"turn": 120},
+  "rolls": 2200,
+  "trail": "glow",
+  "trail_size": 0.2,
+  "trail_light": "6b0096",
+  "behind": 0.6
+}

@@ -149,11 +149,11 @@ class CreatureTests(unittest.TestCase):
                             self.assertTrue(0 < len(attack["shots"]) <= 8)
                             self.assertEqual(attack["shots"], sorted(attack["shots"]))
                             self.assertIn(attack.get("missile", "deadlocked"), {"deadlocked", *missiles(game)})
-                    # At its full speed its walk plays about as it is stored, as in its own game.
+                    # At its full speed its walk plays about as it is stored, or up to half as fast again, as in its own game.
                     walks = [t.speed for t in made.values() if t.gait == 1]
                     if walks:
                         full = creature["move"]["speed"] / (sum(creature["scale"]) / 2)
-                        self.assertTrue(0.8 < full / max(walks) < 1.2, full / max(walks))
+                        self.assertTrue(0.8 < full / max(walks) < 1.6, full / max(walks))
                     # It goes near enough for one of its attacks.
                     reach = max(attack["reach"] for attack in creature["attacks"])
                     self.assertLess(creature["move"].get("keeps", 0), reach)

@@ -88,6 +88,9 @@ def missiles(game: str) -> dict[int, dict]:
     return {missile["class"]: missile for missile in found}
 
 
+OWN_MISSILE = 0x1B1E  # What Deadlocked's turrets fire, for a creature whose missile is "deadlocked".
+
+
 def traits(creature: dict) -> dict[int, Traits]:
     """What each of a creature's sequences is for."""
     result = {}
@@ -139,7 +142,9 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
         for attack in mind["attacks"]:
-            if "missile" in attack:
+            if attack.get("missile") == "deadlocked":
+                attack["missile"] = OWN_MISSILE
+            elif "missile" in attack:
                 if attack["missile"] not in given:
                     raise FormatError(f"what it fires, {attack['missile']}, is not on the disc")
                 attack["missile"] = given[attack["missile"]]

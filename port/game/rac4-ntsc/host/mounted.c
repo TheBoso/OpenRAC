@@ -488,6 +488,7 @@ static void fire(
             .after = lost ? 0 : GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN),
             .at = joint + 0x30u,
             .target_at = at,
+            .velocity = velocity,
             .way = {to[0], to[1], to[2]},
             .kind = hit_kind(settings),
         };

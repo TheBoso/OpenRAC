@@ -14,6 +14,6 @@
   "fidgets": [],
   "attacks": [
     {"kind": "shot", "action": 3, "reach": 22, "angle": 10, "shots": [1], "rest": [30, 35],
-     "joint": 1, "damage": 2, "speed": 18, "missile": 2674, "flash": 0.6, "light": "ffa040"}
+     "joint": 1, "damage": 2, "speed": 18, "missile": "deadlocked", "flash": 0.6, "light": "ffa040"}
   ]
 }

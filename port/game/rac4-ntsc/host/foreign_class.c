@@ -439,6 +439,13 @@ gaddr rac4_updating(void) {
     return s_updating;
 }
 
+int rac4_make_as_of(int level) {
+    const int was = s_updating_level;
+
+    s_updating_level = level;
+    return was;
+}
+
 int rac4_foreign_running(void) {
     return s_running;
 }

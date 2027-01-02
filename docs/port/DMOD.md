@@ -169,6 +169,9 @@ With neither `gravity` nor `homes` it goes straight on. `mounted_missile.c` flie
 are the same functions in both games, so they look as they did. One that hits after its attack has ended still
 gives the creature its `taunt`.
 
+With `"missile": "deadlocked"` an attack fires what Deadlocked's own turrets do. That goes after its target by
+itself and needs no file.
+
 `health` and `damage` are in Deadlocked's scale. A creature that has 1 health in its own game, in all of its
 levels but for a few, has 1 here: one hit ends it.
 

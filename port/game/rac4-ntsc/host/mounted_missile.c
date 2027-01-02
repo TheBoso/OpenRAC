@@ -42,6 +42,11 @@ gaddr func_00494FC8(
     gaddr at, gaddr velocity, int life, int mode, int first, int second, int texture, float start,
     float end, float spin
 );
+/* shot_1b1e_spawn: what Deadlocked's turrets fire after somebody. */
+gaddr func_L01_00484570(
+    gaddr owner, gaddr at, gaddr velocity, int damage, int color, float size, float turn, gaddr target,
+    int life, int team, float blast
+);
 gaddr func_0041B500(
     __int128 at, float scale, float light, int shake, int count0, int count1, int count2, int count3,
     short count4, short count5, float damage, float radius, short ring, short dome, short flash,
@@ -104,6 +109,9 @@ enum { STAGE_FLIES, STAGE_RISES, STAGE_DIVES };
 #define PARTICLE 210000.0f /* a unit of the world, in the size of a particle */
 #define STEPS 8            /* the most places it looks at on its way of a tick */
 #define SPLASH_DROPS 24
+#define OWN_MISSILE_LEVEL 1
+#define OWN_MISSILE_SIZE 0.5f
+#define OWN_MISSILE_TURN 2.1f /* radians a second */
 
 static float clamp_angle(float a) {
     while (a > PI) {
@@ -445,10 +453,27 @@ void rac4_mounted_missile_update(gaddr moby) {
     GREF(__int128, moby + MOBY_POS) = GREF(__int128, next);
 }
 
+/* Fires what Deadlocked's own turrets do. The level it comes from is the first, which has it. */
+static void launch_own(const rac4_missile_launch* launch) {
+    const openrac_creature_attack* attack = launch->attack;
+    const int was = rac4_make_as_of(OWN_MISSILE_LEVEL);
+
+    func_L01_00484570(
+        launch->by, launch->at, launch->velocity, (int)attack->damage, 0x808080, OWN_MISSILE_SIZE,
+        OWN_MISSILE_TURN / TICKS, launch->after, (int)(attack->reach * 1.5f / attack->speed * TICKS), 10, 1.0f
+    );
+    rac4_make_as_of(was);
+}
+
 void rac4_mounted_launch(const rac4_missile_launch* launch) {
     openrac_mounted_class of;
     const rac4_noted_moby* noted = rac4_noted(launch->by);
     const openrac_creature_attack* attack = launch->attack;
+
+    if (attack->missile == OPENRAC_MISSILE_OWN) {
+        launch_own(launch);
+        return;
+    }
 
     if (noted == NULL || !openrac_game_mounted_class(attack->missile, noted->level - 1, &of)
         || of.missile == NULL) {

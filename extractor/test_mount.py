@@ -133,7 +133,7 @@ class CreatureTests(unittest.TestCase):
                             self.assertEqual(attack["kind"], "shot")
                             self.assertTrue(0 < len(attack["shots"]) <= 8)
                             self.assertEqual(attack["shots"], sorted(attack["shots"]))
-                            self.assertTrue("missile" not in attack or attack["missile"] in missiles(game))
+                            self.assertIn(attack.get("missile", "deadlocked"), {"deadlocked", *missiles(game)})
                     # At its full speed its walk plays about as it is stored, as in its own game.
                     walks = [t.speed for t in made.values() if t.gait == 1]
                     if walks:
@@ -170,6 +170,8 @@ class CreatureTests(unittest.TestCase):
         self.assertEqual(creature["attacks"][0]["missile"], 7)
         with self.assertRaises(FormatError):
             mind_of(creature, {})
+        creature["attacks"][0]["missile"] = "deadlocked"
+        self.assertEqual(mind_of(creature, {})["attacks"][0]["missile"], 0x1B1E)
 
     def test_missiles(self):
         """Each goes one way, and lives long enough to get somewhere."""

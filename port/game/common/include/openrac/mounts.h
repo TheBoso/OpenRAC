@@ -30,6 +30,9 @@ enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
 /* What is left to do of one that is dead, as the game numbers it: it fades, or blows up where it is. */
 enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2 };
 
+/* What an attack has for its missile when Deadlocked's own flies: the one its turrets fire. */
+#define OPENRAC_MISSILE_OWN 0x1B1E
+
 /* An attack of a creature. Lengths are in the world's units, angles in radians, times in frames of its
  * sequence. */
 typedef struct openrac_creature_attack {
@@ -56,7 +59,7 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
-    int32_t missile; /* the class that flies, as it goes by here, 0 for a shot of Deadlocked's: */
+    int32_t missile; /* the class that flies, as it goes by here, or OPENRAC_MISSILE_OWN; 0 for a shot: */
     int32_t look;    /* its kind, 0 to 6 */
     int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
     float flash;     /* how big the flash at the muzzle is, 0 for none, */

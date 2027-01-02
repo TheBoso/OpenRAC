@@ -87,11 +87,14 @@ typedef struct rac4_missile_launch {
     const struct openrac_creature_attack* attack;
     gaddr by, after;
     gaddr at, target_at;
+    gaddr velocity; /* as fast as it goes, for a tick */
     float way[3];
     int kind;
 } rac4_missile_launch;
 void rac4_mounted_launch(const rac4_missile_launch* launch);
 void rac4_mounted_missile_update(gaddr moby);
+/* What an update makes from here on is of level `level`, as if a creature of it did. Returns the level it was. */
+int rac4_make_as_of(int level);
 
 /* foreign_arrive.c: the effect one appears with, a moby fastened to it (bone_effect_update), and the
  * opacity of one not seen through. */

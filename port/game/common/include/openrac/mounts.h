@@ -358,6 +358,18 @@ int openrac_game_mounted_class(int oclass, int level, openrac_mounted_class* out
  * level 40. */
 #define OPENRAC_MAP_NUMBERS 100
 
+/* A moby that a match on a map has, and a word that it is given: the rest is that of the first moby of
+ * its class in the level that the match is loaded in. */
+typedef struct openrac_map_moby {
+    int32_t oclass; /* the running game's */
+    float position[3], rotation[3], scale;
+    int32_t light, colour[3];
+} openrac_map_moby;
+
+typedef struct openrac_map_word {
+    int32_t moby, offset, value; /* which of the map's mobys, where in its variables, and the word */
+} openrac_map_word;
+
 /* A level of a mounted game that the running one can be played on. It stays for as long as the program
  * runs, but for its ground: until another map is asked for. */
 typedef struct openrac_mounted_map {
@@ -376,11 +388,24 @@ typedef struct openrac_mounted_map {
     float start[4]; /* where one begins: x, y, z, and the way one faces */
     const int32_t* keeps; /* the classes of the running game's level that stay on it */
     int32_t keep_count;
+    int32_t match_host; /* the level a match on it is loaded in, 0 for a map without matches */
+    int32_t nodes;      /* and how many nodes to take it has */
+    const openrac_map_moby* mobys;
+    int32_t moby_count;
+    const openrac_map_word* words;
+    int32_t word_count;
+    const uint8_t* cuboids; /* the tables of its cuboids and paths, which have the same layout in both */
+    uint32_t cuboids_size;
+    const uint8_t* paths;
+    uint32_t paths_size;
 } openrac_mounted_map;
 
 /* Finds the map of number `number`. Returns 1 and writes it to `out`, or 0: no such map, or a ground
  * that cannot be read. */
 int openrac_game_mounted_map(int number, openrac_mounted_map* out);
+
+/* The number of the map at `place` in the list of those a match can be played on, 0 past the last. */
+int openrac_game_match_map(int place);
 
 #ifdef __cplusplus
 }

@@ -63,37 +63,106 @@ def places(gameplay: bytes, word: int) -> list[tuple[float, float, float, float]
     return found
 
 
+def mobys(level) -> list[dict]:
+    """The level's placed mobys, by the names games.py has for what a record says."""
+    fmt = FORMATS[level.game]
+    record = struct.Struct(fmt.moby.layout)
+    at, = unpack("<I", level.gameplay, fmt.mobys)
+    count, = unpack("<I", level.gameplay, at)
+    return [dict(zip(fmt.moby.fields, record.unpack_from(level.gameplay, at + 16 + k * fmt.moby.size)))
+            for k in range(count)]
+
+
+def words(level, says: dict, moby: dict) -> tuple[int, ...]:
+    """What MOBY was given by who placed it, as whole numbers."""
+    table, = unpack("<I", level.gameplay, says["setup"]["table"])
+    data, = unpack("<I", level.gameplay, says["setup"]["data"])
+    offset, size = unpack("<2I", level.gameplay, table + 8 * moby["pvar_index"])
+    return unpack(f"<{size // 4}i", level.gameplay, data + offset)
+
+
+def setup(level, says: dict) -> tuple[dict, tuple[int, ...]]:
+    """The moby that says where a match's teams begin, and its words."""
+    for moby in mobys(level):
+        if moby["class_id"] == says["setup"]["class"]:
+            return moby, words(level, says, moby)
+    raise FormatError("nothing says where one begins on it")
+
+
 def start(level, says: dict, own: dict) -> list[float]:
     """Where who comes to walk about begins: as the map's own file has it, else where the first team's base is."""
     if "start" in own:
         return own["start"]
-    fmt = FORMATS[level.game]
-    record, number = struct.Struct(fmt.moby.layout), says["setup"]["class"]
-    at, = unpack("<I", level.gameplay, fmt.mobys)
-    count, = unpack("<I", level.gameplay, at)
-    for k in range(count):
-        moby = dict(zip(fmt.moby.fields, record.unpack_from(level.gameplay, at + 16 + k * fmt.moby.size)))
-        if moby["class_id"] == number:
-            table, = unpack("<I", level.gameplay, says["setup"]["table"])
-            data, = unpack("<I", level.gameplay, says["setup"]["data"])
-            offset, _ = unpack("<2I", level.gameplay, table + 8 * moby["pvar_index"])
-            base, = unpack("<i", level.gameplay, data + offset)
-            return [round(v, 3) for v in places(level.gameplay, says["cuboids"])[base]]
-    raise FormatError("nothing says where one begins on it")
+    return [round(v, 3) for v in places(level.gameplay, says["cuboids"])[setup(level, says)[1][0]]]
 
 
-def map_of(level, says: dict) -> tuple[dict, bytes, bytes]:
-    """What mount.json says of LEVEL as a map, its ground, and its sky, empty for none."""
+def there(moby: dict) -> tuple[float, float, float]:
+    return moby["x"], moby["y"], moby["z"]
+
+
+def match_of(level, says: dict) -> tuple[dict, bytes, bytes]:
+    """What a match on LEVEL needs: its mobys as Deadlocked's, and the tables of its cuboids and paths, which have
+    the same layout in both games. A moby gets all it does not say here from the host level's first of its class."""
+    match, every = says["match"], mobys(level)
+    placed, own, nodes = [], [], []
+
+    def add(oclass: int, moby: dict, says_words: dict[int, int] | None = None, scale: float | None = None) -> None:
+        own.extend([len(placed), at, value] for at, value in (says_words or {}).items())
+        placed.append([oclass, *(round(moby[k], 4) for k in ("x", "y", "z", "rx", "ry", "rz")),
+                       round(moby["scale"] if scale is None else scale, 4),
+                       moby["light"] if moby["light"] < LIGHTS else 0, moby["r"], moby["g"], moby["b"]])
+
+    cranks = [m for m in every if m["class_id"] == match["node"]["crank"]]
+    for moby in every:
+        number = moby["class_id"]
+        if number == match["node"]["class"]:
+            # Deadlocked's node makes its crank where it is; the other game's stands beside its crank.
+            nodes.append(len(placed))
+            add(match["node"]["as"], min(cranks, key=lambda c: math.dist(there(c), there(moby)), default=moby), scale=1.0)
+        elif one := match["classes"].get(str(number)):
+            given = words(level, says, moby) if "copies" in one else ()
+            add(one["as"], moby, {int(k): v for k, v in one.get("words", {}).items()}
+                | {k: given[k // 4] for k in one.get("copies", ())})
+
+    # Both games' word lists are those of their own code: three places to begin at for each of Deadlocked's two
+    # teams, the nodes' eight, the teams' home nodes, and the 64 places for who plays for nobody.
+    place, given = setup(level, says)
+    homes, others = [v for v in given[:8] if v >= 0], [v for v in given[8:16] if v >= 0]
+    spots = [v for v in given[128:192] if v >= 0]
+    check(len(homes) >= 2, "a map without two bases")
+    told = [homes[0]] * 3 + [homes[1]] * 3 + (others + [-1] * 8)[:8]
+    ends = (nodes[0], nodes[-1]) if nodes else (-1, -1)
+    told = dict(enumerate(told)) | dict(zip((96, 97), ends)) | dict(enumerate((spots + [-1] * 64)[:64], 128))
+    add(match["setup"], place, {4 * k: v for k, v in told.items()})
+    for number in match["keeps"]:
+        add(number, place, scale=1.0)
+
+    def table(word: int) -> tuple[int, tuple[int, int, int]]:
+        at, = unpack("<I", level.gameplay, word)
+        return at, unpack("<3I", level.gameplay, at)
+
+    at, (count, _, _) = table(says["cuboids"])
+    cuboids = level.gameplay[at:at + 16 + count * CUBOID]
+    at, (_, data, size) = table(match["paths"])
+    return ({"host": match["host"], "nodes": len(nodes), "mobys": placed, "words": own},
+            bytes(cuboids), bytes(level.gameplay[at:at + data + size]))
+
+
+def map_of(level, says: dict) -> tuple[dict, list[bytes]]:
+    """What mount.json says of LEVEL as a map, and what maps.bin has of it: its ground, its sky, empty for none, and
+    the cuboids and the paths a match needs."""
     own = says["maps"][str(level.id)]
     surfaces = {int(k): v for k, v in says["surfaces"].items()}
     block = level.block(unpack("<I", level.index, 0x14)[0])
     sky, = unpack("<I", level.index, 0x10)
     settings, = unpack("<I", level.gameplay, 0)
     check(settings > 0, "a map without settings")
+    match, cuboids, paths = match_of(level, says)
+    parts = [ground(block, surfaces), bytes(level.block(sky)) if sky else b"", cuboids, paths]
     return {
         "level": level.id, "name": own.get("name") or LEVEL_NAMES[level.game][level.id],
         "host": own.get("host", says["host"]),
         "settings": level.gameplay[settings:settings + SETTINGS].hex(),
         "lights": lights(level.gameplay, FORMATS[level.game].lights).hex(),
-        "start": start(level, says, own),
-    }, ground(block, surfaces), bytes(level.block(sky)) if sky else b""
+        "start": start(level, says, own), "parts": [len(part) for part in parts], "match": match,
+    }, parts

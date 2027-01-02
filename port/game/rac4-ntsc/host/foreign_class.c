@@ -31,6 +31,7 @@
 #include "foreign_arena.h"
 #include "foreign_helpers.h"
 #include "foreign_level.h"
+#include "foreign_ship.h"
 #include "mp_net.h"
 #include "openrac/foreign.h"
 #include "openrac/sound_engine.h"
@@ -1056,6 +1057,7 @@ static void run_call(const Call* call) {
     openrac_guest_call_a0(call->function, call->a0);
     rac4_helper_after(call->a0);
     rac4_leave_arena();
+    rac4_ship_leave(call->a0);
     s_updating = 0;
     leave_particles();
     leave_update(call->a0);
@@ -1722,6 +1724,7 @@ static void run_native(const Foreign* f, gaddr moby) {
     openrac_guest_call_a0(f->update, moby);
     rac4_helper_after(moby);
     rac4_leave_arena();
+    rac4_ship_leave(moby);
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
         setup_call(moby);
@@ -2372,6 +2375,12 @@ gaddr func_L01_00588BC0(int oclass) {
         return func_L01_00588BC0__game(oclass);
     }
 
+    const gaddr ship = rac4_ship_board(s_updating, oclass);
+
+    if (ship != 0) {
+        return ship;
+    }
+
     if (oclass == PACK_MEMBER) {
         import_class(oclass, s_updating_level);
     }
@@ -2392,6 +2401,37 @@ gaddr func_L01_00588BC0(int oclass) {
 
     join_leader(moby != 0 ? rac4_noted(moby) : NULL, s_updating);
     return moby;
+}
+
+/* `ship`, of class `f`, which `spawn` put on a side, is to fly and fight, with a pilot of its level. Returns 0
+ * when it cannot. */
+static int make_fly(const Foreign* f, gaddr ship, const openrac_game_spawn_from* spawn) {
+    const Foreign* of = import_class(RAC4_PILOT, f->level);
+    const gaddr pilot = of != NULL && of->update != 0 ? func_0046B930(RAC4_PILOT, 0) : 0;
+    const gaddr settings = pilot != 0 ? make_settings(of, pilot) : 0;
+    rac4_noted_moby* noted = pilot != 0 ? rac4_noted(pilot) : NULL;
+
+    if (settings != 0 && noted != NULL) {
+        noted->level = (uint8_t)(of->level + 1);
+        join_leader(noted, ship);
+        GREF(gaddr, pilot + MOBY_SETTINGS) = settings;
+        GREF(gaddr, pilot + MOBY_UPDATE) = SPAWNED_UPDATE;
+        place_moby(of, pilot, spawn);
+        free_from_level(pilot);
+
+        if (rac4_ship_make(ship, pilot)) {
+            /* Its pilot sends it out. */
+            rac4_noted(ship)->due = 0;
+            rac4_noted(ship)->arrives = 0;
+            return 1;
+        }
+    }
+
+    if (pilot != 0) {
+        func_0046BDD0(pilot);
+    }
+
+    return 0;
 }
 
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
@@ -2468,6 +2508,11 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     free_from_level(moby);
     rac4_make_arena(moby, of);
 
+    if (rac4_ship_fights(f->oclass, spawn->flags) && !make_fly(f, moby, spawn)) {
+        func_0046BDD0(moby);
+        return -1;
+    }
+
     if (of != spawn->oclass) {
         wear(moby, spawn->oclass);
     }
@@ -2505,6 +2550,7 @@ void rac4_delete_parts(gaddr moby) {
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
 
     rac4_end_arena(moby);
+    rac4_ship_end(moby);
 
     /* A part has no settings and no update: its maker moves it. A pack's member out of the store has
      * both, and only its leader moves it; so has a drone of a ring. */

@@ -13,6 +13,7 @@
 
 #include "foreign_class.h"
 #include "foreign_helpers.h"
+#include "foreign_ship.h"
 #include "rac4_game.h"
 
 /* moby_mover_update (libraries.tsv, wrap): a step of a moby toward `goal`, turning to `yaw`. Mode 0 is on
@@ -583,11 +584,15 @@ int32_t rac4_moby_fight_all(int32_t slot, int32_t enabled) {
     gaddr moby = 0;
     rac4_noted_moby* noted = live_noted(slot, &moby);
 
-    if (noted == NULL || target_record(moby) == 0) {
+    const gaddr pilot = noted != NULL ? rac4_ship_pilot(moby) : 0;
+    /* A ship's pilot does the looking. */
+    const gaddr target = noted != NULL ? target_record(pilot != 0 ? pilot : moby) : 0;
+
+    if (target == 0) {
         return -1;
     }
 
-    const gaddr damage = func_00476690(moby), target = target_record(moby);
+    const gaddr damage = func_00476690(moby);
 
     /* Its own side, for when it is to fight for that again. */
     if (enabled && !noted->fight_all) {

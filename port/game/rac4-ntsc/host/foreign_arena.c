@@ -11,6 +11,7 @@
 #include <string.h>
 
 #include "foreign_class.h"
+#include "foreign_ship.h"
 #include "rac4_game.h"
 
 int32_t rac4_slot_of(gaddr moby);
@@ -314,6 +315,9 @@ static gaddr arena_of(gaddr moby, int* boss) {
 
 void rac4_move_arena(gaddr moby) {
     int boss;
+
+    rac4_ship_move(moby);
+
     const gaddr arena = arena_of(moby, &boss), hero = arena != 0 ? rac4_hero() : 0;
 
     if (hero == 0) {
@@ -332,6 +336,9 @@ void rac4_move_arena(gaddr moby) {
 
 void rac4_enter_arena(gaddr moby, int level) {
     int boss;
+
+    rac4_ship_enter(moby);
+
     const gaddr arena = arena_of(moby, &boss);
 
     s_middle_at = 0;

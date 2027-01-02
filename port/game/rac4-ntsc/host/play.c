@@ -17,6 +17,7 @@
 
 #include "coop.h"
 #include "foreign_class.h"
+#include "foreign_ship.h"
 #include "mod_calls.h"
 #include "mp_protocol.h"
 #include "mp_wide.h"
@@ -581,6 +582,7 @@ static void play_frame(unsigned frame) {
     follow_motion();
     rac4_mod_hero_place_tick();
     rac4_appear_tick();
+    rac4_ship_tick();
 
     /* The hook that was there before keeps running. */
     if (s_previous_frame != NULL) {

@@ -16,6 +16,7 @@
 #include "foreign_ship.h"
 #include "foreign_walker.h"
 #include "rac4_game.h"
+#include "siege.h"
 
 /* moby_mover_update (libraries.tsv, wrap): a step of a moby toward `goal`, turning to `yaw`. Mode 0 is on
  * the ground. Who stands still takes one too, toward its own place. */
@@ -104,6 +105,10 @@ enum { MAP_MARK_TEAM = 0x04, MAP_MARK_MOBY = 0x14, MAP_MARK_SIZE = 0x1C, MAP_ROW
 #define FLAGS_HEROS 7
 #define FLAGS_ENEMY 8
 #define FLAGS_ENEMIES (FLAGS_ENEMY | 0x10)
+/* In a siege: a unit's of each side, which are kinds of enemies to the game (it compares some with 0x10
+ * alone), and those a hero of each team has beside his own. */
+#define UNIT_FLAGS {0x08, 0x810, 0x20, 0}
+#define HERO_FLAGS {0x100, 0x200, 0}
 /* A team nobody of the game's is on. */
 #define TEAM_ENEMIES 9
 /* The game's own for no team at all, whose mobys do hit each other (moby_resolve_hit). */
@@ -193,6 +198,7 @@ static void turn_to_nearest(gaddr moby, gaddr target) {
 /* Lists the heroes of a match among those who can be looked for, once a tick, in the loaded program. Their
  * updates do so in the campaign only, as in a match nobody looks for them. */
 void rac4_list_heroes(void) {
+    static const int of_hero[] = HERO_FLAGS;
     static uint32_t s_listed;
     const uint32_t now = GREF(uint32_t, FRAME_COUNT);
 
@@ -205,9 +211,62 @@ void rac4_list_heroes(void) {
     for (gaddr i = 0; i < HEROES_MOST; ++i) {
         const gaddr hero = RAC4_HERE(gaddr, HERO_POINTERS + i * 4u);
 
-        if (hero != 0) {
-            func_L00_006B7048(hero);
+        if (hero == 0) {
+            continue;
         }
+
+        /* This gives him the flag of every hero and no other, so that of his team comes after it. */
+        func_L00_006B7048(hero);
+
+        const int team = rac4_siege_team(hero);
+
+        if (team < SIEGE_NEUTRAL) {
+            GREF(int16_t, hero + HERO_DAMAGE + DAMAGE_FLAGS) |= (int16_t)of_hero[team];
+        }
+    }
+}
+
+/* The side of a hero or a unit in a siege, or of whom it belongs to: 1 + SIEGE_*, 0 outside of one. */
+static int siege_side(gaddr moby) {
+    static const int of_hero[] = HERO_FLAGS;
+
+    for (int k = 0; k < MADE_BY && moby != 0; ++k) {
+        const rac4_noted_moby* noted = rac4_noted(moby);
+        const gaddr damage = func_00476690(moby);
+
+        if (noted != NULL && noted->team != 0) {
+            return noted->team;
+        }
+
+        for (int team = 0; damage != 0 && team < SIEGE_NEUTRAL; ++team) {
+            if ((GREF(int16_t, damage + DAMAGE_FLAGS) & of_hero[team]) != 0) {
+                return team + 1;
+            }
+        }
+
+        moby = noted != NULL && noted->maker != 0 ? noted->maker : GREF(gaddr, moby + MOBY_PARENT);
+    }
+
+    return 0;
+}
+
+/* Puts a unit of a siege on the side of its team. */
+static void apply_siege(gaddr damage, gaddr target, int side) {
+    static const int of_unit[] = UNIT_FLAGS, of_hero[] = HERO_FLAGS;
+    int kinds = 0;
+
+    for (int team = 0; team < SIEGE_TEAMS; ++team) {
+        kinds |= team != side && side != SIEGE_THING ? of_unit[team] | of_hero[team] : 0;
+    }
+
+    if (damage != 0) {
+        GREF(int16_t, damage + DAMAGE_FLAGS) = (int16_t)of_unit[side];
+        GREF(int16_t, damage + DAMAGE_TEAM) = (int16_t)(side >= SIEGE_NEUTRAL ? TEAM_NONE : side);
+    }
+
+    if (target != 0) {
+        /* Without the bit that only tells the game's own two kinds of enemies apart. */
+        GREF(int16_t, target + TARGET_KINDS) = (int16_t)(kinds & ~0x800);
     }
 }
 
@@ -231,6 +290,12 @@ void rac4_apply_side(gaddr moby) {
     const gaddr damage = func_00476690(moby), target = target_record(moby);
     const gaddr hero = rac4_hero_here();
     int flags = FLAGS_ENEMY, team = TEAM_ENEMIES;
+
+    if (noted->team != 0) {
+        apply_siege(damage, target, noted->team - 1);
+        return;
+    }
+
     int kinds = noted->no_hero ? FLAGS_HEROS & ~FLAGS_HERO : FLAGS_HEROS;
 
     if (noted->side == RAC4_SIDE_HEROS) {
@@ -366,6 +431,12 @@ int rac4_hit_flags(gaddr moby, gaddr attacker, int flags) {
 
     const int takes = GREF(int32_t, damage + DAMAGE_TAKES);
     int told = 0, all = 0;
+    const int side = siege_side(moby), of = side != 0 ? siege_side(attacker) : 0;
+
+    /* In a siege everyone is hit by all who are not of the same side, and by nobody else. */
+    if (of != 0) {
+        return of == side || rac4_siege_sheltered(moby, attacker) ? 0 : flags | (takes & (HIT_BY_HERO | HIT_ON_HERO));
+    }
 
     if ((flags & takes) != 0 || (flags & HIT_ON_HERO) == 0) {
         return flags;

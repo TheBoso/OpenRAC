@@ -630,3 +630,14 @@ func_L01_0045A690	mobys	StrikerLeadShot	wrap	what a Striker throws: a Blade Ball
 func_L15_004E6188	mobys	MobyApproachGoal	wrap	a drone's step: over what it circles, for the height of Vox's floor (host/foreign_helpers.c)	void (unsigned int)
 func_L15_004E6978	mobys	DroneRingDraw	wrap	the beams of a ring of drones: of a mod's own (host/foreign_helpers.c)	void (unsigned int)
 func_004A9DE8	hud	MapMarkColor	wrap	a mark's colour on the radar: a mod's creature has that of the side it is on (host/foreign_side.c)	int (int)
+
+# Siege (UYA).
+func_L00_00764C28	menu	SiegeModeCount	wrap	how many modes a local match has: with the siege (host/siege_menu.c)	int (void)
+func_L00_00764C30	menu	SiegeModeNames	wrap	their names (host/siege_menu.c)	unsigned int (void)
+func_L00_00764B80	menu	SiegeModeName	wrap	the name of a match's mode (host/siege_menu.c)	unsigned int (int)
+func_L00_00744530	menu	SiegeRows	wrap	the rules a mode has on the page (host/siege_menu.c)	void (unsigned int)
+func_L00_00744A90	menu	SiegeMaps	wrap	another map was chosen: only those with a siege can be (host/siege_menu.c)	void (unsigned int)
+func_L00_00743DA0	menu	SiegeApply	wrap	the page's rules become the match's (host/siege_menu.c)	void (unsigned int)
+func_L01_004D0BF8	gameplay	SiegeCrank	wrap	a node's crank: how far it goes, and that it stays there (host/siege.c)	void (unsigned int)
+func_005459B8	gameplay	SiegeBackAt	wrap	where a hero comes back: at his base unless he chose a node (host/siege.c)	void (unsigned int, unsigned int, unsigned int, int)
+func_0047EC08	hud	SiegeBackMark	wrap	which marks of the map he can choose for that: his base too (host/siege.c)	int (int, unsigned int)

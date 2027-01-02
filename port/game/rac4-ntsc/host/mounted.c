@@ -14,6 +14,7 @@
 #include "foreign_class.h"
 #include "openrac/mounts.h"
 #include "rac4_game.h"
+#include "siege.h"
 
 /* moby_init_motion_vars, moby_update_bounds, moby_delete, moby_set_state, moby_get_jump_state,
  * moby_compute_anim_time, rand_int and rand_range. */
@@ -217,6 +218,7 @@ enum {
 #define ATTACK_DUE 90    /* the ticks it waits at a place for the chance of an attack */
 #define CIRCLES_LEAST 3.0f /* no nearer, or it is not worth it */
 #define RUNS_LONGEST 240 /* ticks */
+#define SENT_NEAR 0.6f   /* so near where it was sent it is there */
 #define DYING_LONGEST 480
 #define FALLS 25.0f /* how much faster in a second, one that another let out */
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
@@ -505,7 +507,16 @@ static void hurry(gaddr settings, float speed, float gain) {
 }
 
 /* Whose side it is on, which a mod may change at any time. */
-static int side_of(gaddr settings) {
+static int side_of(gaddr moby, gaddr settings) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+
+    /* In a siege blue ones look as the hero's friends, and red ones as foes. */
+    if (noted != NULL && noted->team != 0) {
+        return noted->team == 1 + SIEGE_BLUE ? OPENRAC_SIDE_FRIEND
+               : noted->team == 1 + SIEGE_RED ? OPENRAC_SIDE_FOE
+                                              : OPENRAC_SIDE_NEUTRAL;
+    }
+
     return (GREF(int16_t, settings + AT_DAMAGE + DAMAGE_FLAGS) & FLAGS_HEROS) != 0 ? OPENRAC_SIDE_FRIEND
                                                                                   : OPENRAC_SIDE_FOE;
 }
@@ -605,7 +616,7 @@ static void zap(
 
     if (attack->bolt >= 0) {
         rac4_mounted_bolt_spark(
-            moby, of, from_joint, from, to, attack->bolt, side_of(settings),
+            moby, of, from_joint, from, to, attack->bolt, side_of(moby, settings),
             !(GREF(int32_t, settings + OWN_FIRED) & sparks)
         );
         GREF(int32_t, settings + OWN_FIRED) |= sparks;
@@ -845,7 +856,7 @@ static void fire(
 
     if (shot != 0) {
         func_L01_00428BB0(shot, attack->look);
-        func_L01_00428BE0(shot, attack->colour[side_of(settings)]);
+        func_L01_00428BE0(shot, attack->colour[side_of(moby, settings)]);
         func_L01_00428BF0(shot, (short)(attack->reach * 2.0f / attack->speed * TICKS));
         func_L01_00428C00(shot, hit_kind(settings));
     }
@@ -853,12 +864,12 @@ static void fire(
     const int from = second ? attack->other : attack->joint;
 
     if (attack->bolt >= 0 &&
-        rac4_mounted_bolt(shot, moby, of, from, attack->bolt, side_of(settings))) {
+        rac4_mounted_bolt(shot, moby, of, from, attack->bolt, side_of(moby, settings))) {
         return;
     }
 
     if (attack->flash > 0.0f) {
-        const uint32_t light = attack->light[side_of(settings)];
+        const uint32_t light = attack->light[side_of(moby, settings)];
 
         func_L01_00441588(
             moby, GREF(__int128, joint + 0x30u), velocity, -1, light, light, attack->flash, attack->flash,
@@ -965,7 +976,7 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
         }
 
         if (k == 0 && c->upper) {
-            wear(held, c->palette[side_of(settings)]);
+            wear(held, c->palette[side_of(moby, settings)]);
             move_upper(moby, settings, held, c);
         }
 
@@ -1096,10 +1107,10 @@ static void load(gaddr moby, gaddr settings, const openrac_creature_attack* atta
         return;
     }
 
-    rac4_mounted_bolt_charge(moby, of, attack->joint, attack->bolt, side_of(settings), ticks);
+    rac4_mounted_bolt_charge(moby, of, attack->joint, attack->bolt, side_of(moby, settings), ticks);
 
     if (attack->other >= 0 && other != 0) {
-        rac4_mounted_bolt_charge(moby, other, attack->other, attack->bolt, side_of(settings), ticks);
+        rac4_mounted_bolt_charge(moby, other, attack->other, attack->bolt, side_of(moby, settings), ticks);
     }
 }
 
@@ -1507,6 +1518,41 @@ static void circle(gaddr moby, gaddr settings, const openrac_creature* c) {
     }
 }
 
+/* Goes where it was sent. Returns 0 for one that goes where it likes. */
+static int goes_as_sent(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    float far;
+
+    if (noted == NULL || !noted->sent) {
+        return 0;
+    }
+
+    way_to(moby, settings + OWN_GOAL, &far);
+
+    if (far > SENT_NEAR && c->speed > 0.0f) {
+        walk(moby, c, settings + OWN_GOAL, c->roams > 0.0f ? c->roams : c->speed);
+    } else {
+        const int fights = GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS;
+
+        stand(
+            moby, c, fights ? way_to(moby, settings + AT_TARGET + TARGET_AT, &far)
+                            : GREF(float, settings + AT_MOTION + MOTION_FACING)
+        );
+    }
+
+    return 1;
+}
+
+void rac4_mounted_send(gaddr moby, const float at[3]) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    rac4_noted_moby* noted = rac4_noted(moby);
+
+    if (settings != 0 && noted != NULL) {
+        memcpy(G(settings + OWN_GOAL), at, 12u);
+        noted->sent = 1;
+    }
+}
+
 static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
     const gaddr at = settings + AT_TARGET + TARGET_AT;
     float far, near = c->keeps;
@@ -1529,6 +1575,10 @@ static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     if (GREF(int32_t, settings + OWN_ABOVE) == ABOVE_NOTHING && tick(settings + OWN_REST)
         && attacks(moby, settings, c)) {
+        return;
+    }
+
+    if (goes_as_sent(moby, settings, c)) {
         return;
     }
 
@@ -1572,6 +1622,10 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     if (action_of(settings) != 0) {
         stand(moby, c, GREF(float, settings + AT_MOTION + MOTION_FACING));
+        return;
+    }
+
+    if (goes_as_sent(moby, settings, c)) {
         return;
     }
 
@@ -1800,11 +1854,11 @@ void rac4_mounted_update(gaddr moby) {
         moby, (float)GREF(int16_t, moby + MOBY_DRAW_DISTANCE),
         GREF(float, settings + AT_MOTION + MOTION_GROUND), 0.0f
     );
-    wear(moby, c->palette[side_of(settings)]);
+    wear(moby, c->palette[side_of(moby, settings)]);
     shed(moby, settings, c);
     hold(moby, settings, c);
     rac4_mounted_blades(
-        moby, c, side_of(settings), GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS,
+        moby, c, side_of(moby, settings), GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS,
         action_of(settings) != 0
     );
 }

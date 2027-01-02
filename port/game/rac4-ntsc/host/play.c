@@ -28,6 +28,7 @@
 #include "openrac/guest.h"
 #include "openrac/ps2float.h"
 #include "rac4_game.h"
+#include "siege.h"
 #include "rac4_version.h"
 #include "save_format.h"
 #include "vehicle_list.h"
@@ -590,6 +591,7 @@ static void (*s_previous_frame)(unsigned frame);
 static void play_frame(unsigned frame) {
     follow_motion();
     rac4_map_tick();
+    rac4_siege_tick();
     rac4_mod_hero_place_tick();
     rac4_appear_tick();
     rac4_helper_tick();

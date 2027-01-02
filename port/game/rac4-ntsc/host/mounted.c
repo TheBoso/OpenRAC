@@ -156,6 +156,7 @@ enum {
 #define WAY_ENDS 0x4u    /* it is there */
 #define WAY_BLOCKED 0x200u /* or cannot go on */
 
+#define DAMAGE_FLAGS 0x2Cu /* in the damage record: who it is, FLAGS_* */
 #define FLAGS_ENEMY 8
 #define FLAGS_HEROS 7
 #define HURTS_ENEMIES 0x1000u
@@ -278,7 +279,7 @@ static void set_damage(gaddr at, const openrac_creature* c) {
     GREF(int32_t, at + 0x04u) = (int32_t)c->health;
     GREF(uint32_t, at + 0x08u) = 0x01010101u;
     GREF(float, at + 0x14u) = 0.5f;
-    GREF(int16_t, at + 0x2Cu) = FLAGS_ENEMY;
+    GREF(int16_t, at + DAMAGE_FLAGS) = FLAGS_ENEMY;
     GREF(uint8_t, at + 0x30u) = 20; /* what it gives who kills it */
     GREF(uint8_t, at + 0x32u) = 14;
     GREF(uint8_t, at + 0x33u) = 0xFF;
@@ -343,16 +344,16 @@ static void back_off(gaddr moby, float speed, float yaw) {
     func_0047F8A0(moby, goal.all, 0, speed / TICKS, yaw);
 }
 
-/* Whose side it is on. */
+/* Whose side it is on, which a mod may change at any time. */
 static int side_of(gaddr settings) {
-    return (GREF(uint16_t, settings + AT_TARGET + TARGET_HURTS) & HURTS_ENEMIES) != 0
-               ? OPENRAC_SIDE_FRIEND
-               : OPENRAC_SIDE_FOE;
+    return (GREF(int16_t, settings + AT_DAMAGE + DAMAGE_FLAGS) & FLAGS_HEROS) != 0 ? OPENRAC_SIDE_FRIEND
+                                                                                  : OPENRAC_SIDE_FOE;
 }
 
 /* What kind of hits it does: on a hero and those a mod has it fight, or on all but the heroes. */
 static int hit_kind(gaddr settings) {
-    return side_of(settings) == OPENRAC_SIDE_FRIEND ? HIT_ON_OTHERS : HIT_ON_HERO;
+    return (GREF(uint16_t, settings + AT_TARGET + TARGET_HURTS) & HURTS_ENEMIES) != 0 ? HIT_ON_OTHERS
+                                                                                    : HIT_ON_HERO;
 }
 
 /* Draws it in the colours of its side. */

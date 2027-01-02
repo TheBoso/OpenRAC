@@ -1,0 +1,25 @@
+{
+  "class": 6306,
+  "scale": [1.0, 1.0],
+  "health": 20,
+  "parts": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+  "dies": "explodes",
+  "body": {"radius": 0.7, "height": 3.5, "step": 1.0, "drop": 2.0},
+  "move": {"speed": 6.0, "roams": 6.0, "acceleration": 28.0, "turn": 25.1, "turn_acceleration": 50.3},
+  "sight": {"range": 24, "height": 14},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 6},
+    "2": {"for": "act", "action": 5},
+    "3": {"for": "act", "action": 3, "rate": 0.85},
+    "4": {"for": "act", "action": 4},
+    "8": {"for": "walk", "speed": 6.0},
+    "10": {"for": "flinch", "strength": 2, "speed": 4.5, "rise": 5, "ends": 35},
+    "9": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [5, 6],
+  "attacks": [
+    {"kind": "shot", "before": 3, "action": 4, "reach": 10, "rest": [4, 10], "angle": 16, "shots": [1, 31],
+     "joint": 3, "other": 2, "damage": 2, "speed": 50, "look": 3, "colour": 1, "flash": 1.0, "light": "ff2020"}
+  ]
+}

@@ -29,8 +29,8 @@ void func_0051FDC0(gaddr hero, gaddr at, gaddr turn, int state, int camera, int 
 void func_00543FB0(int reason);
 void func_00496C90(int player, gaddr text);
 void func_L00_00631A30(gaddr moby, int kind, int team);
-void func_L00_0061E840(int team, int local);
-void func_L00_0061E888(int team, int points);
+void func_00498DE8(int team, int local);
+void func_00498FF0(int team, int points);
 void func_L01_004D0BF8(gaddr crank);
 void func_L01_004D0BF8__game(gaddr crank);
 void func_005459B8(gaddr hero, gaddr position, gaddr angles, int first);
@@ -404,8 +404,8 @@ static void tick_health(int base) {
     RAC4_HERE(float, MATCH_GAINS + 4u * (uint32_t)base) = 0.0f;
 
     /* The game itself shows only the teams that have players. */
-    func_L00_0061E840(base, 0);
-    func_L00_0061E888(base, share);
+    func_00498DE8(base, 0);
+    func_00498FF0(base, share);
 
     s_siege.called[base] -= s_siege.called[base] > 0;
     s_siege.called_core[base] -= s_siege.called_core[base] > 0;

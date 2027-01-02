@@ -123,6 +123,10 @@ us from what the game does, and holds no game data.
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
 
+A creature of two models, legs and an upper half, is the legs, and `holds` the other with `plays`: the upper
+half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one
+`plays` names for it (`{"17": 30}`).
+
 An attack has one to three actions: `before`, `action` and `then`. Of the attacks its target is in reach of,
 one is picked at random; `rest` is how many frames go by after it, at the least and at the most. A frame is
 1/30 s, as the games count them. With `held` the joint is one of what it holds. The kinds:

@@ -40,8 +40,9 @@ constexpr const char* kBolts = R"([
   {"layers": []}])";
 
 constexpr const char* kMaps = R"([
-  {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "size": 4, "sky": 2},
-  {"level": 7, "name": "Nowhere", "host": 5, "settings": "0", "lights": "xx", "start": [], "at": 0, "size": 4}])";
+  {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "parts": [4, 2, 1, 1],
+   "match": {"host": 42, "nodes": 1, "mobys": [[8309, 1, 2, 3, 0, 0, 0.5, 1, 7, 10, 20, 30]], "words": [[0, 8, -1], [1, 0, 5], [0, 3, 5]]}},
+  {"level": 7, "name": "Nowhere", "host": 5, "settings": "0", "lights": "xx", "start": [], "at": 0, "parts": [4]}])";
 
 // A folder of the test's own, gone at the end.
 struct Folder {
@@ -67,7 +68,7 @@ void write_mount(const fs::path& data, const std::string& game, const std::strin
         << "}";
     std::ofstream(folder / "classes.bin", std::ios::binary)
         << std::string(96, 'a') << std::string(80, 'b');
-    std::ofstream(folder / "maps.bin", std::ios::binary) << std::string(4, 'c') << std::string(4, 'd') << "ee";
+    std::ofstream(folder / "maps.bin", std::ios::binary) << std::string(4, 'c') << std::string(4, 'd') << "eefg";
 }
 
 void test_a_mount() {
@@ -165,11 +166,16 @@ void test_maps() {
     CHECK(std::string(map.name) == "Isles" && std::string(map.scenery).ends_with("level_40"));
     CHECK(map.ground_size == 4 && map.ground[0] == 'd' && map.ground[3] == 'd');
     CHECK(map.sky_size == 2 && map.sky[1] == 'e');
+    CHECK(map.cuboids_size == 1 && map.cuboids[0] == 'f' && map.paths_size == 1 && map.paths[0] == 'g');
+    CHECK(map.match_host == 42 && map.nodes == 1 && map.moby_count == 1 && map.mobys[0].oclass == 8309);
+    CHECK(map.mobys[0].position[2] == 3.0f && map.mobys[0].rotation[2] == 0.5f && map.mobys[0].colour[2] == 30);
+    // A word of no moby and one that is no whole word's are left out.
+    CHECK(map.word_count == 1 && map.words[0].offset == 8 && map.words[0].value == -1);
     CHECK(map.settings_size == 2 && map.settings[1] == 0x0B && map.lights_size == 1);
     CHECK(map.start[2] == 3.0f && map.start[3] == 0.5f);
     CHECK(map.keep_count == 2 && map.keeps[1] == 9);
     // One after the other, and what is no byte is none.
-    CHECK(openrac_game_mounted_map(20307, &map) == 1 && map.ground_size == 4 && map.ground[0] == 'c' && map.sky_size == 0);
+    CHECK(openrac_game_mounted_map(20307, &map) == 1 && map.ground_size == 4 && map.ground[0] == 'c' && map.sky_size == 0 && map.match_host == 0);
     CHECK(map.settings_size == 0 && map.lights_size == 0 && map.start[0] == 0.0f);
     CHECK(openrac_game_mounted_map(20308, &map) == 0);
 }

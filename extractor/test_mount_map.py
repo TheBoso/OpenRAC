@@ -7,7 +7,8 @@ import tempfile
 import unittest
 
 import collision
-from mount_map import LIGHT, LIGHTS, ground, lights, maps, places
+from games import UYA_MOBY
+from mount_map import LIGHT, LIGHTS, ground, lights, maps, match_of, places
 
 GAMES = Path(__file__).resolve().parent / "mounts"
 
@@ -50,6 +51,39 @@ class MapTests(unittest.TestCase):
         (x, y, z, yaw), = places(file, 0)
         self.assertEqual((x, y, z), (10, 20, 30))
         self.assertAlmostEqual(yaw, 1.5708, 4)
+
+    def test_a_match(self):
+        """A node goes where its crank is, a moby keeps its place, and the two games' lists of places to begin at."""
+        says = {"setup": {"class": 9, "table": 92, "data": 96}, "cuboids": 104,
+                "match": {"host": 42, "paths": 120, "setup": 19, "keeps": [20], "node": {"class": 1, "crank": 2, "as": 11},
+                          "classes": {"3": {"as": 13, "words": {"0": 6}}, "4": {"as": 14, "copies": [4]}}}}
+        given = [-1] * 232
+        given[0:2], given[8:10], given[128:130] = [5, 6], [7, 8], [3, 4]
+        data = struct.pack("<2i", 70, 71) + struct.pack("<232i", *given)
+
+        def moby(oclass, x, row=-1):
+            named = UYA_MOBY.usual | {k: 0 for k in UYA_MOBY.fields if k not in UYA_MOBY.usual}
+            named |= {"class_id": oclass, "x": x, "scale": 0.5, "pvar_index": row, "light": 40}
+            return struct.pack(UYA_MOBY.layout, *(named[k] for k in UYA_MOBY.fields))
+
+        placed = [moby(1, 10), moby(2, 90), moby(2, 13), moby(3, 30), moby(4, 40, 0), moby(5, 50), moby(9, 60, 1)]
+        parts = {0x4C: struct.pack("<4i", len(placed), 0, 0, 0) + b"".join(placed),
+                 92: struct.pack("<4i", 0, 8, 8, 928), 96: data,
+                 104: struct.pack("<4i", 1, 0, 0, 0) + b"c" * 128, 120: struct.pack("<4i", 1, 32, 4, 0) + b"p" * 20 + b"x"}
+        file = bytearray(128)
+        for word, part in parts.items():
+            struct.pack_into("<I", file, word, len(file))
+            file += part
+        level = type("Level", (), {"game": "rac3", "gameplay": bytes(file)})
+        match, cuboids, paths = match_of(level, says)
+        self.assertEqual([m[0] for m in match["mobys"]], [11, 13, 14, 19, 20])
+        self.assertEqual([m[1] for m in match["mobys"]], [13, 30, 40, 60, 60])
+        self.assertEqual([m[7:9] for m in match["mobys"][:2]], [[1.0, 0], [0.5, 0]])
+        words = {(k, at): value for k, at, value in match["words"]}
+        self.assertEqual((words[1, 0], words[2, 4]), (6, 71))
+        self.assertEqual([words[3, 4 * k] for k in range(9)], [5, 5, 5, 6, 6, 6, 7, 8, -1])
+        self.assertEqual([words[3, 4 * k] for k in (96, 97, 128, 129, 130)], [0, 0, 3, 4, -1])
+        self.assertEqual((match["nodes"], len(cuboids), paths[-20:]), (1, 144, b"p" * 20))
 
 
 if __name__ == "__main__":

@@ -10,6 +10,7 @@
 #include <fstream>
 #include <map>
 #include <numbers>
+#include <numeric>
 
 #include "common/json.h"
 #include "common/log.h"
@@ -652,24 +653,58 @@ std::vector<std::uint8_t> from_hex(const std::string& text) {
     return out;
 }
 
+// Reads what a match on a map needs: its mobys, and the words that they are given.
+void read_match(const json::Value& from, Map& out) {
+    out.match_host = whole(from, "host");
+    out.nodes = whole(from, "nodes");
+
+    for (const json::Value& entry : from["mobys"].items()) {
+        const auto real = [&entry](std::size_t i) { return static_cast<float>(entry[i].number()); };
+        const auto number = [&entry](std::size_t i) { return static_cast<std::int32_t>(entry[i].number()); };
+
+        out.mobys.push_back({number(0),
+                             {real(1), real(2), real(3)},
+                             {real(4), real(5), real(6)},
+                             real(7),
+                             number(8),
+                             {number(9), number(10), number(11)}});
+    }
+
+    for (const json::Value& entry : from["words"].items()) {
+        const auto number = [&entry](std::size_t i) { return static_cast<std::int32_t>(entry[i].number()); };
+
+        // The place of a word is a whole word's, and the game's own tables say how many there are.
+        if (number(0) >= 0 && static_cast<std::size_t>(number(0)) < out.mobys.size() && number(1) >= 0
+            && number(1) % 4 == 0) {
+            out.words.push_back({number(0), number(1), number(2)});
+        }
+    }
+}
+
 // Reads a map of `mount`'s list. False for one whose ground does not fit in the `bytes` of maps.bin.
 bool read_map(const json::Value& from, const Mount& mount, std::uintmax_t bytes, Map& out) {
     out.level = whole(from, "level", -1);
     out.host = whole(from, "host", -1);
     out.name = from["name"].string();
-    const int at = whole(from, "at", -1), size = whole(from, "size", -1), sky = whole(from, "sky");
+    const int at = whole(from, "at", -1);
+    std::uintmax_t end = at < 0 ? 0 : static_cast<std::uintmax_t>(at);
 
-    if (out.level < 0 || sky < 0 || out.level >= OPENRAC_MAP_NUMBERS || out.host <= 0 || at < 0 || size <= 0
-        || static_cast<std::uintmax_t>(at) + static_cast<std::uintmax_t>(size)
-                   + static_cast<std::uintmax_t>(sky)
-               > bytes) {
+    for (std::size_t i = 0; i < out.parts.size(); ++i) {
+        const double size = from["parts"][i].number();
+
+        // No part is near this large; what is not a size is none.
+        out.parts[i] = size > 0.0 && size < 0x10000000 ? static_cast<std::uint32_t>(size) : 0;
+        end += out.parts[i];
+    }
+
+    if (out.level < 0 || out.level >= OPENRAC_MAP_NUMBERS || out.host <= 0 || at < 0 || out.parts[0] == 0
+        || end > bytes) {
         return false;
     }
 
-    out.sky = static_cast<std::uint32_t>(sky);
     out.number = mount.level * OPENRAC_MAP_NUMBERS + out.level;
     out.at = static_cast<std::uint32_t>(at);
-    out.size = static_cast<std::uint32_t>(size);
+    read_match(from["match"], out);
     out.settings = from_hex(from["settings"].string());
     out.lights = from_hex(from["lights"].string());
 
@@ -816,7 +851,7 @@ const Map* find_map(int number) {
 
 extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     using namespace openrac::mounts;
-    // The ground and the sky read last, which is all that is needed at a time.
+    // What maps.bin has of the map asked for last, which is all that is needed at a time.
     static std::vector<std::uint8_t> ground;
     static int ground_of = 0;
     const Map* map = find_map(number);
@@ -830,7 +865,7 @@ extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     if (ground_of != number) {
         std::ifstream file(mount.folder / "maps.bin", std::ios::binary);
 
-        ground.resize(map->size + map->sky);
+        ground.resize(std::accumulate(map->parts.begin(), map->parts.end(), std::size_t{0}));
         file.seekg(map->at);
         file.read(reinterpret_cast<char*>(ground.data()), static_cast<std::streamsize>(ground.size()));
         ground_of = file ? number : 0;
@@ -847,9 +882,13 @@ extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     out->name = map->name.c_str();
     out->scenery = map->scenery.c_str();
     out->ground = ground.data();
-    out->ground_size = map->size;
-    out->sky = ground.data() + map->size;
-    out->sky_size = map->sky;
+    out->ground_size = map->parts[0];
+    out->sky = out->ground + out->ground_size;
+    out->sky_size = map->parts[1];
+    out->cuboids = out->sky + out->sky_size;
+    out->cuboids_size = map->parts[2];
+    out->paths = out->cuboids + out->cuboids_size;
+    out->paths_size = map->parts[3];
     out->settings = map->settings.data();
     out->settings_size = static_cast<std::uint32_t>(map->settings.size());
     out->lights = map->lights.data();
@@ -857,6 +896,12 @@ extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     std::ranges::copy(map->start, out->start);
     out->keeps = mount.keeps.data();
     out->keep_count = static_cast<std::int32_t>(mount.keeps.size());
+    out->match_host = map->match_host;
+    out->nodes = map->nodes;
+    out->mobys = map->mobys.data();
+    out->moby_count = static_cast<std::int32_t>(map->mobys.size());
+    out->words = map->words.data();
+    out->word_count = static_cast<std::int32_t>(map->words.size());
     return 1;
 }
 

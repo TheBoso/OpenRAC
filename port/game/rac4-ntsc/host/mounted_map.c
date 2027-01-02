@@ -8,14 +8,20 @@
  * it (level_load_and_start). The core gets the map's ground and sky and loses the host's terrain
  * and what goes with it; the scenery's file loses its ties and shrubs and gets the map's light; and the
  * gameplay file gets the map's fog and death height, and loses nearly all of its mobys. What is seen
- * is the renderer's, from the map's extracted level (openrac_game_set_scenery_dir). */
+ * is the renderer's, from the map's extracted level (openrac_game_set_scenery_dir).
+ *
+ * For a match the host is one of the multiplayer maps, and its gameplay file gets the map's own mobys,
+ * cuboids and paths: the nodes, weapons, vehicles and places to begin at. Each moby is a copy of the
+ * host's first one of its class, with the place, the look and the words that the mount has for it. */
 #include "mounted_map.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "mod_calls.h"
 #include "openrac/game_host.h"
+#include "openrac/host_env.h"
 #include "openrac/mounts.h"
 #include "rac4_game.h"
 #include "rac4_version.h"
@@ -53,7 +59,24 @@ enum {
 enum {
     GAMEPLAY_SETTINGS = 0x00,
     GAMEPLAY_SOUNDS = 0x08,
-    GAMEPLAY_MOBYS = 0x30
+    GAMEPLAY_MOBYS = 0x30,
+    GAMEPLAY_VARS = 0x40,     /* for each moby with variables, where in the data they are and their size */
+    GAMEPLAY_VARS_DATA = 0x44,
+    GAMEPLAY_POINTERS = 0x48, /* which of the variables are places in themselves, by row and offset */
+    GAMEPLAY_CUBOIDS = 0x4C,
+    GAMEPLAY_PATHS = 0x5C
+};
+
+/* A placed moby. */
+enum {
+    MOBY_SIZE = 0x70,
+    MOBY_UID = 0x08,
+    MOBY_SCALE = 0x14,
+    MOBY_PLACE = 0x28, /* the position and the rotation */
+    MOBY_GROUP = 0x40,
+    MOBY_VARS = 0x50, /* its row, below 0 for none */
+    MOBY_COLOUR = 0x5C,
+    MOBY_LIGHT = 0x68
 };
 
 #define TABLE_HEAD 16u /* a table's count, before its records */
@@ -62,6 +85,12 @@ enum {
 /* The class the game itself makes and deletes again, so that the numbers of those after it stay. */
 #define NO_MOBY 0x7D0
 
+/* The multiplayer maps, and how much further the same ones for a split screen are. */
+#define MATCH_FIRST 41
+#define MATCH_LAST 54
+#define MATCH_SPLIT 20
+#define MATCH_ROOM 0x40000u /* for the tables a match's mobys are in until the game has read them */
+
 #define HERO_SPAWN 0x2F70u /* where he comes back after his death, and how he is turned then */
 
 /* Which of a level's files is unpacked next. A level that starts again reads the last two again. */
@@ -69,10 +98,12 @@ enum { NEXT_NONE, NEXT_SCENERY, NEXT_GAMEPLAY };
 
 static struct {
     int asked; /* the map the next level is to be, 0 for none */
+    int match; /* and the one that a match in its host is played on, until another is chosen */
     int on;    /* and the one the level loaded is */
     int next;  /* NEXT_* */
     int place; /* the hero is still to be put where it begins */
     uint32_t ground;
+    gaddr room, room_end; /* what is left of MATCH_ROOM */
 } s_map;
 
 int rac4_map_now(void) { return s_map.on; }
@@ -96,6 +127,43 @@ int rac4_map_level(int number) {
 
     s_map.asked = number;
     return map.host;
+}
+
+/* The map that the level being loaded is a match on, 0 for none. */
+static int match_map(void) {
+    const int level = GREF(int32_t, CURRENT_LEVEL);
+    const int whole = level >= MATCH_FIRST + MATCH_SPLIT ? level - MATCH_SPLIT : level;
+    static int asked_for;
+    openrac_mounted_map map;
+
+    /* A map to begin with, for tests: as if it had been chosen. */
+    if (!asked_for) {
+        const char* const text = getenv("OPENRAC_RAC4_MATCH_MAP");
+
+        asked_for = 1;
+
+        if (text != NULL && s_map.match == 0) {
+            rac4_map_match(atoi(text));
+        }
+    }
+
+    return s_map.match != 0 && whole >= MATCH_FIRST && whole <= MATCH_LAST
+                   && openrac_game_mounted_map(s_map.match, &map) && map.match_host == whole
+               ? s_map.match
+               : 0;
+}
+
+int rac4_map_match(int number) {
+    openrac_mounted_map map;
+
+    s_map.match = 0;
+
+    if (number == 0 || !openrac_game_mounted_map(number, &map) || map.match_host == 0) {
+        return 0;
+    }
+
+    s_map.match = number;
+    return map.match_host;
 }
 
 /* Empties the table whose place in `file` is at `word`. */
@@ -123,6 +191,8 @@ static void change_core(gaddr core, const openrac_mounted_map* map) {
     GREF(uint32_t, header + CORE_LIGHT_VOLUMES) = 0;
     GREF(uint32_t, header + CORE_SHADOWS) = 0;
     GREF(uint32_t, header + CORE_SHADOWS_TWO) = 0;
+    s_map.room = ground - MATCH_ROOM;
+    s_map.room_end = ground;
 }
 
 static void change_scenery(gaddr file, const openrac_mounted_map* map) {
@@ -157,12 +227,164 @@ static int kept(int oclass, const openrac_mounted_map* map) {
     return 0;
 }
 
+/* Takes `size` bytes of the room for a match's tables; 0 when it is used up. */
+static gaddr take(uint32_t size) {
+    const gaddr at = s_map.room;
+
+    size = (size + 15u) & ~15u;
+
+    if (size > s_map.room_end - at) {
+        return 0;
+    }
+
+    s_map.room = at + size;
+    return at;
+}
+
+/* The first placed moby of class `oclass` in the table `mobys`, 0 for none. */
+static gaddr first_of(gaddr mobys, int oclass) {
+    gaddr moby = mobys + TABLE_HEAD;
+
+    for (int32_t i = GREF(int32_t, mobys); i > 0; --i) {
+        if (GREF(int32_t, moby + MOBY_CLASS) == oclass) {
+            return moby;
+        }
+
+        moby += GREF(uint32_t, moby);
+    }
+
+    return 0;
+}
+
+/* Writes map moby `k` to `to`, as a copy of `from` with its variables in row `row`, and its words in them.
+ * Returns 0 when there is no room. */
+static int make_moby(const openrac_mounted_map* map, int k, gaddr from, gaddr to, gaddr file, gaddr rows, int row) {
+    const openrac_map_moby* const says = &map->mobys[k];
+    const gaddr data = file + GREF(uint32_t, file + GAMEPLAY_VARS_DATA);
+    const int of = GREF(int32_t, from + MOBY_VARS);
+
+    memcpy(G(to), G(from), MOBY_SIZE);
+    GREF(uint32_t, to) = MOBY_SIZE;
+    GREF(int32_t, to + MOBY_UID) = k;
+    GREF(float, to + MOBY_SCALE) = says->scale;
+    memcpy(G(to + MOBY_PLACE), says->position, sizeof says->position);
+    memcpy(G(to + MOBY_PLACE + 12u), says->rotation, sizeof says->rotation);
+    GREF(int32_t, to + MOBY_GROUP) = -1;
+    memcpy(G(to + MOBY_COLOUR), says->colour, sizeof says->colour);
+    GREF(int32_t, to + MOBY_LIGHT) = says->light;
+
+    if (of < 0) {
+        return 1;
+    }
+
+    const uint32_t size = GREF(uint32_t, rows + 8u * (uint32_t)of + 4u);
+    const gaddr vars = take(size);
+
+    if (vars == 0) {
+        return 0;
+    }
+
+    memcpy(G(vars), G(data + GREF(uint32_t, rows + 8u * (uint32_t)of)), size);
+
+    for (int i = 0; i < map->word_count; ++i) {
+        if (map->words[i].moby == k && (uint32_t)map->words[i].offset + 4u <= size) {
+            GREF(int32_t, vars + (uint32_t)map->words[i].offset) = map->words[i].value;
+        }
+    }
+
+    GREF(int32_t, to + MOBY_VARS) = row;
+    GREF(uint32_t, rows + 8u * (uint32_t)row) = vars - data;
+    GREF(uint32_t, rows + 8u * (uint32_t)row + 4u) = size;
+    return 1;
+}
+
+/* Gives the file the map's mobys, cuboids and paths in place of the host's. The host's rows of variables
+ * stay before the new ones, for its cameras; those of its mobys are in no use then. */
+static int change_match(gaddr file, const openrac_mounted_map* map) {
+    const gaddr mobys = file + GREF(uint32_t, file + GAMEPLAY_MOBYS);
+    const gaddr old_rows = file + GREF(uint32_t, file + GAMEPLAY_VARS);
+    const gaddr old_pointers = file + GREF(uint32_t, file + GAMEPLAY_POINTERS);
+    const uint32_t count = (uint32_t)map->moby_count;
+    const uint32_t old_count = (file + GREF(uint32_t, file + GAMEPLAY_VARS_DATA) - old_rows) / 8u;
+    const gaddr list = take(TABLE_HEAD + count * MOBY_SIZE), rows = take((old_count + count) * 8u);
+    const gaddr cuboids = take(map->cuboids_size), paths = take(map->paths_size);
+
+    if (list == 0 || rows == 0 || cuboids == 0 || paths == 0) {
+        return 0;
+    }
+
+    memcpy(G(cuboids), map->cuboids, map->cuboids_size);
+    memcpy(G(paths), map->paths, map->paths_size);
+    memcpy(G(list), G(mobys), TABLE_HEAD);
+    GREF(uint32_t, list) = count;
+    memcpy(G(rows), G(old_rows), old_count * 8u);
+    memset(G(rows + old_count * 8u), 0, count * 8u);
+
+    for (uint32_t k = 0; k < count; ++k) {
+        const gaddr to = list + TABLE_HEAD + k * MOBY_SIZE;
+        const gaddr from = first_of(mobys, map->mobys[k].oclass);
+
+        /* One the host has none of is left out, and the numbers of those after it stay. */
+        if (from == 0) {
+            memcpy(G(to), G(mobys + TABLE_HEAD), MOBY_SIZE);
+            GREF(int32_t, to + MOBY_CLASS) = NO_MOBY;
+            GREF(int32_t, to + MOBY_VARS) = -1;
+            fprintf(stderr, "[warn] rac4: %s: no moby of class %d to copy\n", map->name, map->mobys[k].oclass);
+        } else if (!make_moby(map, (int)k, from, to, file, rows, (int)(old_count + k))) {
+            return 0;
+        }
+    }
+
+    /* The places in the variables: the host's list, and the same for each copy. */
+    const gaddr pointers = s_map.room;
+    gaddr end = pointers;
+
+    for (int copies = 0; copies < 2; ++copies) {
+        for (gaddr at = old_pointers; GREF(int32_t, at) >= 0; at += 8u) {
+            for (uint32_t k = 0; k < (copies != 0 ? count : 1u); ++k) {
+                const gaddr from = copies != 0 ? first_of(mobys, map->mobys[k].oclass) : 0;
+
+                if (copies != 0 && (from == 0 || GREF(int32_t, from + MOBY_VARS) != GREF(int32_t, at))) {
+                    continue;
+                }
+
+                if (end + 16u > s_map.room_end) {
+                    return 0;
+                }
+
+                GREF(int32_t, end) = copies != 0 ? (int32_t)(old_count + k) : GREF(int32_t, at);
+                GREF(int32_t, end + 4u) = GREF(int32_t, at + 4u);
+                end += 8u;
+            }
+        }
+    }
+
+    GREF(int32_t, end) = -1;
+    GREF(int32_t, end + 4u) = -1;
+    GREF(uint32_t, file + GAMEPLAY_MOBYS) = list - file;
+    GREF(uint32_t, file + GAMEPLAY_VARS) = rows - file;
+    GREF(uint32_t, file + GAMEPLAY_POINTERS) = pointers - file;
+    GREF(uint32_t, file + GAMEPLAY_CUBOIDS) = cuboids - file;
+    GREF(uint32_t, file + GAMEPLAY_PATHS) = paths - file;
+    return 1;
+}
+
 static void change_gameplay(gaddr file, const openrac_mounted_map* map) {
     const gaddr mobys = file + GREF(uint32_t, file + GAMEPLAY_MOBYS);
     gaddr moby = mobys + TABLE_HEAD;
 
     memcpy(G(file + GREF(uint32_t, file + GAMEPLAY_SETTINGS)), map->settings, map->settings_size);
     empty(file, GAMEPLAY_SOUNDS);
+
+    if (match_map() == map->number) {
+        s_map.room = s_map.room_end - MATCH_ROOM;
+
+        if (!change_match(file, map)) {
+            fprintf(stderr, "[warn] rac4: %s: no room for what is placed on it\n", map->name);
+        }
+
+        return;
+    }
 
     for (int32_t i = GREF(int32_t, mobys); i > 0; --i) {
         if (!kept(GREF(int32_t, moby + MOBY_CLASS), map)) {
@@ -178,13 +400,13 @@ void rac4_map_unpacked(gaddr source, gaddr destination, uint32_t size) {
     openrac_mounted_map map;
 
     /* Most of what is unpacked is no level's, and most levels are no maps. */
-    if ((s_map.asked == 0 && s_map.on == 0) || size == 0 || archive == 0
+    if (size == 0 || archive == 0
         || archive > openrac_guest_ram_size - 0x70u) {
         return;
     }
 
     if (source == base + GREF(uint32_t, archive + ARCHIVE_CORE)) {
-        s_map.on = s_map.asked;
+        s_map.on = s_map.asked != 0 ? s_map.asked : match_map();
         s_map.asked = 0;
         s_map.next = NEXT_NONE;
         s_map.place = 0;
@@ -217,7 +439,7 @@ void rac4_map_unpacked(gaddr source, gaddr destination, uint32_t size) {
     } else if (s_map.next == NEXT_GAMEPLAY && (destination == low || source == low)) {
         change_gameplay(destination, &map);
         s_map.next = NEXT_NONE;
-        s_map.place = 1;
+        s_map.place = match_map() == 0;
     }
 }
 

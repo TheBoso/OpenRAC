@@ -5,6 +5,7 @@
 // sdk/api/members.tsv puts in this area, and what only they use.
 
 #include "mod_api/internal.h"
+#include "mounts.h"
 
 using namespace openrac;
 
@@ -195,7 +196,7 @@ openrac_gaddr api_guest_block(
     return openrac_guest_block(mod->id.c_str(), name, size, align);
 }
 
-// openrac_api.level_block. Since 1.43.
+// openrac_api.level_block. Since 1.44.
 openrac_gaddr api_level_block(openrac_mod* mod, std::uint32_t size) {
     // No mod or no bytes, or a game without it.
     if (mod == nullptr || size == 0 || g_play == nullptr || g_play->level_block == nullptr) {
@@ -456,9 +457,79 @@ void run_mods_loaded() {
     }
 }
 
-// openrac_api.levels_folder. Since 1.43.
+// openrac_api.levels_folder. Since 1.44.
 int api_levels_folder(openrac_mod* mod, char* out, std::uint32_t size) {
     return mod != nullptr ? write_folder(levels_folder(), out, size) : 0;
+}
+
+namespace {
+
+// Writes as much of `text` as fits.
+template <std::size_t Size>
+void write_text(char (&out)[Size], const std::string& text) {
+    const std::size_t length = std::min(text.size(), Size - 1);
+
+    std::memcpy(out, text.c_str(), length);
+    out[length] = '\0';
+}
+
+// Returns mounted game `index`, null for none.
+const mounts::Mount* mount_at(int index) {
+    return index >= 0 && static_cast<std::size_t>(index) < mounts::all().size()
+               ? &mounts::all()[static_cast<std::size_t>(index)]
+               : nullptr;
+}
+
+}  // namespace
+
+// openrac_api.mount_info. Since 1.44.
+int api_mount_info(openrac_mod* mod, int index, openrac_mount* out) {
+    const mounts::Mount* mount = mount_at(index);
+
+    if (mod == nullptr || out == nullptr || out->size < sizeof *out || mount == nullptr) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    out->level = mount->level;
+    out->class_count = static_cast<std::int32_t>(mount->classes.size());
+    write_text(out->game, mount->game);
+    write_text(out->title, mount->title);
+    return OPENRAC_OK;
+}
+
+// openrac_api.mount_class. Since 1.44.
+int api_mount_class(openrac_mod* mod, int mount, int index, openrac_mount_class* out) {
+    const mounts::Mount* from = mount_at(mount);
+
+    if (mod == nullptr || out == nullptr || out->size < sizeof *out || from == nullptr || index < 0
+        || static_cast<std::size_t>(index) >= from->classes.size()) {
+        return OPENRAC_E_UNKNOWN;
+    }
+
+    const mounts::Class& of = from->classes[static_cast<std::size_t>(index)];
+
+    out->oclass = of.number;
+    out->own_oclass = of.oclass;
+    out->own_level = of.level;
+    out->joints = of.joints;
+    out->animations = of.sequences;
+    out->flags = of.creature ? OPENRAC_MOUNT_CLASS_LIVES : 0u;
+    write_text(out->kind, of.kind);
+    write_text(out->name, of.name);
+    return OPENRAC_OK;
+}
+
+// openrac_api.mount_folder. Since 1.44.
+int api_mount_folder(openrac_mod* mod, int mount, char* out, std::uint32_t size) {
+    const mounts::Mount* from = mount_at(mount);
+
+    if (mod == nullptr || from == nullptr) {
+        return 0;
+    }
+
+    const std::u8string folder = from->levels.u8string();
+
+    return write_folder(reinterpret_cast<const char*>(folder.c_str()), out, size);
 }
 
 }  // namespace openrac::mods::detail

@@ -617,7 +617,7 @@ int api_tie_hide(openrac_mod* mod, int tie, int hidden) {
     return OPENRAC_HOOK_OK;
 }
 
-// openrac_api.moby_spawn_from. Since 1.43.
+// openrac_api.moby_spawn_from. Since 1.44.
 int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn) {
     static_assert(
         sizeof(openrac_spawn_from)
@@ -674,7 +674,7 @@ int api_moby_spawn_from(openrac_mod* mod, const openrac_spawn_from* spawn) {
     return slot;
 }
 
-// openrac_api.hero_body_set. Since 1.43.
+// openrac_api.hero_body_set. Since 1.44.
 int api_hero_body_set(openrac_mod* mod, int body) {
     // A body no port knows, or a game that has only the hero's own.
     if (mod == nullptr || body < OPENRAC_HERO_BODY_OWN || body > OPENRAC_HERO_BODY_GIANT_CLANK
@@ -685,7 +685,7 @@ int api_hero_body_set(openrac_mod* mod, int body) {
     return g_play->hero_body(body) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
-// openrac_api.moby_damage_set. Since 1.43.
+// openrac_api.moby_damage_set. Since 1.44.
 int api_moby_damage_set(openrac_mod* mod, int slot, float times) {
     // No number of times, or a game whose hits have one damage only.
     if (mod == nullptr || slot < 0 || !std::isfinite(times) || times < 0.0f || g_play == nullptr
@@ -696,7 +696,7 @@ int api_moby_damage_set(openrac_mod* mod, int slot, float times) {
     return g_play->moby_damage(slot, times) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
-// openrac_api.moby_home. Since 1.43.
+// openrac_api.moby_home. Since 1.44.
 int api_moby_home(openrac_mod* mod, int slot, const float moved[3]) {
     // No way it is moved, or a game whose mobys have one level's places only.
     if (mod == nullptr || slot < 0 || moved == nullptr || !std::isfinite(moved[0])
@@ -708,14 +708,14 @@ int api_moby_home(openrac_mod* mod, int slot, const float moved[3]) {
     return g_play->moby_home(slot, moved) == 0 ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN;
 }
 
-// openrac_api.moby_maker. Since 1.43.
+// openrac_api.moby_maker. Since 1.44.
 int api_moby_maker(openrac_mod* mod, int slot) {
     return mod != nullptr && slot >= 0 && g_play != nullptr && g_play->moby_maker != nullptr
                ? g_play->moby_maker(slot)
                : -1;
 }
 
-// openrac_api.moby_follow. Since 1.43.
+// openrac_api.moby_follow. Since 1.44.
 int api_moby_follow(openrac_mod* mod, int slot, int enabled) {
     // A game whose mobys take no sides.
     if (mod == nullptr || slot < 0 || g_play == nullptr || g_play->moby_follow == nullptr) {
@@ -726,7 +726,7 @@ int api_moby_follow(openrac_mod* mod, int slot, int enabled) {
                                                                 : OPENRAC_HOOK_UNKNOWN;
 }
 
-// openrac_api.moby_fight_all. Since 1.43.
+// openrac_api.moby_fight_all. Since 1.44.
 int api_moby_fight_all(openrac_mod* mod, int slot, int enabled) {
     if (mod == nullptr || slot < 0 || g_play == nullptr || g_play->moby_fight_all == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;

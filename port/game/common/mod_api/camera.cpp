@@ -176,7 +176,7 @@ int api_camera_visibility_bypass(openrac_mod* mod, int enabled) {
     return ask_of_picture(g_camera_visibility, mod, enabled);
 }
 
-// openrac_api.picture_fill. Since 1.43.
+// openrac_api.picture_fill. Since 1.44.
 int api_picture_fill(openrac_mod* mod, int enabled) {
     return ask_of_picture(g_picture_fill, mod, enabled);
 }
@@ -269,7 +269,7 @@ int api_camera_fov(openrac_mod* mod, float degrees) {
     return OPENRAC_HOOK_OK;
 }
 
-// openrac_api.camera_ear. Since 1.43.
+// openrac_api.camera_ear. Since 1.44.
 int api_camera_ear(openrac_mod* mod, const float position[3]) {
     // Only the camera's holder this level, a finite place, and a game that can.
     if (mod == nullptr || g_play == nullptr || g_play->camera_ear == nullptr || g_camera_mod != mod

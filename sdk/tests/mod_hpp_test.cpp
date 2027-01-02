@@ -3492,6 +3492,42 @@ int main() {
         }
     }
 
+    // Interface 1.44: the mounted games and their classes, none where the port lacks the calls.
+    {
+        api.mount_info = [](openrac_mod*, int index, openrac_mount* out) {
+            out->level = 203;
+            return static_cast<int>(
+                index == 0 && out->size == sizeof *out ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN
+            );
+        };
+        api.mount_class = [](openrac_mod*, int mount, int index, openrac_mount_class* out) {
+            out->oclass = 5000 + index;
+            return static_cast<int>(
+                mount == 0 && index < 2 && out->size == sizeof *out ? OPENRAC_HOOK_OK
+                                                                    : OPENRAC_HOOK_UNKNOWN
+            );
+        };
+        api.mount_folder = [](openrac_mod*, int mount, char* out, std::uint32_t size) {
+            return mount == 0 ? std::snprintf(out, size, "D:/rac3") : 0;
+        };
+        openrac_mount mount{};
+        openrac_mount_class of{};
+        CHECK(mod.mount_info(0, mount) && mount.level == 203 && !mod.mount_info(1, mount));
+        CHECK(mod.mount_class(0, 1, of) && of.oclass == 5001 && !mod.mount_class(0, 2, of));
+        CHECK(mod.mount_folder(0) == "D:/rac3" && mod.mount_folder(1).empty());
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 43;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, mount_folder));
+            }
+            CHECK(!mod.has_mounts() && !mod.mount_info(0, mount) && !mod.mount_class(0, 0, of));
+            CHECK(mod.mount_folder(0).empty());
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

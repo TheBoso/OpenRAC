@@ -42,7 +42,7 @@ extern "C" {
 /* The interface's minor version, which this header describes. It grows when
  * something is added to the interface. What each minor added:
  * docs/reference/changelog.md (made from sdk/changes/). */
-#define OPENRAC_MOD_API_MINOR 43
+#define OPENRAC_MOD_API_MINOR 44
 
 /* What collision_line tests (openrac_api.collision_line): the level's walls and
  * ground, the mobys (their collision meshes, and creatures' shapes on their
@@ -1035,6 +1035,41 @@ typedef struct openrac_spawn_from {
     int32_t look;
     int32_t look_level;
 } openrac_spawn_from;
+
+/* A mounted game (openrac_api.mount_info): another game of the player's, whose classes
+ * moby_spawn_from makes in this one. level is what they have for a level there (and in this game's
+ * other calls that take a class with its level), class_count how many they are, game the game's id
+ * ("rac3") and title its name. Since 1.44. */
+typedef struct openrac_mount {
+    /* sizeof(openrac_mount), set by the mod. */
+    uint32_t size;
+    int32_t level;
+    int32_t class_count;
+    char game[16];
+    char title[48];
+} openrac_mount;
+
+/* openrac_mount_class.flags: it has a mind of its own: it walks about, and fights who is no friend.
+ * Without it one only stands there. Since 1.44. */
+#define OPENRAC_MOUNT_CLASS_LIVES 0x1u
+
+/* A class of a mounted game (openrac_api.mount_class): the number it goes by here, the one it has in its
+ * own game and the level there that its model is from (a folder of the mount's levels), how many joints
+ * and animations it has, its kind ("enemy", "boss", "character", "vehicle", "prop", "pickup", "crate",
+ * "gear", "effect", "look", "unseen"; empty for one that is not known) and its name (empty likewise).
+ * Since 1.44. */
+typedef struct openrac_mount_class {
+    /* sizeof(openrac_mount_class), set by the mod. */
+    uint32_t size;
+    int32_t oclass;
+    int32_t own_oclass;
+    int32_t own_level;
+    int32_t joints;
+    int32_t animations;
+    uint32_t flags;
+    char kind[16];
+    char name[64];
+} openrac_mount_class;
 
 /* hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. */
 #define OPENRAC_HERO_BODY_OWN 0
@@ -3978,7 +4013,7 @@ typedef struct openrac_api {
      * that cannot, outside a level, a class the level has not, no room for the class or the moby).
      * With OPENRAC_SPAWN_FROM_PREPARE it only reads the class in (up to half a second the first
      * time a level is asked for) and returns OPENRAC_HOOK_OK. It leaves no bolts and no experience.
-     * From the mod's tick callbacks. Since 1.43. */
+     * From the mod's tick callbacks. Since 1.44. */
     int (*moby_spawn_from)(openrac_mod* mod, const openrac_spawn_from* spawn);
 
     /* hero_body_set: puts the hero in another body (OPENRAC_HERO_BODY_*) where he stands, in any
@@ -3986,7 +4021,7 @@ typedef struct openrac_api {
      * level's own code. OPENRAC_HERO_BODY_OWN gives him his own back. The body is gone with the level;
      * a mod sets it again. His health is the body's until he has his own back: four for Clank, who
      * loses one a hit. The first time takes up to half a second. Returns OPENRAC_HOOK_OK, or
-     * OPENRAC_HOOK_UNKNOWN (a game that cannot, outside a level, no room for the body). From the mod's tick callbacks. Since 1.43. */
+     * OPENRAC_HOOK_UNKNOWN (a game that cannot, outside a level, no room for the body). From the mod's tick callbacks. Since 1.44. */
     int (*hero_body_set)(openrac_mod* mod, int body);
 
     /* moby_damage_set: from now on what the moby in `slot` hits, and what its shots hit, loses `times`
@@ -3994,7 +4029,7 @@ typedef struct openrac_api {
      * and its blasts, on the hero and on other mobys. The hero loses whole points of health; what is
      * over is kept for the next hit. It is the moby's until it is gone; a mod sets it for the next one
      * in the slot. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, no such moby,
-     * a negative number). From the mod's tick callbacks. Since 1.43. */
+     * a negative number). From the mod's tick callbacks. Since 1.44. */
     int (*moby_damage_set)(openrac_mod* mod, int slot, float times);
 
     /* camera_ear: while the mod holds the camera (camera_set), the level is heard from `position`
@@ -4002,7 +4037,7 @@ typedef struct openrac_api {
      * Left and right stay the picture's. For a camera that stands back: many sounds end at 35 units.
      * It stays until the mod gives another or null (the eye again), or lets the camera go. Returns
      * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a mod that does not hold the
-     * camera, a position that is no number). Since 1.43. */
+     * camera, a position that is no number). Since 1.44. */
     int (*camera_ear)(openrac_mod* mod, const float position[3]);
 
     /* levels_folder: the folder of the player's extracted levels that the running game draws from,
@@ -4010,7 +4045,7 @@ typedef struct openrac_api {
      * manifest.json, its meshes (ties/, shrubs/, mobys/, terrain.glb) and its textures. Returns its
      * length, 0 when the game has none or it does not fit. Read only. prop_create, model_create and
      * sound_load read its files as "levels:level_NN/...", so a mod shows what the player's own disc
-     * has and ships none of it. Since 1.43. */
+     * has and ships none of it. Since 1.44. */
     int (*levels_folder)(openrac_mod* mod, char* out, uint32_t size);
 
     /* Hides `parts` of the level's own picture (OPENRAC_LEVEL_* bits; 0 shows all of it again):
@@ -4018,7 +4053,7 @@ typedef struct openrac_api {
      * What several mods hide is all hidden. Mobys, props and effects are drawn as before, and the
      * collision stays: picture only. For another place in a level's stead, made of props. Reset
      * when the level or the mod ends. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a
-     * level or for another bit. Since 1.43. */
+     * level or for another bit. Since 1.44. */
     int (*level_hide)(openrac_mod* mod, uint32_t parts);
 
     /* Draws `mesh_path` (a .glb, found as prop_create's is) as the level's sky, in its place and
@@ -4027,7 +4062,7 @@ typedef struct openrac_api {
      * the level's own again. The last mod to set it is drawn. It counts as one of the level load's
      * OPENRAC_PROP_MESHES_MAX meshes, and shows once it is read. Reset when the level or the mod
      * ends. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level, for a file that is
-     * not there or no room for another mesh. Since 1.43. */
+     * not there or no room for another mesh. Since 1.44. */
     int (*level_sky)(openrac_mod* mod, const char* mesh_path);
 
     /* `size` bytes, 16 MB at most, that the game can address past the console's RAM, for what a
@@ -4036,7 +4071,7 @@ typedef struct openrac_api {
      * ask, until the level or the mod ends: leave nothing of the game's pointing at them after
      * that. A savestate leaves them out. Returns 0 when they are another mod's, for 0 bytes or
      * more than there are, outside a level, and in a game without it: only Up Your Arsenal's story
-     * levels and Deadlocked's have it. Call it on the game's thread. Since 1.43. */
+     * levels and Deadlocked's have it. Call it on the game's thread. Since 1.44. */
     openrac_gaddr (*level_block)(openrac_mod* mod, uint32_t size);
 
     /* moby_home: the moby in `slot`, made by moby_spawn_from, has its own level's places instead of
@@ -4047,14 +4082,14 @@ typedef struct openrac_api {
      * the moby's first update, and set the numbers in its settings to the ones wanted. It is the
      * moby's until it is gone. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot,
      * a slot with no such moby, a number that is none): the moby keeps the box. From the mod's tick
-     * callbacks. Since 1.43. */
+     * callbacks. Since 1.44. */
     int (*moby_home)(openrac_mod* mod, int slot, const float moved[3]);
 
     /* 1: the game's picture is as wide as the window, whatever shape the player set for it, until
      * 0, or the level or the mod ends; what is seen to the sides is more of the level. For a mod
      * with tools of its own over the picture, an editor say: give it back when they close, the
      * shape is the player's choice. A window narrower than 4:3 keeps the bars over and under it.
-     * Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level in play. Since 1.43. */
+     * Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN outside a level in play. Since 1.44. */
     int (*picture_fill)(openrac_mod* mod, int enabled);
 
     /* moby_maker: the slot of the moby that made the one in `slot`: the code of a moby of another
@@ -4062,7 +4097,7 @@ typedef struct openrac_api {
      * let out. A mod that takes such a moby away with moby_kill takes these with it, which its own
      * code does only when it dies. The maker may be gone by now, and its slot another's: note them
      * while it lives. Returns -1 when nobody of those did, and in a game that cannot tell. From the
-     * mod's tick callbacks. Since 1.43. */
+     * mod's tick callbacks. Since 1.44. */
     int (*moby_maker)(openrac_mod* mod, int slot);
 
     /* moby_follow: 1: the moby in `slot`, made by moby_spawn_from with OPENRAC_SPAWN_FROM_FRIENDLY,
@@ -4072,7 +4107,7 @@ typedef struct openrac_api {
      * moves the place it fights in (openrac_spawn_from.centre) to where the hero is, so call it now
      * and then on the way. One that stands or flies somewhere for good stays there. Returns
      * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no such moby). From
-     * the mod's tick callbacks. Since 1.43. */
+     * the mod's tick callbacks. Since 1.44. */
     int (*moby_follow)(openrac_mod* mod, int slot, int enabled);
 
     /* moby_fight_all: 1: the moby in `slot`, one of the level's own or made by moby_spawn_from,
@@ -4081,8 +4116,22 @@ typedef struct openrac_api {
      * hurt, and so is it by whoever hits it. 0: it is as it was. One that only stands at home, or
      * fights nobody, does so still. It lasts until the moby is gone or the level is left. Returns
      * OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no moby). From the
-     * mod's tick callbacks. Since 1.43. */
+     * mod's tick callbacks. Since 1.44. */
     int (*moby_fight_all)(openrac_mod* mod, int slot, int enabled);
+
+    /* Writes what is known of mounted game `index` (from 0) to `out`: another game of the player's
+     * whose classes moby_spawn_from makes here, by the numbers mount_class gives. Returns
+     * OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. */
+    int (*mount_info)(openrac_mod* mod, int index, openrac_mount* out);
+
+    /* Writes class `index` (from 0) of mounted game `mount` (mount_info's index) to `out`. Returns
+     * OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. */
+    int (*mount_class)(openrac_mod* mod, int mount, int index, openrac_mount_class* out);
+
+    /* levels_folder for mounted game `mount` (mount_info's index): the folder of that game's extracted
+     * levels, whose level_NN/mobys/moby_N.glb has own_level for NN and own_oclass for N
+     * (openrac_mount_class). Since 1.44. */
+    int (*mount_folder)(openrac_mod* mod, int mount, char* out, uint32_t size);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

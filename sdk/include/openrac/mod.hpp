@@ -1441,7 +1441,7 @@ public:
     // Since 1.43: whether the port has moby_spawn_from() (Up Your Arsenal PAL and Deadlocked
     // NTSC-U answer it).
     bool has_moby_spawn_from() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_spawn_from) + sizeof(void*);
     }
 
@@ -1473,7 +1473,7 @@ public:
 
     // Since 1.43: whether the port has hero_body_set() (Up Your Arsenal PAL answers it).
     bool has_hero_body() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, hero_body_set) + sizeof(void*);
     }
 
@@ -1486,7 +1486,7 @@ public:
     // Since 1.43: whether the port has moby_damage_set() (Up Your Arsenal PAL and Deadlocked
     // NTSC-U answer it).
     bool has_moby_damage() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_damage_set) + sizeof(void*);
     }
 
@@ -1499,7 +1499,7 @@ public:
 
     // Since 1.43: whether the port has moby_home() (Up Your Arsenal PAL answers it).
     bool has_moby_home() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_home) + sizeof(void*);
     }
 
@@ -1512,7 +1512,7 @@ public:
     // Since 1.43: whether the port has moby_maker() (Up Your Arsenal PAL and Deadlocked
     // NTSC-U answer it).
     bool has_moby_maker() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_maker) + sizeof(void*);
     }
 
@@ -1525,7 +1525,7 @@ public:
     // Since 1.43: whether the port has moby_follow() (Up Your Arsenal PAL and Deadlocked
     // NTSC-U answer it).
     bool has_moby_follow() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_follow) + sizeof(void*);
     }
 
@@ -1539,7 +1539,7 @@ public:
     // Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL and Deadlocked
     // NTSC-U answer it).
     bool has_moby_fight_all() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, moby_fight_all) + sizeof(void*);
     }
 
@@ -1548,6 +1548,37 @@ public:
     bool moby_fight_all(int slot, bool on) const {
         return has_moby_fight_all()
                && m_api->moby_fight_all(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
+    }
+
+    // Since 1.44: whether the port has mount_info(), mount_class() and mount_folder().
+    bool has_mounts() const {
+        return m_api->api_minor >= 44
+               && m_api->size >= offsetof(openrac_api, mount_folder) + sizeof(void*);
+    }
+
+    // Since 1.44: writes mounted game `index` (from 0) to `out`: another game of the player's, whose
+    // classes moby_spawn_from() makes here. False past the last one, or on an older port.
+    bool mount_info(int index, openrac_mount& out) const {
+        out = {};
+        out.size = sizeof out;
+        return has_mounts() && m_api->mount_info(m_handle, index, &out) == OPENRAC_OK;
+    }
+
+    // Since 1.44: writes class `index` (from 0) of mounted game `mount` to `out`. False past the
+    // last one.
+    bool mount_class(int mount, int index, openrac_mount_class& out) const {
+        out = {};
+        out.size = sizeof out;
+        return has_mounts() && m_api->mount_class(m_handle, mount, index, &out) == OPENRAC_OK;
+    }
+
+    // Since 1.44: the folder of mounted game `mount`'s extracted levels, where a class's model is
+    // level_NN/mobys/moby_N.glb by its own_level and own_oclass; "" for none.
+    std::string mount_folder(int mount) const {
+        char text[1024] = {};
+        const bool says = has_mounts()
+                          && m_api->mount_folder(m_handle, mount, text, sizeof text) > 0;
+        return says ? text : "";
     }
 
     // Since 1.29: every shot of weapon `item` (and what it makes) drawn with
@@ -2488,7 +2519,7 @@ public:
     }
     // Since 1.43: whether the port has picture_fill().
     bool has_picture_fill() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, picture_fill) + sizeof(void*);
     }
 
@@ -2500,7 +2531,7 @@ public:
 
     // Since 1.43: whether the port has camera_ear() (Up Your Arsenal answers it).
     bool has_camera_ear() const {
-        return m_api->api_minor >= 43
+        return m_api->api_minor >= 44
                && m_api->size >= offsetof(openrac_api, camera_ear) + sizeof(void*);
     }
 
@@ -3557,7 +3588,7 @@ public:
     // the port has none or does not say.
     std::string levels_folder() const {
         char text[1024] = {};
-        const bool says = m_api->api_minor >= 43
+        const bool says = m_api->api_minor >= 44
                           && m_api->size >= offsetof(openrac_api, levels_folder) + sizeof(void*)
                           && m_api->levels_folder(m_handle, text, sizeof text) > 0;
         return says ? text : "";
@@ -3565,7 +3596,7 @@ public:
 
     // Since 1.43: whether the port has level_hide() and level_sky().
     bool has_level_hide() const {
-        return m_api->api_minor >= 43 && m_api->size >= offsetof(openrac_api, level_sky) + sizeof(void*);
+        return m_api->api_minor >= 44 && m_api->size >= offsetof(openrac_api, level_sky) + sizeof(void*);
     }
 
     // Since 1.43: hides parts of the level's own picture (OPENRAC_LEVEL_* bits), 0 for none; its
@@ -3584,7 +3615,7 @@ public:
     // Since 1.43: `size` bytes, 16 MB at most, that the game can address, the mod's until the level
     // ends (openrac_mod.h, level_block); 0 when there are none or on a port without it.
     gaddr level_block(std::uint32_t size) const {
-        const bool has = m_api->api_minor >= 43 && m_api->size >= offsetof(openrac_api, level_block) + sizeof(void*);
+        const bool has = m_api->api_minor >= 44 && m_api->size >= offsetof(openrac_api, level_block) + sizeof(void*);
         return has ? m_api->level_block(m_handle, size) : 0;
     }
 

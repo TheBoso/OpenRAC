@@ -4,13 +4,13 @@
 
 Newest first. A mod built for a minor loads on every port with that minor or a newer one.
 
-## 1.43
+## 1.44
+
+The player's other games that Deadlocked has mounted, and their classes (mount_info, mount_class, mount_folder).
 
 Where a level is heard from while a mod holds the camera, for a camera that stands back from what it shows, on Up Your Arsenal (camera_ear).
 
 A mesh or a sound that a mod wrote in its own data folder, by a "data:" path (data_dir, prop_create, model_create, sound_load).
-
-Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
 
 The hero as Clank or as giant Clank in any story level, with the moves, the attacks and the camera of Holostar Studios, on Up Your Arsenal PAL (hero_body_set, OPENRAC_HERO_BODY_*).
 
@@ -19,8 +19,6 @@ Up to 16 MB the game can address, one mod's while a level is loaded, for what gu
 Parts of a level's own picture left out, its sky, ground, buildings and plants, and another mesh as its sky, such as another level's: for a mod that puts another place there (level_hide, level_sky, OPENRAC_LEVEL_*).
 
 Where the levels extracted from the player's disc are, and their files as meshes and sounds of a mod's with a "levels:" path: a building of any level in the one being played (levels_folder).
-
-The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
 
 How much damage one moby and its shots do, on the hero and on other mobys, as a multiple of the game's own, on Up Your Arsenal PAL and Deadlocked (moby_damage_set).
 
@@ -34,19 +32,29 @@ Which moby of another level's made another one, on Up Your Arsenal PAL and Deadl
 
 A mod with tools of its own over the picture has it as wide as the window while they are open (picture_fill).
 
-Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
-
 A prop lit by its mesh's own vertex colours alone, as a level's ground and buildings are, for a mesh that has another level's light in it (prop_pose_baked, OPENRAC_PROP_BAKED).
-
-Save states in Going Commando and Up Your Arsenal too, and states that outlive an update of the port: savestate_format says which ones still load.
-
-The mod's sounds from a place in the world (sound_play_at, openrac_sound_place), moved (sound_move), and with one of the port's effects on them (sound_effect_set, OPENRAC_SOUND_EFFECT_*).
 
 Annihilation Nation's own enemies fight in its arena too where no challenge is on, on Up Your Arsenal PAL (OPENRAC_SPAWN_FROM_ALONE).
 
 A moby of another level's appears with the game's own effect, a blue glow as it fades in, on Deadlocked NTSC-U (OPENRAC_SPAWN_FROM_ARRIVE).
 
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL and Deadlocked (moby_spawn_from).
+
+A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
+
+Members: `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`, `mount_info`, `mount_class`, `mount_folder`.
+
+## 1.43
+
+Memory in the game's own RAM that level loads leave alone (guest_block, OPENRAC_GUEST_BLOCKS_SIZE).
+
+The rows OpenRAC draws in the game's menus, read and drawn by a mod in its place (menu_view, menu_row, menu_rows_take, OPENRAC_MENU_PAGES, OPENRAC_MENU_SAVE_MARKS), an overlay over the title's menus (OPENRAC_OVERLAY_TITLE), and other mods' settings: their type, range and choices, a checked way to set them, a lock against it and a call when one changes (mod_setting_info, mod_setting_choice, mod_setting_set, mod_settings_lock, on_mod_settings).
+
+Cards at the top of the screen with a title, a second line, an icon and a bar (play_card, openrac_card, OPENRAC_CARD_*).
+
+Save states in Going Commando and Up Your Arsenal too, and states that outlive an update of the port: savestate_format says which ones still load.
+
+The mod's sounds from a place in the world (sound_play_at, openrac_sound_place), moved (sound_move), and with one of the port's effects on them (sound_effect_set, OPENRAC_SOUND_EFFECT_*).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).
 
@@ -60,9 +68,7 @@ Going Commando's Ship Shack list for mods: the icon colour of a ship paint (vend
 
 The pause menu's Specials page gets the mods' items (ui_specials_item, up to OPENRAC_UI_SPECIALS_ITEMS_MAX; several share one row that lists them), and a page can be a long list to read, its rows a label and a value (OPENRAC_UI_LIST, OPENRAC_UI_LIST_ITEMS_MAX).
 
-A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
-
-Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`, `ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`, `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`.
+Members: `play_card`, `text_table`, `ui_specials_item`, `moby_visual_register`, `guest_block`, `mod_setting_info`, `mod_setting_choice`, `mod_setting_set`, `mod_settings_lock`, `on_mod_settings`, `menu_view`, `menu_row`, `menu_rows_take`, `sound_play_at`, `sound_move`, `sound_effect_set`, `savestate_format`, `vendor_paint_color_set`, `vendor_row_add`, `ui_pause_list_take`, `ui_pause_item_info`, `ui_pause_item_open`.
 
 ## 1.42
 

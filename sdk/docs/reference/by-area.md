@@ -36,8 +36,11 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `service_provide` | 1.42 | experimental | yes | yes | yes | yes |
 | `service_find` | 1.42 | experimental | yes | yes | yes | yes |
 | `guest_block` | 1.43 | experimental | yes | yes | yes | yes |
-| `levels_folder` | 1.43 | experimental | yes | yes | yes | yes |
-| `level_block` | 1.43 | experimental | part | part | yes | yes |
+| `levels_folder` | 1.44 | experimental | yes | yes | yes | yes |
+| `level_block` | 1.44 | experimental | part | part | yes | yes |
+| `mount_info` | 1.44 | experimental | yes | yes | yes | yes |
+| `mount_class` | 1.44 | experimental | yes | yes | yes | yes |
+| `mount_folder` | 1.44 | experimental | yes | yes | yes | yes |
 
 ## settings
 
@@ -244,13 +247,13 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `moby_joint_frame` | 1.35 | experimental | yes | yes | yes | yes |
 | `moby_set_joint_poses` | 1.35 | experimental | yes | yes | yes | yes |
 | `moby_uid` | 1.35 | experimental | yes | no | no | yes |
-| `moby_spawn_from` | 1.43 | experimental | no | no | yes | yes |
-| `hero_body_set` | 1.43 | experimental | no | no | yes | no |
-| `moby_damage_set` | 1.43 | experimental | no | no | yes | yes |
-| `moby_home` | 1.43 | experimental | no | no | yes | no |
-| `moby_maker` | 1.43 | experimental | no | no | yes | yes |
-| `moby_follow` | 1.43 | experimental | no | no | yes | yes |
-| `moby_fight_all` | 1.43 | experimental | no | no | yes | yes |
+| `moby_spawn_from` | 1.44 | experimental | no | no | yes | yes |
+| `hero_body_set` | 1.44 | experimental | no | no | yes | no |
+| `moby_damage_set` | 1.44 | experimental | no | no | yes | yes |
+| `moby_home` | 1.44 | experimental | no | no | yes | no |
+| `moby_maker` | 1.44 | experimental | no | no | yes | yes |
+| `moby_follow` | 1.44 | experimental | no | no | yes | yes |
+| `moby_fight_all` | 1.44 | experimental | no | no | yes | yes |
 
 ## visuals
 
@@ -286,8 +289,8 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `play_card` | 1.43 | experimental | yes | yes | yes | yes |
 | `text_table` | 1.43 | experimental | yes | no | no | no |
 | `moby_visual_register` | 1.43 | experimental | yes | yes | yes | yes |
-| `level_hide` | 1.43 | experimental | yes | yes | yes | yes |
-| `level_sky` | 1.43 | experimental | part | part | part | part |
+| `level_hide` | 1.44 | experimental | yes | yes | yes | yes |
+| `level_sky` | 1.44 | experimental | part | part | part | part |
 
 ## camera
 
@@ -303,8 +306,8 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `camera_shake` | 1.33 | experimental | yes | no | no | yes |
 | `camera_visibility_bypass` | 1.33 | experimental | yes | yes | yes | yes |
 | `camera_fov` | 1.35 | experimental | yes | yes | yes | yes |
-| `camera_ear` | 1.43 | experimental | part | part | yes | part |
-| `picture_fill` | 1.43 | experimental | yes | yes | yes | yes |
+| `camera_ear` | 1.44 | experimental | part | part | yes | part |
+| `picture_fill` | 1.44 | experimental | yes | yes | yes | yes |
 
 ## sound
 

@@ -242,6 +242,22 @@ openrac_mod_setting_info	binds	44	uint32_t
 openrac_mod_setting_info	fallback	48	const char *
 openrac_mod_setting_info	description	56	const char *
 openrac_mod_setting_info	section	64	const char *
+openrac_mount	(size)	76	-
+openrac_mount	size	0	uint32_t
+openrac_mount	level	4	int32_t
+openrac_mount	class_count	8	int32_t
+openrac_mount	game	12	char[16]
+openrac_mount	title	28	char[48]
+openrac_mount_class	(size)	108	-
+openrac_mount_class	size	0	uint32_t
+openrac_mount_class	oclass	4	int32_t
+openrac_mount_class	own_oclass	8	int32_t
+openrac_mount_class	own_level	12	int32_t
+openrac_mount_class	joints	16	int32_t
+openrac_mount_class	animations	20	int32_t
+openrac_mount_class	flags	24	uint32_t
+openrac_mount_class	kind	28	char[16]
+openrac_mount_class	name	44	char[64]
 openrac_overlay	(size)	96	-
 openrac_overlay	size	0	uint32_t
 openrac_overlay	context	8	void *

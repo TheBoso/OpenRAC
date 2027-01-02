@@ -1794,6 +1794,9 @@ void fill_api(const Host& host) {
     g_api.moby_maker = api_moby_maker;
     g_api.moby_follow = api_moby_follow;
     g_api.moby_fight_all = api_moby_fight_all;
+    g_api.mount_info = api_mount_info;
+    g_api.mount_class = api_mount_class;
+    g_api.mount_folder = api_mount_folder;
     g_api_without_native_vulkan = g_api;
     g_api_without_native_vulkan.graphics = api_graphics_without_native_vulkan;
 }

@@ -1162,7 +1162,7 @@ int api_prop_animate(openrac_mod* mod, int id, int animation, float seconds, int
     return OPENRAC_HOOK_OK;
 }
 
-// openrac_api.level_hide. Since 1.43.
+// openrac_api.level_hide. Since 1.44.
 int api_level_hide(openrac_mod* mod, std::uint32_t parts) {
     std::int32_t level = -1;
     constexpr std::uint32_t kAll =
@@ -1189,7 +1189,7 @@ int api_level_hide(openrac_mod* mod, std::uint32_t parts) {
     return OPENRAC_HOOK_OK;
 }
 
-// openrac_api.level_sky. Since 1.43.
+// openrac_api.level_sky. Since 1.44.
 int api_level_sky(openrac_mod* mod, const char* mesh_path) {
     std::int32_t level = -1;
 

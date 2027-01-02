@@ -31,6 +31,24 @@
       "7217": {"as": 7217}
     }
   },
+  "siege": {
+    "groups": 80,
+    "computers": 16,
+    "base": {"groups": [172, 176], "core": 180},
+    "strength": 1.5,
+    "node": {"turrets": 52, "guards": 56, "crank": 60, "turns": ["f", 48], "sends": 48},
+    "units": {
+      "3262": {"kind": "computer"},
+      "7255": {"kind": "core", "health": ["h", 52]},
+      "6870": {"kind": "gatling", "health": ["h", 52], "damage": ["f", 604], "range": ["f", 596]},
+      "6755": {"kind": "turret", "health": ["h", 52], "damage": ["i", 564], "range": ["f", 592]},
+      "7101": {"kind": "vulcan", "health": ["h", 52], "damage": ["i", 564], "range": ["f", 592], "vehicles": ["f", 604]},
+      "4291": {"kind": "entrance", "base": 28, "other": 0},
+      "6801": {"kind": "droids", "team": 656, "health": ["f", 692], "range": ["f", 696], "path": 1108},
+      "6646": {"kind": "balls", "team": 416, "health": ["f", 452], "range": ["f", 456]},
+      "4255": {"kind": "ranger", "team": 696, "health": ["f", 976], "damage": ["f", 980], "range": ["f", 704], "path": 712}
+    }
+  },
   "maps": {
     "40": {},
     "41": {},

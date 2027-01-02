@@ -27,8 +27,6 @@ public:
     std::string tick(const Pad& pad, float yaw);
     // The hero is where it is: each tick, and about the hero's own update.
     void hold_hero() const;
-    // And nobody sees him: his own update shows him again.
-    void hide_hero() const { if (on()) show_hero(false); }
     // Another level: it is gone.
     void forget();
 

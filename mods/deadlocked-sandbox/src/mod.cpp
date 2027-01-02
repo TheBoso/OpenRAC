@@ -749,7 +749,6 @@ void load(openrac::Mod& mod) {
         state.guise->hold_hero();
         original(hero);
         state.guise->hold_hero();
-        state.guise->hide_hero();
     });
     mod.on_tick_boundary([](auto) { frame(); });
     mod.info("scenes are in " + mod.data_dir());

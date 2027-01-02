@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 #include <utility>
+#include <vector>
 
 #include "catalogue.hpp"
 #include "rac4.hpp"
@@ -51,17 +52,22 @@ std::string Guise::begin(const Toybox::Pick& pick) {
     return pick_ ? "" : "That did not work here.";
 }
 
-// His body and what he has in each place of his: none of them is in the table moby_hide goes by.
+// His body, the wrench on him and what he has in each of his places, left and right: the picture goes without them. None
+// is in the table moby_hide goes by, and his own update shows what is hidden in the game's way.
 void Guise::show_hero(bool shown) const {
-    const gaddr who = hero(mod_);
-    const auto show = [&](gaddr moby) {
-        if (!moby || mod_.memory().read<std::uint8_t>(moby + kState) >= kDead) return;
-        const auto mode = mod_.memory().read<std::uint16_t>(moby + kMode);
-        mod_.memory().write<std::uint16_t>(moby + kMode, static_cast<std::uint16_t>(shown ? mode & ~kUnseen : mode | kUnseen));
+    std::vector<openrac_moby_visual> gone;
+    const auto hide = [&](gaddr moby) {
+        if (moby && std::none_of(gone.begin(), gone.end(), [&](const auto& each) { return each.moby == moby; })) gone.push_back({moby, -1, 0});
     };
-    if (!who) return;
-    show(word(mod_, who + kHeroMoby));
-    for (gaddr i = 0; i < kHeldPlaces; ++i) show(word(mod_, who + kHeroHeld + i * kHeldSize));
+    if (const gaddr who = hero(mod_); who && !shown) {
+        hide(word(mod_, who + kHeroMoby));
+        hide(word(mod_, who + kHeroWrench));
+        for (gaddr i = 0; i < kHeldPlaces; ++i) {
+            hide(word(mod_, who + kHeroHeld + i * kHeldSize));
+            hide(word(mod_, who + kHeroHeld + i * kHeldSize + 4));
+        }
+    }
+    mod_.moby_visuals(gone.data(), static_cast<int>(gone.size()));
 }
 
 void Guise::end() {
@@ -112,7 +118,7 @@ std::string Guise::tick(const Pad& pad, float yaw) {
         return "It cannot be played.";
     }
     deaf_ = 0;
-    hide_hero();
+    show_hero(false);
     hold_hero();
     if (std::exchange(told_, true)) return "";
     std::string text = button(OPENRAC_PAD_SQUARE, "Square") + ": attack";

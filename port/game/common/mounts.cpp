@@ -59,6 +59,11 @@ std::uint32_t colour(const std::string& text) {
     return 0x84000000u | (rgb & 0xFFu) << 16 | (rgb & 0xFF00u) | (rgb >> 16 & 0xFFu);
 }
 
+// What a side's own value is: one of the list of two, a foe's and a friend's, or the one value both have.
+const json::Value& of_side(const json::Value& from, int side) {
+    return from.items().empty() ? from : from[static_cast<std::size_t>(side)];
+}
+
 // Reads what only an attack with shots has.
 void read_shots(const json::Value& from, openrac_creature_attack& out) {
     for (const json::Value& frame : from["shots"].items()) {
@@ -71,9 +76,14 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
     out.look = whole(from, "look");
-    out.colour = whole(from, "colour", -1);
     out.flash = number(from, "flash");
-    out.light = colour(from["light"].string());
+
+    for (int side = 0; side < OPENRAC_SIDES; ++side) {
+        out.colour[side] = static_cast<int>(
+            std::clamp(of_side(from["colour"], side).number(-1.0), -1.0, 15.0)
+        );
+        out.light[side] = colour(of_side(from["light"], side).string());
+    }
 }
 
 // Reads an attack. False for a kind this version does not know.
@@ -125,6 +135,13 @@ openrac_creature read_creature(const json::Value& from) {
     out.scale[1] = static_cast<float>(scale[std::size_t{1}].number(out.scale[0]));
     out.health = std::max(1.0f, number(from, "health", 1.0f));
     out.dies = from["dies"].string() == "explodes" ? OPENRAC_DIES_EXPLODES : OPENRAC_DIES_FADES;
+
+    for (int side = 0; side < OPENRAC_SIDES; ++side) {
+        out.palette[side] = static_cast<int>(
+            std::clamp(of_side(from["palette"], side).number(0.0), 0.0, 15.0)
+        );
+    }
+
     out.radius = number(body, "radius", 0.5f);
     out.height = number(body, "height", 1.0f);
     out.step = number(body, "step", 0.5f);

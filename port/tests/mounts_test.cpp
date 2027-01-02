@@ -22,7 +22,7 @@ constexpr const char* kClasses = R"([
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
    "move": {"speed": 4}, "dies": "explodes", "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5, "rest": [20, 30]},
    {"kind": "song", "action": 6}, {"kind": "shot", "before": 7, "action": 8, "held": true, "shots": [1, 5.5],
-    "speed": 22, "strays": 2, "light": "4090ff"}], "holds": {"number": 5228, "joint": 1, "plays": [2, -1]}}},
+    "speed": 22, "strays": 2, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "plays": [2, -1]}}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
 
 // A folder of the test's own, gone at the end.
@@ -86,7 +86,10 @@ void test_a_mount() {
 
         CHECK(shot.kind == OPENRAC_ATTACK_SHOT && shot.before == 7 && shot.action == 8 && shot.held == 1);
         CHECK(shot.shot_count == 2 && shot.shots[1] == 5.5f && shot.speed == 22.0f);
-        CHECK(shot.strays == 1.0f && shot.colour == -1 && shot.light == 0x84FF9040u);
+        // One value is both sides'.
+        CHECK(shot.light[0] == 0x84FF9040u && shot.light[1] == 0x84FF9040u);
+        CHECK(noid->creature->palette[0] == 1 && noid->creature->palette[1] == 0);
+        CHECK(shot.strays == 1.0f && shot.colour[0] == 1 && shot.colour[1] == 0);
     }
 
     openrac_mounted_class of{};

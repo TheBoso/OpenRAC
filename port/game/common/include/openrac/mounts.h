@@ -21,6 +21,9 @@ extern "C" {
 #define OPENRAC_ATTACK_SHOTS 8
 #define OPENRAC_CREATURE_SEQUENCES 128
 
+/* What differs between one that fights the hero and one on the hero's side. */
+enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDES = 2 };
+
 /* The kinds of attacks. */
 enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
 
@@ -53,9 +56,9 @@ typedef struct openrac_creature_attack {
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
     int32_t look;    /* the kind of shot of Deadlocked's, 0 to 6 */
-    int32_t colour;  /* the team whose colour they have, -1 for their kind's own */
+    int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
     float flash;     /* how big the flash at the muzzle is, 0 for none, */
-    uint32_t light;  /* and its colour */
+    uint32_t light[OPENRAC_SIDES]; /* and its colour */
 } openrac_creature_attack;
 
 /* How a creature behaves. Speeds are for a second. */
@@ -63,6 +66,7 @@ typedef struct openrac_creature {
     float scale[2]; /* how many times its class's size it is, from and to */
     float health;
     int32_t dies; /* OPENRAC_DIES_* */
+    int32_t palette[OPENRAC_SIDES]; /* the palette of its class it is drawn with, 0 for the first */
     float radius, height; /* its body */
     float step, drop;     /* how high a step it climbs, and how deep one it goes down */
     float speed, acceleration;

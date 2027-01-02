@@ -75,6 +75,7 @@ enum {
     MOBY_CLASS_DATA = 0x24,
     MOBY_DRAW_DISTANCE = 0x32,
     MOBY_MODE = 0x34,
+    MOBY_PALETTE = 0x36,
     MOBY_SEQUENCE = 0x40,
     MOBY_FRAME = 0x44,
     MOBY_PLAYS = 0x54,
@@ -85,6 +86,9 @@ enum {
 };
 
 #define MODE_HEADER 0x20u
+#define PALETTE_SHIFT 11 /* of MOBY_PALETTE: which one, and the bit that says it has one */
+#define PALETTE_BITS 0x7800u
+#define PALETTE_SET 0x8000u
 #define STATE_DEAD 0x80u /* and over: a dead or free moby */
 #define SEQUENCE_FRAMES 0x10u /* in a sequence: how many it has */
 #define UPPER_BLEND 6         /* the ticks an upper half takes from one sequence to the next */
@@ -339,10 +343,24 @@ static void back_off(gaddr moby, float speed, float yaw) {
     func_0047F8A0(moby, goal.all, 0, speed / TICKS, yaw);
 }
 
+/* Whose side it is on. */
+static int side_of(gaddr settings) {
+    return (GREF(uint16_t, settings + AT_TARGET + TARGET_HURTS) & HURTS_ENEMIES) != 0
+               ? OPENRAC_SIDE_FRIEND
+               : OPENRAC_SIDE_FOE;
+}
+
 /* What kind of hits it does: on a hero and those a mod has it fight, or on all but the heroes. */
 static int hit_kind(gaddr settings) {
-    return (GREF(uint16_t, settings + AT_TARGET + TARGET_HURTS) & HURTS_ENEMIES) != 0 ? HIT_ON_OTHERS
-                                                                                    : HIT_ON_HERO;
+    return side_of(settings) == OPENRAC_SIDE_FRIEND ? HIT_ON_OTHERS : HIT_ON_HERO;
+}
+
+/* Draws it in the colours of its side. */
+static void wear(gaddr moby, int palette) {
+    const uint32_t word = GREF(uint16_t, moby + MOBY_PALETTE) & ~(PALETTE_SET | PALETTE_BITS);
+
+    GREF(uint16_t, moby + MOBY_PALETTE) =
+        (uint16_t)(palette > 0 ? word | PALETTE_SET | (uint32_t)palette << PALETTE_SHIFT : word);
 }
 
 /* Returns the moby the attack's joint is of: the creature, or what it holds; 0 when it has lost that. */
@@ -464,15 +482,17 @@ static void fire(
 
     if (shot != 0) {
         func_L01_00428BB0(shot, attack->look);
-        func_L01_00428BE0(shot, attack->colour);
+        func_L01_00428BE0(shot, attack->colour[side_of(settings)]);
         func_L01_00428BF0(shot, (short)(attack->reach * 2.0f / attack->speed * TICKS));
         func_L01_00428C00(shot, hit_kind(settings));
     }
 
     if (attack->flash > 0.0f) {
+        const uint32_t light = attack->light[side_of(settings)];
+
         func_L01_00441588(
-            moby, GREF(__int128, joint + 0x30u), velocity, -1, attack->light, attack->light,
-            attack->flash, attack->flash, 1.0f
+            moby, GREF(__int128, joint + 0x30u), velocity, -1, light, light, attack->flash, attack->flash,
+            1.0f
         );
     }
 }
@@ -529,6 +549,7 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     func_00479820(moby, held, c->holds_joint, 0);
 
     if (c->upper) {
+        wear(held, c->palette[side_of(settings)]);
         move_upper(moby, held, c);
     }
 
@@ -777,5 +798,6 @@ void rac4_mounted_update(gaddr moby) {
         moby, (float)GREF(int16_t, moby + MOBY_DRAW_DISTANCE),
         GREF(float, settings + AT_MOTION + MOTION_GROUND), 0.0f
     );
+    wear(moby, c->palette[side_of(settings)]);
     hold(moby, settings, c);
 }

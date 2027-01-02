@@ -8,6 +8,7 @@
 #include <chrono>
 #include <filesystem>
 #include <format>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -212,32 +213,26 @@ std::vector<int> read_imported_classes() {
         const auto folder =
             (mounted != nullptr ? mount->levels : g->levels)
             / std::format("level_{:02d}", mounted != nullptr ? mounted->level : from);
-        const std::size_t before = read.size();
+        // The models it got, by their numbers there.
+        std::map<int, int> parts;
 
         // Its body.
         if (read_imported_model(folder, named, oclass)) {
             read.push_back(oclass);
+            parts[named] = oclass;
         }
 
         // And the parts it is built of.
         for (int bangle = 0; bangle < kBanglesPerClass; ++bangle) {
             const int number = kBangleClasses + oclass * kBanglesPerClass + bangle;
+            const int there = kBangleClasses + named * kBanglesPerClass + bangle;
 
-            if (read_imported_model(
-                    folder, kBangleClasses + named * kBanglesPerClass + bangle, number
-                )) {
+            if (read_imported_model(folder, there, number)) {
                 read.push_back(number);
+                parts[there] = number;
             }
         }
 
-        // Its level lists the palettes by the other game's numbers.
-        if (mounted != nullptr) {
-            continue;
-        }
-
-        const std::vector<int> parts(
-            read.begin() + static_cast<std::ptrdiff_t>(before), read.end()
-        );
         std::string why;
 
         // Its models in its other palettes, for a moby that picks one (a multiplayer Ranger's team).

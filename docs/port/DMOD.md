@@ -114,6 +114,7 @@ us from what the game does, and holds no game data.
 |---|---|
 | `scale`, `health`, `body` | how big it is, what it stands, its radius and the steps it climbs |
 | `faces` | where its front is, in degrees from the model's x axis, when that is not 0 |
+| `palette` | which of its class's palettes it is drawn with |
 | `dies` | `explodes` for one that blows up where it is; else it fades |
 | `also` | other classes that behave so |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights |
@@ -122,6 +123,9 @@ us from what the game does, and holds no game data.
 | `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
+
+A `palette`, and a shot's `colour` and `light`, may be a list of two: a foe's, and that of one on the hero's
+side.
 
 A creature of two models, legs and an upper half, is the legs, and `holds` the other with `plays`: the upper
 half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one

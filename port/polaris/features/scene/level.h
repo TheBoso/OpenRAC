@@ -598,12 +598,13 @@ std::vector<renderer::Rgba8Image> load_sky_textures(
 
 // Copies the models of the moby classes `classes`, which a level that runs got from the level
 // extracted in `dir`, in their other palettes (LevelData::palette_models). A class with one palette
-// only costs a look at the names of that level's pictures. False, with `error`, when its manifest
+// only costs a look at the names of that level's pictures. `classes` has the number each goes by here
+// by its number there, which differ for a mounted game's. False, with `error`, when its manifest
 // cannot be read: the classes are then drawn in their first palette.
 bool add_palette_models(
     LevelData& level,
     const std::filesystem::path& dir,
-    const std::vector<int>& classes,
+    const std::map<int, int>& classes,
     std::string& error
 );
 

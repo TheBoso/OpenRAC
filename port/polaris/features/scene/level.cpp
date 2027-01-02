@@ -669,10 +669,15 @@ bool read_level_parts(LevelLoad& load) {
 
     for (const auto& [from, classes] : load.imported) {
         const fs::path dir = load.dir.parent_path() / std::format("level_{:02}", from);
+        std::map<int, int> numbers;
         std::string why;
 
+        for (const int oclass : classes) {
+            numbers[oclass] = oclass;
+        }
+
         // Such a class stays in its first palette.
-        if (!add_palette_models(load.out, dir, classes, why)) {
+        if (!add_palette_models(load.out, dir, numbers, why)) {
             log::warn("the palettes of level {}'s classes: {}", from, why);
         }
     }
@@ -802,10 +807,15 @@ void finish_level(LevelLoad& load, void (*prepare_geometry)(LevelData&)) {
 }  // namespace
 
 bool add_palette_models(
-    LevelData& level, const fs::path& dir, const std::vector<int>& classes, std::string& error
+    LevelData& level,
+    const fs::path& dir,
+    const std::map<int, int>& classes,
+    std::string& error
 ) {
     // Most classes have one palette only.
-    if (std::ranges::none_of(classes, [&](int oclass) { return has_palettes(dir, oclass); })) {
+    if (std::ranges::none_of(classes, [&](const auto& each) {
+            return has_palettes(dir, each.first);
+        })) {
         return true;
     }
 
@@ -821,12 +831,17 @@ bool add_palette_models(
         dir,
         manifest["moby_palettes"],
         [&](const json::Value& item) -> std::optional<std::uint32_t> {
-            const int oclass = static_cast<int>(item.number(-1));
-            const auto found = level.moby_classes.find(oclass);
+            const auto here = classes.find(static_cast<int>(item.number(-1)));
 
-            // Another class of that level, or one drawn as the stand-in box.
-            if (std::ranges::find(classes, oclass) == classes.end()
-                || found == level.moby_classes.end() || found->second.second) {
+            // Another class of that level.
+            if (here == classes.end()) {
+                return std::nullopt;
+            }
+
+            const auto found = level.moby_classes.find(here->second);
+
+            // One drawn as the stand-in box.
+            if (found == level.moby_classes.end() || found->second.second) {
                 return std::nullopt;
             }
 

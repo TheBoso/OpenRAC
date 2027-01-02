@@ -1,0 +1,15 @@
+{
+  "class": 4855,
+  "scale": 0.5,
+  "size": 0.6,
+  "blast": 3.0,
+  "life": 6,
+  "homes": {"turn": 80, "acceleration": 14, "up": 34},
+  "tumbles": 250,
+  "trail": "flame",
+  "trail_size": 2.0,
+  "trail_light": "808080",
+  "glow": 2.0,
+  "light": "803010",
+  "burst": 2.0
+}

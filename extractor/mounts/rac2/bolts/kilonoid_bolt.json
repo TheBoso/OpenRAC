@@ -1,0 +1,17 @@
+{
+  "life": 5.0,
+  "layers": [
+    {"shape": "strip", "picture": 23, "colour": "80801040", "colour_behind": "80101040", "width": 0.1, "from": -2, "repeats": -1, "scroll": -5},
+    {"shape": "strip", "picture": 23, "colour": "80101040", "colour_behind": "10108000", "width": 0.1, "from": -4, "to": -2, "repeats": -1, "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "2000ff40", "colour_behind": "2000ff00", "width": 0.6, "from": -4}
+  ],
+  "leaves": [
+    {"picture": "35.0", "rate": 100, "colour": "80202040", "colour_end": "80202010", "life": 0.04, "size": 2.0},
+    {"picture": "55.0", "rate": 250, "colour": "80808020", "colour_end": "80808000", "life": 0.25, "size": [0.1, 0.3], "size_end": [0.02, 0.06], "strays": 0.05},
+    {"picture": "2D.0", "rate": 5, "colour": "80202020", "colour_end": "80202000", "life": 0.5, "size": 0.01, "size_end": 2.0}
+  ],
+  "impact": [
+    {"picture": "17.0", "count": 20, "blend": "normal", "colour": "20202030", "colour_end": "20202000", "life": 1.5, "size": [0.3, 0.75], "size_end": [0.6, 1.5], "strays": 0.2, "up": [0.2, 3]},
+    {"picture": "2C.0", "count": 20, "colour": "7f7f7f7f", "colour_end": "7f7f7f00", "life": 0.5, "size": [0.1, 0.5], "strays": 0.1, "speed": [1, 2], "within": 80, "up": [0, 2]}
+  ]
+}

@@ -14,6 +14,7 @@
     "3": {"for": "act", "action": 7},
     "5": {"for": "die", "speed": 0, "rise": 0, "ends": 54}
   },
+  "holds": {"class": 4616, "joint": -1, "at": [0, 0, -0.4]},
   "notices": {"action": 3, "often": 1.0},
   "fidgets": [6, 7],
   "attacks": [

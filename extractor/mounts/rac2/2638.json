@@ -1,0 +1,42 @@
+{
+  "class": 2638,
+  "variants": [
+    {"class": 3504, "scale": [1.0, 1.0], "damages": [1],
+     "move": {"speed": 4.0, "roams": 4.0, "acceleration": 18.0, "turn": 25.1, "turn_acceleration": 12.57},
+     "sequences": {
+       "0": {"for": "stand"},
+       "1": {"for": "act", "action": 3},
+       "2": {"for": "act", "action": 4},
+       "4": {"for": "act", "action": 5},
+       "12": {"for": "act", "action": 6},
+       "6": {"for": "walk", "speed": 4.0},
+       "8": {"for": "act", "action": 7},
+       "9": {"for": "flinch", "strength": 2, "speed": 13, "rise": 5.2, "ends": 23},
+       "11": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+     }},
+    {"class": 4395, "damages": [1]}
+  ],
+  "scale": [1.0, 1.333],
+  "health": 1,
+  "dies": "explodes",
+  "body": {"radius": 0.35, "height": 1.0, "step": 0.5},
+  "move": {"speed": 4.0, "roams": 4.0, "acceleration": 18.0, "turn": 25.1, "turn_acceleration": 62.8},
+  "sight": {"range": 25, "height": 14},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "2": {"for": "act", "action": 4},
+    "4": {"for": "act", "action": 5},
+    "12": {"for": "act", "action": 6},
+    "6": {"for": "walk", "speed": 3.43},
+    "8": {"for": "act", "action": 7},
+    "9": {"for": "flinch", "strength": 2, "speed": 13, "rise": 5.2, "ends": 23},
+    "11": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [3, 4, 5, 6],
+  "blades": [{"bolt": "chickenbot_light", "from": 0, "to": 0, "length": 0.58}],
+  "attacks": [
+    {"kind": "melee", "action": 7, "reach": 1.25, "angle": 30, "from": 13, "to": 14, "rest": [0, 0],
+     "radius": 0.75, "joint": 1, "damage": 2, "push": 1.0}
+  ]
+}

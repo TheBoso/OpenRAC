@@ -1,0 +1,20 @@
+{
+  "class": 2701,
+  "scale": [2.5, 2.5],
+  "faces": 5.5,
+  "health": 36,
+  "body": {"radius": 1.0, "height": 8.0, "step": 0.5},
+  "move": {"speed": 0, "roams": 0, "acceleration": 11.0, "turn": 6.28, "turn_acceleration": 7.0, "keeps": 18},
+  "sight": {"range": 35, "height": 32},
+  "sequences": {
+    "1": {"for": "stand"},
+    "2": {"for": "act", "action": 3},
+    "3": {"for": "flinch", "strength": 2, "speed": 0, "rise": 0, "ends": 58},
+    "4": {"for": "die", "speed": 0, "rise": 0, "ends": 55}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "melee", "action": 3, "reach": 20, "angle": 5, "from": 46, "to": 56, "rest": [90, 100],
+     "radius": 3.0, "joint": 8, "other": 1, "damage": 2, "push": 2.0}
+  ]
+}

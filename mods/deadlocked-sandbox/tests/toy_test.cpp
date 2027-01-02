@@ -37,6 +37,11 @@ void codes() {
     }
     for (const char* code : {"", "one", "one:", "one8496", "one8496:99", "one99999:1", "obj8496:2", "blk0", "scn1:1:9", "scn1:60:0", "obj-1:1", "what1:2", "one8496:2x"}) CHECK(!toy_of(code));
     CHECK(striker().lives() && !usual_ally(striker()) && !rides(striker()));
+    // The Dropship fights; an older scene has it as an object, which stands still.
+    CHECK(toy_of_class(8284, 4).lives() && !toy_of_class(8346, 10).lives() && !toy_of_class(8330, 4).lives());
+    CHECK(toy_of("one8284:4") && toy_of("obj8284:4") && *toy_of("obj8284:4") == *toy_of("one8284:4") && !toy_of("obj8284:4x"));
+    const Scene older = read_scene("{\"deadlocked_sandbox\": 1, \"level\": 4, \"things\": [{\"what\": \"obj8284:4\", \"at\": [1, 2, 3]}, {\"what\": \"one8284:4\", \"at\": [1, 2, 3]}]}");
+    CHECK(older.things.size() == 2 && older.things[0].how.still && !older.things[1].how.still);
 }
 
 void scenes() {

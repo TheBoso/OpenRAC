@@ -47,7 +47,7 @@ bool rides(const Toy& toy) { return toy.form == Toy::Form::Object && how_to_driv
 Toy toy_of_class(int oclass, int level) {
     const Class* const known = find_class(oclass);
     Toy toy;
-    toy.form = known && has_mind(known->kind) ? Toy::Form::Living : Toy::Form::Object;
+    toy.form = known && has_mind(*known) ? Toy::Form::Living : Toy::Form::Object;
     toy.oclass = oclass;
     toy.level = level;
     return toy;
@@ -95,8 +95,9 @@ std::optional<Toy> toy_of(const std::string& code) {
     std::optional<Toy> toy;
     if ((sort == "one" || sort == "obj") && found == 2 && has_class(a, b)) toy = toy_of_class(a, b);
     else if (sort == "scn" && found == 3 && !level_name(b).empty() && a >= 0 && c >= 0 && c <= static_cast<int>(ScenerySort::Area)) toy = scenery_toy(static_cast<ScenerySort>(c), a, b);
-    // Written as it is written here, with nothing after it.
-    return toy && code_of(*toy) == code ? toy : std::nullopt;
+    // Written as it is written here, with nothing after it. A ship that fights was an object before it did.
+    const bool was = toy && sort == "obj" && toy->lives() && find_class(a)->kind == Kind::Ship;
+    return toy && code_of(*toy) == (was ? "one" + code.substr(3) : code) ? toy : std::nullopt;
 }
 
 std::string scene_text(const Scene& scene) {
@@ -175,7 +176,8 @@ Scene read_scene(const std::string& text) {
         stood.how.scale = static_cast<float>(number(one, "scale", 1, kScaleLeast * 0.999, kScaleMost));
         stood.how.health = static_cast<int>(number(one, "health", 0, 0, kHealthMost));
         stood.how.damage = static_cast<float>(number(one, "damage", 1, 0, 100));
-        stood.how.still = flag(one, "still", false);
+        // One that was an object only stood there.
+        stood.how.still = flag(one, "still", toy->lives() && what->text().rfind("obj", 0) == 0);
         stood.how.follow = flag(one, "follow", false);
         stood.how.runs = flag(one, "runs", false);
         stood.how.solid = flag(one, "solid", true);

@@ -291,7 +291,7 @@ void spawners() {
     for (int i = 0; i < kStocks; ++i) {
         const Stock stock = static_cast<Stock>(i);
         CHECK(!desk.shelf.stock(stock).empty());
-        for (const Item& item : desk.shelf.stock(stock)) CHECK(can_spawn(item) && item.toy.lives() == (i < kNpcKinds));
+        for (const Item& item : desk.shelf.stock(stock)) CHECK(can_spawn(item) && (item.toy.lives() == (i < kNpcKinds) || find_class(item.toy.oclass)->kind == Kind::Ship));
         desk.click_stock(stock);
         CHECK(desk.has(std::string("Spawner: ") + stock_name(stock)));
     }

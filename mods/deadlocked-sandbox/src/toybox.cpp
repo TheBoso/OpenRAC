@@ -14,7 +14,7 @@ namespace {
 using namespace rac4;
 
 constexpr float kReach = 24.0f;
-constexpr int kWakeTicks = 3, kStillTicks = 20, kSleepsMost = 120;
+constexpr int kWakeTicks = 3, kStillTicks = 20, kStillShip = 75, kSleepsMost = 120;
 constexpr int kGlow = 7721;
 constexpr float kApart = 2.2f, kTurnApart = 2.4f;     // of several at once: a spiral
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
@@ -751,7 +751,8 @@ void Toybox::wake(Thing& thing) {
         }
     if (how.damage != 1.0f) mod_.moby_damage_set(thing.slot, how.damage);
     if (follows(thing)) mod_.moby_follow(thing.slot, true);
-    if (how.still) thing.wake_in = -kStillTicks;
+    // A Dropship comes down first.
+    if (how.still) thing.wake_in = thing.stood.toy.oclass == kDropship ? -kStillShip : -kStillTicks;
 }
 
 void Toybox::tick() {

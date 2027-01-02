@@ -132,7 +132,13 @@ const std::vector<int>& source_levels() {
     return all;
 }
 
-bool has_mind(Kind kind) { return kind == Kind::Enemy || kind == Kind::Ghost || kind == Kind::Boss || kind == Kind::Turret || kind == Kind::Ally; }
+bool has_mind(const Class& known) {
+    switch (known.kind) {
+        case Kind::Enemy: case Kind::Ghost: case Kind::Boss: case Kind::Turret: case Kind::Ally: return true;
+        case Kind::Ship: return known.number == kDropship;
+        default: return false;
+    }
+}
 
 const char* how_to_drive(int number) {
     const auto at = std::find_if(std::begin(kDrives), std::end(kDrives), [number](const Drive& each) { return each.number == number; });

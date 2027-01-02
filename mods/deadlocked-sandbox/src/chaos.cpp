@@ -29,7 +29,7 @@ void Toybox::run_chaos() {
     for (int slot = 0, n = rac4::mobys(mod_); slot < n; ++slot) {
         if (loose_.count(slot) || dead(slot)) continue;
         const Class* const known = find_class(class_in(slot));
-        if (known && has_mind(known->kind)) take_part(slot);
+        if (known && has_mind(*known)) take_part(slot);
     }
 }
 

@@ -33,8 +33,9 @@ const std::vector<int>& maps();
 // Those that have a class of their own to take: the story's, and the first map.
 const std::vector<int>& source_levels();
 
-// Somebody with a mind of its own, who can be on a side.
-bool has_mind(Kind kind);
+// Somebody with a mind of its own, who can be on a side: the Dropship too, which the port gives a pilot.
+bool has_mind(const Class& known);
+inline constexpr int kDropship = 8284;
 // What the hero can drive, and how: nullptr for what he cannot.
 const char* how_to_drive(int number);
 // Whether a level has the code of its seat, camera and gauges: no other level's can stand in for it.

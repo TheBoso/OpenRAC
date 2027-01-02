@@ -9,7 +9,8 @@ spawn anything from any planet. A mod for OpenRAC. Up Your Arsenal has [one of i
   stuck. They come with you to the next planet, too.
 - **Vehicles**: the Puma, the Hoverbike, the Landstalker and the Hovership to drive, and the
   Hover Turret to fire.
-- **Objects**: characters, machines, ships, crates and pickups from every planet.
+- **Objects**: characters, machines, ships, crates and pickups from every planet. The Dropship flies and
+  fires its missiles, as an enemy or an ally.
 - **Scenery**: buildings, rocks and plants from every planet, with collision, to build with.
 - **Weapons**: any weapon at any level, and every Alpha and Omega mod.
 - **Planets**: travel to any of them, or go there and choose a mission.

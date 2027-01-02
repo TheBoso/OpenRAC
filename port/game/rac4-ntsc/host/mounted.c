@@ -83,6 +83,7 @@ enum {
     MOBY_PLAYED = 0x55, /* what the last step of its sequence did */
     MOBY_SCALE = 0x70,
     MOBY_PARTS = 0x74, /* those of its model that are drawn beside its mesh, a bit for each */
+    MOBY_COLLISION = 0x98,
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
     MOBY_MATRIX = 0xC0
@@ -860,6 +861,8 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
         }
 
         GREF(int16_t, held + MOBY_PARTS) = (int16_t)c->holds_parts;
+        /* It would push its holder away. */
+        GREF(gaddr, held + MOBY_COLLISION) = 0;
         GREF(float, held + MOBY_SCALE) *= GREF(float, settings + OWN_SIZE);
         GREF(int16_t, held + MOBY_DRAW_DISTANCE) = GREF(int16_t, moby + MOBY_DRAW_DISTANCE);
     }

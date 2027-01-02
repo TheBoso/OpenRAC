@@ -1,0 +1,48 @@
+{
+  "class": 3370,
+  "variants": [
+    {"class": 2484, "scale": [1.1, 1.1], "health": 9, "parts": [0, 1, 2, 3, 4],
+     "sheds": [{"under": 0.85, "parts": [0]}, {"under": 0.7, "parts": [1]}, {"under": 0.5, "parts": [2]},
+               {"under": 0.4, "parts": [3]}, {"under": 0.2, "parts": [4]}],
+     "attacks": [
+       {"kind": "shot", "often": 5, "action": 7, "reach": 22, "angle": 10, "shots": [17], "joint": 4, "damage": 3,
+        "speed": 20, "bolt": "msr_fireball", "taunt": 8, "rest": [0, 0]},
+       {"kind": "shot", "action": 7, "reach": 22, "angle": 10, "shots": [17], "joint": 4, "damage": 3,
+        "speed": 20, "bolt": "msr_fireball", "then": 8, "taunt": 8, "rest": [0, 0]}
+     ]}
+  ],
+  "scale": [1.0, 1.0],
+  "health": 7,
+  "parts": [0, 1, 2],
+  "sheds": [{"under": 0.71, "parts": [0]}, {"under": 0.43, "parts": [1]}, {"under": 0.28, "parts": [2]}],
+  "dies": "explodes",
+  "body": {"radius": 0.6, "height": 1.4, "step": 0.4, "drop": 0.4},
+  "move": {"speed": 6.0, "roams": 3.0, "acceleration": 20.0, "turn": 6.28, "turn_acceleration": 7.85, "keeps": 12},
+  "sight": {"range": 24, "height": 10},
+  "sequences": {
+    "2": {"for": "stand"},
+    "1": {"for": "act", "action": 9},
+    "5": {"for": "act", "action": 3},
+    "7": {"for": "act", "action": 6},
+    "10": {"for": "walk", "speed": 6.0},
+    "14": {"for": "act", "action": 8},
+    "20": {"for": "act", "action": 7},
+    "16": {"for": "flinch", "strength": 2, "speed": 8.7, "rise": 5.2, "ends": 27},
+    "17": {"for": "flinch", "strength": 4, "speed": 11.5, "rise": 6.5, "ends": 39},
+    "18": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [3],
+  "notices": {"action": 9},
+  "attacks": [
+    {"kind": "shot", "action": 6, "repeats": 2, "reach": 20, "angle": 30, "shots": [],
+     "step_in": {"speed": 3.0, "from": 0, "to": 99}, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 7, "reach": 24, "angle": 20, "shots": [17], "joint": 4, "damage": 2,
+     "speed": 20, "bolt": "msr_fireball", "rest": [0, 0]},
+    {"kind": "shot", "action": 6, "repeats": 2, "reach": 20, "angle": 30, "shots": [],
+     "step_in": {"speed": -3.0, "from": 0, "to": 99}, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 7, "reach": 24, "angle": 20, "shots": [17], "joint": 4, "damage": 2,
+     "speed": 20, "bolt": "msr_fireball", "rest": [0, 0]},
+    {"kind": "shot", "often": 2, "before": 8, "action": 7, "reach": 20, "angle": 20, "shots": [17], "joint": 4, "damage": 2,
+     "speed": 20, "bolt": "msr_fireball", "rest": [0, 0]}
+  ]
+}

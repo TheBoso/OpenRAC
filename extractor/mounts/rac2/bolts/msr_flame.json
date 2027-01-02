@@ -1,0 +1,9 @@
+{
+  "life": 0.1,
+  "layers": [],
+  "leaves": [
+    {"picture": "55.0", "rate": 150, "at": "tail", "strays": 0.17, "colour": "8080807f", "colour_end": "80808020", "life": 0.12, "size": [0.2, 0.4], "size_end": [1.0, 1.5], "ahead": 15, "up": [-1.5, 1.5], "spin": 5.86},
+    {"picture": "17.0", "rate": 25, "at": "tail", "along": 0.85, "strays": 0.1, "colour": "7070707f", "colour_end": "70707000", "life": 0.24, "size": 0.5, "size_end": 1.7, "up": 5, "spin": 0.6},
+    {"picture": "17.0", "blend": "normal", "rate": 25, "at": "tail", "along": 0.85, "strays": 0.1, "colour": "6060603c", "colour_end": "60606000", "life": 0.24, "size": 0.5, "size_end": 1.7, "up": 5, "spin": 0.6}
+  ]
+}

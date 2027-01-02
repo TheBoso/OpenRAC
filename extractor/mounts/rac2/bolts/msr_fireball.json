@@ -1,0 +1,18 @@
+{
+  "life": 2.5,
+  "ends": true,
+  "size": 0.3,
+  "layers": [
+    {"shape": "ball", "picture": 11, "turns": "any", "toward": 1.0, "colour": "80301067", "size": 0.5},
+    {"shape": "ball", "picture": 11, "turns": "any", "toward": 1.0, "colour": "3f3f3f77", "size": 0.25}
+  ],
+  "leaves": [
+    {"picture": "55.0", "rate": 50, "colour": "8080804f", "colour_end": "80808000", "life": 0.1, "size": [1.0, 1.5], "size_end": [0.2, 0.4], "ahead": -10},
+    {"picture": "55.0", "rate": 50, "strays": 0.15, "colour": "8080805f", "colour_end": "80808000", "life": 0.1, "size": [1.0, 1.5], "size_end": [0.1, 0.3], "ahead": -10},
+    {"picture": "55.0", "rate": 50, "strays": 0.15, "colour": "8080807f", "colour_end": "80808000", "life": 0.1, "size": [1.0, 1.5], "size_end": [0.2, 0.4], "ahead": -10}
+  ],
+  "impact": [
+    {"picture": "08.0", "count": 16, "colour": ["ff8f004f", "ff7f004f", "ff6f004f"], "colour_end": ["4f00002f", "0000002f", "0000003f"], "life": [0.5, 0.74], "size": 0, "size_end": 0.95, "bursts": [0, 3], "within": 180},
+    {"picture": "0F.0", "count": 10, "colour": "ff7f004f", "colour_end": "7f00001f", "life": [1, 2], "size": 0.19, "size_end": 0, "speed": [2, 9], "within": 180, "up": [5, 12.5], "gravity": 10.1}
+  ]
+}

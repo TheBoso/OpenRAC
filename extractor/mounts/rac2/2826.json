@@ -1,0 +1,65 @@
+{
+  "class": 2826,
+  "variants": [
+    {"class": 3131, "scale": [1.0, 1.0], "health": 2,
+     "move": {"speed": 8.0, "roams": 4.0, "acceleration": 16.0, "turn": 3.14, "turn_acceleration": 2.09, "keeps": 2.8},
+     "sight": {"range": 24, "height": 12},
+     "notices": {"action": 7},
+     "sequences": {
+       "2": {"for": "stand"},
+       "3": {"for": "act", "action": 3},
+       "4": {"for": "act", "action": 7},
+       "5": {"for": "act", "action": 4},
+       "6": {"for": "act", "action": 5},
+       "10": {"for": "walk", "speed": 8.0},
+       "17": {"for": "act", "action": 6},
+       "19": {"for": "flinch", "strength": 2, "speed": 4.5, "rise": 5.2, "ends": 27},
+       "21": {"for": "flinch", "strength": 4, "speed": 11.5, "rise": 6.5, "ends": 39},
+       "22": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+     },
+     "attacks": [
+       {"kind": "melee", "action": 6, "reach": 2.8, "angle": 60, "from": 0, "to": 29, "rest": [0, 0],
+        "radius": 0.3, "joint": 4, "damage": 2, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+        "dash": {"speed": 0, "from": 0, "to": 29, "follows": true}},
+       {"kind": "melee", "action": 6, "near": 2.8, "reach": 3.8, "angle": 60, "from": 0, "to": 29, "rest": [0, 0],
+        "radius": 0.3, "joint": 4, "damage": 2, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+        "dash": {"speed": 2.0, "acceleration": 4.0, "from": 0, "to": 11, "follows": true}},
+       {"kind": "melee", "action": 6, "near": 3.8, "reach": 15, "angle": 60, "from": 0, "to": 29, "rest": [0, 0],
+        "radius": 0.3, "joint": 4, "damage": 2, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+        "dash": {"speed": 2.0, "acceleration": 4.0, "from": 0, "to": 29, "follows": true}}
+     ]}
+  ],
+  "scale": [1.1, 1.1],
+  "health": 2,
+  "dies": "explodes",
+  "body": {"radius": 0.8, "height": 1.4, "step": 0.4, "drop": 0.4},
+  "move": {"speed": 2.0, "roams": 2.0, "acceleration": 4.0, "turn": 6.28, "turn_acceleration": 4.19, "keeps": 2.8},
+  "sight": {"range": 24, "height": 10},
+  "sequences": {
+    "2": {"for": "stand"},
+    "1": {"for": "act", "action": 7},
+    "3": {"for": "act", "action": 3},
+    "6": {"for": "act", "action": 4},
+    "7": {"for": "walk", "speed": 1.82},
+    "28": {"for": "act", "action": 6},
+    "19": {"for": "flinch", "strength": 2, "speed": 4.5, "rise": 5.2, "ends": 27},
+    "21": {"for": "flinch", "strength": 4, "speed": 11.5, "rise": 6.5, "ends": 39},
+    "22": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [3, 4],
+  "notices": {"action": 7},
+  "attacks": [
+    {"kind": "melee", "action": 6, "reach": 2.8, "angle": 60, "from": 0, "to": 59, "rest": [0, 0],
+     "radius": 0.3, "joint": 4, "damage": 3, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+     "dash": {"speed": 0, "from": 0, "to": 59, "follows": true}},
+    {"kind": "melee", "action": 6, "near": 2.8, "reach": 3.8, "angle": 60, "from": 0, "to": 59, "rest": [0, 0],
+     "radius": 0.3, "joint": 4, "damage": 3, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+     "dash": {"speed": 2.0, "acceleration": 4.0, "from": 0, "to": 11, "follows": true}},
+    {"kind": "melee", "action": 6, "near": 3.8, "reach": 6.0, "angle": 60, "from": 0, "to": 59, "rest": [0, 0],
+     "radius": 0.3, "joint": 4, "damage": 3, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+     "dash": {"speed": 2.0, "acceleration": 4.0, "from": 0, "to": 30, "follows": true}},
+    {"kind": "melee", "action": 6, "near": 6.0, "reach": 24, "angle": 60, "from": 0, "to": 59, "rest": [0, 0],
+     "radius": 0.3, "joint": 4, "damage": 3, "push": 1.0, "zap": {"length": 1.6, "bolt": "msr_flame"},
+     "dash": {"speed": 2.0, "acceleration": 4.0, "from": 0, "to": 59, "follows": true}}
+  ]
+}

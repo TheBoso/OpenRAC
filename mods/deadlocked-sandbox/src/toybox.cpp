@@ -51,6 +51,8 @@ constexpr Garage kGarages[] = {
     {9790, 0x14C, 0, {0xCB, 0x272, 0x273}, 0, 0, 0},               // Hover Turret (turret_setup)
 };
 
+constexpr int kLegs = 8507, kGhostLegs = 9329, kLegsAway = 3;     // the lower half of a trooper, and its state when it is put away
+
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }
 
 }  // namespace
@@ -68,7 +70,9 @@ bool Toybox::gone(const Thing& thing) const {
     // A spawner goes on without its pad.
     if (thing.stood.spawns) return false;
     if (thing.stood.toy.scenery()) return !stage_.has(thing.scene);
-    return dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass;
+    if (dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass) return true;
+    // A pair of legs that is shot is put away unseen, for the next trooper that comes apart (home_wanderer_die).
+    return (thing.stood.toy.oclass == kLegs || thing.stood.toy.oclass == kGhostLegs) && mod_.memory().read<std::uint8_t>(moby(thing.slot) + kState) == kLegsAway;
 }
 
 // ---- making and taking away --------------------------------------------------------------------------------
@@ -232,7 +236,7 @@ void Toybox::kill_moby(int slot) {
 
 void Toybox::kill(Thing& thing) {
     if (thing.scene >= 0) stage_.drop(thing.scene);
-    else if (!dead(thing.slot) && !gone(thing)) kill_moby(thing.slot);
+    else if (!dead(thing.slot) && class_in(thing.slot) == thing.stood.toy.oclass) kill_moby(thing.slot);
 }
 
 void Toybox::drop(std::size_t index) {
@@ -635,6 +639,7 @@ void Toybox::stand(int slot) { stop(slot, [](Stopped& each) { each.itself = true
 bool Toybox::frozen(const Pick& pick) const {
     if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr; thing && thing->stood.spawns) return !thing->stood.spawns->on;
     const std::vector<int> all = slots(pick);
+    if (!all.empty() && frozen_.count(all[0])) return true;
     const auto known = all.empty() ? stopped_.end() : stopped_.find(all[0]);
     return known != stopped_.end() && known->second.itself;
 }
@@ -644,7 +649,11 @@ void Toybox::freeze(const Pick& pick, bool on) {
         thing->stood.spawns->on = !on;
         return;
     }
-    for (const int slot : slots(pick)) stop(slot, [on](Stopped& each) { each.itself = on; });
+    for (const int slot : slots(pick)) {
+        stop(slot, [on](Stopped& each) { each.itself = on; });
+        if (on && thinks(slot)) frozen_[slot] = class_in(slot);
+        else frozen_.erase(slot);
+    }
 }
 
 // Whether there is anything in one of the level's own that could be called so.
@@ -662,7 +671,31 @@ bool Toybox::hurt(int slot) const {
     return damage && memory.read<std::int32_t>(damage + kHealthFull) > 0 && memory.read<float>(damage + kHealthLeft) <= 0;
 }
 
-// The level's own as well. They can be hurt all the same: for that each runs for a tick.
+// One the player froze can be hurt all the same: for that it runs for a tick, with all that it is made of.
+void Toybox::hold_frozen() {
+    std::map<int, bool> runs;
+    for (auto each = frozen_.begin(); each != frozen_.end();) {
+        if (dead(each->first) || class_in(each->first) != each->second) {
+            each = frozen_.erase(each);
+            continue;
+        }
+        int whole = each->first;
+        for (const auto& other : frozen_)
+            if (word(mod_, moby(each->first) + kParent) == moby(other.first)) whole = other.first;
+        runs[whole] = runs[whole] || hurt(each->first);
+        ++each;
+    }
+    for (const auto& each : frozen_) {
+        int whole = each.first;
+        for (const auto& other : frozen_)
+            if (word(mod_, moby(each.first) + kParent) == moby(other.first)) whole = other.first;
+        const auto known = stopped_.find(each.first);
+        const bool stands = known != stopped_.end() && known->second.itself;
+        if (stands == runs[whole]) stop(each.first, [stands](Stopped& one) { one.itself = !stands; });
+    }
+}
+
+// The level's own as well, and as above.
 void Toybox::hold_everybody() {
     if (!world_.still) {
         std::vector<int> all;
@@ -760,6 +793,7 @@ void Toybox::tick() {
     follow_hero();
     if (settled) run_warfare();
     if (settled) run_chaos();
+    if (!frozen_.empty()) hold_frozen();
     if (world_.still || were_still_) hold_everybody();
     were_still_ = world_.still;
     if (ticks_ % 6 == 0 && std::any_of(things_.begin(), things_.end(), [](const Thing& thing) { return thing.scene >= 0; })) {
@@ -789,6 +823,7 @@ void Toybox::forget(To to) {
     things_.clear();
     made_.clear();
     stopped_.clear();
+    frozen_.clear();
     held_.clear();
     loose_.clear();
     here_ = 0;

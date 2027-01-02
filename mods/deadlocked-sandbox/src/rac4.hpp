@@ -36,6 +36,7 @@ inline constexpr gaddr kCurrentMission = 0x0021F198;     // current_mission
 inline constexpr gaddr kDeathHeight = 0x0022135C;        // level_death_height
 inline constexpr gaddr kHudPages = 0x002F32B8;           // ui_player_records: what of the HUD each player has starts his
 inline constexpr int kHudNone = 0, kHudPlay = 1;
+inline constexpr gaddr kLessonsDone = 0x0021DE1F;        // turret_lesson_done_players
 inline constexpr gaddr kCameraBlend = 0x002211D0;        // the camera's weight of what it came from
 
 // A hero's.

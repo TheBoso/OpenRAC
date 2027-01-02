@@ -32,6 +32,7 @@
 #include <string.h>
 
 #include "foreign_arena.h"
+#include "foreign_helpers.h"
 #include "foreign_level.h"
 #include "mp_net.h"
 #include "openrac/foreign.h"
@@ -1057,7 +1058,9 @@ static void run_call(const Call* call) {
 
     s_updating = call->a0;
     rac4_enter_arena(call->a0, s_running);
+    rac4_helper_before(call->a0);
     openrac_guest_call_a0(call->function, call->a0);
+    rac4_helper_after(call->a0);
     rac4_leave_arena();
     s_updating = 0;
     leave_particles();
@@ -1748,7 +1751,9 @@ static void run_native(const Foreign* f, gaddr moby) {
     stay_awake(moby);
     rac4_move_arena(moby);
     rac4_enter_arena(moby, s_loaded);
+    rac4_helper_before(moby);
     openrac_guest_call_a0(f->update, moby);
+    rac4_helper_after(moby);
     rac4_leave_arena();
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
@@ -2135,6 +2140,8 @@ static void setup_call(gaddr moby) {
     gaddr table;
     const gaddr record = spawn_record(moby, &table);
 
+    rac4_helper_setup(moby);
+
     if (record != 0) {
         GREF(uint8_t, record + RECORD_SENT) = 1;
     }
@@ -2343,9 +2350,9 @@ static void free_from_level(gaddr moby) {
     }
 }
 
-/* In the program that runs: makes one of class `oclass` for the store, as the level places it. Returns
- * whether it did. */
-static int fill_store(int oclass) {
+/* In the program that runs: makes one of class `oclass`, as the level places it, and runs its first
+ * update, which puts one of a store in that. Returns it, 0 when it cannot. */
+static gaddr make_placed(int oclass) {
     const Foreign* f = import_class(oclass, s_updating_level);
     openrac_game_spawn_from spawn = {0};
 
@@ -2375,9 +2382,27 @@ static int fill_store(int oclass) {
     place_moby(f, moby, &spawn);
     free_from_level(moby);
 
-    /* Its first update puts it in the store. */
     openrac_guest_call_a0(s_running >= 0 ? f->there : f->update, moby);
-    return 1;
+    return moby;
+}
+
+/* `noted`, made for or by `leader`, goes with that one and is on its side. */
+static void join_leader(rac4_noted_moby* noted, gaddr leader) {
+    const rac4_noted_moby* of = rac4_noted(leader);
+
+    if (noted != NULL && of != NULL) {
+        noted->maker = leader;
+        noted->side = of->side;
+        noted->no_hero = of->no_hero;
+        noted->fight_all = of->fight_all;
+    }
+}
+
+gaddr rac4_make_member(int oclass, gaddr leader) {
+    const gaddr moby = make_placed(oclass);
+
+    join_leader(moby != 0 ? rac4_noted(moby) : NULL, leader);
+    return moby;
 }
 
 /* moby_list_take_stored: a pack made here finds the store empty on a planet that has none, and after
@@ -2404,20 +2429,11 @@ gaddr func_L01_00588BC0(int oclass) {
 
     gaddr moby = func_L01_00588BC0__game(oclass);
 
-    if (moby == 0 && fill_store(oclass)) {
+    if (moby == 0 && make_placed(oclass) != 0) {
         moby = func_L01_00588BC0__game(oclass);
     }
 
-    rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
-    const rac4_noted_moby* leader = rac4_noted(s_updating);
-
-    if (noted != NULL && leader != NULL) {
-        noted->maker = s_updating;
-        noted->side = leader->side;
-        noted->no_hero = leader->no_hero;
-        noted->fight_all = leader->fight_all;
-    }
-
+    join_leader(moby != 0 ? rac4_noted(moby) : NULL, s_updating);
     return moby;
 }
 
@@ -2540,13 +2556,13 @@ void rac4_delete_parts(gaddr moby) {
     rac4_end_arena(moby);
 
     /* A part has no settings and no update: its maker moves it. A pack's member out of the store has
-     * both, and only its leader moves it. */
+     * both, and only its leader moves it; so has a drone of a ring. */
     for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
         const rac4_noted_moby* noted = rac4_noted(m);
 
         if (noted != NULL && noted->maker == moby && GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD
             && ((GREF(gaddr, m + MOBY_SETTINGS) == 0 && GREF(gaddr, m + MOBY_UPDATE) == 0)
-                || (noted->oclass == PACK_MEMBER && !rac4_is_stored(m)))) {
+                || (noted->oclass == PACK_MEMBER && !rac4_is_stored(m)) || rac4_helper_member(m))) {
             func_0046BDD0(m);
         }
     }

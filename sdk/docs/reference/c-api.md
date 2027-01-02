@@ -970,6 +970,20 @@ Since 1.44.
 | `char kind[16]` |  |
 | `char name[64]` |  |
 
+## `openrac_play_as`
+
+What a player has a creature do (openrac_api.moby_play_as). Since 1.44.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_play_as), set by the mod. |
+| `float walk[2]` | The way it goes, in the world, and how fast: 1 is as fast as it can, 0 stands. |
+| `float yaw` | Where it looks for whom it attacks, in radians: the nearest about there, or nobody. |
+| `int32_t attack` | The attack it starts once it is done with the last, from 0; -1 none. |
+| `int32_t jumps` | Not 0: it jumps, if it is on its feet. |
+| `int32_t attack_count` | Set by the port: how many attacks it can start, and how tall it is. |
+| `float height` |  |
+
 ## `openrac_held_piece`
 
 One piece: the game's slot it is worn in and which of the slot's mobys it is (0 or 1), the item
@@ -1852,3 +1866,4 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*mount_info)(openrac_mod* mod, int index, openrac_mount* out)` | Writes what is known of mounted game `index` (from 0) to `out`: another game of the player's whose classes moby_spawn_from makes here, by the numbers mount_class gives. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. |
 | `int (*mount_class)(openrac_mod* mod, int mount, int index, openrac_mount_class* out)` | Writes class `index` (from 0) of mounted game `mount` (mount_info's index) to `out`. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. |
 | `int (*mount_folder)(openrac_mod* mod, int mount, char* out, uint32_t size)` | levels_folder for mounted game `mount` (mount_info's index): the folder of that game's extracted levels, whose level_NN/mobys/moby_N.glb has own_level for NN and own_oclass for N (openrac_mount_class). Since 1.44. |
+| `int (*moby_play_as)(openrac_mod* mod, int slot, openrac_play_as* drive)` | moby_play_as: the moby in `slot`, a creature of a mounted game, does what `drive` says and nothing by itself: a player's pad. It walks, attacks, is hurt and dies as it does otherwise, and fights those who are against the side it is on. It lasts for a few ticks, so say it in each; then it has its own mind again. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no such creature). From the mod's tick callbacks. Since 1.44. |

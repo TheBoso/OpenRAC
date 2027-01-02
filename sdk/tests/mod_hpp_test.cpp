@@ -3528,6 +3528,28 @@ int main() {
         }
     }
 
+    // Interface 1.44: a creature the player goes about as.
+    {
+        api.moby_play_as = [](openrac_mod*, int slot, openrac_play_as* drive) {
+            drive->attack_count = 2;
+            return static_cast<int>(
+                slot == 7 && drive->size == sizeof *drive ? OPENRAC_HOOK_OK : OPENRAC_HOOK_UNKNOWN
+            );
+        };
+        openrac_play_as drive{};
+        CHECK(mod.moby_play_as(7, drive) && drive.attack_count == 2 && !mod.moby_play_as(8, drive));
+        for (int older = 0; older < 2; ++older) {
+            if (older == 0) {
+                api.api_minor = 43;
+            } else {
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, moby_play_as));
+            }
+            CHECK(!mod.moby_play_as(7, drive));
+            api.api_minor = OPENRAC_MOD_API_MINOR;
+            api.size = sizeof api;
+        }
+    }
+
     // Interface 1.33: the game's camera shake, handed to the port as it is and refused where the
     // port lacks it (an older minor, or a table that stops before it).
     {

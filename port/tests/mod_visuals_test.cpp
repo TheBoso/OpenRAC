@@ -372,6 +372,37 @@ void test_moby_fight_all(openrac_game_play& play) {
     CHECK(api_moby_fight_all(&mod, -1, 1) == OPENRAC_HOOK_UNKNOWN && asked == -1);
 }
 
+// One that a player goes about as (moby_play_as, 1.44).
+void test_moby_play_as(openrac_game_play& play) {
+    using mods::detail::api_moby_play_as;
+    static int asked = -1;
+    openrac_mod mod;
+    openrac_play_as drive{};
+
+    drive.size = sizeof drive;
+    drive.attack = 2;
+    // A game without it.
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_UNKNOWN);
+    play.moby_play_as = [](std::int32_t slot, const float*, float, std::int32_t attack, std::int32_t,
+                           std::int32_t* attack_count, float* height) {
+        asked = attack;
+        *attack_count = 4;
+        *height = 1.5f;
+        return static_cast<std::int32_t>(slot == 9 ? -1 : 0);
+    };
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_OK && asked == 2);
+    CHECK(drive.attack_count == 4 && drive.height == 1.5f);
+    CHECK(api_moby_play_as(&mod, 9, &drive) == OPENRAC_HOOK_UNKNOWN);
+    asked = -1;
+    CHECK(api_moby_play_as(nullptr, 3, &drive) == OPENRAC_HOOK_UNKNOWN);
+    CHECK(api_moby_play_as(&mod, -1, &drive) == OPENRAC_HOOK_UNKNOWN);
+    drive.yaw = std::numeric_limits<float>::quiet_NaN();
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_UNKNOWN);
+    drive.yaw = 0.0f;
+    drive.size = 4;
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_UNKNOWN && asked == -1);
+}
+
 // Where the level is heard from (camera_ear, 1.43): for the mod that holds the camera only.
 void test_camera_ear(openrac_game_play& play) {
     using mods::detail::api_camera_ear;
@@ -567,6 +598,7 @@ int main() {
     test_moby_maker(play);
     test_moby_follow(play);
     test_moby_fight_all(play);
+    test_moby_play_as(play);
     test_camera_ear(play);
     test_texts_are_checked_shown_and_dropped(first, second);
     test_sprite_tint_returns_the_one_before(api, first);

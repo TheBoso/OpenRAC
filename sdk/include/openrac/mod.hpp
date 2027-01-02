@@ -1550,6 +1550,16 @@ public:
                && m_api->moby_fight_all(m_handle, slot, on ? 1 : 0) == OPENRAC_HOOK_OK;
     }
 
+    // Since 1.44: the moby in `slot`, a creature of a mounted game, does for a few ticks what `drive`
+    // says and nothing by itself. Sets drive.size, and says how many attacks it has and how tall it
+    // is. False when the game cannot, or it is no such creature.
+    bool moby_play_as(int slot, openrac_play_as& drive) const {
+        drive.size = sizeof drive;
+        return m_api->api_minor >= 44
+               && m_api->size >= offsetof(openrac_api, moby_play_as) + sizeof(void*)
+               && m_api->moby_play_as(m_handle, slot, &drive) == OPENRAC_HOOK_OK;
+    }
+
     // Since 1.44: whether the port has mount_info(), mount_class() and mount_folder().
     bool has_mounts() const {
         return m_api->api_minor >= 44

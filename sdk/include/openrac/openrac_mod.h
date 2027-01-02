@@ -1075,6 +1075,23 @@ typedef struct openrac_mount_class {
     char name[64];
 } openrac_mount_class;
 
+/* What a player has a creature do (openrac_api.moby_play_as). Since 1.44. */
+typedef struct openrac_play_as {
+    /* sizeof(openrac_play_as), set by the mod. */
+    uint32_t size;
+    /* The way it goes, in the world, and how fast: 1 is as fast as it can, 0 stands. */
+    float walk[2];
+    /* Where it looks for whom it attacks, in radians: the nearest about there, or nobody. */
+    float yaw;
+    /* The attack it starts once it is done with the last, from 0; -1 none. */
+    int32_t attack;
+    /* Not 0: it jumps, if it is on its feet. */
+    int32_t jumps;
+    /* Set by the port: how many attacks it can start, and how tall it is. */
+    int32_t attack_count;
+    float height;
+} openrac_play_as;
+
 /* hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. */
 #define OPENRAC_HERO_BODY_OWN 0
 #define OPENRAC_HERO_BODY_CLANK 1
@@ -4136,6 +4153,13 @@ typedef struct openrac_api {
      * levels, whose level_NN/mobys/moby_N.glb has own_level for NN and own_oclass for N
      * (openrac_mount_class). Since 1.44. */
     int (*mount_folder)(openrac_mod* mod, int mount, char* out, uint32_t size);
+
+    /* moby_play_as: the moby in `slot`, a creature of a mounted game, does what `drive` says and nothing by
+     * itself: a player's pad. It walks, attacks, is hurt and dies as it does otherwise, and fights those
+     * who are against the side it is on. It lasts for a few ticks, so say it in each; then it has its own
+     * mind again. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no
+     * such creature). From the mod's tick callbacks. Since 1.44. */
+    int (*moby_play_as)(openrac_mod* mod, int slot, openrac_play_as* drive);
 } openrac_api;
 
 /* ------------------------------------------------------------------------------------------ *

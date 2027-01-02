@@ -271,6 +271,7 @@ One of the mod's pages of the game's own menus (Mod::ui_page): set what it shows
 | `bool moby_follow(int slot, bool on) const` | Since 1.43: the moby in `slot`, a friend made by moby_spawn_from(), goes to the hero while `on` and not at an enemy, and its place moves there. False when the game cannot. |
 | `bool has_moby_fight_all() const` | Since 1.43: whether the port has moby_fight_all() (Up Your Arsenal PAL and Deadlocked NTSC-U answer it). |
 | `bool moby_fight_all(int slot, bool on) const` | Since 1.43: the moby in `slot` fights whoever is nearest while `on`, the hero or another, whatever side either is on. False when the game cannot. |
+| `bool moby_play_as(int slot, openrac_play_as& drive) const` | Since 1.44: the moby in `slot`, a creature of a mounted game, does for a few ticks what `drive` says and nothing by itself. Sets drive.size, and says how many attacks it has and how tall it is. False when the game cannot, or it is no such creature. |
 | `bool has_mounts() const` | Since 1.44: whether the port has mount_info(), mount_class() and mount_folder(). |
 | `bool mount_info(int index, openrac_mount& out) const` | Since 1.44: writes mounted game `index` (from 0) to `out`: another game of the player's, whose classes moby_spawn_from() makes here. False past the last one, or on an older port. |
 | `bool mount_class(int mount, int index, openrac_mount_class& out) const` | Since 1.44: writes class `index` (from 0) of mounted game `mount` to `out`. False past the last one. |

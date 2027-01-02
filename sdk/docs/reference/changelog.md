@@ -30,6 +30,8 @@ A moby of another level's follows that level's own paths, zones and volumes, mov
 
 Which moby of another level's made another one, on Up Your Arsenal PAL and Deadlocked, so that a mod can take its parts and shots away with it (moby_maker).
 
+A player goes about as a creature of a mounted game, on Deadlocked (moby_play_as).
+
 A mod with tools of its own over the picture has it as wide as the window while they are open (picture_fill).
 
 A prop lit by its mesh's own vertex colours alone, as a level's ground and buildings are, for a mesh that has another level's light in it (prop_pose_baked, OPENRAC_PROP_BAKED).
@@ -44,7 +46,7 @@ A moby of any story level's made in the level loaded, with its own data, code an
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`, `mount_info`, `mount_class`, `mount_folder`.
+Members: `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`, `mount_info`, `mount_class`, `mount_folder`, `moby_play_as`.
 
 ## 1.43
 

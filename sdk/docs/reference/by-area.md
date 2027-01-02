@@ -254,6 +254,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 | `moby_maker` | 1.44 | experimental | no | no | yes | yes |
 | `moby_follow` | 1.44 | experimental | no | no | yes | yes |
 | `moby_fight_all` | 1.44 | experimental | no | no | yes | yes |
+| `moby_play_as` | 1.44 | experimental | no | no | no | yes |
 
 ## visuals
 

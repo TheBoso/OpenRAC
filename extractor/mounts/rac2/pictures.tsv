@@ -1,0 +1,101 @@
+# Going Commando's effect pictures, and those of Deadlocked they are drawn with, until its own are mounted.
+# One of a level alone is LEVEL/NUMBER (63 and up). A first and a last number (19-23) are so many in a row.
+# same: the same picture. near: the nearest there is. turned: near, and what goes along the one goes across the other.
+# A particle (LIST.PLACE) that is not here has the same picture in both games.
+0	0	same	a soft dark spot
+5	15	same	a soft white bar
+6	44	near	a faint glow
+7	59	near	a grey disc
+8	17	same	a ring
+9	18	same	-
+10	13	same	-
+11-12	11	same	round glows
+13	30	same	-
+14	14	same	lightning
+15	43	near	a wide soft bar
+16	16	same	a white bar
+17	64	near	-
+18	64	near	-
+19-23	19	same	19 a four-pointed star, 22 plain white, 23 lightning
+24	46	near	smoke
+25-29	25	same	28 fine lines
+31	40	near	-
+32	88	near	-
+33	1	near	a thin ring
+34	3	near	-
+35-39	35	same	36 and 39 crosshairs
+40	41	near	a bubble
+41-54	41	same	41 a glow, 43 a soft bar, 44 a flare (nearly), 47 electric, 49 a star, 50 lava, 54 a ring of smoke
+56	55	same	a ring of fire
+57	57	same	a spark
+58	66	near	a quarter of a soft disc
+59	59	near	a grey disc
+60	59	near	a white disc
+61	84	near	a bolt of lightning that forks
+62	52	near	a quarter of a soft ring
+0/66	43	near	a soft grey bar
+0/67	23	same	lightning
+0/71	24	near	lava
+0/72	11	near	a glow
+0/73	71	near	thin rays
+0/74	17	near	a thin ring
+0/75	41	near	a ring
+0/76	41	near	a ring, filled
+1/66	59	near	a white disc with a soft edge
+4/72	42	near	a ring of rays
+4/77	59	near	a white disc
+5/67	61	near	a spiky ring
+9/70	46	near	smoke
+14/66	12	near	a ball of fire
+14/67-68	55	near	balls of fire
+14/69	54	same	a ring of smoke
+14/71	59	near	a white ball
+1E.0	61.2	near	a particle
+29.0	1D.0	near	a particle: a glow
+30.0	10.0	same	a particle: smoke
+37.0	7F.5	near	a particle: a burst of fire
+3A.0	F.1	near	a particle: the eight pictures of a fireball
+3A.1	F.1	near	-
+3A.2	F.1	near	-
+3A.3	F.1	near	-
+3A.4	F.1	near	-
+3A.5	F.1	near	-
+3A.6	F.1	near	-
+3A.7	F.1	near	-
+45.0	68.3	near	a particle: a blue spark
+48.0	13.0	same	a particle: a flame
+49.0	1D.0	near	a particle: a glow
+49.1	61.2	near	a particle: five glows
+4B.0	13.0	same	a particle: a flame
+4E.0	35.0	same	a particle: a star
+52.0	F.1	near	a particle: the fireball of 3A
+52.1	F.1	near	-
+52.2	F.1	near	-
+52.3	F.1	near	-
+52.4	F.1	near	-
+52.5	F.1	near	-
+52.6	F.1	near	-
+52.7	F.1	near	-
+53.0	17.0	same	a particle: dark smoke
+54.0	1A.0	same	a particle: a glow
+56.0	17.0	same	a particle: dark smoke
+57.0	1A.0	same	a particle: a glow
+58.0	7F.4	near	a particle: a blue star
+5E.0	7F.4	near	a particle: blue dust
+60.0	7F.1	near	a particle: a snowflake
+62.0	8.3	near	a particle: a ball of fire, its first picture
+62.1	5C.1	near	a particle: a white disc
+62.2	5C.2	near	a particle: a half ring
+62.3	5B.4	near	a particle: fire
+62.4	63.1	near	a particle: smoke
+64.0	61.10	near	a particle: mud
+64.1	61.11	near	a particle: mud
+64.2	61.12	near	a particle: mud
+65.0	7F.4	near	a particle: blue dust
+65.1	17.0	same	a particle: dark smoke
+67.0	1D.0	same	a particle: a glow
+6A.0	17.0	same	a particle: dark smoke
+6B.0	17.0	same	a particle: dark smoke
+6C.0	17.0	same	a particle: dark smoke
+6D.0	17.0	same	a particle: dark smoke
+6E.0	17.0	same	a particle: dark smoke

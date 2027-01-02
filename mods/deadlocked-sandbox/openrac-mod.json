@@ -24,6 +24,8 @@
         { "value": "l3", "name": "L3" }, { "value": "r3", "name": "R3" }, { "value": "select", "name": "Select" },
         { "value": "none", "name": "None" }
       ],
-      "description": "The gamepad button that opens and closes the menu." }
+      "description": "The gamepad button that opens and closes the menu." },
+    { "key": "start_flat", "name": "Start on the flat map", "type": "bool", "default": false,
+      "description": "When the game is started straight on a level, you begin on the flat map." }
   ]
 }

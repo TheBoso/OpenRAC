@@ -72,6 +72,7 @@ struct State {
     std::unique_ptr<Roam> roam;
     std::unique_ptr<Flat> flat;
     bool direct = false;                // the game was started on a level, which is to be free as one travelled to
+    bool flat_first = false;            // that one begins on the flat map
     std::unique_ptr<SpawnMenu> menu;
     std::unique_ptr<Hand> hand;
     Slate slate;
@@ -582,6 +583,10 @@ void frame() {
         state.to_come.reset();
         load_scene(std::move(scene));
     }
+    if (state.flat_first && state.played > kSettles) {
+        state.flat_first = false;
+        go_flat();
+    }
     read_keys(input);
     read_pad();
     const Hands hands = state.pad ? pad_hands() : mouse_hands(input);
@@ -695,6 +700,7 @@ void load(openrac::Mod& mod) {
     state.roam = std::make_unique<Roam>(mod);
     const char* const direct = std::getenv("OPENRAC_DIRECT");
     state.direct = direct && *direct == '1';
+    state.flat_first = state.direct && mod.setting<bool>("start_flat");
     state.hand = std::make_unique<Hand>(*state.box, state.brush->letters());
     // Over the scenes too: a planet's title is there while its own begins.
     if (!mod.on_overlay_phases(&draw, nullptr, OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_SCENE)) mod.on_overlay(&draw);

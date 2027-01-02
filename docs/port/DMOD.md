@@ -301,7 +301,7 @@ kind have a mounted creature once it has a definition; the others only stand the
 page. Without a mount the heading is not there.
 
 The options of a mounted creature (right click in the grab mode) have **Play as moby**: the player goes about as it.
-The left stick walks it, Cross makes it jump, Square or R1 is its first attack, Circle, L1, R2 and L2 those after
+The left stick walks it, Cross makes it jump, Square or R1 is its first attack, Circle, R2, L2 and L1 those after
 it, and Triangle leaves it. The hero is with it, unseen and hurt by nothing, so the camera and the level follow. It
 fights on the hero's side meanwhile, and is over when it dies. The mod says what the pad does with `moby_play_as`;
 `drive` in `host/mounted.c` does it, with the same attacks, sequences and speeds as it has by itself.

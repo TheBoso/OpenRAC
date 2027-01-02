@@ -18,8 +18,9 @@ namespace {
 constexpr int kAnswersIn = 30;
 constexpr gaddr kHeroPlace = 0xA0, kHeroSpeed = 0x130;      // vectors
 
-// The button of each attack, those the creature has first. Cross jumps and Triangle leaves.
-constexpr std::uint32_t kAttacks[] = {OPENRAC_PAD_SQUARE | OPENRAC_PAD_R1, OPENRAC_PAD_CIRCLE, OPENRAC_PAD_L1, OPENRAC_PAD_R2, OPENRAC_PAD_L2};
+// The button of each attack, those the creature has first. Cross jumps and Triangle leaves. L1 is the last: on a keyboard
+// it may be the key that jumps, and then it does only that.
+constexpr std::uint32_t kAttacks[] = {OPENRAC_PAD_SQUARE | OPENRAC_PAD_R1, OPENRAC_PAD_CIRCLE, OPENRAC_PAD_R2, OPENRAC_PAD_L2, OPENRAC_PAD_L1};
 constexpr int kButtons = static_cast<int>(std::size(kAttacks));
 
 }  // namespace
@@ -110,7 +111,7 @@ std::string Guise::tick(const Pad& pad, float yaw) {
     says.yaw = yaw;
     says.attack = -1;
     for (int i = kButtons; i-- > 0;)
-        if (pad.held & kAttacks[i]) says.attack = i;
+        if ((pad.held & kAttacks[i]) && !(kAttacks[i] == OPENRAC_PAD_L1 && pad.held & OPENRAC_PAD_CROSS)) says.attack = i;
     says.jumps = (pad.pressed & OPENRAC_PAD_CROSS) != 0;
     if (!mod_.moby_play_as(box_.slot(pick_), says)) {
         if (++deaf_ < kAnswersIn) return "";
@@ -122,9 +123,11 @@ std::string Guise::tick(const Pad& pad, float yaw) {
     hold_hero();
     if (std::exchange(told_, true)) return "";
     std::string text = button(OPENRAC_PAD_SQUARE, "Square") + ": attack";
-    const char* const names[] = {"", "Circle", "L1", "R2", "L2"};
-    for (int i = 1; i < std::min(says.attack_count, kButtons); ++i) text += (i == 1 ? "    Others: " : ", ") + button(kAttacks[i], names[i]);
-    return text + "    " + button(OPENRAC_PAD_CROSS, "X") + ": jump    " + button(OPENRAC_PAD_TRIANGLE, "Triangle") + ": leave";
+    const char* const names[] = {"", "Circle", "R2", "L2", "L1"};
+    const std::string jump = button(OPENRAC_PAD_CROSS, "X");
+    for (int i = 1; i < std::min(says.attack_count, kButtons); ++i)
+        if (const std::string name = button(kAttacks[i], names[i]); name != jump) text += (i == 1 ? "    Others: " : ", ") + name;
+    return text + "    " + jump + ": jump    " + button(OPENRAC_PAD_TRIANGLE, "Triangle") + ": leave";
 }
 
 }  // namespace sandbox

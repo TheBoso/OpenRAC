@@ -1,0 +1,18 @@
+{
+  "speeds": [{"until": 0.1, "head": 300, "tail": 0}, {"head": 0, "tail": 0}],
+  "tail": "joint",
+  "stays": true,
+  "life": 0.34,
+  "ends": true,
+  "fades": 0.08,
+  "path": {"points": 5, "sways": [5, 5], "swings": [300, 600], "strays": 0.3, "holds": 0.034},
+  "layers": [
+    {"shape": "arc", "picture": 20, "colour": "00005f5f", "width": 4.0},
+    {"shape": "arc", "picture": 16, "colour": "20205f50", "width": 4.25}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 60, "count": 2, "strays": 0.3, "colour": "00003f7f", "colour_end": "00003f7f", "life": 0.04, "size": [2.5, 3.5]},
+    {"picture": "35.0", "rate": 60, "count": 2, "strays": 0.3, "colour": "7f7f7f7f", "colour_end": "7f7f7f7f", "life": 0.04, "size": [0.8, 1.4]}
+  ],
+  "explosion": {"scale": 1.2, "counts": [10, 10, 10], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

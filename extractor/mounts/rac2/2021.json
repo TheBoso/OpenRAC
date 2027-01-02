@@ -1,0 +1,40 @@
+{
+  "class": 2021,
+  "scale": [1.4, 1.4],
+  "health": 40,
+  "dies": "explodes",
+  "body": {"radius": 2.5, "height": 9.6, "step": 1.0, "drop": 1.0},
+  "move": {"speed": 14.25, "roams": 9.5, "acceleration": 16.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 20},
+  "sight": {"range": 60, "height": 40},
+  "holds": {"class": 2022, "joint": 1, "plays": {"6": 8, "10": 8, "11": 8}},
+  "sequences": {
+    "3": {"for": "stand"},
+    "5": {"for": "walk", "speed": 10.2},
+    "10": {"for": "act", "action": 3, "plays": 6, "rate": 1.333},
+    "6": {"for": "act", "action": 4},
+    "11": {"for": "act", "action": 5, "plays": 3},
+    "8": {"for": "die", "speed": 0, "rise": 0, "ends": 48}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "often": 2, "above": {"plays": 4}, "repeats": 6, "reach": 45, "angle": 45, "shots": [14, 28], "held": true,
+     "joint": 1, "other": 0, "speed": 80, "damage": 5, "push": 1, "bolt": "saucer_walker_shot", "rest": [0, 0]},
+    {"kind": "shot", "before": 3, "action": 5, "ends": 19, "reach": 12, "angle": 45, "shots": [9, 9], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "damage": 10, "push": 15, "bolt": "saucer_walker_beam", "rest": [5, 5]},
+    {"kind": "shot", "before": 3, "action": 4, "repeats": 1, "near": 12, "reach": 20, "angle": 45, "shots": [], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "bolt": "saucer_walker_beam", "rest": [0, 0],
+     "dash": {"speed": 25.5, "acceleration": 16, "from": 0, "to": 20, "follows": true}},
+    {"kind": "shot", "follows": true, "action": 5, "ends": 19, "reach": 20, "angle": 180, "shots": [9, 9], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "damage": 10, "push": 15, "bolt": "saucer_walker_beam", "rest": [5, 5]},
+    {"kind": "shot", "before": 3, "action": 4, "repeats": 2, "near": 20, "reach": 32, "angle": 45, "shots": [], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "bolt": "saucer_walker_beam", "rest": [0, 0],
+     "dash": {"speed": 25.5, "acceleration": 16, "from": 0, "to": 20, "follows": true}},
+    {"kind": "shot", "follows": true, "action": 5, "ends": 19, "reach": 20, "angle": 180, "shots": [9, 9], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "damage": 10, "push": 15, "bolt": "saucer_walker_beam", "rest": [5, 5]},
+    {"kind": "shot", "before": 3, "action": 4, "repeats": 3, "near": 32, "reach": 45, "angle": 45, "shots": [], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "bolt": "saucer_walker_beam", "rest": [0, 0],
+     "dash": {"speed": 25.5, "acceleration": 16, "from": 0, "to": 20, "follows": true}},
+    {"kind": "shot", "follows": true, "action": 5, "ends": 19, "reach": 20, "angle": 180, "shots": [9, 9], "held": true,
+     "joint": 1, "other": 0, "speed": 300, "damage": 10, "push": 15, "bolt": "saucer_walker_beam", "rest": [5, 5]}
+  ]
+}

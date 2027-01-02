@@ -1,0 +1,18 @@
+{
+  "life": 4.8,
+  "size": 0.6,
+  "layers": [
+    {"shape": "strip", "picture": 43, "colour": "782823ff", "colour_behind": "78282380", "width": 0.2, "from": -7.67},
+    {"shape": "strip", "picture": 43, "colour": "78282380", "colour_behind": "10101000", "width": 0.2, "from": -15.34, "to": -7.67},
+    {"shape": "strip", "picture": 60, "colour": "0aff0aff", "colour_behind": "0aff0a40", "width": 0.02, "from": -16.1, "turns": 474},
+    {"shape": "strip", "picture": 60, "colour": "8c4b14ff", "colour_behind": "8c4b1440", "width": 0.03, "from": -16.1, "turns": 474},
+    {"shape": "strip", "picture": 60, "colour": "8c4b1440", "width": 0.06, "from": -16.1, "turns": 474},
+    {"shape": "ball", "picture": 11, "colour": "c81b1834", "size": 0.51, "turns": "any"},
+    {"shape": "ball", "picture": 11, "colour": "ffffff34", "size": 0.2, "turns": "any"}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "80301080", "life": 0.24, "quick": 0.1, "size": 2.7, "size_end": [8, 10], "spin": 1.95},
+    {"picture": "35.0", "colour": "ffffffff", "life": 0.24, "quick": 0.1, "size": 0.36, "size_end": 3.6, "spin": -1.95}
+  ],
+  "explosion": {"scale": 1.0, "counts": [10, 10, 10], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

@@ -1,0 +1,29 @@
+{
+  "speeds": [
+    {"until": 0.1, "head": 100, "tail": 0},
+    {"head": 0, "tail": 0}
+  ],
+  "tail": "joint",
+  "stays": true,
+  "life": 0.98,
+  "fades": 0.08,
+  "path": {"points": 12, "sways": [2, 5], "swings": [800, 1000], "strays": 0.08, "holds": 0.017},
+  "layers": [
+    {"shape": "arc", "picture": 43, "colour": "0000ff2a", "blend": "full", "width": 0.28, "flickers": [0, 0.2], "shines": [0.375, 1],
+     "repeats": 0.33, "copies": 2, "strays": 0.06},
+    {"shape": "arc", "picture": 43, "colour": "ffffff80", "blend": "full", "width": 0.07, "flickers": [0, 0.05], "shines": [0.375, 1],
+     "copies": 2, "strays": 0.06},
+    {"shape": "ball", "picture": 49, "colour": "70708058", "size": 0.5, "turns": "any", "at": "tail", "toward": 0.1},
+    {"shape": "ball", "picture": 11, "colour": "2020800f", "size": 0.7, "turns": "any", "at": "tail", "toward": 0.1}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 60, "colour": "70708058", "colour_end": "70708058", "life": 0.03, "size": 0.7},
+    {"picture": "1D.0", "rate": 60, "colour": "2020800f", "colour_end": "2020800f", "life": 0.03, "size": 1.0}
+  ],
+  "touch": [
+    {"picture": "35.0", "rate": 5, "count": 2, "colour": "0000807f", "life": 1, "size": [0.5, 2], "size_end": [0.18, 0.7], "spin": 0.2, "speed": [0.08, 4.5], "within": 60, "up": [1.5, 7.5], "gravity": 7.2, "strays": 0.15},
+    {"picture": "35.0", "rate": 5, "count": 2, "colour": "7f7f7f7f", "life": 1, "size": [0.35, 1.4], "size_end": [0.12, 0.5], "spin": -0.2, "speed": [0.08, 4.5], "within": 60, "up": [1.5, 7.5], "gravity": 7.2, "strays": 0.15},
+    {"picture": "35.0", "rate": 5, "count": 2, "colour": "0000807f", "life": 0.67, "size": [0.5, 2], "size_end": [1.0, 4.1], "spin": 0.2, "speed": [0.05, 3], "within": 60, "up": [1, 5], "gravity": 7.2, "strays": 0.15},
+    {"picture": "35.0", "rate": 5, "count": 2, "colour": "7f7f7f7f", "life": 0.67, "size": [0.35, 1.4], "size_end": [0.7, 2.9], "spin": -0.2, "speed": [0.05, 3], "within": 60, "up": [1, 5], "gravity": 7.2, "strays": 0.15}
+  ]
+}

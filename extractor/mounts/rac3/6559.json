@@ -1,0 +1,24 @@
+{
+  "class": 6559,
+  "scale": [1.25, 1.25],
+  "health": 30,
+  "body": {"radius": 2.0, "height": 4.6, "step": 0.7, "drop": 1.0},
+  "move": {"speed": 6.0, "acceleration": 40.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 3.2},
+  "sight": {"range": 20, "height": 14},
+  "sequences": {
+    "1": {"for": "stand"},
+    "2": {"for": "walk", "speed": 4.8},
+    "4": {"for": "act", "action": 3},
+    "5": {"for": "act", "action": 4},
+    "6": {"for": "act", "action": 5},
+    "8": {"for": "act", "action": 6},
+    "7": {"for": "die", "speed": 0, "rise": 0, "highest": 1, "lands": 10, "ends": 38}
+  },
+  "fidgets": [6],
+  "attacks": [
+    {"kind": "melee", "action": 5, "reach": 4, "angle": 30, "from": 11, "to": 20, "rest": [0, 10],
+     "radius": 1.0, "joint": 0, "damage": 3, "push": 1.5},
+    {"kind": "shot", "before": 3, "action": 4, "near": 4, "reach": 16, "angle": 30, "shots": [2, 2.5, 3, 3.5, 4],
+     "rest": [20, 60], "joint": 2, "damage": 1, "spread": 3, "missile": 6808}
+  ]
+}

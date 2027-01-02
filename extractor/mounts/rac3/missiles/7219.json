@@ -1,0 +1,14 @@
+{
+  "class": 7219,
+  "scale": 0.13,
+  "size": 0.2,
+  "life": 5,
+  "rolls": 360,
+  "trail": "glow",
+  "trail_size": 0.4,
+  "trail_light": "aa3200",
+  "glow": 0.6,
+  "light": "ff8c20",
+  "splash": 0.5,
+  "splash_light": "ff8020"
+}

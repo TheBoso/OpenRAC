@@ -1,0 +1,10 @@
+{
+  "class": 6496,
+  "size": 0.25,
+  "blast": 2.0,
+  "life": 5,
+  "gravity": 9.8,
+  "rolls": 200,
+  "tumbles": 360,
+  "burst": 0.9
+}

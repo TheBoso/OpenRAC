@@ -20,8 +20,8 @@ namespace {
 constexpr const char* kClasses = R"([
   {"class": 5821, "number": 5481, "level": 1, "at": 96, "size": 80, "kind": "enemy", "name": "Noid",
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
-   "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "start": 2, "ends": 9, "walks": true, "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
-   {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": [true, 1], "shots": [1, 5.5],
+   "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "start": 2, "ends": 9, "walks": true, "at_health": [0.66, 0.33], "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
+   {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}, "health": [0.25, 0.5], "turn": 1, "sweeps": [40, -40]}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": [true, 1], "shots": [1, 5.5],
     "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1], "also": [{"number": 5228, "joint": 2, "above": true, "turned": "yz", "scale": 0.75, "spins": [180, 360]}]},
    "sheds": {"3": 0.5}, "notices": {"action": 4, "often": 0.25}, "jumps": 3,
    "tints": 2, "blades": [{"bolt": 1, "from": 2, "to": 3, "length": -2.5}]}},
@@ -106,6 +106,11 @@ void test_a_mount() {
     // One of its upper half alone has no action, and one that is an action no such sequence.
     CHECK(noid != nullptr && noid->creature->attacks[1].above == 4);
     CHECK(noid != nullptr && noid->creature->attacks[1].above_then == -1);
+    CHECK(noid != nullptr && noid->creature->attacks[1].health_least == 0.25f && noid->creature->attacks[1].health_most == 0.5f);
+    CHECK(noid != nullptr && noid->creature->attacks[1].turn == 1 && noid->creature->attacks[1].mark_count == 0);
+    CHECK(noid != nullptr && noid->creature->attacks[1].sweeps[0] > 0.69f && noid->creature->attacks[1].sweeps[1] < -0.69f);
+    CHECK(noid != nullptr && noid->creature->attacks[0].mark_count == 2 && noid->creature->attacks[0].marks[1] == 0.33f);
+    CHECK(noid != nullptr && noid->creature->attacks[0].turn == -1 && noid->creature->attacks[0].health_most == 1.0f);
     CHECK(noid != nullptr && noid->creature->attacks[0].above == -1);
     CHECK(noid != nullptr && noid->creature->circles_near == 5.0f && noid->creature->circles_far == 12.0f);
     CHECK(noid != nullptr && noid->creature->waits_most == 40);

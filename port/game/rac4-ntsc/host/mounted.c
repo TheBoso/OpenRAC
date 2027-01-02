@@ -128,8 +128,9 @@ enum {
  * Then: what its upper half does by itself (ABOVE_*), where that looks, whether it runs to its goal, whether it is
  * in a leap, how high that began, for how many ticks it has loaded what it attacks with, how fast it leaps,
  * for how many ticks it has been dying, and its way through the air when another let it out, which is over
- * when the last of its four numbers is 0. Last: how far each thing it holds has turned, and those it holds beside
- * the first. */
+ * when the last of its four numbers is 0. Then: how far each thing it holds has turned, and those it holds beside
+ * the first. Last: whose turn it is of the attacks that take turns, for how many ticks that could not be made,
+ * and how often each attack was that is made as it loses health, a byte for each. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -158,7 +159,10 @@ enum {
     OWN_DYING = AT_OWN + 0xF0,
     OWN_THROWN = AT_OWN + 0x100,
     OWN_TURNED = AT_OWN + 0x110,
-    OWN_ALSO = AT_OWN + 0x120
+    OWN_ALSO = AT_OWN + 0x120,
+    OWN_TURN = AT_OWN + 0x12C,
+    OWN_TURN_WAITS = AT_OWN + 0x130,
+    OWN_MARKS = AT_OWN + 0x134
 };
 
 /* What it does on its way from place to place (OWN_RUNS): nothing of it, runs, or is there and is to attack. */
@@ -215,6 +219,7 @@ enum {
 #define LOOKS_ROUND 0.15f
 #define CIRCLES_ROUND 1.3f
 #define CIRCLES_TRIES 6
+#define TURN_DUE 180     /* the ticks the attack whose turn it is may be out of reach until the next has it */
 #define ATTACK_DUE 90    /* the ticks it waits at a place for the chance of an attack */
 #define CIRCLES_LEAST 3.0f /* no nearer, or it is not worth it */
 #define RUNS_LONGEST 240 /* ticks */
@@ -820,6 +825,16 @@ static void fire(
 
     unit(muzzle);
     unit(to);
+
+    if (attack->sweeps[0] != attack->sweeps[1]) {
+        const float share = attack->shot_count > 1 ? (float)k / (float)(attack->shot_count - 1) : 0.5f;
+        const float turned = attack->sweeps[0] + (attack->sweeps[1] - attack->sweeps[0]) * share;
+        const float ahead = to[0];
+
+        to[0] = ahead * cosf(turned) - to[1] * sinf(turned);
+        to[1] = ahead * sinf(turned) + to[1] * cosf(turned);
+    }
+
     const float off =
         clamp_angle(way_to(moby, at, &far) - looks(settings, attack));
     const int lost = !driven(moby)
@@ -946,6 +961,28 @@ static void turn_about(gaddr held, float angle) {
     func_00470870(held);
 }
 
+/* Puts a thing it holds where it is beside a joint, or where the creature is itself. */
+static void place_held(gaddr moby, gaddr settings, gaddr held, const openrac_creature_held* what) {
+    const gaddr pos = held + MOBY_POS, rows = held + MOBY_MATRIX;
+
+    if (what->joint < 0) {
+        GREF(__int128, pos) = GREF(__int128, moby + MOBY_POS);
+
+        for (uint32_t row = 0; row < 0x30u; row += 0x10u) {
+            GREF(__int128, rows + row) = GREF(__int128, moby + MOBY_MATRIX + row);
+        }
+    }
+
+    for (uint32_t axis = 0; axis < 3; ++axis) {
+        for (uint32_t along = 0; along < 3; ++along) {
+            GREF(float, pos + along * 4u) += GREF(float, rows + axis * 0x10u + along * 4u) * what->at[axis]
+                                             * GREF(float, settings + OWN_SIZE);
+        }
+    }
+
+    func_00470870(held);
+}
+
 /* Spawns what it holds, and keeps it in its place: it is a part of the creature, and goes with it. */
 static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     for (int k = 0; k < c->held_count; ++k) {
@@ -967,13 +1004,25 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
             GREF(gaddr, held + MOBY_COLLISION) = 0;
             GREF(float, held + MOBY_SCALE) *= GREF(float, settings + OWN_SIZE) * what->scale;
             GREF(int16_t, held + MOBY_DRAW_DISTANCE) = GREF(int16_t, moby + MOBY_DRAW_DISTANCE);
+
+            if (what->sequence >= 0) {
+                func_00473868(held, what->sequence, 0, 0.0f);
+            }
         }
 
         if (by == 0) {
             continue;
         }
 
-        func_00479820(by, held, what->joint, what->turned);
+        func_00479820(by, held, what->joint < 0 ? 0 : what->joint, what->turned);
+
+        if (what->joint < 0 || what->at[0] != 0.0f || what->at[1] != 0.0f || what->at[2] != 0.0f) {
+            place_held(by, settings, held, what);
+        }
+
+        if (what->sequence >= 0) {
+            func_0046E470(held);
+        }
 
         if (what->spins[0] != 0.0f || what->spins[1] != 0.0f) {
             const gaddr turned = settings + OWN_TURNED + (uint32_t)k * 4u;
@@ -1362,6 +1411,8 @@ int rac4_mounted_act(gaddr moby, int told) {
             hurt(moby, settings, c, attack, time);
 
             if (attack->ends > 0.0f && time >= attack->ends) {
+                /* On its last frame the game would end the action once more, which is the next one by then. */
+                GREF(uint8_t, moby + MOBY_PLAYED) &= (uint8_t)~PLAYED_THROUGH;
                 func_00481100(moby, action_of(settings), 0);
             }
         } else if (phase == PHASE_BEFORE) {
@@ -1422,19 +1473,67 @@ static int in_reach(
     return clear;
 }
 
+/* Returns how many of the attack's marks its health, a share of all of it, has come down to. */
+static int marks_passed(const openrac_creature_attack* attack, float health) {
+    int count = 0;
+
+    for (int k = 0; k < attack->mark_count; ++k) {
+        count += health <= attack->marks[k];
+    }
+
+    return count;
+}
+
+/* Whether the attack is one it makes with the health it has left, wherever its target is. */
+static int is_for_now(gaddr moby, gaddr settings, const openrac_creature* c, int k) {
+    const openrac_creature_attack* attack = &c->attacks[k];
+    const float health = GREF(float, settings + AT_DAMAGE) / c->health;
+
+    /* One that has been given more than its own is at all of it. */
+    if (attack->follows || health <= attack->health_least
+        || (health > attack->health_most && attack->health_most < 1.0f)) {
+        return 0;
+    }
+
+    if (attack->mark_count > 0
+        && marks_passed(attack, health) <= GREF(uint8_t, settings + OWN_MARKS + (uint32_t)k)) {
+        return 0;
+    }
+
+    /* All it may let out are about. */
+    return attack->brings_count == 0 || rac4_brought_by(moby) < attack->brings_most;
+}
+
+/* Returns whose turn it is: the next one that has an attack for now, 0 when none has. */
+static int turn_now(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const int next = GREF(int32_t, settings + OWN_TURN);
+
+    for (int past = 0; past < OPENRAC_CREATURE_ATTACKS; ++past) {
+        const int turn = (next + past) % OPENRAC_CREATURE_ATTACKS;
+
+        for (int k = 0; k < c->attack_count; ++k) {
+            if (c->attacks[k].turn == turn && is_for_now(moby, settings, c, k)) {
+                GREF(int32_t, settings + OWN_TURN) = turn;
+                return turn;
+            }
+        }
+    }
+
+    return 0;
+}
+
 /* Starts one of the attacks its target is in reach of. Returns whether there is one. */
 static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
-    int count = 0, chosen = 0;
+    int count = 0, chosen = 0, marked = 0;
     float far;
     const float yaw = way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
+    const int turn = turn_now(moby, settings, c);
 
     for (int k = 0; k < c->attack_count; ++k) {
-        if (c->attacks[k].follows) {
-            continue;
-        }
+        const int marks = c->attacks[k].mark_count > 0;
 
-        /* All it may let out are about. */
-        if (c->attacks[k].brings_count > 0 && rac4_brought_by(moby) >= c->attacks[k].brings_most) {
+        if (!is_for_now(moby, settings, c, k) || (c->attacks[k].turn >= 0 && c->attacks[k].turn != turn)
+            || marked > marks) {
             continue;
         }
 
@@ -1449,13 +1548,30 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
         if (in_reach(moby, settings, c, &c->attacks[k], far, off)) {
             const int often = c->attacks[k].often;
 
-            count += often;
+            count = (marks > marked ? 0 : count) + often; /* those of its health go before the others */
+            marked = marks;
             chosen = func_00472590(1, count) <= often ? k : chosen;
         }
     }
 
     if (count == 0) {
+        if (++GREF(int32_t, settings + OWN_TURN_WAITS) > TURN_DUE) {
+            GREF(int32_t, settings + OWN_TURN_WAITS) = 0;
+            GREF(int32_t, settings + OWN_TURN) = turn + 1;
+        }
+
         return 0;
+    }
+
+    GREF(int32_t, settings + OWN_TURN_WAITS) = 0;
+
+    if (c->attacks[chosen].turn >= 0) {
+        GREF(int32_t, settings + OWN_TURN) = turn + 1;
+    }
+
+    if (marked) {
+        GREF(uint8_t, settings + OWN_MARKS + (uint32_t)chosen) =
+            (uint8_t)marks_passed(&c->attacks[chosen], GREF(float, settings + AT_DAMAGE) / c->health);
     }
 
     return start_attack(moby, settings, c, chosen);

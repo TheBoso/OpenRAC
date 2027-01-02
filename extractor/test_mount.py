@@ -7,8 +7,8 @@ import struct
 import unittest
 
 from formats import FormatError
-from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
-                   missiles, numbers, pictures, tinted, traits, variant_of)
+from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, joints_there,
+                   mind_of, missiles, numbers, pictures, tinted, traits, variant_of)
 from mount_class import HEADER, Key, Spin, Throw, Traits, backwards, convert_class, with_body, with_joints
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -205,7 +205,9 @@ class CreatureTests(unittest.TestCase):
                     self.assertTrue(any(t.gait == 0 and not t.action and not t.reaction for t in made.values()))
                     self.assertTrue(any(t.reaction == 5 for t in made.values()))
                     actions = {t.action for t in made.values()}
+                    self.assertLessEqual(len(creature["attacks"]), 12)
                     for attack in creature["attacks"]:
+                        self.assertLessEqual(len(attack.get("at_health", ())), 4)
                         for which in ("before", "action", "then", "taunt"):
                             self.assertIn(attack.get(which, 0), actions | {0})
                         self.assertTrue("above" in attack or attack["action"])
@@ -249,6 +251,15 @@ class CreatureTests(unittest.TestCase):
                          [{"number": 5001, "joint": 4, "scale": 0.75, "spins": [400, 1250]}])
         with self.assertRaises(FormatError):
             mind_of(creature, {})
+
+    def test_joints_it_does_not_have(self):
+        creature = {"class": 1, "holds": {"class": 7, "joint": -1, "also": [{"class": 8, "joint": 4, "above": True}]},
+                    "attacks": [{"joint": 2, "other": 1, "held": [False, 1]}, {"joint": 4, "held": True}],
+                    "blades": [{"from": 0, "to": 2}]}
+        joints_there(creature, 3, {7: 5, 8: 2})
+        for own, has in ((2, {7: 5, 8: 2}), (3, {7: 4, 8: 2}), (3, {7: 5, 8: 1})):
+            with self.subTest(own=own, has=has), self.assertRaises(FormatError):
+                joints_there(creature, own, has)
 
     def test_variant(self):
         creature = {"class": 1, "health": 5, "scale": [1, 1], "attacks": [{"action": 3, "damage": 2}], "sequences": {}}

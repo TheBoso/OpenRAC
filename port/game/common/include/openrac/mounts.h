@@ -16,10 +16,11 @@ extern "C" {
  * 203 for Up Your Arsenal. No game has as many levels. */
 #define OPENRAC_MOUNT_LEVEL 200
 
-#define OPENRAC_CREATURE_ATTACKS 8
+#define OPENRAC_CREATURE_ATTACKS 12
 #define OPENRAC_CREATURE_FIDGETS 4
 #define OPENRAC_ATTACK_SHOTS 16
 #define OPENRAC_ATTACK_BRINGS 4
+#define OPENRAC_ATTACK_MARKS 4
 #define OPENRAC_CREATURE_SEQUENCES 128
 #define OPENRAC_CREATURE_BLADES 4
 #define OPENRAC_CREATURE_HELD 4
@@ -86,6 +87,11 @@ typedef struct openrac_creature_attack {
     float start;               /* the key frame its action starts on, */
     float ends;                /* and the frame it ends on, 0 for its last */
     int32_t walks;             /* a player who goes about as it goes on meanwhile */
+    float health_least, health_most; /* it is made with more than the one share of its health left, and up to the
+                                      * other, */
+    float marks[OPENRAC_ATTACK_MARKS]; /* or once as it comes down to each of these, and then before any other: */
+    int32_t mark_count;                /* 0 for none */
+    int32_t turn; /* those that say so take turns: which one, from 0 on, -1 for one that is made at any time */
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
@@ -99,6 +105,7 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
+    float sweeps[2]; /* and how far to the left of it the first and the last go, a fan */
     int32_t barrel;  /* along which axis of the joint that is, 1 to 3, or -1 to -3 against it;
                       * 0 for the one that points most where it looks */
     int32_t missile; /* the class that flies, as it goes by here, or OPENRAC_MISSILE_OWN; 0 for a shot: */
@@ -125,7 +132,9 @@ typedef struct openrac_creature_blade {
 
 /* A thing at a joint of a creature. It turns about its own z axis, at the second speed while it attacks. */
 typedef struct openrac_creature_held {
-    int32_t number, joint;
+    int32_t number, joint; /* joint: -1 for where the creature itself is, and turned as it is */
+    float at[3];           /* how far from there, along the axes there, at the creature's own size */
+    int32_t sequence;      /* what it plays by itself, over and over, -1 for nothing */
     int32_t above;  /* that is a joint of the first thing it holds, its upper half */
     int32_t turned; /* the axes of the joint that are turned round for it, a bit for each */
     int32_t parts;

@@ -123,12 +123,12 @@ us from what the game does, and holds no game data.
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body`. So may a class with joints have `frames`, when it is one that no weapon hits in its own game |
-| `holds` | the class of a thing in its hand, and the joint it is at; its `scale`, when it is not its class's size there, and how many degrees a second it `spins` about its own z axis: as it goes about, and as it attacks. More of them are in a list in it, `also`: one that is `above` is at a joint of the first, and `turned` names the axes of the joint that are turned round for it (`yz`) |
+| `holds` | the class of a thing in its hand, and the joint it is at; its `scale`, when it is not its class's size there, and how many degrees a second it `spins` about its own z axis: as it goes about, and as it attacks. More of them are in a list in it, `also`: one that is `above` is at a joint of the first, and `turned` names the axes of the joint that are turned round for it (`yz`). `at` puts it `[x, y, z]` from the joint, along the joint's axes and at the creature's own size; the joint `-1` is where the creature itself is, turned as it is (a pilot in a seat). With a `sequence` it plays that one by itself, over and over |
 | `sheds` | which of its `parts` come off as it is hurt, and under which share of its health: `{"0": 0.72, "1": 0.44}` |
 | `notices` | the `action` it does when it first sees whom it fights, and how `often` it does, 0 to 1 |
 | `jumps` | the action it is in when it jumps for a player who goes about as it |
 | `fidgets` | the actions it plays when nothing is about |
-| `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard. There may be none |
+| `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard. There may be none, and 12 at the most |
 | `tints` | its bolts in other colours than their files say (`{"ff2020": "20ff20"}`), a variant's for the most; or a list, of which each creature has one at random |
 
 A `palette`, and a shot's `colour` and `light`, may be a list: a foe's, and that of one on the hero's side. In a
@@ -168,12 +168,21 @@ along the line between the two. With `walks`, a player who goes about as the cre
 ahead (back, when under 0) and `aside` to its left, `rise` high, `from` a frame, `highest` on one and down again when it
 `lands`; or, in place of a speed, so `near` its target. With a
 `step` it goes to its left in the action `before` (to its right, when the `speed` is under 0), `from` a frame `to`
-another, with a `step_after` in `then`, and with a `step_in` in the attack itself. The kinds:
+another, with a `step_after` in `then`, and with a `step_in` in the attack itself.
+
+For one that fights in phases an attack says with how much of its health it is made: `health` is two shares,
+`[0.33, 0.66]` for more than a third and up to two thirds. With `at_health` it is made once as the creature comes down
+to each of these shares (`[0.66, 0.33]`, 4 at the most), before any other attack, and not at other times. Attacks with a `turn` take
+turns: first one of those with 0, then one of those with 1, and so on and round again; a turn none of whose attacks is
+for the health it has is left out, and one that has been out of reach for three seconds is passed on. Those without a
+`turn` are made at any time. A player who goes about as the creature makes them all.
+
+The kinds:
 
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then; or it `bursts`, so big, as it comes to its target or at the frame `from`, and is gone |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), as all of them go with nobody left to hit (then along the axis that points most ahead, when none is named), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), as all of them go with nobody left to hit (then along the axis that points most ahead, when none is named), or how many degrees to the left of it the first and the last go in a fan (`sweeps`, `[40, -40]`), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `shot` that `brings` lets out creatures in place of shots, on its own side: one of `classes` at random each time,
 while fewer than `most` of them are about (3). It drops them, or throws them ahead at `speed`, `up` by so many degrees.

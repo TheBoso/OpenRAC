@@ -94,12 +94,17 @@ bool read_held(const json::Value& from, openrac_creature_held& out) {
 
     out.number = whole(from, "number");
     out.joint = whole(from, "joint");
+    out.sequence = whole(from, "sequence", -1);
     out.above = from["above"].boolean(false) ? 1 : 0;
     out.parts = parts_of(from);
     out.scale = number(from, "scale", 1.0f);
 
     for (const char axis : from["turned"].string()) {
         out.turned |= axis >= 'x' && axis <= 'z' ? 1 << (axis - 'x') : 0;
+    }
+
+    for (std::size_t k = 0; k < 3; ++k) {
+        out.at[k] = static_cast<float>(from["at"][k].number(0.0));
     }
 
     for (std::size_t k = 0; k < 2; ++k) {
@@ -122,6 +127,11 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
+
+    for (std::size_t k = 0; k < 2; ++k) {
+        out.sweeps[k] = radians(static_cast<float>(from["sweeps"][k].number(0.0)));
+    }
+
     out.barrel = from["barrel"].is_string() || out.strays > 0.0f ? axis_of(from["barrel"].string()) : 0;
     out.missile = whole(from, "missile");
     out.brings_most = whole(from["brings"], "most", 3);
@@ -186,6 +196,16 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.start = number(from, "start");
     out.ends = number(from, "ends");
     out.walks = from["walks"].boolean(false) ? 1 : 0;
+    out.health_least = static_cast<float>(from["health"][std::size_t{0}].number(0.0));
+    out.health_most = static_cast<float>(from["health"][std::size_t{1}].number(1.0));
+    out.turn = std::clamp(whole(from, "turn", -1), -1, OPENRAC_CREATURE_ATTACKS - 1);
+
+    for (const json::Value& mark : from["at_health"].items()) {
+        if (out.mark_count < OPENRAC_ATTACK_MARKS) {
+            out.marks[out.mark_count++] = static_cast<float>(mark.number());
+        }
+    }
+
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");

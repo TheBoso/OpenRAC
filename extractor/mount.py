@@ -318,7 +318,31 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
 def thing_held(says: dict, given: dict[int, int]) -> dict:
     """One thing a creature holds, by its number here."""
     return {"number": given[says["class"]], "joint": says["joint"]} | {
-        k: says[k] for k in ("parts", "scale", "spins", "above", "turned") if k in says}
+        k: says[k] for k in ("parts", "scale", "spins", "above", "turned", "at", "sequence") if k in says}
+
+
+def joints_there(creature: dict, own: int, has: dict[int, int]) -> None:
+    """Refuses a creature that names a joint its class does not have (OWN: how many it has), or a thing it holds
+    does not (HAS, by class): the game would read a matrix from nowhere."""
+    def there(number, count, what):
+        check(0 <= number < max(count, 1), f"{creature['class']} has no joint {number} for {what}")
+
+    holds = creature.get("holds", {})
+    things = [holds, *holds.get("also", ())] if holds else []
+    for thing in things:
+        if thing["joint"] != -1:
+            there(thing["joint"], has[things[0]["class"]] if thing.get("above") else own, "what it holds")
+    for attack in creature.get("attacks", ()):
+        held = attack.get("held", False)
+        for k, which in enumerate(("joint", "other")):
+            if which in attack:
+                # True is the first thing it holds, a number one of `also`, from 1.
+                of = held[k] if isinstance(held, list) else held
+                there(attack[which], own if of is False else has[things[int(of) if of is not True else 0]["class"]],
+                      "an attack")
+    for blade in creature.get("blades", ()):
+        for which in ("from", "to"):
+            there(blade.get(which, 0), own, "a blade")
 
 
 def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None,
@@ -439,6 +463,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
         entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
+            joints_there(mind, data[8], {number: of[8] for number, (_, of) in found.items()})
             entry["mind"] = mind_of(mind, given, sequences, looks)
         if missile:
             entry["missile"] = {k: v for k, v in missile.items() if k not in ("class", "faces")}

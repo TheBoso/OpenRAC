@@ -1,0 +1,1249 @@
+# Going Commando's moby classes with data, for the games Deadlocked's sandbox mounts (extractor/mount.py).
+# Class, kind, name (- for none). The names are those of the decompilation's list (games/rac2/decomp,
+# docs/game/moby-classes.md) and, where it has none, what the class looks like and where it stands. A class's
+# place in this list gives its number in Deadlocked, which saved scenes keep: add new rows at the end.
+0	character	Ratchet
+1	unseen	Level Helper A
+2	unseen	Level Helper B
+10	character	Clank (Oozla)
+11	prop	Megacorp Vendor
+13	pickup	Bolt
+14	pickup	Hex Nut
+15	pickup	Star Nut
+16	pickup	Cog
+17	pickup	Spring
+18	pickup	Valve Bolt
+19	pickup	Bolt Cluster
+71	gear	OmniWrench
+87	character	Clank (Endako)
+112	effect	Explosion Dome
+121	effect	Bomb Sphere
+122	effect	Debris Chip
+166	unseen	Crate Respawner
+172	effect	Visibomb Missile
+173	gear	Purple Gadget Boot
+179	effect	Trailing Flame
+195	gear	Red Gadget Boot
+203	gear	Decoy
+204	pickup	Ammo (Green Rocket)
+209	gear	Swingshot Hook
+256	effect	Vehicle Missile
+280	prop	Bolt Crank (Jamming Array)
+315	prop	Teleporter Part
+428	effect	Falling Feather
+500	crate	Wooden Crate
+501	crate	Nanotech Crate
+505	crate	Explosive Crate
+511	crate	Ammo Crate
+512	crate	Purple Nanotech Crate
+601	gear	Clank (Backpack)
+607	gear	Heli-Pack
+608	gear	Thruster-Pack
+609	gear	Hydro-Pack
+637	vehicle	Giant Clank
+639	unseen	Light Source
+750	pickup	Copper Robot (Notak)
+758	prop	Swingshot Node
+775	effect	Energy Burst
+794	unseen	Link Watcher
+803	prop	Swingshot Node (Hidden)
+804	effect	Sheepinator Trail
+816	vehicle	Taxi
+934	effect	Toy Rocket (Red and Cyan)
+1007	unseen	Camera Object
+1060	effect	Colour Fading Sphere (Todano)
+1067	unseen	Grey Slab (Notak)
+1086	effect	Falling Debris Sheet
+1134	pickup	Platinum Bolt
+1135	prop	Teleporter (Oozla)
+1137	unseen	Undrawn Helper (Oozla)
+1140	prop	Hoverbike Boost Pad
+1143	prop	Megacorp Vendor Logo
+1146	gear	Heli-Pack Rotor
+1192	effect	Explosion Effect
+1204	effect	Pack Glow
+1258	effect	Turret Shot (Cyan)
+1289	gear	Red Helmet
+1290	gear	Black Helmet
+1322	effect	Ice Block
+1496	effect	Hoverbomb Projectile
+1497	effect	Seeker Projectile
+1498	effect	Homing Missile (Orange Fins)
+1502	effect	Flat Shot
+1564	character	Oozla Bird
+1577	unseen	Linked Object Watcher
+1632	unseen	Hit Relay Helper
+1733	effect	Spawner Robot Foot (Debris)
+1734	effect	Spawner Robot Joint (Debris)
+1735	effect	Spawner Robot Ring (Debris)
+1885	prop	Spawner Robot (Notak)
+1886	prop	Flock Ball A (Notak)
+1951	gear	Spider Bot (Steered)
+2001	character	Item Trader (Todano)
+2021	enemy	Saucer Walker Legs
+2022	prop	Saucer Walker Torso
+2024	prop	Giant Gun (Snivelak)
+2050	effect	Grey Debris Chunk A
+2051	effect	Grey Debris Chunk B
+2052	effect	Grey Debris Chunk C
+2055	effect	Grey Debris Chunk D
+2056	effect	Grey Debris Chunk E
+2057	effect	Grey Debris Chunk F
+2079	gear	Held Bot Ball (Red)
+2080	gear	Fireboot Weapon
+2088	effect	Dark Bomb
+2121	prop	Rising Saucer Platform (Notak)
+2122	prop	White Propeller (Notak)
+2123	prop	Domed Cannon (Todano)
+2130	prop	Satellite Dish (Dobbo)
+2131	vehicle	Yellow Hover Car
+2132	prop	Yellow Green Hexagon Sheet (Smolg)
+2140	vehicle	Red Ride Pod
+2143	effect	Charge Orb
+2144	prop	Green Framed Fan (Smolg)
+2148	prop	Brown Faceted Ball (Smolg)
+2154	prop	Hero Tracking Camera (Todano)
+2155	vehicle	Yellow Hovercraft (Notak)
+2157	vehicle	Wooden Sailing Boat (Notak)
+2163	prop	Red and Blue Spinner
+2167	prop	Landing Deck (Smolg)
+2168	vehicle	Barrel Carrier A (Smolg)
+2170	effect	Chopper Blade
+2175	prop	Grey Fan Blades A (Todano)
+2180	prop	Grey Hanging Arm (Todano)
+2198	prop	Electrolyzer Terminal
+2205	prop	Oscillating Platform (Notak)
+2206	effect	Blue Water Cylinder (Notak)
+2208	effect	Glowing Ribbon (Notak)
+2209	prop	Floor Button
+2215	prop	Round Path Lift (Smolg)
+2220	prop	Moving Cargo Tunnel (Smolg)
+2221	vehicle	Barrel Carrier B (Smolg)
+2222	prop	Flashing Pipe Cluster (Smolg)
+2223	prop	Spinning Hover Platform (Smolg)
+2224	prop	Flashing Control Cabin (Smolg)
+2225	prop	Orange Carrier Platform (Smolg)
+2230	effect	Purple Creature Head Piece (Smolg)
+2231	effect	Purple Creature Body Piece (Smolg)
+2232	prop	Floating Barrel (Notak)
+2233	effect	Purple Creature Tail Piece (Smolg)
+2234	enemy	Barlowian Saur-Beast
+2236	prop	Gadgetron Sign Letters (Barlow)
+2241	prop	Sign Rails (Barlow)
+2243	prop	Tron Sign Letters (Barlow)
+2244	pickup	Desert Crystal
+2249	prop	Saucer Platform (Notak)
+2250	effect	Green Glass Shard A
+2251	effect	Green Glass Shard B
+2253	effect	Green Glass Shard C
+2254	effect	Green Glass Shard D
+2255	effect	Green Glass Shard E
+2263	prop	Museum Info Stand
+2264	vehicle	Barrel Carrier C (Smolg)
+2274	prop	Levitator Pad
+2287	character	Enemy Hoverbike Racer
+2291	prop	Round Metal Hatch (Tabora)
+2292	prop	Metal Pedestal (Tabora)
+2294	effect	Waterfall (Tabora)
+2295	effect	Waterfall (Frozen) A
+2296	effect	Waterfall (Frozen) B
+2297	effect	Waterfall (Frozen) C
+2298	prop	Moving Platform A (Oozla)
+2299	prop	Cracked Green Glass Pane (Oozla)
+2304	gear	Hoverbike Helmet
+2309	vehicle	Glider (Rideable)
+2312	unseen	Water Surface Helper (Tabora)
+2317	prop	Seesaw Beam
+2318	prop	Heavy Metal Block (Tabora)
+2321	unseen	Tribesman Rider Helper
+2322	prop	Spring Mannequin (Notak)
+2333	prop	Red and Yellow Button (Oozla)
+2336	prop	Falling Cargo Container (Closed)
+2337	prop	Falling Cargo Container (Open)
+2338	prop	Ride Platform (Smolg)
+2345	prop	Falling Cargo Crate (Smolg)
+2353	effect	Cargo Crate Piece A
+2354	effect	Cargo Crate Piece B
+2355	effect	Cargo Crate Piece C
+2356	effect	Cargo Crate Piece D
+2357	prop	Path Platform (Smolg)
+2358	prop	Round Lift Tower (Oozla)
+2359	prop	Tilting Platform (Smolg)
+2363	prop	Pulsing Dome (Smolg)
+2364	character	Liftbot
+2365	prop	Moving Cargo Crate (Smolg)
+2368	character	Bridgebot
+2372	effect	Rotor Disc (Endako)
+2374	pickup	Space Health Pickup
+2375	enemy	Water Ambusher Fish
+2376	prop	Stone Tray (Notak)
+2377	prop	Camera Console (Endako)
+2378	prop	Spring Holder (Endako)
+2380	crate	Explosive Crate (Large)
+2381	prop	Sliding Door (Dobbo)
+2382	prop	Round Floor Plate (Endako)
+2384	gear	Hypnomatic
+2387	effect	Blue Asteroid A
+2388	effect	Blue Asteroid B
+2389	effect	Blue Asteroid C
+2390	effect	Grey Asteroid
+2391	enemy	Green Space Fighter
+2400	unseen	Grouped Object Helper (Barlow)
+2401	prop	Gadgebot Lift
+2404	character	Gadgebot
+2408	prop	Rotating Platform Arms (Barlow)
+2409	prop	Hanging Block Platform (Barlow)
+2410	prop	Desert Crystal Shell
+2412	gear	Levitator Pack
+2413	effect	Crystal Shell Shard A
+2414	effect	Crystal Shell Shard B
+2415	effect	Crystal Shell Shard C
+2417	effect	Grey Asteroid Fragment
+2418	prop	Gadgebot Pad
+2420	effect	Yellow Space Torpedo
+2425	prop	Fan (Endako)
+2426	prop	Gadgebot Bridge
+2428	enemy	Blue Space Fighter
+2431	prop	Five Bladed Propeller (Barlow)
+2434	prop	Elevator (Endako Factory)
+2435	prop	Elevator (Endako Residential)
+2437	prop	Tube Start
+2439	effect	Sand Puff Disc (Tabora)
+2440	prop	Glider Pad
+2452	prop	Ant Ring
+2453	prop	Ant Bridge
+2456	effect	Orange Crystal Marker (Tabora)
+2458	pickup	Raritanium
+2460	enemy	Blade Ball (Aranos)
+2461	prop	Blue Swingshot Target
+2465	effect	Black and Orange Rod Shot
+2466	enemy	Mutant Swamp Beast
+2467	prop	Factory Door (Endako)
+2468	prop	Factory Bot Door (Endako)
+2470	prop	Residential Bot Door (Endako)
+2473	effect	Storm Ball
+2476	prop	Tribesman Held Disc
+2478	unseen	Wind Blower Helper
+2480	vehicle	Blue Traffic Ship
+2481	prop	Trash Can
+2484	enemy	MSR II - Flamethrower v3.0 (Aranos)
+2485	enemy	MSR I - Chainsaw B (Aranos)
+2486	prop	Red Jet Platform (Endako)
+2487	vehicle	Yellow Traffic Ship
+2489	prop	Glowing Ring Platform
+2492	character	Arm Screen Robot (Maktar)
+2493	prop	Flying Block Platform (Barlow)
+2497	character	Ratchet (Hoverbike Race)
+2501	enemy	Thugs-4-Less Brute
+2502	enemy	Spitting Dune Crawler
+2504	prop	Countdown Bomb (Maktar)
+2506	enemy	Megacorp Gladiator
+2516	effect	Crumpled Paper
+2519	effect	Soda Can
+2520	effect	Green Mine Disc
+2527	unseen	Particle Emitter
+2538	prop	Lift Platform (Oozla)
+2539	prop	Blue Moving Platform (Barlow)
+2549	prop	Glass Tube Section (Aranos)
+2551	prop	Red Chevron Sign (Barlow)
+2552	boss	Chainblade
+2556	character	Swamp Ferry Creature (Oozla)
+2559	prop	Megacorp Container (Endako)
+2560	prop	Moving Platform B (Oozla)
+2562	effect	Orange Dart Shot
+2563	prop	Dark Sound Emitter Ship (Maktar)
+2568	prop	Clank Scene Switch (Endako)
+2573	effect	Robot Piece A (Endako)
+2574	effect	Robot Piece B (Endako)
+2575	effect	Robot Piece C (Endako)
+2576	effect	Robot Piece D (Endako)
+2577	effect	Robot Piece E (Endako)
+2581	prop	Sliding Cylinder Machine (Maktar)
+2585	effect	Broken Sword Hilt
+2586	effect	Broken Sword Blade A
+2587	effect	Broken Sword Blade B
+2588	effect	Broken Sword Blade C
+2589	effect	Broken Sword Tip
+2590	enemy	Grabbing Flytrap Plant (Oozla)
+2591	prop	Floating Screen Pair (Joba)
+2592	prop	Grey Four-Barrel Gun (Maktar)
+2593	prop	Grey Hand Cannon (Maktar)
+2596	prop	Cyan Spoked Light A
+2598	prop	Breakable Swamp Plant (Oozla)
+2599	effect	Swamp Plant Stem Piece
+2600	effect	Swamp Plant Leaf Piece
+2601	effect	Purple Claw Tip (Oozla)
+2602	prop	Orange Spiked Ball (Aranos)
+2611	prop	Ribbed Column (Aranos)
+2612	prop	Three Bladed Propeller (Aranos)
+2628	boss	B2 Brawler
+2633	enemy	Mutant Firefly
+2635	prop	B2 Brawler Head
+2636	effect	B2 Brawler Brain Piece
+2638	enemy	Megacorp Chickenbot (Maktar)
+2640	enemy	Horned Launcher Pod (Notak)
+2643	prop	Tilting Lift (Oozla)
+2644	boss	Swamp Monster II
+2645	prop	Cyan Spoked Light B
+2646	prop	Floating Lily Pad A (Oozla)
+2648	enemy	Fleshy Launcher Pod (Barlow)
+2649	character	Hammerbot
+2652	gear	Shield Charger
+2657	prop	Footprint Pad
+2666	prop	Tall Green Glass Door Left (Oozla)
+2667	prop	Tall Green Glass Door Right (Oozla)
+2668	unseen	Hidden Grey Cube
+2674	effect	Homing Fireball
+2675	gear	Black Boots
+2676	prop	Two-Armed Rotor (Smolg)
+2679	effect	Hoverbike Race Bomb
+2681	prop	Tall Lamp Tower (Snivelak)
+2682	prop	Blue Glass Ring Floor (Jamming Array)
+2683	effect	Scrolling Light Ribbon (Oozla)
+2688	effect	Rock Debris (Snivelak)
+2690	effect	Small Missile
+2700	prop	Half Drawn Wooden Crate (Oozla)
+2701	boss	Swamp Monster I Arm
+2702	boss	Swamp Monster I Eye
+2706	prop	Small Lily Pad (Oozla)
+2707	prop	Small Lily Pad with Flower (Oozla)
+2709	prop	Grey Machine Model (Oozla)
+2713	prop	Rotating Brown Pyramid (Barlow)
+2714	character	Abercrombie Fizzwidget
+2715	effect	Plasma Coil Ball
+2716	prop	Slot Machine
+2717	prop	Long Stone Beam (Oozla)
+2718	effect	Launched Crate Rack (Long)
+2719	effect	Launched Crate Rack (Short)
+2720	prop	Green Glass Door Left (Oozla)
+2721	prop	Green Glass Door Right (Oozla)
+2722	effect	Orange Tipped Throwing Star
+2724	prop	Tilting Disc Stand (Maktar)
+2726	prop	Tether Platform (Maktar)
+2727	prop	Megacorp Shutter Door (Oozla)
+2729	prop	Lamp Post (Dobbo Orbit)
+2730	prop	Elevator (Tabora)
+2731	prop	Sliding Lock Door Left (Maktar)
+2732	prop	Sliding Lock Door Right (Maktar)
+2735	prop	Block Platform (Maktar)
+2736	prop	Three Lamp Bar (Maktar)
+2739	prop	Yellow Roller Barrier (Oozla)
+2740	prop	Brown Dome (Oozla)
+2743	unseen	Grey Flying Creature Hit Shape
+2744	pickup	Hoverbike Race Item Box
+2749	effect	Toy Rocket (Long)
+2753	prop	Long Cyan Lift (Aranos)
+2754	prop	Round Black Lift (Aranos)
+2755	prop	Narrow Blue Door (Aranos)
+2756	prop	Wide Blue Gate (Aranos)
+2757	prop	Window Frame Left (Aranos)
+2758	prop	Window Frame Right (Aranos)
+2759	prop	Valve Wheel Door (Aranos)
+2760	prop	Grey Ramp (Aranos)
+2761	prop	Curved Window Canopy (Aranos)
+2762	prop	Button Lift (Aranos)
+2763	prop	Round Path Platform (Short)
+2764	prop	Round Path Platform (Tall)
+2766	character	Megacorp Scientist (Item Vendor)
+2779	vehicle	Docked Star Fighter (Aranos)
+2783	prop	Water Top Platform (Maktar)
+2784	pickup	Ammo (Grey)
+2788	prop	Swinging Platform (Aranos Prison)
+2789	prop	Glass Cabin Lift (Aranos Prison)
+2791	prop	Green Double Door Panel (Aranos Prison)
+2792	prop	Square Screw Lift (Aranos Prison)
+2793	prop	Round Gear Lift (Aranos Prison)
+2795	prop	Orange Gear Hatch (Aranos Prison)
+2802	prop	Giant Bobbing Screw (Aranos Prison)
+2804	prop	Blue Glass Platform (Jamming Array)
+2807	prop	Breakable Green Glass Tube (Oozla)
+2809	prop	Blue Track Piece A (Maktar)
+2810	prop	Blue Track Piece B (Maktar)
+2811	prop	Blue Track Crossing (Maktar)
+2812	prop	Blue Track Piece C (Maktar)
+2813	prop	Blue Track Cluster (Maktar)
+2814	prop	Prison Energy Field Emitter
+2818	gear	Kilonoid
+2819	prop	Blue Track Piece D (Maktar)
+2823	prop	Lily Pad Raft (Oozla)
+2826	enemy	MSR II - Flamethrower Model (Aranos)
+2827	enemy	MSR I - Chainsaw Model (Aranos)
+2829	prop	Smoke Nozzle (Aranos Prison)
+2832	prop	Strand Obstacle
+2833	prop	Curved Orange Window (Aranos Prison)
+2834	unseen	Tall Black Pillar (Maktar)
+2835	vehicle	Red Traffic Ship
+2837	vehicle	Purple Traffic Ship
+2838	prop	Red Lit Fin Stack (Wide)
+2839	prop	Red Lit Fin Stack (Narrow)
+2840	prop	Red Light Strip (Aranos Prison)
+2842	character	Megacorp Scientist (Oozla)
+2843	effect	Grey Missile (Endako)
+2844	effect	Grey Bracket Pieces A
+2845	effect	Grey Bracket Pieces B
+2846	effect	Brass Pyramid Piece
+2849	prop	Floating Lily Pad B (Oozla)
+2850	enemy	MSR I - Chainsaw Model (Maktar)
+2851	prop	Floating Dish Buoy (Endako)
+2852	effect	Falling Yellow Egg (Oozla)
+2854	prop	Antenna Mast (Dobbo)
+2855	prop	Gold Studded Wheel (Dobbo)
+2856	prop	Infiltrator Ball
+2857	prop	Infiltrator Lock
+2858	character	Dark Caped Figure
+2859	enemy	Mutant Muckdweller
+2861	vehicle	Enemy Hoverbike
+2862	effect	Lava Blob
+2865	effect	MSR Head Piece (Blue)
+2866	effect	MSR Leg Piece A (Blue)
+2867	effect	MSR Arm Piece (Blue)
+2868	effect	MSR Leg Piece B (Blue)
+2869	effect	MSR Gun Piece (Red)
+2874	boss	Arachnoid
+2875	effect	MSR Blade Piece (Blue)
+2877	effect	Hoverbike Piece A (Red)
+2878	effect	Hoverbike Piece B (Black)
+2879	effect	Hoverbike Piece C (Skull Front)
+2880	effect	Hoverbike Piece D (Engine)
+2881	effect	Curved Blue Sheet A (Aranos)
+2882	effect	Curved Blue Ring Sheet (Aranos)
+2883	prop	Cyan Panel Ring (Aranos)
+2884	effect	Curved Blue Sheet B (Aranos)
+2885	effect	Curved Blue Sheet C (Aranos)
+2893	effect	Curved Blue Sheet D (Aranos)
+2894	prop	Black Floor Tile (Maktar)
+2896	prop	Cyan Glass Enclosure (Aranos)
+2897	prop	Cyan Light Strip (Aranos)
+2898	effect	Curved Blue Sheet E (Aranos)
+2899	effect	Curved Blue Sheet F (Aranos)
+2903	prop	Bolt Crank (Notak)
+2904	gear	Spider Bot
+2906	effect	Yellow Missile (Maktar)
+2907	prop	Big Spoked Wheel (Boldan)
+2908	prop	Cog on Long Axle (Boldan)
+2913	prop	Big Spoked Wheel (Boldan Fast)
+2918	prop	Flock Ball B (Notak)
+2919	prop	Brown Cog Wheel (Boldan)
+2920	prop	Cog Wheel Piece (Boldan)
+2921	enemy	Protopet
+2922	prop	Metal Canister (Dobbo)
+2923	prop	Pulsing Cyan Tube (Joba)
+2925	prop	Shutter Door (Joba)
+2927	prop	Bobbing Disc Piston (Joba)
+2928	prop	Round Glass Hatch (Joba)
+2929	prop	Copper Sliding Door Block A (Joba)
+2930	prop	Steel Sliding Door Block (Joba)
+2931	prop	Copper Sliding Door Block B (Joba)
+2932	prop	Sliding Block Door (Joba)
+2934	prop	Silver Shell Pod (Maktar)
+2937	prop	Rocket on Launch Tower
+2940	character	Desert Rider (Joba)
+2942	prop	Banded Metal Post (Dobbo)
+2943	effect	Fireball
+2945	prop	Teal Grid Floor A (Aranos)
+2946	prop	Teal Floor Tiles (Aranos)
+2947	prop	Teal Floor Panel A (Aranos)
+2949	crate	Large Explosive Crate (Blue)
+2951	prop	Teal Floor Panel B (Aranos)
+2952	enemy	Grulch
+3000	character	Space Tourist (Todano)
+3002	enemy	Thugs-4-Less Henchman (Notak)
+3004	vehicle	Hoverbike (Red)
+3007	enemy	Megacorp Robot Guard
+3015	enemy	Thugs-4-Less Attack Ship
+3019	enemy	Two-Headed Smolgian Snapper
+3027	vehicle	Brown Thruster Ship (Endako)
+3029	prop	Grey Dummy (Museum)
+3031	effect	Molten Rock Ball
+3032	effect	Blue Spike Ball
+3059	prop	Red Force Field (Endako)
+3060	prop	Grey Wheel with Yellow Hub (Dobbo)
+3061	prop	Elevator Platform (Siberius)
+3062	vehicle	Space Limousine A (Maktar)
+3063	prop	Orange Ring Pedestal (Dobbo)
+3070	effect	Homing Lava Chunk A
+3072	prop	Satellite (Jamming Array)
+3074	prop	Teal Horseshoe Floor (Aranos)
+3079	effect	Mini Nuke Projectile
+3082	prop	Blue Glass Window A (Aranos)
+3083	prop	Blue Glass Window B (Aranos)
+3084	prop	Blue Glass Window C (Aranos)
+3085	prop	Blue Glass Window D (Aranos)
+3086	effect	Blue Glass Shard A
+3087	effect	Blue Glass Shard B
+3088	prop	Broken Blue Glass Window A (Aranos)
+3089	prop	Broken Blue Glass Window B (Aranos)
+3090	prop	Broken Blue Glass Window C (Aranos)
+3091	prop	Broken Blue Glass Window D (Aranos)
+3093	effect	Green Glow Disc (Maktar)
+3094	prop	Ribbed Blue Dome (Aranos)
+3098	enemy	Spawner (Tabora)
+3099	prop	Green Glass Lock Door (Maktar)
+3100	effect	Green Glass Shard (Maktar)
+3101	effect	Bent Metal Bar Debris (Maktar)
+3104	prop	Mounted Turret (Joba)
+3105	prop	Red Ring Target (Dobbo)
+3128	character	Blue Biker (Barlow)
+3131	enemy	MSR II - Flamethrower Model (Maktar)
+3134	enemy	Blade Ball (Maktar)
+3135	prop	Teal Floor Strip (Aranos)
+3138	prop	Curved Blue Glass Wall (Endako)
+3139	prop	Yellow Glass Arch (Endako)
+3142	prop	Metal Frame Pyramid (Museum)
+3145	character	Thugs-4-Less Leader Seated (Endako)
+3147	prop	Yellow Slatted Door (Notak)
+3148	prop	Snowy Mountain (Aranos)
+3152	prop	Curved Metal Wall (Siberius)
+3153	prop	Copper Domed Booth (Maktar)
+3160	prop	Drawbridge (Oozla)
+3167	prop	Large Metal Ring (Dobbo)
+3168	prop	Teleporter (Maktar)
+3169	prop	Old Lift Rail
+3182	prop	Blue Glass Round Floor (Endako)
+3183	prop	Blue Glass Floor A (Endako)
+3184	prop	Blue Glass Floor B (Endako)
+3185	prop	Blue Glass Floor C (Endako)
+3186	prop	Blue Glass Floor D (Endako)
+3192	prop	Copper Sliding Cylinder (Joba)
+3194	prop	Yellow Framed Moving Platform (Joba)
+3195	prop	Sliding Slat Platform (Joba)
+3196	prop	Swinging Tower Arm (Joba)
+3197	prop	Curved Green Force Field (Joba)
+3199	prop	Sliding Gate Cylinder (Joba)
+3201	unseen	Energy Gate Block (Maktar)
+3202	prop	Energy Gate Beam Emitter (Maktar)
+3206	prop	Six-Plate Clamp Platform A (Boldan)
+3207	prop	Six-Plate Clamp Platform B (Boldan)
+3208	prop	Dark Mountain (Aranos)
+3209	effect	Homing Yellow Crystal Shot
+3210	boss	Thugs-4-Less Leader (Helicopter)
+3214	enemy	MSR I - Chainsaw Model (Jamming Array)
+3215	vehicle	Space Limousine B (Maktar)
+3220	effect	Yellow Light Beam (Joba)
+3232	prop	Blue Ledge with Round Button (Oozla)
+3237	effect	Lever Debris (Maktar)
+3238	effect	Orange Lined Shell Debris (Maktar)
+3239	effect	Grey Drum Debris (Maktar)
+3240	effect	Bent Metal Debris A (Maktar)
+3241	effect	Bent Metal Debris B (Maktar)
+3242	prop	Curved Teal Floor (Maktar)
+3250	gear	Synthenoid
+3253	prop	Green Three-Lobed Pod (Oozla)
+3254	prop	Double Bench (Dobbo Orbit)
+3259	effect	Homing Lava Chunk B
+3260	enemy	Megacorp Hover Tank
+3261	prop	Teal Ring Floor (Maktar)
+3262	prop	Purple Beam Generator (Hrugis)
+3275	prop	Teal Ring Floor (Dobbo)
+3276	prop	Round Floor Lift (Maktar)
+3279	character	Bow Tie Door Robot (Notak)
+3288	prop	Swinging Curved Ramp (Boldan)
+3291	pickup	Ammo (Flat)
+3294	unseen	Grey Cube (Barlow)
+3296	character	Pink Antenna Alien (Aranos Revisit)
+3300	effect	Gravity Bomb Projectile
+3302	prop	Spiked Metal Fence (Barlow)
+3306	enemy	Megacorp Security Turret
+3311	prop	Red Arrow Speed Pads (Barlow)
+3315	effect	Blue and White Bomb (Aranos)
+3317	enemy	Joba Tribesman
+3318	enemy	Joba Tribesman (Fighter)
+3320	effect	Orange Glow Wedge (Siberius)
+3321	effect	Orange Glow Cylinder (Siberius)
+3322	effect	Energy Bolt (Snivelak)
+3324	crate	Large Explosive Crate (Orange)
+3325	effect	Pulsing Glow Ball (Barlow)
+3328	prop	Stone Slab Floor (Siberius)
+3329	effect	Purple Homing Projectile
+3335	enemy	Jobian Saur-Beast A
+3336	effect	Grey Star Beam End
+3337	effect	Megacorp Security Turret Beam
+3339	unseen	Grey Disc (Joba)
+3341	prop	Breakable Glass Panels (Maktar)
+3342	prop	Megacorp Trooper Torso
+3343	enemy	Megacorp Trooper (Dobbo)
+3345	prop	Blue Window Hatch (Tabora)
+3356	prop	Round Floor Hatch (Siberius)
+3357	enemy	Blade Ball (Siberius)
+3358	prop	Black Hourglass Stand (Aranos)
+3361	prop	Copper Framed Panel (Siberius)
+3366	prop	Curved Rock Wall (Barlow)
+3367	prop	Flat Rock Face (Barlow)
+3369	enemy	MSR I - Chainsaw v2.0
+3370	enemy	MSR II - Flamethrower v2.0
+3372	vehicle	White and Black Hovercar (Notak)
+3376	enemy	Megacorp Sentinel
+3378	prop	Sliding Green Force Field (Joba)
+3383	enemy	Nidbot
+3387	prop	Breakable Copper Framed Panel (Siberius)
+3390	character	Lab Coat Inventor (Barlow)
+3392	prop	Curved Red Force Field (Endako)
+3393	vehicle	Small Red and Teal Starfighter (Siberius)
+3396	prop	Silver Shell Pod (Siberius)
+3397	prop	Unknown Thief's Weapon
+3398	prop	Star Topped Generator (Dobbo)
+3401	prop	Tall Column Platform (Dobbo)
+3402	boss	Megapede
+3403	prop	Megapede Body Segment
+3404	prop	Megapede Tail
+3412	vehicle	Brown Starfighter
+3413	effect	Orange Crystal Shot (Dobbo Orbit)
+3415	enemy	Blade Ball v2.0 (Dobbo)
+3420	vehicle	Train with Rail (Damosel)
+3422	effect	Lava Chunk with Spark Trail
+3424	prop	Ribbed Blue Dome (Aranos Revisit)
+3425	prop	Short Spiked Metal Fence (Barlow)
+3427	prop	Grey T-Shaped Stand (Siberius)
+3429	prop	Curved Swinging Gate (Boldan)
+3430	prop	Megacorp Trooper Arm Gun
+3445	effect	Black Arch with Blue Arrows (Endako)
+3449	prop	Grey Rock Tile (Feltzin)
+3453	prop	Round Glass Platform (Oozla)
+3454	prop	Silver and Red Metal Pod (Oozla)
+3455	gear	Green Twin-Barrel Gun (Maktar)
+3456	prop	Perforated Ticket Strip (Maktar)
+3461	prop	Black Sheet (Tabora)
+3462	prop	Purple Striped Propeller (Tabora)
+3463	prop	Grey Crystal Lump (Tabora)
+3472	enemy	Megacorp Chickenbot v2.0 (Dobbo)
+3477	prop	Blue Glass Tilting Arm A (Boldan)
+3479	prop	Blue Glass Tilting Arm B (Boldan)
+3480	enemy	Elite Megacorp Gladiator
+3481	gear	Thermanator
+3482	gear	Green Light Gadget (Oozla)
+3483	vehicle	Train (Damosel)
+3486	prop	Grey Pebble (Tabora)
+3487	prop	Stone Lantern (Tabora)
+3489	prop	Purple Vaulted Roof (Boldan)
+3491	prop	Purple Arch Wall (Boldan)
+3492	vehicle	Plain Grey Starship (Tabora)
+3493	gear	Silver Gun with Red Hoses (Siberius)
+3495	gear	Blue Face Mask (Tabora)
+3496	character	Gadgetron Kimono Robot (Barlow)
+3498	prop	Green Button Remote (Siberius)
+3499	prop	Twin Cog Rollers (Boldan)
+3500	prop	Curved Blue Glass Walls (Aranos Revisit)
+3501	prop	Teal Floor Tiles A (Aranos Revisit)
+3502	prop	Teal Floor Strip (Aranos Revisit)
+3503	prop	Teal Emblem Floor Pair (Aranos Revisit)
+3504	enemy	Megacorp Chickenbot (Notak)
+3505	prop	Blue Floor Tiles (Aranos Revisit)
+3506	prop	Small Round Teal Emblem Floor (Aranos Revisit)
+3507	prop	Teal Floor Tiles B (Aranos Revisit)
+3508	prop	Teal Floor Tiles C (Aranos Revisit)
+3509	prop	Grey Grate Floor Tiles (Aranos Revisit)
+3510	prop	Large Round Teal Emblem Floor (Aranos Revisit)
+3512	vehicle	Orange Winged Starfighter (Tabora)
+3518	prop	Framed Blue Glass Floor (Aranos Revisit)
+3522	prop	Square Building Top (Dobbo Orbit)
+3523	prop	Wrecked Square Building Top (Dobbo Orbit)
+3524	prop	Round Building Top (Dobbo Orbit)
+3525	prop	Wrecked Round Building Top (Dobbo Orbit)
+3526	prop	Yellow Edged Building Top (Dobbo Orbit)
+3527	prop	Wrecked Yellow Edged Building Top (Dobbo Orbit)
+3528	prop	Grey Tower (Dobbo Orbit)
+3529	prop	Slim Grey Tower (Dobbo Orbit)
+3530	prop	Broken Grey and Blue Tower Base (Dobbo Orbit)
+3531	unseen	Grey Flat Square A (Dobbo Orbit)
+3532	unseen	Grey Flat Square B (Dobbo Orbit)
+3534	prop	Traffic Light (Dobbo Orbit)
+3535	enemy	MSR I - Chainsaw v3.0
+3536	prop	Curved Purple Wall (Boldan)
+3537	prop	Purple Wall Strip (Boldan)
+3539	prop	Blue Glass Panel (Snivelak)
+3543	gear	Yellow Striped Wrist Launcher (Endako)
+3544	gear	Grindboots
+3545	effect	Lava Ball (Joba)
+3548	prop	Slim Cognito Button
+3550	prop	Teal Glass Dome (Snivelak)
+3553	prop	Dark Gear Cluster (Boldan)
+3572	enemy	MSR II - Flamethrower v3.0
+3575	enemy	Blade Ball v2.0 (Joba)
+3577	enemy	Jobian Saur-Beast B
+3585	prop	Blue Glass Window E (Aranos)
+3586	prop	Blue Glass Window F (Aranos)
+3587	prop	Giant Mech (Dobbo Scene)
+3591	prop	Red Balloon (Smolg)
+3594	prop	Giant Mech Upper Body (Dobbo Orbit)
+3595	boss	Thugs-4-Less Leader (Giant Mech)
+3596	prop	Tan Armour Plate (Dobbo Orbit)
+3597	vehicle	Slim Cognito Ship
+3599	prop	Giant Orange Disc (Joba)
+3600	prop	Bolt Payment Console (Dobbo)
+3603	-	-
+3610	character	Robot Mechanic with Green Goggles (Dobbo)
+3613	effect	Lava Flare Shot (Siberius)
+3614	effect	Green Glow Sheet (Hrugis)
+3616	effect	Blue and White Bomb (Joba)
+3619	character	Captain Qwark (Yeedil)
+3620	prop	Metal Market Stall (Todano)
+3622	prop	Grey Mallet (Todano)
+3625	vehicle	Dark Red Gunship (Notak)
+3626	prop	Blue Column Platform (Maktar)
+3632	prop	Blue Column Platform (Siberius)
+3634	prop	Window Blinds (Aranos Revisit)
+3636	prop	Grey Mug (Aranos Revisit)
+3639	prop	Striped Mattress (Aranos Revisit)
+3642	pickup	Blue Cross Cube (Dobbo Orbit)
+3643	pickup	Red and White Rocket (Dobbo Orbit)
+3644	pickup	Orange Gun Canister (Dobbo Orbit)
+3645	pickup	Blue and White Bomb Ball (Dobbo Orbit)
+3646	character	The Mystic
+3648	prop	Grey Slanted Block (Aranos Revisit)
+3651	effect	Lock Door Debris (Maktar)
+3660	enemy	Round Turret (Siberius)
+3661	prop	Teal Glass Wall (Snivelak)
+3662	prop	Blue Glass Floor Strip (Aranos)
+3664	prop	Plain Grey Robot Figure (Dobbo)
+3666	effect	Homing Bomb (Siberius)
+3667	prop	Purple Double Arch Wall A (Boldan)
+3668	prop	Purple Split Arch Wall (Boldan)
+3670	prop	Purple Double Arch Wall B (Boldan)
+3671	prop	Purple Double Arch Wall C (Boldan)
+3675	vehicle	Glider (Tabora)
+3677	unseen	Grey Cube (Joba)
+3678	character	Green Reptile in Singlet and Tie (Dobbo)
+3679	boss	The Unknown Thief
+3680	prop	Round Spiked Platform A (Dobbo)
+3684	effect	Bouncer Canister
+3690	gear	Sheepinator
+3696	gear	Charge Boots
+3697	prop	Green Pillar (Snivelak)
+3698	prop	Long Green Beam (Snivelak)
+3699	prop	Green Sinking Platform with Blue Window (Snivelak)
+3700	prop	Round Copper Emblem (Snivelak)
+3705	gear	Turret Spider Bot
+3707	effect	Thrown Fireball (Joba)
+3709	character	Sheep
+3711	prop	Swinging Arm (Snivelak)
+3712	prop	Giant Clank Pad
+3713	prop	Brown Curved Roof (Boldan)
+3714	prop	Green Glass Tank (Joba)
+3716	prop	Round Moving Platform B (Dobbo)
+3717	prop	Green Fortress Wall (Snivelak)
+3718	enemy	Floating Triple Gun Turret (Joba)
+3719	prop	Rising Emblem Block (Endako)
+3721	prop	Round Stone Door (Oozla)
+3722	prop	Grassy Mound (Joba)
+3731	prop	Breakable Lamp Post (Maktar)
+3733	character	Shady Salesman
+3734	character	Arena Spectators
+3739	unseen	Grey Cube (Aranos)
+3741	prop	Clock Face
+3742	gear	Heavy Bouncer
+3743	prop	Clock Hour Hand
+3744	prop	Clock Minute Hand
+3745	prop	Clock Dish
+3746	prop	Blue Pipe with Valve (Aranos Revisit)
+3747	enemy	Thugs-4-Less Elite Henchman
+3748	enemy	Thugs-4-Less Brute Class II
+3749	effect	Energy Bolt (Todano)
+3751	effect	Energy Bolt (Boldan)
+3753	prop	Thugs-4-Less Brute Gun
+3756	prop	Long Floor Panel (Siberius)
+3760	character	Dark Sheep
+3771	enemy	Attack-Copter (Snivelak)
+3773	effect	Energy Bolt B (Snivelak)
+3776	enemy	Receiver Bot v1.0
+3784	gear	Zodiac
+3787	character	Purple Thug (Snivelak Scene)
+3788	prop	Hazard Striped Panel (Boldan)
+3789	prop	Glowing Power Block (Todano)
+3790	effect	Bouncer Bomblet
+3792	prop	Round Floor Switch (Damosel)
+3799	effect	Blue Homing Missile
+3800	effect	Clank Zapper Beam
+3801	prop	Purple Arched Tunnel (Boldan)
+3802	-	-
+3803	prop	Green Hover Platform (Grelbin)
+3804	prop	Warp Pad (Grelbin)
+3805	enemy	Attack-Copter (Dobbo Orbit)
+3806	enemy	Grey Fan Gunship (Damosel)
+3807	prop	Purple Wall Section (Boldan)
+3809	enemy	Receiver Bot v3.0
+3812	-	-
+3814	prop	Purple Single Arch Wall (Boldan)
+3816	prop	Rising Dark Wall with Hatch (Todano)
+3820	prop	Tall Blue Panel (Damosel)
+3822	unseen	Grey Panel (Mission Timer)
+3823	vehicle	Mining Vehicle
+3826	prop	Purple Arched Door (Boldan)
+3827	prop	Blue Twin Rails (Boldan)
+3828	character	Flying Robot Citizen (Damosel)
+3833	prop	Domed Building
+3836	prop	Glowing Floor Switch (Dobbo)
+3840	prop	Green Striped Force Field (Todano)
+3842	prop	Copper Crescent Machine (Oozla)
+3843	prop	Teal Hologram Screen A (Grelbin)
+3845	prop	Launch Pad (Snivelak)
+3846	prop	Green Round Launcher Lid (Damosel)
+3848	prop	Blue Alien Mannequin (Oozla)
+3850	enemy	Extermibot
+3851	prop	Extermibot Torso
+3852	prop	Extermibot Head
+3853	prop	Extermibot Gun A
+3854	prop	Extermibot Gun B
+3855	prop	Grey Arch (Barlow)
+3856	prop	Wide Grey Arch (Barlow)
+3886	prop	Green Bulb Lamp (Oozla)
+3887	vehicle	Red Hover Ship (Museum)
+3889	enemy	Megacorp Trooper (Todano)
+3890	prop	Yellow Capped Canister (Oozla)
+3891	prop	Blue Glass Flask (Oozla)
+3893	enemy	Megacorp Hover Tank v2.0
+3895	prop	Tall Black Light Post (Endako)
+3896	prop	Twin Globe Lamp (Endako)
+3902	prop	Grey Boiler with Arm A (Endako)
+3904	prop	Grey Boiler with Arm B (Endako)
+3913	prop	Grey Sphere (Museum)
+3915	prop	Tilting Round Platform (Grelbin)
+3916	prop	Thin Wire (Tabora)
+3917	prop	Swinging Orange Platform (Aranos Revisit)
+3918	effect	Snivelak Boss Homing Missile
+3921	prop	Blue Teleporter (Boldan)
+3924	prop	Curved White Beam (Damosel)
+3927	enemy	Arctic Leviathan
+3929	unseen	Grey Flat Square (Damosel)
+3937	prop	Yellow Satellite Dish (Barlow)
+3943	prop	Snowman
+3945	prop	Grey Fan Blades B (Todano)
+3946	prop	Dark Wall with Ledge (Todano)
+3953	prop	Yellow Dish Lamp (Barlow)
+3955	enemy	Red Winged Fighter (Feltzin)
+3958	enemy	Purple Gunship (Feltzin)
+3960	prop	Snivelak Giant Robot Upper Body
+3961	boss	Snivelak Giant Robot
+3962	effect	Homing Energy Bolt (Snivelak)
+3966	prop	Dark Hull Section (Damosel Orbit)
+3967	boss	Mothership Boss
+3969	effect	Purple Homing Claw Ship (Feltzin)
+3970	vehicle	Orange Winged Starship (Feltzin)
+3973	enemy	Striped Space Mine (Hrugis)
+3974	prop	Hanging Space Gun (Hrugis)
+3976	prop	Steel Silo (Yeedil)
+3979	prop	Curved Glass Roof (Damosel)
+3981	enemy	Purple Claw Fighter (Hrugis)
+3982	enemy	Blue Claw Fighter (Hrugis)
+3983	character	Thugs-4-Less Leader Seated (Dobbo Orbit)
+3985	character	Space Tourist (Aranos Revisit)
+3987	enemy	Yellow Winged Fighter (Hrugis)
+3988	prop	Broken Green Glass Tube (Oozla)
+3993	prop	Twisted Tree (Joba)
+3994	prop	Teal Hologram Screen B (Grelbin)
+3996	effect	Blue Marbled Cube (Barlow)
+3998	effect	Blue and White Bouncing Bomb (Damosel)
+4000	prop	TV Screen
+4005	vehicle	Red Hover Truck (Todano)
+4010	prop	Breakable Blue Emblem Sign (Notak)
+4011	prop	Shockwave Canister (Todano)
+4014	unseen	Sweeping Beam (Todano)
+4017	effect	White Faceted Ball (Aranos)
+4018	effect	Therm Water A (Notak)
+4019	prop	Yellow and Black Lamp Post (Todano)
+4020	enemy	Mutant Test-Squirrel
+4021	prop	Brown Crescent Ornament (Notak)
+4022	enemy	Gadgetron Hound of Cuddly Death
+4024	prop	Dark Wall with Two Ledges (Todano)
+4025	prop	Large Dark Wall with Ledges (Todano)
+4028	prop	Rotating Round Lift (Todano)
+4029	prop	Log Rollers (Smolg)
+4031	unseen	Pink Triangle (Feltzin)
+4032	prop	Small Brown Moon Ball (Notak)
+4033	prop	Curved Brown Bar (Notak)
+4034	prop	Brown Planet Ball (Notak)
+4036	prop	Green Column Platform A (Todano)
+4037	prop	Green Column Platform B (Todano)
+4038	prop	Green Column Platform C (Todano)
+4039	prop	Green Column Platform D (Todano)
+4040	prop	Green Column Platform E (Todano)
+4046	effect	Therm Water B (Notak)
+4047	effect	Therm Water C (Notak)
+4048	prop	Teal Hologram Globe (Notak)
+4050	prop	Teal Glowing Disc (Notak)
+4051	prop	Teal Glowing Half Disc (Notak)
+4052	prop	Teal Glowing Crescent (Notak)
+4054	effect	Therm Water D (Notak)
+4055	prop	Yellow Floor Light (Smolg)
+4056	prop	Elevator Dam (Todano)
+4057	prop	Secret Door (Todano)
+4058	prop	Cyan Light Panes (Notak)
+4060	prop	Curved Cyan Glass Wall (Notak)
+4062	prop	Triangular Awning (Notak)
+4063	unseen	Grey Block (Endako)
+4066	prop	Grated Platform (Notak)
+4068	effect	Therm Water (Notak Pool)
+4070	enemy	Green Finned Beast (Notak)
+4072	prop	Cyan Glass Cylinder (Notak)
+4073	prop	Cyan Glass Tube (Notak)
+4074	prop	Moon Globe Lamp (Notak)
+4075	prop	Rocket Statue (Notak)
+4076	enemy	Fizzwidget Robot (Todano)
+4081	prop	Cyan Light Ring (Notak)
+4082	prop	Cyan Light Strip (Notak)
+4083	enemy	Megacorp Sweeper Bot
+4086	effect	Orange Dome Disc (Todano)
+4088	enemy	Vukovar Tribesman
+4089	gear	Grey and Yellow Gadget (Barlow)
+4092	enemy	Megacorp Rivet Bot
+4093	enemy	Megacorp Laser Bot
+4095	enemy	Mutant Sandfly
+4098	enemy	Desert Dune Monster
+4114	prop	Orange Light Sphere (Top Half)
+4115	prop	Orange Light Sphere (Bottom Half)
+4116	prop	Jointed Arm with Dark Egg
+4117	prop	Jointed Arm Pieces A
+4118	prop	Jointed Arm Pieces B
+4302	vehicle	Dark Blue Ship (Snivelak)
+4303	pickup	Space Rock Pickup (Feltzin)
+4304	enemy	Y.E.T.I.
+4305	vehicle	Ratchet's Ship (Round Nose)
+4306	vehicle	Ratchet's Ship (Twin Nose)
+4307	vehicle	Ratchet's Ship (Pointed Nose)
+4308	gear	Ship Wing A
+4309	gear	Ship Wing B
+4310	gear	Ship Wing C
+4311	gear	Ship Thruster A
+4312	gear	Ship Twin Thruster
+4313	gear	Ship Thruster B
+4314	gear	Ship Gun Barrel A
+4315	gear	Ship Gun Barrel B
+4316	gear	Ship Red Scoop
+4317	gear	Ship Grey and Red Scoop
+4318	gear	Ship Rocket (Dark)
+4319	gear	Ship Rocket (Grey)
+4320	gear	Ship Long Red Tube
+4321	gear	Ship Triple Tube
+4322	gear	Ship Grey Scoop
+4323	gear	Ship Red Visor
+4324	gear	Ship Orange Vent
+4325	gear	Ship Red Spike
+4327	prop	Curled Street Lamp (Dobbo)
+4329	prop	Light Ring (Todano)
+4330	prop	Lamp on Beam (Joba)
+4331	prop	Lamp on Beam (Joba) (Broken)
+4332	prop	Yellow Domed Tank (Smolg)
+4333	prop	Dark Green Panel (Damosel)
+4334	prop	Mountable Turret (Snivelak)
+4335	prop	Headless Clothes Statue (Oozla)
+4336	prop	Signal Pole (Snivelak)
+4337	prop	Red Floor Light (Snivelak)
+4338	prop	Red Floor Light (Snivelak) (Broken)
+4339	character	The Plumber (Aranos Prison)
+4341	enemy	Red Winged Beast (Feltzin)
+4342	prop	Exploding Barrier (Endako)
+4344	prop	Spinning Target (Damosel)
+4345	pickup	Ship Ammo - Green Target Canister
+4346	prop	Lamp Post (Oozla)
+4347	effect	Contact Sparks (Snivelak)
+4348	prop	Turning Block A (Snivelak)
+4349	prop	Turning Panel (Snivelak)
+4350	prop	Turning Block B (Snivelak)
+4352	prop	Searchlight (Aranos Prison)
+4353	prop	Purple Arch A (Boldan)
+4356	prop	Moving Platform (Snivelak)
+4357	character	Joba Bird
+4358	gear	Red Gadget (Dobbo)
+4360	prop	Dark Beam Rods (Aranos Prison)
+4362	prop	Pulsing Round Light (Hrugis)
+4364	prop	Yellow Cap Post (Todano)
+4365	prop	Yellow Cap Post (Todano) (Broken)
+4370	prop	Orange Disc (Yeedil)
+4372	prop	Computer Console (Todano)
+4373	vehicle	Red Starfighter (Damosel)
+4378	prop	Orange Creature Pod (Feltzin)
+4379	effect	Turret Shell (Snivelak)
+4388	prop	Flying Round Door (Aranos Prison)
+4392	prop	Orange Glow Canister (Aranos)
+4393	prop	Small Round Cage (Aranos)
+4394	character	Protopet (Aranos)
+4395	enemy	Megacorp Chickenbot (Aranos Prison)
+4396	enemy	MSR I - Chainsaw (Aranos Prison)
+4398	effect	Energy Tube (Boldan)
+4399	prop	Blue Generator
+4402	effect	Broken Chrome Pipe (Todano)
+4409	effect	Broken Glass Dish (Maktar)
+4410	prop	Roofed Machine (Snivelak)
+4411	prop	Round Glow Pad (Aranos Prison)
+4412	prop	Purple Wall Panel A (Boldan)
+4413	prop	Dish Tower (Endako)
+4414	prop	Blue Sliding Gate (Aranos Prison)
+4418	pickup	Captain Qwark Figure (Todano)
+4419	prop	Brass Lantern (Aranos)
+4421	unseen	Trigger Tube (Snivelak)
+4422	prop	Curved Grate Door (Grelbin)
+4423	prop	Cyan Light Frame (Yeedil)
+4424	prop	Hanging Cyan Screen (Yeedil)
+4426	prop	Grey Ring (Feltzin)
+4427	prop	Megacorp Trooper Torso (Todano)
+4428	prop	Turning Square Platform (Snivelak)
+4429	prop	Round Lift (Grelbin)
+4433	prop	Green Sliding Panel A (Damosel)
+4434	prop	Green Sliding Panel B (Damosel)
+4435	prop	Purple Wall Panel B (Boldan)
+4440	prop	Hopping Booth (Damosel)
+4441	vehicle	Giant Clank (Dobbo)
+4449	effect	Yellow Homing Missile (Feltzin)
+4450	unseen	Sweeping Laser (Snivelak)
+4452	unseen	Pulse Effect Cube (Aranos Prison)
+4457	enemy	Goggled Robot (Todano)
+4461	prop	Round Lift (Boldan)
+4462	prop	Purple Arch B (Boldan)
+4464	prop	Rotating Twin Platform (Yeedil)
+4465	prop	Big Teal Plug A (Aranos)
+4466	unseen	Grey Block (Maktar)
+4467	effect	Blue Spiked Space Mine
+4469	gear	OmniWrench (Chrome)
+4470	prop	Moving Platform (Grelbin)
+4471	prop	Y.E.T.I. Ice Hole
+4472	prop	Ice Island A (Grelbin)
+4474	unseen	Grey Sheet (Joba)
+4476	pickup	Ship Ammo - Mini Nuke Crate
+4477	pickup	Ship Ammo - Spiked Mine
+4479	pickup	Ship Ammo - Missile
+4482	effect	Ship Missile A
+4483	prop	Lamp Post (Notak)
+4484	prop	Lamp Post (Damosel)
+4486	prop	Mailbox (Damosel)
+4488	prop	Robot Statue (Damosel)
+4492	prop	Lamp (Joba)
+4493	prop	Lamp (Joba) (Broken)
+4495	effect	Homing Missile (Dobbo Orbit)
+4497	effect	Ship Missile B
+4498	effect	Tesla Barrier
+4506	character	Yellow Green Beast (Museum)
+4507	prop	Cyan Force Field (Yeedil)
+4509	effect	Orbiting Rocket (Yeedil)
+4510	enemy	Toothed Protopet (Yeedil)
+4518	character	Plaid Shirt Trader (Smolg)
+4526	prop	Round Yellow Door (Damosel)
+4527	prop	Half Round Door (Damosel)
+4529	prop	Ball Lamp Post (Notak)
+4531	prop	Blue Sliding Door (Damosel)
+4532	prop	Green Sliding Door (Damosel)
+4533	prop	Giant Mushroom (Snivelak)
+4535	effect	Purple Crystal Ring (Notak)
+4539	prop	Pale Ragged Awning (Grelbin)
+4546	prop	Blueprint (Joba)
+4547	prop	Computer Terminal (Barlow)
+4548	pickup	Nanotech Upgrade
+4551	prop	Blue Crystal (Grelbin)
+4552	prop	Red Ringed Pod (Hrugis)
+4553	prop	Big Screen Ring (Hrugis)
+4556	vehicle	Train Car with Rail (Damosel)
+4557	prop	Dark Clawed Dome (Hrugis)
+4559	vehicle	Train Car (Damosel)
+4563	character	The Plumber (Scene)
+4564	character	Purple Reptile Gunner (Museum)
+4569	vehicle	Grey Truck A (Siberius)
+4570	vehicle	Grey Truck B (Siberius)
+4571	vehicle	Grey Truck C (Siberius)
+4572	vehicle	Grey Truck D (Siberius)
+4573	unseen	Grey Sheet (Siberius)
+4576	boss	Mutant Protopet
+4577	prop	Long Deck Plate A (Siberius)
+4578	prop	Long Deck Plate B (Siberius)
+4579	prop	Two-Legged Beacon (Grelbin)
+4582	unseen	Grey Triangle (Feltzin)
+4584	prop	Swinging Arm (Yeedil)
+4586	effect	Claw Shot (Museum)
+4587	enemy	Megacorp Chickenbot v2.0 (Todano)
+4588	crate	Protopet Launch Crate (Yeedil)
+4589	prop	Tall Grated Wall A (Yeedil)
+4591	prop	Sliding Wall Platform A (Yeedil)
+4592	prop	Red Domed Capsule (Grelbin)
+4598	gear	Orange Ringed Gadget (Todano)
+4604	prop	Grey Cables (Damosel)
+4606	unseen	Vertical Door Sheet (Tabora)
+4607	prop	Giant Icicle (Grelbin)
+4612	prop	Cyan Force Field (Grelbin)
+4616	prop	Ice Island B (Grelbin)
+4617	prop	Glowing Floor Switch (Yeedil)
+4619	prop	Wheeled Water Cart (Grelbin)
+4620	unseen	Helper (Oozla)
+4621	prop	Cyan Target Pad (Smolg)
+4623	prop	Mothership Hexagon Plates
+4624	vehicle	Orange Finned Ship (Tabora)
+4625	enemy	Gorn Enemy Ship
+4626	prop	Red and Grey Ring (Damosel)
+4627	prop	Street Lamp (Damosel Orbit)
+4628	character	Two-Headed Smolgian Snapper (Still)
+4630	vehicle	Brown Shuttle (Gorn)
+4631	prop	Green Building Block A (Damosel Orbit)
+4632	prop	Green Dome with Antenna (Damosel Orbit)
+4633	prop	Green Building Block B (Damosel Orbit)
+4634	prop	Flat Roof A (Damosel Orbit)
+4635	prop	Cream Tower Block (Damosel Orbit)
+4636	prop	Cream Tower Roof (Damosel Orbit)
+4637	prop	Green Building Block C (Damosel Orbit)
+4638	prop	Sloped Roof Block (Damosel Orbit)
+4639	prop	Green Building Block D (Damosel Orbit)
+4640	prop	Flat Roof B (Damosel Orbit)
+4641	prop	Green Building Block E (Damosel Orbit)
+4642	prop	Flat Roof C (Damosel Orbit)
+4643	prop	Pale Dome with Antenna (Damosel Orbit)
+4646	prop	Blue Light Ring (Feltzin)
+4647	prop	Giant Mech Arm (Snivelak)
+4648	prop	Grey Mech Piece A (Snivelak)
+4649	prop	Grey Mech Piece B (Snivelak)
+4650	prop	Green Cereal Boxes (Damosel)
+4652	prop	Orange Cereal Boxes (Damosel)
+4653	prop	Blue Glass Cabinet (Damosel)
+4654	prop	Blue Glass Pane (Barlow)
+4656	effect	Claw Shot A (Damosel Orbit)
+4657	prop	Grey Paddle Plate (Yeedil)
+4658	prop	Grey Round Platform (Yeedil)
+4659	prop	Grey Angled Slab A (Yeedil)
+4660	prop	Grey Angled Slab B (Yeedil)
+4661	prop	Nanotech Cabinet
+4662	prop	Sliding Wall Platform B (Yeedil)
+4663	effect	Claw Shot B (Damosel Orbit)
+4664	prop	Yellow Lamp
+4668	prop	Curved Green Plates (Damosel Orbit)
+4675	prop	Elevator (Yeedil)
+4677	unseen	Level Helper C
+4678	prop	Orange Round Platform (Yeedil)
+4679	unseen	Level Helper D
+4681	pickup	Hypnomatic Part (Yellow Shell)
+4682	pickup	Hypnomatic Part (Wrist Clamp)
+4685	unseen	Water Patch (Yeedil)
+4687	prop	Corrugated Shutter (Yeedil)
+4688	pickup	Gold Hex Bolt (Oozla)
+4692	character	The Mystic (Grelbin)
+4694	unseen	Link Controller (Smolg)
+4695	prop	Tilting Round Platform (Yeedil)
+4697	prop	Hovering Picture Screen (Maktar)
+4698	effect	Rock Debris (Yeedil)
+4699	prop	Green Hatch A (Snivelak)
+4701	prop	Green Hatch B (Snivelak)
+4702	prop	Brown Egg Pod (Smolg)
+4703	prop	Grey Half Dome (Ship Shack)
+4707	effect	Spark Shot (Damosel)
+4708	prop	Purple Sparkling Rock A (Grelbin)
+4709	prop	Pink Glasses (Joba)
+4710	pickup	Blue Moonstone (Grelbin)
+4711	character	Angela Cross (Grelbin)
+4713	prop	Lantern (Yeedil)
+4714	prop	Lantern (Yeedil) (Broken)
+4716	pickup	Platinum Bolt (Feltzin)
+4718	character	Arena Crowd
+4720	prop	Curved Ice Beam (Grelbin)
+4721	prop	Sinking Ice Mound (Grelbin)
+4728	gear	Grey and Blue Boot (Joba)
+4729	unseen	Group Aim Helper (Gorn)
+4731	prop	Blue Generator (Todano)
+4733	vehicle	Four Engine Ship (Maktar)
+4734	prop	Ice Egg (Grelbin)
+4735	prop	Teal Badge (Grelbin)
+4736	prop	Blue Glass Card (Grelbin)
+4737	prop	Red Button Box with Cables (Yeedil)
+4739	prop	Tall Grated Wall B (Yeedil)
+4741	prop	Tan Straps (Siberius)
+4742	gear	Ship Red Pod (One Dome)
+4743	gear	Ship Red Pod (Two Domes)
+4744	gear	Ship Red Pod (Three Domes)
+4745	pickup	Platinum Bolt (Smolg)
+4747	vehicle	Purple and Silver Hover Car (Maktar)
+4752	vehicle	Light Blue Starfighter
+4754	character	Turtle Shell Trader (Damosel)
+4755	prop	Blue Glass Cylinder (Barlow)
+4757	prop	Hypnomatic Part (Yellow Shell Copy)
+4760	prop	Green Wall Lamp (Dobbo)
+4761	prop	Green Wall Lamp (Dobbo) (Broken)
+4764	prop	Hanging Ball Lamp (Tabora)
+4766	prop	Cyan Glow Console (Tabora)
+4767	prop	Tall Cyan Lamp (Tabora)
+4768	prop	Tall Cyan Lamp (Tabora) (Broken)
+4769	prop	Satellite Dish (Siberius)
+4773	prop	Green Computer Cabinet (Damosel)
+4774	prop	Monitor (Damosel)
+4776	prop	Falling Icicle (Siberius)
+4778	prop	Dark Spoked Disc (Tabora)
+4780	prop	Purple Sparkling Rock B (Grelbin)
+4783	unseen	Vertical Door Sheet A (Dobbo)
+4785	prop	Giant Rocket (Todano)
+4787	prop	Cratered Asteroid (Feltzin)
+4788	unseen	Vertical Door Sheet B (Dobbo)
+4790	prop	Ice and Rock Sheets (Feltzin)
+4791	prop	Rock Sheet (Feltzin)
+4793	prop	Dark Round Machine (Aranos Prison)
+4794	effect	Claw Shot (Todano)
+4797	prop	Hypnomatic Part (Wrist Clamp Copy)
+4798	effect	Lava Chunk (Snivelak)
+4799	vehicle	Red Armoured Bus (Damosel)
+4801	prop	Green Glass Pane (Todano)
+4804	prop	Moon Globe Statue (Notak)
+4808	prop	Pale Light Shade (Notak)
+4816	prop	Triple Beam Light (Tabora)
+4817	prop	Spiny Ship Model (Museum)
+4818	prop	Jellyfish Model (Museum)
+4819	prop	Red and Grey Ball (Yeedil)
+4820	prop	Wheeled Saucer Model (Museum)
+4821	prop	Drill Model (Museum)
+4822	prop	Building Model (Museum)
+4823	prop	Antenna Helmet Model (Museum)
+4824	effect	Red Spiked Space Mine
+4825	prop	Robot Model (Museum)
+4831	gear	Flame Helmet with Goggles (Barlow)
+4832	prop	Giant Rocket Nose (Todano)
+4833	prop	Giant Rocket Middle (Todano)
+4834	prop	Giant Rocket Tail (Todano)
+4836	prop	Nanotech Cabinet (Damosel Orbit)
+4841	gear	OmniWrench (Blue and Orange)
+4842	prop	Black Moon Pyramid (Endako)
+4846	effect	Bouncing Orange Ball (Yeedil)
+4847	enemy	Kilonoid (Yeedil)
+4848	gear	OmniWrench (Orange and Silver)
+4853	prop	Round Wall Fixture (Aranos)
+4855	effect	Homing Fireball (Yeedil)
+4857	prop	Dark Bar (Aranos)
+4858	prop	Lamp (Aranos)
+4863	character	Abercrombie Fizzwidget (Yeedil)
+4869	unseen	Group Counter (Smolg)
+4870	prop	Long Green Platform (Yeedil)
+4871	prop	Yellow Dome Lamp (Todano)
+4872	prop	Yellow Dome Lamp (Todano) (Broken)
+4873	prop	Blue Screen Kiosk (Ship Shack)
+4874	prop	Brass Street Lamp (Boldan)
+4875	prop	Pink Glass Wall Light (Boldan)
+4877	prop	Yellow Stepped Chandelier (Boldan)
+4879	prop	Square Hanging Lantern (Boldan)
+4881	prop	Insomniac Sign (Museum)
+4882	prop	Green Light Exhibit Pad (Museum)
+4883	character	The Mystic (Grelbin) (Seated)
+4884	character	Angela Cross (Tabora)
+4885	effect	Pale Rock Shard (Hrugis)
+4889	prop	Hypnomatic Part (Ray Gun)
+4890	prop	Glowing Bowl Light (Yeedil)
+4892	prop	Glass Capsule Lamp (Tabora)
+4893	prop	Glass Capsule Lamp (Tabora) (Broken)
+4902	prop	Orange Glow Switch (Smolg)
+4903	prop	Ribbed Canister (Hrugis)
+4904	prop	Satellite Dish (Hrugis)
+4908	gear	OmniWrench (Orange and Silver) (Aranos Prison)
+4913	prop	Arched Double Door (Grelbin)
+4921	prop	Black Bar (Yeedil)
+4922	character	Space Tourist (Dobbo Orbit)
+4927	gear	Blue and Grey Gun (Siberius)
+4928	vehicle	Silver Hovercraft (Maktar)
+4933	prop	Shutter Door (Museum)
+4939	vehicle	Pizza Delivery Ship
+4941	prop	Starfighter Model (Museum)
+4942	prop	Museum Info Sign
+4943	prop	Orange Spindle (Hrugis)
+4945	prop	Conveyor (Todano)
+4949	prop	Round Grille (Snivelak)
+4951	prop	Green Light Ring (Yeedil)
+4952	unseen	Helper (Grelbin)
+4953	prop	Framed Picture - Bomb Glove
+4954	prop	Framed Picture - Walloper
+4955	prop	Framed Picture - Glove of Doom
+4956	prop	Framed Picture - Silver Gun
+4957	prop	Framed Picture - Tesla Claw
+4958	vehicle	Purple Limousine (Jamming Array)
+4960	prop	Film Camera (Yeedil)
+4966	gear	Miniturret
+4967	gear	Megaturret
+5003	prop	Big Teal Plug B (Aranos)
+5005	prop	Grey Control Desk (Endako)
+5008	vehicle	Purple Limousine (Maktar)
+5011	prop	Purple Wall Panel C (Boldan)

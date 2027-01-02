@@ -40,6 +40,7 @@ typedef struct {
 
 /* Returns what is noted of `moby`, NULL for none or past the end. */
     uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
+    uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
 rac4_noted_moby* rac4_noted(gaddr moby);
 
 /* Returns the moby in `slot` of the moby table, 0 past its end. */

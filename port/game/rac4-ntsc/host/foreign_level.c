@@ -250,11 +250,18 @@ static int find_in_mission(const Part* file, int mission, int oclass, rac4_level
     return 0;
 }
 
+/* What the settings of a placed moby are to have: `size` bytes at `at`. */
+typedef struct {
+    const uint8_t* bytes;
+    uint32_t at, size;
+} Like;
+
 /* Finds the first moby of `oclass` placed in `file`, whose mobys, settings' table, settings and
- * pointers are named at the four places given. Returns whether one is. */
+ * pointers are named at the four places given, with settings like `like` unless that is NULL. Returns
+ * whether one is. */
 static int find_placed(
     const Part* file, int oclass, size_t mobys, size_t table, size_t block, size_t pointers,
-    rac4_level_class* out
+    const Like* like, rac4_level_class* out
 ) {
     size_t at = word_of(file, mobys);
     const uint32_t count = at != 0 ? word_of(file, at) : 0;
@@ -295,10 +302,56 @@ static int find_placed(
             }
         }
 
+        if (like != NULL
+            && (out->settings == NULL || like->at + like->size > out->settings_size
+                || memcmp(out->settings + like->at, like->bytes, like->size) != 0)) {
+            at += bytes;
+            continue;
+        }
+
         return 1;
     }
 
     return 0;
+}
+
+static int find_in_level(const Level* l, int oclass, const Like* like, rac4_level_class* out) {
+    return find_placed(
+        &l->gameplay, oclass, FILE_MOBYS, FILE_SETTINGS_TABLE, FILE_SETTINGS, FILE_POINTERS, like, out
+    );
+}
+
+static int find_placed_in_mission(
+    Level* l, int level, int mission, int oclass, const Like* like, rac4_level_class* out
+) {
+    return find_placed(
+        mission_mobys(l, level, mission), oclass, MISSION_MOBYS, MISSION_SETTINGS_TABLE,
+        MISSION_SETTINGS, MISSION_POINTERS, like, out
+    );
+}
+
+int rac4_find_level_placed(
+    int level, int oclass, uint32_t at, const uint8_t* like, uint32_t size, rac4_level_class* out
+) {
+    Level* l = read_level(level);
+    const Like is = {like, at, size};
+
+    memset(out, 0, sizeof *out);
+    out->level = level;
+    out->mission = -1;
+    out->settings_number = -1;
+
+    if (l == NULL) {
+        return 0;
+    }
+
+    int placed = find_in_level(l, oclass, &is, out);
+
+    for (int m = 0; m < OPENRAC_LEVEL_MISSIONS && !placed; ++m) {
+        placed = find_placed_in_mission(l, level, m, oclass, &is, out);
+    }
+
+    return placed;
 }
 
 int rac4_find_level_class(int level, int oclass, rac4_level_class* out) {
@@ -325,24 +378,14 @@ int rac4_find_level_class(int level, int oclass, rac4_level_class* out) {
     }
 
     /* One that its own file places; a mission's class is placed by the mission. */
-    int placed = out->mission >= 0
-                 && find_placed(
-                     mission_mobys(l, level, out->mission), oclass, MISSION_MOBYS,
-                     MISSION_SETTINGS_TABLE, MISSION_SETTINGS, MISSION_POINTERS, out
-                 );
+    int placed =
+        out->mission >= 0 && find_placed_in_mission(l, level, out->mission, oclass, NULL, out);
 
-    placed = placed
-             || find_placed(
-                 &l->gameplay, oclass, FILE_MOBYS, FILE_SETTINGS_TABLE, FILE_SETTINGS,
-                 FILE_POINTERS, out
-             );
+    placed = placed || find_in_level(l, oclass, NULL, out);
 
     /* Or the first mission that places it. */
     for (int m = 0; m < OPENRAC_LEVEL_MISSIONS && !placed; ++m) {
-        placed = find_placed(
-            mission_mobys(l, level, m), oclass, MISSION_MOBYS, MISSION_SETTINGS_TABLE,
-            MISSION_SETTINGS, MISSION_POINTERS, out
-        );
+        placed = find_placed_in_mission(l, level, m, oclass, NULL, out);
     }
 
     return 1;

@@ -222,6 +222,19 @@ enum {
 #define LAYERS 0x00266B00u /* the layers of the mobys' animation */
 #define LAYERS_USED 0x00266F00u
 #define LAYER_COUNT 32u
+/* The same with the word elsewhere (particle_update_custom). */
+#define PARTICLE_CUSTOM 0x24u
+/* One that changes by keys (particle_update_path_keys): this word names {its colours, a word each, its sizes
+ * and its times, two bytes each, the last key but one, its life, its drag}. */
+#define PARTICLE_KEYS 0x30u
+#define KEYS_SIZES 0x04u
+#define KEYS_TIMES 0x08u
+#define KEYS_LAST 0x0Cu
+#define KEYS_SIZE 0x18u
+#define KEYS_MOST 64
+/* And one that moves by rules (particle_update_configured): this word names them. */
+#define PARTICLE_RULES 0x2Cu
+#define PARTICLE_RULES_SIZE 0x80u
 #define LAYER_SIZE 0x20u
 #define LAYER_NEXT 0x10u
 #define POSES 0x00266FC0u /* the poses kept for the blends; a layer names one first */
@@ -2086,7 +2099,12 @@ static void drop_beams(void) {
 /* Before its first update: `moby` is of no encounter, and is to be up from the start. */
 static void ready_call(gaddr moby) {
     gaddr table;
-    const gaddr record = spawn_record(moby, &table);
+    gaddr record = spawn_record(moby, &table);
+
+    if (record != 0 && rac4_noted(moby) != NULL && rac4_noted(moby)->kit != 0) {
+        give_kit(moby, record);
+        record = spawn_record(moby, &table);
+    }
 
     if (GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER) {
         drop_beams();
@@ -2104,12 +2122,7 @@ static void ready_call(gaddr moby) {
  * (encounter_member_setup). */
 static void setup_call(gaddr moby) {
     gaddr table;
-    gaddr record = spawn_record(moby, &table);
-
-    if (record != 0 && rac4_noted(moby) != NULL && rac4_noted(moby)->kit != 0) {
-        give_kit(moby, record);
-        record = spawn_record(moby, &table);
-    }
+    const gaddr record = spawn_record(moby, &table);
 
     rac4_helper_setup(moby);
 
@@ -2122,28 +2135,6 @@ static void setup_call(gaddr moby) {
     }
 
     const gaddr setup = GREF(gaddr, table + 8u), send = GREF(gaddr, table + 12u);
-
-/* Writes the settings of the moby placed as `is` at `at`. */
-static void write_settings(const rac4_level_class* is, gaddr at) {
-    memcpy(G(at), is->settings, is->settings_size);
-
-    /* The pointers in them are offsets from their start. */
-    for (size_t pair = 0; pair + 8 <= is->pointers_size; pair += 8) {
-        int32_t number;
-        uint32_t offset;
-
-        memcpy(&number, is->pointers + pair, 4);
-        memcpy(&offset, is->pointers + pair + 4, 4);
-
-        if (number < 0) {
-            break;
-        }
-
-        if (number == is->settings_number && offset + 4u <= is->settings_size) {
-            GREF(gaddr, at + offset) += at;
-        }
-    }
-}
 
     if (setup != 0) {
         call2(setup, moby, 0);
@@ -2216,24 +2207,6 @@ static void arrive_call(gaddr moby) {
 
 /* The same from the loaded program, which a match's map may have without the effect. */
 static void arrive_native(const Foreign* f, gaddr moby) {
-    const Foreign* effect = find_class(RAC4_ARRIVAL, f->level);
-
-    if (effect == NULL || effect->native) {
-        arrive_call(moby);
-    } else {
-        const Call call = {ARRIVE_CALL, moby, 0, 0};
-
-        run_foreign(effect->level, &call, 1);
-    }
-}
-
-/* Gives `moby` the light of where it stands: a volume's, or as the nearest lit moby has it. */
-static void light_up(gaddr moby) {
-    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
-    float nearest = -1.0f;
-
-    if (GREF(gaddr, OPENRAC_DATA(LIGHT_VOLUMES)) != 0) {
-        func_004723E0(moby);
 static void free_from_level(gaddr moby);
 
 /* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
@@ -2272,6 +2245,24 @@ static void give_kit(gaddr moby, gaddr record) {
     memcpy(G(settings + at), kit, KIT_SIZE);
 }
 
+    const Foreign* effect = find_class(RAC4_ARRIVAL, f->level);
+
+    if (effect == NULL || effect->native) {
+        arrive_call(moby);
+    } else {
+        const Call call = {ARRIVE_CALL, moby, 0, 0};
+
+        run_foreign(effect->level, &call, 1);
+    }
+}
+
+/* Gives `moby` the light of where it stands: a volume's, or as the nearest lit moby has it. */
+static void light_up(gaddr moby) {
+    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+    float nearest = -1.0f;
+
+    if (GREF(gaddr, OPENRAC_DATA(LIGHT_VOLUMES)) != 0) {
+        func_004723E0(moby);
         return;
     }
 

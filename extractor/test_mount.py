@@ -140,7 +140,7 @@ class CreatureTests(unittest.TestCase):
                     for attack in creature["attacks"]:
                         for which in ("before", "action", "then", "taunt"):
                             self.assertIn(attack.get(which, 0), actions | {0})
-                        self.assertTrue(attack["action"])
+                        self.assertTrue("above" in attack or attack["action"])
                         self.assertTrue("holds" in creature or not attack.get("held"))
                         if attack["kind"] == "melee":
                             self.assertLessEqual(attack["from"], attack["to"])
@@ -204,6 +204,13 @@ class CreatureTests(unittest.TestCase):
         self.assertEqual(holds["plays"], [0, 4, 2, 3, 4, -1, -1])
         with self.assertRaises(FormatError):
             mind_of(creature, {7: 5001}, {4: 7, 7: 3})
+        # An attack it makes by itself is a sequence of its own, and no action.
+        creature = creature | {"attacks": [{"kind": "shot", "above": {"plays": 4}, "repeats": 2, "shots": [1]}]}
+        self.assertEqual(traits(creature), {})
+        self.assertEqual(mind_of(creature, {7: 5001}, {4: 7, 7: 5})["attacks"], creature["attacks"])
+        creature["attacks"][0]["above"]["then"] = 5
+        with self.assertRaises(FormatError):
+            mind_of(creature, {7: 5001}, {4: 7, 7: 5})
 
 
 if __name__ == "__main__":

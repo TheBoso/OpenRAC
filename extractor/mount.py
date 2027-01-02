@@ -94,7 +94,7 @@ OWN_MISSILE = 0x1B1E  # What Deadlocked's turrets fire, for a creature whose mis
 def traits(creature: dict) -> dict[int, Traits]:
     """What each of a creature's sequences is for."""
     result = {}
-    repeated = {attack["action"] for attack in creature.get("attacks", ()) if attack.get("repeats", 1) > 1}
+    repeated = {attack.get("action") for attack in creature.get("attacks", ()) if attack.get("repeats", 1) > 1}
     for number, what in creature["sequences"].items():
         use = what["for"]
         if use == "stand":
@@ -131,7 +131,7 @@ def upper_plays(plays: dict, count: int, held: int) -> list[int]:
 def timed(attack: dict, rates: dict[int, float]) -> dict:
     """An attack with its frames where they are once its action is played at its rate of RATES. A definition
     has them as the class's own code does, which counts those of the sequence as it is stored."""
-    rate = rates.get(attack["action"], 1.0)
+    rate = rates.get(attack.get("action"), 1.0)
     moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
     if "shots" in attack:
         moved["shots"] = [frame / rate for frame in attack["shots"]]
@@ -161,6 +161,11 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
             mind["holds"]["parts"] = held["parts"]
         if "plays" in held:
             mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature["class"]], sequences[held["class"]])
+    for attack in mind.get("attacks", ()):
+        if "above" in attack:
+            has = sequences[creature["holds"]["class"]] if "plays" in creature.get("holds", ()) else 0
+            if any(not 0 <= number < has for number in attack["above"].values()):
+                raise FormatError("its upper half is to attack with a sequence it does not have")
     return mind
 
 

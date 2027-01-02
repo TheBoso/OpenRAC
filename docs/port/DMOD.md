@@ -119,7 +119,7 @@ us from what the game does, and holds no game data.
 | `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
 | `also` | other classes that behave so |
 | `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
-| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next |
+| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `holds` | the class of a thing in its hand, and the joint it is at |
@@ -131,7 +131,9 @@ side.
 
 A creature of two models, legs and an upper half, is the legs, and `holds` the other with `plays`: the upper
 half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one
-`plays` names for it (`{"17": 30}`).
+`plays` names for it (`{"17": 30}`). An attack may be the upper half's alone: with `above` in place of `action` it
+turns to its target by itself and plays the sequence `plays`, as often as the attack `repeats`, and `then` another,
+while the legs run on. The frames of such an attack are those of that sequence.
 
 A `die` without `highest` and `lands` ends where it is, at the frame `ends`: for one that bursts or blows up at
 once. One that has them goes on until it is on the ground.

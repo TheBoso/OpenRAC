@@ -80,6 +80,7 @@ enum {
     MOBY_SEQUENCE = 0x40,
     MOBY_FRAME = 0x44,
     MOBY_PLAYS = 0x54,
+    MOBY_PLAYED = 0x55, /* what the last step of its sequence did */
     MOBY_SCALE = 0x70,
     MOBY_PARTS = 0x74, /* those of its model that are drawn beside its mesh, a bit for each */
     MOBY_UPDATE = 0xA8,
@@ -93,6 +94,7 @@ enum {
 #define PALETTE_SET 0x8000u
 #define STATE_DEAD 0x80u /* and over: a dead or free moby */
 #define SEQUENCE_FRAMES 0x10u /* in a sequence: how many it has */
+#define PLAYED_THROUGH 2u     /* in MOBY_PLAYED: it went past the end, and starts over */
 #define UPPER_BLEND 6         /* the ticks an upper half takes from one sequence to the next */
 #define CLASS_SCALE 0x24u /* in its class's data: its size */
 
@@ -120,7 +122,8 @@ enum {
  * attack it is in, whether that has hit, which of its actions it is at (PHASE_*), how many of its shots are
  * fired, what it holds, how many times its class's size it is, and whether something is in the way of its
  * shots. The rest is room for what the game takes by address: a joint's matrix, a shot's velocity, a
- * colour, a line, where the joint that hurts was the tick before, and how many times its action has played. */
+ * colour, a line, where the joint that hurts was the tick before, and how many times its action has played.
+ * Then: what its upper half does by itself (ABOVE_*), where that looks, and whether it runs to its goal. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -138,11 +141,17 @@ enum {
     OWN_BLOCKED = AT_OWN + 0x94,
     OWN_LINE = AT_OWN + 0xA0,
     OWN_SWING = AT_OWN + 0xC0,
-    OWN_REPEATED = AT_OWN + 0xD0
+    OWN_REPEATED = AT_OWN + 0xD0,
+    OWN_ABOVE = AT_OWN + 0xD4,
+    OWN_LOOKS = AT_OWN + 0xD8,
+    OWN_RUNS = AT_OWN + 0xDC
 };
 
 /* The actions of an attack. */
 enum { PHASE_ATTACK, PHASE_AFTER, PHASE_BEFORE };
+
+/* What its upper half does, while its legs go on. */
+enum { ABOVE_NOTHING, ABOVE_ATTACKS, ABOVE_AFTER };
 
 /* In the target record (Query in target_list_update): where the one it is after is, who it is, and the
  * flags of those it looks for. */
@@ -179,6 +188,14 @@ enum {
 #define PI 3.14159265f
 /* How far from its place it walks about. */
 #define ROAMS 6.0f
+#define ROAMS_ABOUT 12.0f /* one that runs about */
+/* How much of what is left its upper half turns in a tick, and how far round whom it fights, in radians,
+ * the next place is at the most that it runs to. */
+#define LOOKS_ROUND 0.15f
+#define CIRCLES_ROUND 1.3f
+#define CIRCLES_TRIES 6
+#define CIRCLES_LEAST 3.0f /* no nearer, or it is not worth it */
+#define RUNS_LONGEST 240 /* ticks */
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
 #define TURNED_AWAY 1.05f
 #define LINE_GROUND 2 /* coll_test_line: the level, and no moby */
@@ -220,6 +237,11 @@ static int tick(gaddr at) {
     }
 
     return GREF(int32_t, at) == 0;
+}
+
+/* Where it looks with what it attacks with: its upper half turns by itself. */
+static float looks(gaddr settings, const openrac_creature_attack* attack) {
+    return GREF(float, attack->above >= 0 ? settings + OWN_LOOKS : settings + AT_MOTION + MOTION_FACING);
 }
 
 static int action_of(gaddr settings) { return GREF(uint8_t, settings + AT_MOTION + MOTION_ACTION); }
@@ -342,6 +364,7 @@ void rac4_mounted_start(gaddr moby, const openrac_creature* c) {
     func_004706F0(moby);
     func_00484098(moby);
     set_motion(settings + AT_MOTION, c);
+    GREF(float, settings + OWN_LOOKS) = GREF(float, settings + AT_MOTION + MOTION_FACING);
     GREF(__int128, settings + OWN_HOME) = GREF(__int128, moby + MOBY_POS);
     GREF(__int128, settings + OWN_GOAL) = GREF(__int128, moby + MOBY_POS);
     GREF(int32_t, settings + OWN_WAIT) = func_00472590(30, 120);
@@ -596,7 +619,7 @@ static void fire(
     unit(muzzle);
     unit(to);
     const float off =
-        clamp_angle(way_to(moby, at, &far) - GREF(float, settings + AT_MOTION + MOTION_FACING));
+        clamp_angle(way_to(moby, at, &far) - looks(settings, attack));
     const int lost = fabsf(off) > TURNED_AWAY
                      || GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) == 0;
     const float strays = lost ? 1.0f : attack->strays * (float)k / (float)attack->shot_count;
@@ -653,16 +676,30 @@ static void fire(
     }
 }
 
-/* Its upper half is where its legs carry it, but upright, and as far in its sequence as they are in theirs. */
-static void move_upper(gaddr moby, gaddr upper, const openrac_creature* c) {
+/* Its upper half is where its legs carry it, but upright and turned to where it looks, and as far in its
+ * sequence as they are in theirs, unless it plays one of its own. */
+static void move_upper(gaddr moby, gaddr settings, gaddr upper, const openrac_creature* c) {
     const int playing = GREF(uint8_t, moby + MOBY_PLAYS);
     const int plays = playing < OPENRAC_CREATURE_SEQUENCES ? c->upper_plays[playing] : -1;
 
-    for (uint32_t row = 0; row < 3; ++row) {
-        GREF(__int128, upper + MOBY_MATRIX + row * 16u) = GREF(__int128, moby + MOBY_MATRIX + row * 16u);
+    const float turned = GREF(float, settings + OWN_LOOKS) - GREF(float, settings + AT_MOTION + MOTION_FACING);
+    const gaddr from = moby + MOBY_MATRIX, to = upper + MOBY_MATRIX;
+
+    GREF(__int128, to + 0x20u) = GREF(__int128, from + 0x20u);
+
+    for (uint32_t at = 0; at < 16u; at += 4u) {
+        const float x = GREF(float, from + at), y = GREF(float, from + 0x10u + at);
+
+        GREF(float, to + at) = x * cosf(turned) + y * sinf(turned);
+        GREF(float, to + 0x10u + at) = y * cosf(turned) - x * sinf(turned);
     }
 
     func_00470870(upper);
+
+    if (GREF(int32_t, settings + OWN_ABOVE) != ABOVE_NOTHING) {
+        func_0046E470(upper);
+        return;
+    }
 
     if (plays < 0) {
         return;
@@ -710,7 +747,7 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     if (c->upper) {
         wear(held, c->palette[side_of(settings)]);
-        move_upper(moby, held, c);
+        move_upper(moby, settings, held, c);
     }
 
     GREF(uint8_t, held + MOBY_OPACITY) = GREF(uint8_t, moby + MOBY_OPACITY);
@@ -772,6 +809,74 @@ static void hurt(
         GREF(int32_t, settings + OWN_FIRED) = fired + 1;
         fire(moby, settings, c, attack, fired);
     }
+}
+
+/* Has its upper half play a sequence of its attack, or go on with what its legs do when there is none. */
+static void start_above(gaddr settings, int what, int sequence) {
+    const gaddr upper = GREF(gaddr, settings + OWN_HELD);
+
+    GREF(int32_t, settings + OWN_ABOVE) = upper != 0 && sequence >= 0 ? what : ABOVE_NOTHING;
+
+    if (GREF(int32_t, settings + OWN_ABOVE) != ABOVE_NOTHING) {
+        func_00473868(upper, sequence, UPPER_BLEND, 0.0f);
+    }
+}
+
+/* Goes on with the attack its upper half makes by itself. */
+static void attack_above(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const openrac_creature_attack* attack = attack_of(c, settings);
+    const gaddr upper = GREF(gaddr, settings + OWN_HELD);
+    const int what = GREF(int32_t, settings + OWN_ABOVE);
+
+    if (what == ABOVE_NOTHING || attack == NULL || upper == 0) {
+        return;
+    }
+
+    const int through = (GREF(uint8_t, upper + MOBY_PLAYED) & PLAYED_THROUGH) != 0;
+
+    if (what == ABOVE_ATTACKS && through) {
+        GREF(int32_t, settings + OWN_FIRED) = 0;
+
+        if (++GREF(int32_t, settings + OWN_REPEATED) >= attack->repeats) {
+            start_above(settings, ABOVE_AFTER, attack->above_then);
+            return;
+        }
+    } else if (through) {
+        start_above(settings, ABOVE_NOTHING, -1);
+        return;
+    }
+
+    if (what == ABOVE_ATTACKS) {
+        hurt(moby, settings, c, attack, func_0046C060(upper));
+    }
+}
+
+/* Turns its upper half to whom it fights, or where its legs go. One that does not attack by itself stays with
+ * the legs. */
+static void look(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const gaddr at = settings + OWN_LOOKS;
+    const float facing = GREF(float, settings + AT_MOTION + MOTION_FACING);
+    int by_itself = 0;
+    float yaw = facing, far;
+
+    for (int k = 0; k < c->attack_count; ++k) {
+        by_itself |= c->attacks[k].above >= 0;
+    }
+
+    if (!by_itself) {
+        GREF(float, at) = facing;
+        return;
+    }
+
+    if (GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS && !func_00483368(moby)
+        && GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) != 0) {
+        yaw = way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
+    }
+
+    const float most = c->turn / TICKS;
+    const float turn = clamp_angle(yaw - GREF(float, at)) * LOOKS_ROUND;
+
+    GREF(float, at) = clamp_angle(GREF(float, at) + fmaxf(-most, fminf(turn, most)));
 }
 
 int rac4_mounted_act(gaddr moby, int told) {
@@ -861,9 +966,10 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
     int count = 0, chosen = 0;
     float far;
     const float yaw = way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
-    const float off = fabsf(clamp_angle(yaw - GREF(float, settings + AT_MOTION + MOTION_FACING)));
 
     for (int k = 0; k < c->attack_count; ++k) {
+        const float off = fabsf(clamp_angle(yaw - looks(settings, &c->attacks[k])));
+
         /* Each that can be made is as likely as the others. */
         if (in_reach(moby, settings, c, &c->attacks[k], far, off)
             && func_00472590(0, count++) == 0) {
@@ -884,9 +990,76 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
     GREF(int32_t, settings + OWN_REPEATED) = 0;
     GREF(float, settings + OWN_SWING + 12u) = 0.0f;
     GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
+
+    if (attack->above >= 0) {
+        start_above(settings, ABOVE_ATTACKS, attack->above);
+        return 0; /* its legs go on */
+    }
+
     return start_phase(
         moby, settings, before ? PHASE_BEFORE : PHASE_ATTACK, before ? attack->before : attack->action
     );
+}
+
+/* Finds a place to run to about whom it fights, which it can go straight to. Returns whether there is one. */
+static int find_place(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const gaddr at = settings + AT_TARGET + TARGET_AT, goal = settings + OWN_GOAL;
+    float far;
+    const float back = way_to(moby, at, &far) + PI;
+
+    for (int k = 0; k < CIRCLES_TRIES; ++k) {
+        const float way = back + func_004725D8(-CIRCLES_ROUND, CIRCLES_ROUND);
+        const float off = func_004725D8(c->circles_near, c->circles_far);
+
+        GREF(__int128, goal) = GREF(__int128, moby + MOBY_POS);
+        GREF(float, goal) = GREF(float, at) + cosf(way) * off;
+        GREF(float, goal + 4u) = GREF(float, at + 4u) + sinf(way) * off;
+        const float ground = func_00473FE8(GREF(__int128, goal), 0, moby, 2.0f, 4.0f);
+
+        GREF(float, goal + 8u) = ground + c->height * 0.6f;
+        way_to(moby, goal, &far);
+
+        if (ground > 0.0f && far >= CIRCLES_LEAST && sees_point(moby, settings, c, goal)) {
+            return 1;
+        }
+    }
+
+    return 0;
+}
+
+/* Runs from place to place about whom it fights, and waits at each. */
+static void circle(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const gaddr goal = settings + OWN_GOAL, runs = settings + OWN_RUNS;
+    const int blocked = (GREF(uint32_t, settings + AT_MOTION + MOTION_STATE) & WAY_BLOCKED) != 0;
+    const int due = tick(settings + OWN_WAIT);
+    float far;
+
+    way_to(moby, goal, &far);
+
+    if (GREF(int32_t, runs) && (due || blocked || far < 0.5f)) {
+        GREF(int32_t, runs) = 0;
+        GREF(int32_t, settings + OWN_WAIT) = func_00472590(c->waits_least, c->waits_most);
+    } else if (!GREF(int32_t, runs)) {
+        way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
+
+        /* It does not wait where it is too far off, or its shots do not get there. */
+        if (due || far > c->circles_far * 1.25f || GREF(int32_t, settings + OWN_BLOCKED)) {
+            if (!find_place(moby, settings, c)) {
+                walk(moby, c, settings + AT_TARGET + TARGET_AT, far > c->circles_near ? c->speed : 0.0f);
+                return;
+            }
+
+            GREF(int32_t, settings + OWN_BLOCKED) = 0;
+            GREF(int32_t, runs) = 1;
+            GREF(int32_t, settings + OWN_WAIT) = RUNS_LONGEST;
+        }
+    }
+
+    if (GREF(int32_t, runs)) {
+        walk(moby, c, goal, c->speed);
+    } else {
+        stand(moby, c, GREF(float, settings + AT_MOTION + MOTION_FACING));
+    }
 }
 
 static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
@@ -907,7 +1080,15 @@ static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
         return;
     }
 
-    if (tick(settings + OWN_REST) && attacks(moby, settings, c)) {
+    attack_above(moby, settings, c);
+
+    if (GREF(int32_t, settings + OWN_ABOVE) == ABOVE_NOTHING && tick(settings + OWN_REST)
+        && attacks(moby, settings, c)) {
+        return;
+    }
+
+    if (c->circles_far > 0.0f) {
+        circle(moby, settings, c);
         return;
     }
 
@@ -953,14 +1134,16 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
         /* It took too long. */
         GREF(__int128, goal) = GREF(__int128, moby + MOBY_POS);
     } else if (next) {
-        const float turn = func_004725D8(-PI, PI), far = func_004725D8(1.0f, ROAMS);
+        const float turn = func_004725D8(-PI, PI);
+        const float far = func_004725D8(1.0f, c->circles_far > 0.0f ? ROAMS_ABOUT : ROAMS);
 
         GREF(__int128, goal) = GREF(__int128, settings + OWN_HOME);
         GREF(float, goal) += cosf(turn) * far;
         GREF(float, goal + 4u) += sinf(turn) * far;
         GREF(float, goal + 8u) = func_00473FE8(GREF(__int128, goal), 0, moby, 2.0f, 16.0f);
 
-        if (c->fidget_count > 0) {
+        /* One that runs about goes on at once more often than not. */
+        if (c->fidget_count > 0 && (c->circles_far <= 0.0f || func_00472590(0, 3) == 0)) {
             func_00480FB8(
                 (int)moby, c->fidgets[func_00472590(0, c->fidget_count - 1)], 0, 0, 0, 0, 0.0f
             );
@@ -1004,10 +1187,14 @@ void rac4_mounted_update(gaddr moby) {
     const int state = GREF(uint8_t, moby + MOBY_STATE);
 
     /* A hit throws it, and then it does nothing by itself. */
-    if (!func_00483368(moby)) {
+    if (func_00483368(moby)) {
+        GREF(int32_t, settings + OWN_ABOVE) = ABOVE_NOTHING;
+    } else {
         if (sees && state == STATE_ROAMS) {
             func_00481100(moby, action_of(settings), 0);
             func_00473A88(moby, STATE_FIGHTS, -1);
+            GREF(int32_t, settings + OWN_RUNS) = 0;
+            GREF(int32_t, settings + OWN_WAIT) = 0;
         } else if (!sees && state == STATE_FIGHTS && action_of(settings) == 0) {
             GREF(__int128, settings + OWN_HOME) = GREF(__int128, moby + MOBY_POS);
             GREF(__int128, settings + OWN_GOAL) = GREF(__int128, moby + MOBY_POS);
@@ -1017,10 +1204,12 @@ void rac4_mounted_update(gaddr moby) {
         if (GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS) {
             fight(moby, settings, c);
         } else if (GREF(uint8_t, moby + MOBY_STATE) == STATE_ROAMS) {
+            GREF(int32_t, settings + OWN_ABOVE) = ABOVE_NOTHING;
             roam(moby, settings, c);
         }
     }
 
+    look(moby, settings, c);
     func_00486E68(moby);
     func_004771B0(moby, 0);
     func_L01_00593D50(

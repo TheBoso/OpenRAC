@@ -39,7 +39,9 @@ enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2, OPENRAC_DIES_SPLASHES 
 typedef struct openrac_creature_attack {
     int32_t kind;   /* OPENRAC_ATTACK_* */
     int32_t before; /* the action before it, 0 for none */
-    int32_t action; /* the action it is */
+    int32_t action; /* the action it is, */
+    int32_t above, above_then; /* or only its upper half plays these sequences, the second -1 for none, and
+                                * its legs go on: above is -1 for an attack that is an action */
     int32_t then;   /* the action after it, 0 for none, */
     int32_t taunt;  /* and the one instead when it hit somebody, 0 for the same */
     int32_t joint;  /* the joint that hurts, or that shots come from */
@@ -90,6 +92,8 @@ typedef struct openrac_creature {
     float turn, turn_acceleration;
     float retreats; /* how far it goes away from whom it fights until its next attack, 0 for not at all */
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
+    float circles_near, circles_far; /* it runs from place to place this far from whom it fights, 0 for not, */
+    int32_t waits_least, waits_most; /* and stays at each for so many ticks */
     int32_t flies;
     float hover;  /* how high over the ground it flies, */
     float over;   /* and, when it fights, over the middle of whom it fights: with follows_up */

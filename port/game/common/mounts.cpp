@@ -117,6 +117,8 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
 
     out.before = whole(from, "before");
     out.action = whole(from, "action");
+    out.above = whole(from["above"], "plays", -1);
+    out.above_then = whole(from["above"], "then", -1);
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
@@ -147,7 +149,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.rest_least = std::max(0, static_cast<int>(rest[std::size_t{0}].number(10.0) * 2.0));
     out.rest_most =
         std::max(out.rest_least, static_cast<int>(rest[std::size_t{1}].number(25.0) * 2.0));
-    return out.action > 0;
+    return out.action > 0 || out.above >= 0;
 }
 
 openrac_creature read_creature(const json::Value& from) {
@@ -186,6 +188,14 @@ openrac_creature read_creature(const json::Value& from) {
     out.turn_acceleration = number(move, "turn_acceleration", 31.4f);
     out.keeps = number(move, "keeps");
     out.retreats = number(move, "retreats");
+    const json::Value& circles = move["circles"];
+    const json::Value& waits = circles["waits"];
+
+    out.circles_near = number(circles, "near");
+    out.circles_far = std::max(out.circles_near, number(circles, "far"));
+    out.waits_least = std::max(0, static_cast<int>(waits[std::size_t{0}].number(0.0) * 2.0));
+    out.waits_most =
+        std::max(out.waits_least, static_cast<int>(waits[std::size_t{1}].number(30.0) * 2.0));
     const json::Value& flies = from["flies"];
 
     out.flies = flies.is_object() ? 1 : 0;

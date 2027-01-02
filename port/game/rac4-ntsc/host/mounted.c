@@ -83,6 +83,7 @@ enum {
     MOBY_PLAYED = 0x55, /* what the last step of its sequence did */
     MOBY_SCALE = 0x70,
     MOBY_PARTS = 0x74, /* those of its model that are drawn beside its mesh, a bit for each */
+    MOBY_COLLISION = 0x98,
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
     MOBY_MATRIX = 0xC0
@@ -523,9 +524,17 @@ static void wear(gaddr moby, int palette) {
         (uint16_t)(palette > 0 ? word | PALETTE_SET | (uint32_t)palette << PALETTE_SHIFT : word);
 }
 
-/* Returns the moby the attack's joint is of: the creature, or what it holds; 0 when it has lost that. */
-static gaddr joint_of(gaddr moby, gaddr settings, const openrac_creature_attack* attack) {
-    return attack->held ? GREF(gaddr, settings + OWN_HELD) : moby;
+/* Returns where the thing of place `k` is that it holds. */
+static gaddr held_at(gaddr settings, int k) {
+    return k == 0 ? settings + OWN_HELD : settings + OWN_ALSO + (uint32_t)(k - 1) * 4u;
+}
+
+/* Returns the moby the attack's joint is of, or its second one: the creature, or what it holds; 0 when it has
+ * lost that. */
+static gaddr joint_of(gaddr moby, gaddr settings, const openrac_creature_attack* attack, int second) {
+    const int held = attack->held[second];
+
+    return held > 0 ? GREF(gaddr, held_at(settings, held - 1)) : moby;
 }
 
 /* Hurts whoever is between `from` and `to`, unless it has hit somebody. */
@@ -556,14 +565,15 @@ static void hurt_between(
     }
 }
 
-/* A spark from a joint to its target, as far as it goes, and what it hurts on its way. While it is only
- * loading there is a glow at the joint, bigger by `share`. */
+/* A spark from a joint of the attack, or its second one, to its target, as far as it goes, and what it hurts on
+ * its way. While it is only loading there is a glow at the joint, bigger by `share`. */
 static void zap(
-    gaddr moby, gaddr settings, const openrac_creature_attack* attack, int from_joint, float share
+    gaddr moby, gaddr settings, const openrac_creature_attack* attack, int second, float share
 ) {
     const gaddr at = settings + OWN_JOINT, still = settings + OWN_VELOCITY;
     const gaddr target = settings + AT_TARGET + TARGET_AT;
-    const gaddr of = joint_of(moby, settings, attack);
+    const gaddr of = joint_of(moby, settings, attack, second);
+    const int from_joint = second ? attack->other : attack->joint, sparks = second ? 2 : 1;
     float from[3], to[3];
 
     if (of == 0) {
@@ -596,9 +606,9 @@ static void zap(
     if (attack->bolt >= 0) {
         rac4_mounted_bolt_spark(
             moby, of, from_joint, from, to, attack->bolt, side_of(settings),
-            !(GREF(int32_t, settings + OWN_FIRED) & (from_joint == attack->joint ? 1 : 2))
+            !(GREF(int32_t, settings + OWN_FIRED) & sparks)
         );
-        GREF(int32_t, settings + OWN_FIRED) |= from_joint == attack->joint ? 1 : 2;
+        GREF(int32_t, settings + OWN_FIRED) |= sparks;
     }
 
     for (int k = 0; k < ZAP_SPARKS && attack->bolt < 0; ++k) {
@@ -619,7 +629,7 @@ static void zap(
 /* Hurts whoever is at the joint of the attack, or on its way there since the last tick: a swing may go
  * through somebody in between. */
 static void strike(gaddr moby, gaddr settings, const openrac_creature_attack* attack) {
-    const gaddr of = joint_of(moby, settings, attack), joint = settings + OWN_JOINT;
+    const gaddr of = joint_of(moby, settings, attack, 0), joint = settings + OWN_JOINT;
     const gaddr swing = settings + OWN_SWING;
     float from[3], to[3];
 
@@ -639,8 +649,10 @@ static void strike(gaddr moby, gaddr settings, const openrac_creature_attack* at
     hurt_between(moby, settings, attack, from, to);
 
     /* And all along from there to its other joint. */
-    if (attack->other >= 0) {
-        func_0046C978(of, attack->other, joint);
+    const gaddr other = attack->other >= 0 ? joint_of(moby, settings, attack, 1) : 0;
+
+    if (other != 0) {
+        func_0046C978(other, attack->other, joint);
 
         for (int axis = 0; axis < 3; ++axis) {
             from[axis] = GREF(float, joint + axis * 4u);
@@ -731,20 +743,38 @@ static int falls(gaddr moby, gaddr settings, const openrac_creature* c) {
     return 1;
 }
 
+/* Returns the axis of a joint's matrix that points most to where its creature looks, as an attack's barrel. */
+static int barrel_of(gaddr joint, float yaw) {
+    float most = 0.0f;
+    int is = 1;
+
+    for (int k = 0; k < 3; ++k) {
+        const gaddr axis = joint + (uint32_t)k * 0x10u;
+        const float x = GREF(float, axis), y = GREF(float, axis + 4u), z = GREF(float, axis + 8u);
+        const float points = (x * cosf(yaw) + y * sinf(yaw)) / fmaxf(sqrtf(x * x + y * y + z * z), 1e-6f);
+
+        if (fabsf(points) > fabsf(most)) {
+            most = points;
+            is = points < 0.0f ? -k - 1 : k + 1;
+        }
+    }
+
+    return is;
+}
+
 /* Fires shot `k` of the attack at its target. */
 static void fire(
     gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_attack* attack, int k
 ) {
-    const gaddr of = joint_of(moby, settings, attack), joint = settings + OWN_JOINT;
+    const int before = GREF(int32_t, settings + OWN_REPEATED) * attack->shot_count;
+    const int second = attack->other >= 0 && ((k + before) & 1) != 0;
+    const gaddr of = joint_of(moby, settings, attack, second), joint = settings + OWN_JOINT;
     const gaddr at = settings + AT_TARGET + TARGET_AT, velocity = settings + OWN_VELOCITY;
     float far, muzzle[3], to[3];
 
     if (of == 0) {
         return;
     }
-
-    const int before = GREF(int32_t, settings + OWN_REPEATED) * attack->shot_count;
-    const int second = attack->other >= 0 && ((k + before) & 1) != 0;
 
     func_0046C880(of, second ? attack->other : attack->joint, joint);
 
@@ -761,9 +791,11 @@ static void fire(
         return;
     }
 
+    const int barrel = attack->barrel != 0 ? attack->barrel : barrel_of(joint, looks(settings, attack));
+
     for (int axis = 0; axis < 3; ++axis) {
-        muzzle[axis] = GREF(float, joint + (uint32_t)(abs(attack->barrel) - 1) * 0x10u + axis * 4u)
-                       * (attack->barrel < 0 ? -1.0f : 1.0f);
+        muzzle[axis] = GREF(float, joint + (uint32_t)(abs(barrel) - 1) * 0x10u + axis * 4u)
+                       * (barrel < 0 ? -1.0f : 1.0f);
         to[axis] = GREF(float, at + axis * 4u) - GREF(float, joint + 0x30u + axis * 4u);
     }
 
@@ -899,7 +931,7 @@ static void turn_about(gaddr held, float angle) {
 static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     for (int k = 0; k < c->held_count; ++k) {
         const openrac_creature_held* what = &c->held[k];
-        const gaddr at = k == 0 ? settings + OWN_HELD : settings + OWN_ALSO + (uint32_t)(k - 1) * 4u;
+        const gaddr at = held_at(settings, k), by = what->above ? GREF(gaddr, settings + OWN_HELD) : moby;
         gaddr held = GREF(gaddr, at);
 
         if (held == 0 || GREF(int16_t, held + MOBY_OCLASS) != what->number
@@ -912,11 +944,17 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
             }
 
             GREF(int16_t, held + MOBY_PARTS) = (int16_t)what->parts;
+            /* It would push its holder away. */
+            GREF(gaddr, held + MOBY_COLLISION) = 0;
             GREF(float, held + MOBY_SCALE) *= GREF(float, settings + OWN_SIZE) * what->scale;
             GREF(int16_t, held + MOBY_DRAW_DISTANCE) = GREF(int16_t, moby + MOBY_DRAW_DISTANCE);
         }
 
-        func_00479820(moby, held, what->joint, 0);
+        if (by == 0) {
+            continue;
+        }
+
+        func_00479820(by, held, what->joint, what->turned);
 
         if (what->spins[0] != 0.0f || what->spins[1] != 0.0f) {
             const gaddr turned = settings + OWN_TURNED + (uint32_t)k * 4u;
@@ -1051,7 +1089,7 @@ static int leaps(
 
 /* What is at its joints while it loads what it attacks with. */
 static void load(gaddr moby, gaddr settings, const openrac_creature_attack* attack) {
-    const gaddr of = joint_of(moby, settings, attack);
+    const gaddr of = joint_of(moby, settings, attack, 0), other = joint_of(moby, settings, attack, 1);
     const int ticks = GREF(int32_t, settings + OWN_LOADS)++;
 
     if (of == 0 || attack->bolt < 0 || GREF(int32_t, settings + OWN_REPEATED) > 0) {
@@ -1060,8 +1098,8 @@ static void load(gaddr moby, gaddr settings, const openrac_creature_attack* atta
 
     rac4_mounted_bolt_charge(moby, of, attack->joint, attack->bolt, side_of(settings), ticks);
 
-    if (attack->other >= 0) {
-        rac4_mounted_bolt_charge(moby, of, attack->other, attack->bolt, side_of(settings), ticks);
+    if (attack->other >= 0 && other != 0) {
+        rac4_mounted_bolt_charge(moby, other, attack->other, attack->bolt, side_of(settings), ticks);
     }
 }
 
@@ -1107,10 +1145,10 @@ static void hurt(
         if (time <= attack->to) {
             const float share = time < attack->from ? time / attack->from : 1.0f;
 
-            zap(moby, settings, attack, attack->joint, share);
+            zap(moby, settings, attack, 0, share);
 
             if (attack->other >= 0) {
-                zap(moby, settings, attack, attack->other, share);
+                zap(moby, settings, attack, 1, share);
             }
         }
     } else if (attack->kind == OPENRAC_ATTACK_MELEE) {
@@ -1303,6 +1341,10 @@ int rac4_mounted_act(gaddr moby, int told) {
 
         if (phase == PHASE_ATTACK) {
             hurt(moby, settings, c, attack, time);
+
+            if (attack->ends > 0.0f && time >= attack->ends) {
+                func_00481100(moby, action_of(settings), 0);
+            }
         } else if (phase == PHASE_BEFORE) {
             load(moby, settings, attack);
         }

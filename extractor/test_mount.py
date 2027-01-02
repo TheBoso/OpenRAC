@@ -9,7 +9,7 @@ import unittest
 from formats import FormatError
 from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
                    missiles, numbers, pictures, tinted, traits, variant_of)
-from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints
+from mount_class import HEADER, Key, Spin, Throw, Traits, backwards, convert_class, with_body, with_joints
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
 
@@ -124,6 +124,13 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(new[first + 0x10], new[third + 0x10])
         with self.assertRaises(FormatError):
             convert_class(fixture(), {2: Traits(action=3, plays=5)})
+
+    def test_a_sequence_played_backwards(self):
+        """Each key lasts as long as the way to the next did, and the last goes on to the first as before."""
+        keys = [Key(ticks, [(k, 0, 0, 1)], {}, {}) for k, ticks in enumerate((1, 2, 3, 4))]
+        backwards(keys)
+        self.assertEqual([key.turns[0][0] for key in keys], [3, 2, 1, 0])
+        self.assertEqual([key.ticks for key in keys], [3, 2, 1, 4])
 
     def test_a_spin(self):
         """A figure that rolls ahead about a point above the ground, and a joint that turns in its place."""

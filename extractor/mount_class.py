@@ -58,6 +58,7 @@ class Traits:
     plays: int = -1  # the class's sequence it is, for one more use of that
     spins: "Spin | None" = None
     frames: int = 0  # how long it stands as its sequence begins, in place of playing that
+    backwards: bool = False
 
 
 @dataclass
@@ -147,6 +148,14 @@ def at_rate(keys: list[Key], rate: float) -> None:
         stored += key.ticks
         key.ticks = max(SMALLEST_FRAME, round(stored / rate) - told)
         told += key.ticks
+
+
+def backwards(keys: list[Key]) -> None:
+    """Has the keys play from the last to the first: how long each lasts is the way to the next."""
+    ticks = [key.ticks for key in keys]
+    keys.reverse()
+    for key, last in zip(keys, ticks[-2::-1] + ticks[-1:]):
+        key.ticks = last
 
 
 def turn_roots(keys: list[Key], roots: set[int], rest: list[tuple[int, int, int]], yaw: float) -> None:
@@ -292,6 +301,8 @@ def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]]
     if traits is not None and traits.frames:
         check(0 < traits.frames < 256, "a moby sequence of too many frames")
         keys = [Key(2, keys[0].turns, dict(keys[0].scales), dict(keys[0].moves)) for _ in range(traits.frames)]
+    if traits is not None and traits.backwards:
+        backwards(keys)
     one_side(keys)
     if traits is not None and traits.rate != 1.0:
         at_rate(keys, traits.rate)

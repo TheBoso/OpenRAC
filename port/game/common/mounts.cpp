@@ -90,8 +90,13 @@ bool read_held(const json::Value& from, openrac_creature_held& out) {
 
     out.number = whole(from, "number");
     out.joint = whole(from, "joint");
+    out.above = from["above"].boolean(false) ? 1 : 0;
     out.parts = parts_of(from);
     out.scale = number(from, "scale", 1.0f);
+
+    for (const char axis : from["turned"].string()) {
+        out.turned |= axis >= 'x' && axis <= 'z' ? 1 << (axis - 'x') : 0;
+    }
 
     for (std::size_t k = 0; k < 2; ++k) {
         out.spins[k] = radians(
@@ -113,7 +118,7 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
-    out.barrel = axis_of(from["barrel"].string());
+    out.barrel = from["barrel"].is_string() || out.strays > 0.0f ? axis_of(from["barrel"].string()) : 0;
     out.missile = whole(from, "missile");
     out.brings_most = whole(from["brings"], "most", 3);
     out.brings_speed = number(from["brings"], "speed");
@@ -175,12 +180,23 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.follows = from["follows"].boolean(false) ? 1 : 0;
     out.often = std::max(whole(from, "often", 1), 1);
     out.start = number(from, "start");
+    out.ends = number(from, "ends");
     out.walks = from["walks"].boolean(false) ? 1 : 0;
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
     out.other = whole(from, "other", -1);
-    out.held = from["held"].boolean(false) ? 1 : 0;
+
+    for (std::size_t k = 0; k < 2; ++k) {
+        const json::Value& held = from["held"].items().empty() ? from["held"] : from["held"][k];
+
+        out.held[k] = held.boolean(false) ? 1
+                                          : std::clamp(
+                                                static_cast<int>(held.number(-1.0)) + 1, 0,
+                                                OPENRAC_CREATURE_HELD
+                                            );
+    }
+
     out.near = number(from, "near");
     out.reach = number(from, "reach", 1.0f);
     out.angle = radians(number(from, "angle", 30.0f));

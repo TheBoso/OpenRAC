@@ -280,6 +280,7 @@ def traits(creature: dict) -> dict[int, Traits]:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
         made.aloft = "flies" in creature
         made.plays = what.get("plays", -1)
+        made.backwards = what.get("backwards", False)
         made.spins = Spin(**what["spins"]) if "spins" in what else None
         result[int(number)] = made
     return result
@@ -298,7 +299,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     """An attack with its frames where they are once its action is played at its rate of RATES. A definition
     has them as the class's own code does, which counts those of the sequence as it is stored."""
     rate = rates.get(attack.get("action"), 1.0)
-    moved = {k: attack[k] / rate for k in ("from", "to", "start") if k in attack}
+    moved = {k: attack[k] / rate for k in ("from", "to", "start", "ends") if k in attack}
     for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then"),
                           ("step_in", "action")):
         if which in attack:
@@ -313,7 +314,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
 def thing_held(says: dict, given: dict[int, int]) -> dict:
     """One thing a creature holds, by its number here."""
     return {"number": given[says["class"]], "joint": says["joint"]} | {
-        k: says[k] for k in ("parts", "scale", "spins") if k in says}
+        k: says[k] for k in ("parts", "scale", "spins", "above", "turned") if k in says}
 
 
 def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None,

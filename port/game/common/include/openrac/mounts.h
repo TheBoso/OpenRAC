@@ -67,7 +67,8 @@ typedef struct openrac_creature_attack {
     int32_t joint;  /* the joint that hurts, or that shots come from */
     int32_t other;  /* and a second one, which shots take turns with, and to which all along the line from the
                      * first is hurt by a melee, -1 for none */
-    int32_t held;   /* it is a joint of what the creature holds */
+    int32_t held[2]; /* they are joints of a thing the creature holds: its place in that list and one, 0 for the
+                      * creature itself */
     float near;     /* how far its target is to be at the least, */
     float reach;    /* and at the most, */
     float angle;    /* and how far off straight ahead at the most */
@@ -82,7 +83,8 @@ typedef struct openrac_creature_attack {
     int32_t dash_follows;      /* and whether it turns after its target then */
     int32_t repeats;           /* how many times its action plays, each time as if it were the first */
     int32_t often;             /* how many times as likely it is as an attack with 1 here */
-    float start;               /* the frame its action starts on */
+    float start;               /* the frame its action starts on, */
+    float ends;                /* and the one it ends on, 0 for its last */
     int32_t walks;             /* a player who goes about as it goes on meanwhile */
     /* Melee. */
     float from, to; /* the frames it hurts on */
@@ -97,7 +99,8 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
-    int32_t barrel;  /* along which axis of the joint that is, 1 to 3, or -1 to -3 against it */
+    int32_t barrel;  /* along which axis of the joint that is, 1 to 3, or -1 to -3 against it;
+                      * 0 for the one that points most where it looks */
     int32_t missile; /* the class that flies, as it goes by here, or OPENRAC_MISSILE_OWN; 0 for a shot: */
     int32_t brings[OPENRAC_ATTACK_BRINGS]; /* or it lets out creatures, one of these classes for each shot, */
     int32_t brings_count;                  /* 0 for not, */
@@ -123,6 +126,8 @@ typedef struct openrac_creature_blade {
 /* A thing at a joint of a creature. It turns about its own z axis, at the second speed while it attacks. */
 typedef struct openrac_creature_held {
     int32_t number, joint;
+    int32_t above;  /* that is a joint of the first thing it holds, its upper half */
+    int32_t turned; /* the axes of the joint that are turned round for it, a bit for each */
     int32_t parts;
     float scale;    /* how many times its class's size */
     float spins[2]; /* a second */

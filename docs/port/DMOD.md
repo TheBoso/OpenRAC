@@ -123,7 +123,7 @@ us from what the game does, and holds no game data.
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body`. So may a class with joints have `frames`, when it is one that no weapon hits in its own game |
-| `holds` | the class of a thing in its hand, and the joint it is at; its `scale`, when it is not its class's size there, and how many degrees a second it `spins` about its own z axis: as it goes about, and as it attacks. More of them are in a list in it, `also` |
+| `holds` | the class of a thing in its hand, and the joint it is at; its `scale`, when it is not its class's size there, and how many degrees a second it `spins` about its own z axis: as it goes about, and as it attacks. More of them are in a list in it, `also`: one that is `above` is at a joint of the first, and `turned` names the axes of the joint that are turned round for it (`yz`) |
 | `sheds` | which of its `parts` come off as it is hurt, and under which share of its health: `{"0": 0.72, "1": 0.44}` |
 | `notices` | the `action` it does when it first sees whom it fights, and how `often` it does, 0 to 1 |
 | `jumps` | the action it is in when it jumps for a player who goes about as it |
@@ -147,7 +147,8 @@ A walk's `speed` is how fast the class goes at its own size when the sequence pl
 before Deadlocked play every walk so at the creature's full speed, so it is that speed through its `scale`:
 of two walks, `roams` is the slow one's and `speed` the fast one's. Measured at the feet it can be more: those
 games let them slide. An act has a `rate` when the class's code plays it slower or
-faster than it is stored (`0.75`); the frames of the attack are still those of the sequence.
+faster than it is stored (`0.75`); the frames of the attack are still those of the sequence. One that it plays
+from the last frame to the first is `backwards`, and its frames are counted that way.
 
 A class with one sequence and several uses for it has more in its `sequences`, each with the number of the one it
 `plays`. What the class's code turns while a sequence plays (a rotor, a shell that rolls) is its `spins`:
@@ -158,8 +159,8 @@ An attack has one to three actions: `before`, `action` and `then`. One that `fol
 before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes
 on with that action in place of `then`, or after it when it leaps in that. Of the attacks its target is in reach of,
 one is picked at random, each as likely unless one says how many times as `often` it is; `rest` is how many frames go by after it, at the least and at the most. A frame is
-1/30 s, as the games count them. With a `start` the attack's own sequence begins on that frame, when it plays for the first time. With `held` the joint
-is one of what it holds, and with `other` there is a second joint: shots take turns with it, and a `melee` hurts all
+1/30 s, as the games count them. With a `start` the attack's own sequence begins on that frame, when it plays for the first time, and with `ends` it is over on that one. With `held` the joint
+is one of what it holds (or of the thing in `also` whose number it is, from 1; a list of two is for `joint` and `other`), and with `other` there is a second joint: shots take turns with it, and a `melee` hurts all
 along the line between the two. With `walks`, a player who goes about as the creature goes on while it attacks. An action that `repeats` is played so many times. With a
 `dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
 `follows`. With a `leap` it leaves the ground in it, and with a `leap_after` in the action `then`: at a `speed`
@@ -171,7 +172,7 @@ another, with a `step_after` in `then`, and with a `step_in` in the attack itsel
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then; or it `bursts`, so big, as it comes to its target or at the frame `from`, and is gone |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), as all of them go with nobody left to hit (then along the axis that points most ahead, when none is named), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `shot` that `brings` lets out creatures in place of shots, on its own side: one of `classes` at random each time,
 while fewer than `most` of them are about (3). It drops them, or throws them ahead at `speed`, `up` by so many degrees.

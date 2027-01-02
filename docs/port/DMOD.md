@@ -168,6 +168,9 @@ With neither `gravity` nor `homes` it goes straight on. `mounted_missile.c` flie
 are the same functions in both games, so they look as they did. One that hits after its attack has ended still
 gives the creature its `taunt`.
 
+`health` and `damage` are in Deadlocked's scale. A creature that has 1 health in its own game, in all of its
+levels but for a few, has 1 here: one hit ends it.
+
 `mounted.c` reads it. It is one state machine for all of them: look about, go to the target, attack, be
 hit, die. It is made of Deadlocked's own parts: its target list, its mover, its picking of animations, its
 queue of hits, its death. So a mounted creature is on a team, is hit by every weapon, and fights the

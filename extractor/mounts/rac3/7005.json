@@ -1,7 +1,7 @@
 {
   "class": 7005,
   "scale": [1.0, 1.0],
-  "health": 4,
+  "health": 1,
   "body": {"radius": 0.4, "height": 1.0, "step": 0.7, "drop": 1.5},
   "move": {"speed": 4.0, "acceleration": 16.0, "turn": 12.57, "turn_acceleration": 25.1},
   "sight": {"range": 20, "height": 14},

@@ -46,6 +46,8 @@ Annihilation Nation's own enemies fight in its arena too where no challenge is o
 
 A moby of another level's appears with the game's own effect, a blue glow as it fades in, on Deadlocked NTSC-U (OPENRAC_SPAWN_FROM_ARRIVE).
 
+A moby of another level's has the abilities that the game's encounters give some of its class, up to three, on Deadlocked NTSC-U (OPENRAC_SPAWN_FROM_KIT).
+
 A moby of any story level's made in the level loaded, with its own data, code and settings from the player's disc, on Up Your Arsenal PAL and Deadlocked (moby_spawn_from).
 
 The game's texts from a mod, by their id, their line or their level, wherever the game shows them, its captions drawn as pictures too (text_table, openrac_text, OPENRAC_TEXT_ID, OPENRAC_TEXT_LINE, OPENRAC_TEXT_CAPTION).

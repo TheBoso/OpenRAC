@@ -163,7 +163,17 @@ enum { HEADER_TARGET = 0x0C, HEADER_MOTION = 0x10 };
 #define INTERFACE_WAVE 0xD
 #define INTERFACE_WAVE_SIZE 4
 
-enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SENT = 0x4C };
+enum {
+    RECORD_OWN = 0x20,
+    RECORD_AT_START = 0x21,
+    RECORD_ZONES = 0x28,
+    RECORD_KIT = 0x44,
+    RECORD_SENT = 0x4C
+};
+/* The abilities of one, a byte each: what each number is, its class says. */
+#define KIT_SIZE 6u
+#define KIT_SHIFT 16
+#define KIT_NONE 15u
 
 /* The engine's tables, at the main program's addresses (OPENRAC_DATA). */
 #define CLASS_DATA 0x00242C00u       /* by slot: the class's data */
@@ -2031,27 +2041,8 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_moby[place] = moby;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings) has them empty. */
-    if (f->is.settings == NULL) {
-        return at;
-    }
-
-    memcpy(G(at), f->is.settings, f->is.settings_size);
-
-    /* The pointers in them are offsets from their start. */
-    for (size_t pair = 0; pair + 8 <= f->is.pointers_size; pair += 8) {
-        int32_t number;
-        uint32_t offset;
-
-        memcpy(&number, f->is.pointers + pair, 4);
-        memcpy(&offset, f->is.pointers + pair + 4, 4);
-
-        if (number < 0) {
-            break;
-        }
-
-        if (number == f->is.settings_number && offset + 4u <= f->is.settings_size) {
-            GREF(gaddr, at + offset) += at;
-        }
+    if (f->is.settings != NULL) {
+        write_settings(&f->is, at);
     }
 
     return at;
@@ -2113,7 +2104,12 @@ static void ready_call(gaddr moby) {
  * (encounter_member_setup). */
 static void setup_call(gaddr moby) {
     gaddr table;
-    const gaddr record = spawn_record(moby, &table);
+    gaddr record = spawn_record(moby, &table);
+
+    if (record != 0 && rac4_noted(moby) != NULL && rac4_noted(moby)->kit != 0) {
+        give_kit(moby, record);
+        record = spawn_record(moby, &table);
+    }
 
     rac4_helper_setup(moby);
 
@@ -2126,6 +2122,28 @@ static void setup_call(gaddr moby) {
     }
 
     const gaddr setup = GREF(gaddr, table + 8u), send = GREF(gaddr, table + 12u);
+
+/* Writes the settings of the moby placed as `is` at `at`. */
+static void write_settings(const rac4_level_class* is, gaddr at) {
+    memcpy(G(at), is->settings, is->settings_size);
+
+    /* The pointers in them are offsets from their start. */
+    for (size_t pair = 0; pair + 8 <= is->pointers_size; pair += 8) {
+        int32_t number;
+        uint32_t offset;
+
+        memcpy(&number, is->pointers + pair, 4);
+        memcpy(&offset, is->pointers + pair + 4, 4);
+
+        if (number < 0) {
+            break;
+        }
+
+        if (number == is->settings_number && offset + 4u <= is->settings_size) {
+            GREF(gaddr, at + offset) += at;
+        }
+    }
+}
 
     if (setup != 0) {
         call2(setup, moby, 0);
@@ -2216,6 +2234,44 @@ static void light_up(gaddr moby) {
 
     if (GREF(gaddr, OPENRAC_DATA(LIGHT_VOLUMES)) != 0) {
         func_004723E0(moby);
+static void free_from_level(gaddr moby);
+
+/* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
+ * for. Where the level places one with just those it is that one, with its size and health (the King
+ * Leviathan); else it is the usual one with them. KIT_NONE stands for no ability, in a class whose usual one
+ * has some. */
+static void give_kit(gaddr moby, gaddr record) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    const uint32_t at = record + RECORD_KIT - settings;
+    uint8_t kit[KIT_SIZE] = {0};
+    const Foreign* f = moby_class(moby);
+    rac4_level_class is;
+
+    for (uint32_t k = 0; k < 3u; ++k) {
+        kit[k] = (uint8_t)(noted->kit >> (4u * k) & 15u);
+        kit[k] = kit[k] == KIT_NONE ? 0 : kit[k];
+    }
+
+    if (f != NULL && f->is.placed != NULL
+        && rac4_find_level_placed(f->level, f->oclass, at, kit, KIT_SIZE, &is)
+        && is.settings_size == f->is.settings_size) {
+        float usual, scale;
+
+        memcpy(&usual, f->is.placed + RAC4_PLACED_SCALE * 4, 4);
+        memcpy(&scale, is.placed + RAC4_PLACED_SCALE * 4, 4);
+
+        if (usual > 0.0f) {
+            GREF(float, moby + MOBY_SCALE) *= scale / usual;
+        }
+
+        write_settings(&is, settings);
+        free_from_level(moby);
+    }
+
+    memcpy(G(settings + at), kit, KIT_SIZE);
+}
+
         return;
     }
 
@@ -2646,6 +2702,7 @@ static void register_stand_ins(void) {
         {READY_CALL, ready_call, "foreign_class_ready"},
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
     };
+        noted->kit = (uint16_t)((spawn->flags & OPENRAC_GAME_SPAWN_FROM_KIT) >> KIT_SHIFT);
     openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0]];
     size_t n = 0;
 

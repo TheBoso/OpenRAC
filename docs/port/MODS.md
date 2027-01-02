@@ -1060,6 +1060,8 @@ into the port: nothing of it crosses the boundary.
   `OPENRAC_SPAWN_FROM_NO_HERO` an enemy fights the friendly ones and leaves the hero alone. With
   `OPENRAC_SPAWN_FROM_ALONE` the arena's own enemies fight in the arena too without a challenge, and
   with `OPENRAC_SPAWN_FROM_ARRIVE` it appears with the game's own effect (Deadlocked's blue glow).
+  The bits of `OPENRAC_SPAWN_FROM_KIT` are up to three of the abilities that Deadlocked's encounters give
+  some of a class (a Striker's jetpack or rifle, a Leviathan's armour), 15 for none.
 - `mod.has_hero_body()` (1.43, Up Your Arsenal PAL) and `mod.hero_body_set(body)`: the hero as Clank
   or giant Clank (`OPENRAC_HERO_BODY_*`) in any story level, with the moves and attacks of Holostar
   Studios, or as himself again. A level that starts, or starts over, gives him his own body.

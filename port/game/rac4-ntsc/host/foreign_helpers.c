@@ -10,7 +10,10 @@
  *   the drones       (circling_drone_update_l15) close a ring round their target and sweep it with beams
  *
  * And a Vox made by a mod has those and the cameras over his arena, which he throws (arena_missile_update_l15),
- * as he has in his own. */
+ * as he has in his own.
+ *
+ * And the Blade Balls a Striker throws with that ability (turret_throw_projectile), which only one of an
+ * encounter does, out of a store that many levels have none of: here each is made as it is thrown. */
 #include "foreign_helpers.h"
 
 #include <math.h>
@@ -34,6 +37,11 @@ void func_L15_004E6188__game(gaddr moby);
 void func_L15_004E6978(gaddr moby);
 void func_L15_004E6978__game(gaddr moby);
 
+/* turret_fire_lead_shot (libraries.tsv, wrap), and moby_joint_world_position. */
+void func_L01_0045A690(gaddr moby);
+void func_L01_0045A690__game(gaddr moby);
+void func_0046C978(gaddr moby, int joint, gaddr at);
+
 #define BOT 9736
 #define DRONE 9896
 #define CAMERA 8269
@@ -51,6 +59,7 @@ enum {
     MOBY_SCALE = 0x70,
     MOBY_COLLISION = 0x98,
     MOBY_SETTINGS = 0xAC,
+    MOBY_PARENT = 0xB8,
     MOBY_ROT = 0xF0
 };
 
@@ -129,6 +138,26 @@ enum { VOX_BOTS = 0x270, VOX_DRONES = 0x274, VOX_CAMERAS = 0x278 };
 #define VOX_BOTS_READY 2
 #define VOX_DRONES_MOST 12
 
+/* A Striker's ability to throw Blade Balls, its state as it does, and in its settings its enemy, its weapon
+ * and that it throws them. */
+#define BALL 2460
+#define KIT_BALLS 12u
+#define STRIKER_THROWS 20
+enum { STRIKER_ENEMY = 0x320, STRIKER_WEAPON = 0x5F0, STRIKER_BALLS = 0x617 };
+/* A ball's state as it flies there and its speed then (flyer_spawn). Levels that have them. */
+#define BALL_UP 1 /* and the one it is in once set up */
+#define BALL_THROWN 7
+#define BALL_SPEED 0x530u
+#define BALL_LEVELS 0xE506u
+#define BALL_LEVEL 8
+#define BALLS_MOST 3 /* of one Striker */
+#define BALLS_THROWN 8
+#define BALL_ARENA 40.0f
+/* The throw: how fast, a frame, what pulls it down, and how far off the way the weapon faces. */
+#define THROW_SPEED 0.33333334f
+#define THROW_GRAVITY 0.0033333334f
+#define THROW_TURN 0.5235988f
+
 /* After a helper's settings: the place it goes to when it has nobody to fight, as a moby, and room for a
  * line. */
 #define SPOT RAC4_ARENA_AT
@@ -166,6 +195,13 @@ static int s_groups_in;
 static gaddr s_runs;
 static float s_lifted;
 static float s_was_z;
+
+/* The balls thrown in this frame, and those made that fly as soon as they are set up. */
+static struct {
+    gaddr striker, ball;
+    float from[3], speed[3];
+} s_thrown[BALLS_THROWN];
+static gaddr s_muzzle;
 
 /* Whether `moby` is one of those, made by a mod or for one that was. */
 static int is_ours(gaddr moby) {
@@ -412,6 +448,144 @@ static void stock(gaddr vox) {
     }
 }
 
+/* ---- The Striker's Blade Balls ---- */
+
+/* Whether `moby` is a Striker, of any of their looks, made with that ability. */
+static int throws_balls(gaddr moby) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const uint32_t kit = noted != NULL ? noted->kit : 0;
+
+    if ((kit & 15u) != KIT_BALLS && (kit >> 4 & 15u) != KIT_BALLS && (kit >> 8 & 15u) != KIT_BALLS) {
+        return 0;
+    }
+
+    switch (GREF(int16_t, moby + MOBY_OCLASS)) {
+        case 8496:
+        case 9325:
+        case 9935:
+        case 9937:
+        case 9940:
+        case 9943:
+            return 1;
+        default:
+            return 0;
+    }
+}
+
+/* Notes the throw of a ball by `striker` at its enemy. Returns 0 when it has enough of them out. */
+static int throw_ball(gaddr striker) {
+    const gaddr vars = GREF(gaddr, striker + MOBY_SETTINGS), weapon = GREF(gaddr, vars + STRIKER_WEAPON);
+    const gaddr enemy = GREF(gaddr, vars + STRIKER_ENEMY), end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+    int out = 0, k = 0;
+
+    for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        const rac4_noted_moby* noted = rac4_noted(m);
+
+        out += GREF(int16_t, m + MOBY_OCLASS) == BALL && noted != NULL && noted->maker == striker
+               && GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD;
+    }
+
+    while (k < BALLS_THROWN && s_thrown[k].striker != 0) {
+        ++k;
+    }
+
+    if (out >= BALLS_MOST || k == BALLS_THROWN || weapon == 0 || enemy == 0) {
+        return 0;
+    }
+
+    if (s_muzzle == 0) {
+        s_muzzle = openrac_guest_static(16);
+    }
+
+    func_0046C978(weapon, 1, s_muzzle);
+
+    const float* from = (const float*)G(s_muzzle);
+    const float* to = (const float*)G(enemy + MOBY_POS);
+    const float away = hypotf(to[0] - from[0], to[1] - from[1]);
+    const float time = (away > 1.0f ? away : 1.0f) / THROW_SPEED;
+    const float faces = GREF(float, weapon + MOBY_ROT + 8u);
+    float turn = remainderf(atan2f(to[1] - from[1], to[0] - from[0]) - faces, 2.0f * PI);
+
+    turn = turn > THROW_TURN ? THROW_TURN : turn < -THROW_TURN ? -THROW_TURN : turn;
+    memcpy(s_thrown[k].from, from, sizeof s_thrown[k].from);
+    s_thrown[k].striker = striker;
+    s_thrown[k].ball = 0;
+    s_thrown[k].speed[0] = cosf(faces + turn) * THROW_SPEED;
+    s_thrown[k].speed[1] = sinf(faces + turn) * THROW_SPEED;
+    s_thrown[k].speed[2] = (to[2] + 1.0f - from[2]) / time + 0.5f * THROW_GRAVITY * time;
+    return 1;
+}
+
+/* turret_fire_lead_shot: what a Striker of no encounter does where it is to throw a ball. */
+void func_L01_0045A690(gaddr moby) {
+    if (rac4_updating() != moby || !throws_balls(moby)
+        || GREF(uint8_t, moby + MOBY_STATE) != STRIKER_THROWS || !throw_ball(moby)) {
+        func_L01_0045A690__game(moby);
+    }
+}
+
+/* Between the game's updates: makes the balls that were thrown, on the side of who threw them. */
+void rac4_helper_tick(void) {
+    for (int k = 0; k < BALLS_THROWN; ++k) {
+        const gaddr striker = s_thrown[k].striker;
+        const rac4_noted_moby* of = striker != 0 ? rac4_noted(striker) : NULL;
+        openrac_game_spawn_from spawn = {0};
+
+        /* The striker or the ball is gone since. */
+        if (striker != 0
+            && (!throws_balls(striker)
+                || (s_thrown[k].ball != 0
+                    && (GREF(int16_t, s_thrown[k].ball + MOBY_OCLASS) != BALL
+                        || GREF(uint8_t, s_thrown[k].ball + MOBY_STATE) >= STATE_DEAD)))) {
+            s_thrown[k].striker = 0;
+            continue;
+        }
+
+        if (of == NULL || s_thrown[k].ball != 0) {
+            continue;
+        }
+
+        const int level = of->level - 1;
+
+        spawn.oclass = BALL;
+        spawn.level = level > 0 && level < 16 && (BALL_LEVELS >> level & 1u) != 0 ? level : BALL_LEVEL;
+        spawn.flags = OPENRAC_GAME_SPAWN_FROM_ALONE
+                      | (of->side == RAC4_SIDE_HEROS     ? OPENRAC_GAME_SPAWN_FROM_FRIENDLY
+                         : of->side == RAC4_SIDE_ENEMIES ? OPENRAC_GAME_SPAWN_FROM_HOSTILE
+                                                         : 0u)
+                      | (of->no_hero ? OPENRAC_GAME_SPAWN_FROM_NO_HERO : 0u);
+        memcpy(spawn.position, s_thrown[k].from, sizeof spawn.position);
+        memcpy(spawn.centre, s_thrown[k].from, sizeof spawn.centre);
+        spawn.extent[0] = spawn.extent[1] = spawn.extent[2] = BALL_ARENA;
+
+        const int32_t slot = rac4_moby_spawn_from(&spawn);
+        const gaddr ball = slot >= 0 ? rac4_moby_in(slot) : 0;
+
+        if (ball == 0) {
+            s_thrown[k].striker = 0;
+            continue;
+        }
+
+        s_thrown[k].ball = ball;
+        rac4_noted(ball)->maker = striker;
+        rac4_noted(ball)->fight_all = of->fight_all;
+    }
+}
+
+/* Before an update of `ball`: it flies, when it is one that was thrown and is up. */
+static void fly_ball(gaddr ball) {
+    for (int k = 0; k < BALLS_THROWN; ++k) {
+        if (s_thrown[k].striker != 0 && s_thrown[k].ball == ball
+            && GREF(uint8_t, ball + MOBY_STATE) == BALL_UP) {
+            memcpy(G(ball + MOBY_POS), s_thrown[k].from, sizeof s_thrown[k].from);
+            memcpy(G(GREF(gaddr, ball + MOBY_SETTINGS) + BALL_SPEED), s_thrown[k].speed, 12);
+            GREF(gaddr, ball + MOBY_PARENT) = s_thrown[k].striker;
+            func_00473A88(ball, BALL_THROWN, -1);
+            s_thrown[k].striker = 0;
+        }
+    }
+}
+
 /* ---- What they do alike ---- */
 
 void rac4_helper_setup(gaddr moby) {
@@ -536,6 +710,12 @@ static void before_drone(gaddr moby, int32_t slot) {
 void rac4_helper_before(gaddr moby) {
     s_lifted = 0.0f;
     s_runs = 0;
+
+    if (throws_balls(moby) && GREF(gaddr, moby + MOBY_SETTINGS) != 0) {
+        GREF(uint8_t, GREF(gaddr, moby + MOBY_SETTINGS) + STRIKER_BALLS) = 1;
+    } else if (GREF(int16_t, moby + MOBY_OCLASS) == BALL) {
+        fly_ball(moby);
+    }
 
     /* One in its first update may be in the place of another that is gone. */
     if (!is_ours(moby)

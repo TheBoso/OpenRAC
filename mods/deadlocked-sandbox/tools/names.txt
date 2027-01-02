@@ -37,12 +37,14 @@
 9402 Boss Eviscerator
 9488 Boss Ace Hardlight
 9734 Boss Gleeman Vox's Mech
+# 65536 more than a class is another form of it: this one without its legs, on a base.
 10018 Enemy Landstalker
+75554:10018 Turret Landstalker Turret
 8200 Turret Beam Turret
 10032 Turret Missile Turret
 9241 Turret Tracking Camera
 9258 Turret Hanging Camera
-8248 Vehicle Landstalker
+8248 Vehicle Landstalker (Vehicle)
 8292 Vehicle Puma
 8276 Vehicle Hoverbike
 8366 Vehicle Hovership

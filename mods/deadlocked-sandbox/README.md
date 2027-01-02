@@ -77,7 +77,7 @@ On the **Utilities** tab, under **Vehicles**. **Triangle** beside one gets you i
 |---|---|---|
 | Puma | Sarathos Swamp, Maraxus Prison | R1: guns, L1: turret |
 | Hoverbike | Catacrom Graveyard, Sarathos Swamp, Torval Ruins | R1: guns, L1 or Cross: jump, L2 and R2: strafe |
-| Landstalker | All but Valix Lighthouse | R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep |
+| Landstalker (Vehicle) | All but Valix Lighthouse | R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep |
 | Hovership | Dark Cathedral, Valix Lighthouse, Tempus Station, Ghost Station | R1: guns, hold L1 and let go: missiles, R2 and L2: up and down |
 
 A vehicle is driven by its planet's own code, and the other planets do not have it. The menu marks those "Not here".
@@ -121,7 +121,9 @@ Right click for the options: delete, disable AI, duplicate, change faction, brin
 - A boss fights around the place where you spawn it, and follows when you go further than that. The screen has room
   for one boss's health: with several, it shows one of them.
 - One Robot Zombie in ten has no head, as in the game.
-- Some creatures have no AI away from their own planet. The Pincer Ray cannot be seen, and the cameras do not attack.
+- There are three Landstalkers: the **Landstalker** under Enemies walks and fights, the **Landstalker Turret** is its
+  gun on a base, and the **Landstalker (Vehicle)** is empty until you drive it.
+- The Pincer Ray cannot be seen, and the cameras do not attack.
 - Allies are red on the game's radar, as enemies are.
 - A Combat Bot shows the game's squad orders while it is near.
 - Everything you spawned is removed when you leave the planet, except followers. When you die it stays. Save it as a

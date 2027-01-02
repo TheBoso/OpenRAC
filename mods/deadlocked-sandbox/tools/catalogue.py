@@ -23,9 +23,10 @@ for line in (here / "names.txt").read_text(encoding="utf-8").splitlines():
     number, _, of = number.partition(":")
     number = int(number)
     assert number not in seen, f"{number} is named twice"
-    assert levels.get(number), f"{number} is in no level"
     seen.add(number)
-    there = [n for n in levels[number] if not of or n in levels[int(of)]]
+    has = levels.get(number % 65536)
+    assert has, f"{number} is in no level"
+    there = [n for n in has if not of or n in levels[int(of)]]
     assert there, f"{number} is in no level with {of}"
     mask = sum(1 << n for n in there)
     rows.append(f'    {{{number}, Kind::{kind}, "{name}", 0x{mask:X}ull}},')

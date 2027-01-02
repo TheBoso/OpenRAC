@@ -46,6 +46,12 @@ typedef struct {
  * mission of it has the class. */
 int rac4_find_level_class(int level, int oclass, rac4_level_class* out);
 
+/* The same for the first one that level `level` places, in its own file or a mission's, whose settings have
+ * the `size` bytes at `like` at `at`: its words and settings go to `out`. Returns 0 when none is so. */
+int rac4_find_level_placed(
+    int level, int oclass, uint32_t at, const uint8_t* like, uint32_t size, rac4_level_class* out
+);
+
 /* Returns the number that sound `sound` of the class has in its level's or mission's bank, -1 for
  * none. */
 int rac4_class_sound_number(const rac4_level_class* of, uint32_t sound);

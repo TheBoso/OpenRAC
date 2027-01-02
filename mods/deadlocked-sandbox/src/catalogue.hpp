@@ -18,6 +18,10 @@ struct Class {
 // The first of the multiplayer's maps: whose program all of them run, and what only they have is taken from.
 inline constexpr int kArenaMap = 41;
 
+// A class that comes in two forms has a second number, so much higher (tools/names.txt).
+inline constexpr int kOtherForm = 0x10000;
+constexpr int moby_class(int number) { return number % kOtherForm; }
+
 const std::vector<Class>& classes();
 const Class* find_class(int number);
 std::string class_name(int number);      // "" for one that the mod does not know

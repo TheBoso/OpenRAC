@@ -9,6 +9,7 @@
 #include <iterator>
 #include <vector>
 
+#include "catalogue.hpp"
 #include "scenery.hpp"
 
 namespace sandbox {
@@ -261,7 +262,7 @@ std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, i
     // Who leads the Pincer Rays is not to be seen: they are.
     if (oclass == kRayLeader) oclass = kRay;
     char name[48];
-    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
+    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, moby_class(oclass));
     try {
         auto mesh = stand(levels / name, stance);
         if (mesh) dye(*mesh, oclass, palette);

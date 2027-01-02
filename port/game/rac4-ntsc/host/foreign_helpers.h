@@ -14,6 +14,9 @@ void rac4_helper_setup(gaddr moby);
 void rac4_helper_before(gaddr moby);
 void rac4_helper_after(gaddr moby);
 
+/* Each frame, between the game's updates: makes the Blade Balls that Strikers threw. */
+void rac4_helper_tick(void);
+
 /* Whether `moby` is one that goes with the one that made it: a drone of a ring, a helper of Vox. */
 int rac4_helper_member(gaddr moby);
 

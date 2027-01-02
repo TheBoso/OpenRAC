@@ -1,0 +1,12 @@
+{
+  "life": 2.64,
+  "fades": 0.24,
+  "through": true,
+  "level": 0.6,
+  "across": {"from": 0.5, "speed": 6.4, "to": 15.4},
+  "path": {"points": 28, "strays": 0.1, "holds": 0.03},
+  "layers": [
+    {"shape": "arc", "picture": 14, "colour": "78003240", "width": 0.7, "repeats": 1},
+    {"shape": "arc", "picture": 14, "colour": "501070ff", "width": 0.12, "repeats": 0.25, "strays": 0.3, "copies": 3}
+  ]
+}

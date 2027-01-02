@@ -1,0 +1,8 @@
+{
+  "life": 0.1,
+  "layers": [],
+  "leaves": [
+    {"picture": "55.0", "rate": 50, "count": 3, "at": "tail", "colour": "80602040", "colour_end": "80101000", "life": [0.8, 1.2], "size": 0.25, "size_end": [2.0, 3.0], "strays": 0.1, "ahead": [15, 17], "spin": 1.5},
+    {"picture": "55.0", "rate": 50, "count": 2, "at": "tail", "colour": "10208070", "colour_end": "80602030", "life": 0.34, "size": 0.25, "size_end": 1.2, "strays": 0.1, "ahead": 16.5, "spin": 3}
+  ]
+}

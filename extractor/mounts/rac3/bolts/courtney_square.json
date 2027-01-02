@@ -1,0 +1,12 @@
+{
+  "life": 5,
+  "size": 0.5,
+  "layers": [
+    {"shape": "plane", "picture": 67, "colour": "af20ffff", "corners": [[-1.41, 1.41, 0], [-1.41, -1.41, 0], [1.41, 1.41, 0], [1.41, -1.41, 0]], "turns": -1800, "times": 2},
+    {"shape": "plane", "picture": 54, "colour": "af20ff60", "corners": [[-1.41, 1.41, 0], [-1.41, -1.41, 0], [1.41, 1.41, 0], [1.41, -1.41, 0]], "turns": -1800},
+    {"shape": "plane", "picture": 67, "colour": "af20ffa0", "corners": [[-1.81, 1.41, 0], [-1.81, -1.41, 0], [1.01, 1.41, 0], [1.01, -1.41, 0]], "turns": -1800},
+    {"shape": "plane", "picture": 67, "colour": "af20ff70", "corners": [[-2.21, 1.41, 0], [-2.21, -1.41, 0], [0.61, 1.41, 0], [0.61, -1.41, 0]], "turns": -1800},
+    {"shape": "plane", "picture": 67, "colour": "af20ff40", "corners": [[-2.61, 1.41, 0], [-2.61, -1.41, 0], [0.21, 1.41, 0], [0.21, -1.41, 0]], "turns": -1800}
+  ],
+  "explosion": {"scale": 0.75, "counts": [0, 5, 0], "flames": ["ed5cde", "c81fe0"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

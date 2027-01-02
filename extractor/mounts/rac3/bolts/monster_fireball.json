@@ -1,0 +1,16 @@
+{
+  "life": 6,
+  "size": 0.2,
+  "layers": [
+    {"shape": "ball", "picture": 54, "colour": "80300040", "size": 0.6, "turns": 360},
+    {"shape": "ball", "picture": 54, "colour": "80500040", "size": 0.72, "turns": -360},
+    {"shape": "ball", "picture": 41, "colour": "80200080", "size": 0.24, "turns": 360},
+    {"shape": "ball", "picture": 11, "colour": "80800040", "size": 0.24},
+    {"shape": "strip", "picture": 63, "colour": "80304060", "width": 1.08, "from": -4.32, "to": 0.6}
+  ],
+  "muzzle": [
+    {"picture": "17.0", "count": 6, "colour": "30000060", "colour_end": "10101060", "life": [0.38, 0.7], "size": 0.6, "size_end": 1.2, "speed": [0, 6], "ahead": 11, "strays": 0.1},
+    {"picture": "61.1", "count": 10, "colour": "ff7f407f", "colour_end": "ff200040", "life": [0.42, 0.66], "size": [0.1, 0.25], "size_end": 0.02, "ahead": [22, 30], "bursts": [3, 12], "gravity": 14.6}
+  ],
+  "explosion": {"scale": 1.0, "counts": [2, 0, 2], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

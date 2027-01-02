@@ -1,0 +1,30 @@
+{
+  "class": 4092,
+  "scale": [1.0, 1.0],
+  "health": 5,
+  "dies": "explodes",
+  "body": {"radius": 0.8, "height": 2.2, "step": 0.75},
+  "move": {"speed": 6.0, "roams": 3.0, "acceleration": 10.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 10},
+  "sight": {"range": 20, "height": 14},
+  "sequences": {
+    "3": {"for": "stand"},
+    "0": {"for": "act", "action": 3},
+    "2": {"for": "act", "action": 4},
+    "4": {"for": "act", "action": 5},
+    "5": {"for": "act", "action": 6},
+    "7": {"for": "flinch", "strength": 2, "speed": 8, "rise": 5, "ends": 26},
+    "8": {"for": "die", "speed": 11, "rise": 10, "ends": 8}
+  },
+  "fidgets": [3, 4],
+  "blades": [{"bolt": "rivet_bot_exhaust", "from": 4, "to": 4, "length": 0.5}],
+  "attacks": [
+    {"kind": "melee", "often": 4, "action": 5, "reach": 3.2, "angle": 40, "from": 1, "to": 12, "radius": 1.5, "joint": 2,
+     "damage": 3, "push": 3.0, "rest": [0, 0]},
+    {"kind": "shot", "action": 5, "repeats": 3, "then": 6, "near": 2.5, "reach": 14, "angle": 20, "shots": [1, 11],
+     "joint": 2, "other": 3, "damage": 3, "speed": 24, "spread": 10, "missile": 2562, "rest": [0, 0],
+     "step_in": {"speed": 3.0, "from": 0, "to": 99}},
+    {"kind": "shot", "action": 5, "repeats": 3, "then": 6, "near": 2.5, "reach": 14, "angle": 20, "shots": [1, 11],
+     "joint": 2, "other": 3, "damage": 3, "speed": 24, "spread": 10, "missile": 2562, "rest": [0, 0],
+     "step_in": {"speed": -3.0, "from": 0, "to": 99}}
+  ]
+}

@@ -1,0 +1,12 @@
+{
+  "tail": "joint",
+  "stays": true,
+  "life": 0.117,
+  "layers": [
+    {"shape": "strip", "picture": 43, "colour": "40000040", "width": 0.25},
+    {"shape": "strip", "picture": 43, "colour": "80000080", "width": 0.02}
+  ],
+  "leaves": [
+    {"picture": "2C.0", "rate": 50, "count": 2, "colour": "8040007f", "life": [0.2, 0.6], "size": [0.05, 0.2], "up": [1, 2], "bursts": [0, 1]}
+  ]
+}

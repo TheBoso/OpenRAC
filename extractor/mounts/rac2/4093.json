@@ -1,0 +1,28 @@
+{
+  "class": 4093,
+  "scale": [1.25, 1.25],
+  "health": 3,
+  "dies": "explodes",
+  "body": {"radius": 0.6, "height": 1.7, "step": 0.4},
+  "move": {"speed": 4.0, "roams": 4.0, "acceleration": 4.0, "turn": 3.93, "turn_acceleration": 12.0, "keeps": 3.5},
+  "sight": {"range": 20, "height": 17},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "flinch", "strength": 2, "speed": 8, "rise": 3.5, "ends": 28},
+    "2": {"for": "act", "action": 3, "plays": 0, "rate": 3},
+    "3": {"for": "die", "plays": 0, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "attacks": [
+    {"kind": "melee", "often": 2, "action": 3, "repeats": 16, "reach": 4.5, "angle": 30, "from": 0, "to": 9, "radius": 0.3, "joint": 0,
+     "damage": 3, "push": 1.0, "zap": {"length": 4.5, "bolt": "laser_bot_beam"}, "rest": [0, 0],
+     "dash": {"speed": 0, "acceleration": 4, "from": 0, "to": 0, "follows": true}},
+    {"kind": "melee", "action": 3, "repeats": 16, "reach": 5.0, "angle": 30, "from": 0, "to": 9, "radius": 0.3, "joint": 0,
+     "damage": 3, "push": 1.0, "zap": {"length": 6.0, "bolt": "laser_bot_beam"}, "rest": [0, 0],
+     "dash": {"speed": 0, "acceleration": 4, "from": 0, "to": 0, "follows": true},
+     "step_in": {"speed": 4.0, "from": 0, "to": 9}},
+    {"kind": "melee", "action": 3, "repeats": 16, "reach": 5.0, "angle": 30, "from": 0, "to": 9, "radius": 0.3, "joint": 0,
+     "damage": 3, "push": 1.0, "zap": {"length": 6.0, "bolt": "laser_bot_beam"}, "rest": [0, 0],
+     "dash": {"speed": 0, "acceleration": 4, "from": 0, "to": 0, "follows": true},
+     "step_in": {"speed": -4.0, "from": 0, "to": 9}}
+  ]
+}

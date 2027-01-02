@@ -1809,8 +1809,16 @@ static int take_due(gaddr moby) {
 }
 
 /* Some of the game's enemies with nobody to fight do nothing while out of sight (bot_update), and a level
- * places them where the hero comes by. One made here is to fight and follow behind the hero too. */
-static void stay_awake(gaddr moby) { GREF(uint8_t, moby + MOBY_IN_VIEW) = 1; }
+ * places them where the hero comes by. One made here is to fight and follow behind the hero too. What one of
+ * those made and hid is left alone: a charge of Ace Hardlight's that is spent lies there unseen for a
+ * while, and would go on burning. */
+static void stay_awake(gaddr moby) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+
+    if (noted == NULL || noted->maker == 0 || (GREF(uint16_t, moby + MOBY_MODE) & MODE_HIDDEN) == 0) {
+        GREF(uint8_t, moby + MOBY_IN_VIEW) = 1;
+    }
+}
 
 /* Adds `moby`'s update to `calls`, and its setup when that is due: the game sends out mobys that have
  * run once (moby_list_take_stored). Returns how many calls there are. */

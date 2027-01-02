@@ -41,6 +41,7 @@ constexpr Drive kDrives[] = {
     {8248, "Triangle to enter and exit. R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep", on({1, 2, 4, 5, 6, 8, 10, 11, 13, 14, 15})},
     {8366, "Triangle to enter and exit. R1: guns, hold L1: lock on, let go: missiles, R2 and L2: up and down", on({5, 7, 11, 14})},
     {9790, "Triangle to enter and exit. R1: guns", on({5, 7, 10, 13, 14, 15}), false},
+    {4290, "Triangle to enter and exit. R1: guns", on({})},
 };
 
 constexpr WeaponMod kMods[] = {
@@ -79,6 +80,14 @@ const Class* find_class(int number) {
 std::string class_name(int number) {
     const Class* const known = find_class(number);
     return known ? known->name : "";
+}
+
+std::uint32_t kit_of(int number) {
+    constexpr int with[] = {8496, 9935, 9937, 9940, 9943, 9325, 8353, 8388, 9427};
+    constexpr std::uint32_t none = 15;  // a level's usual one may have some
+    if (std::find(std::begin(with), std::end(with), moby_class(number)) == std::end(with)) return 0;
+    const std::uint32_t kit = static_cast<std::uint32_t>(number / kOtherForm);
+    return (kit ? kit : none) * kOtherForm;
 }
 
 const char* kind_name(Kind kind) {

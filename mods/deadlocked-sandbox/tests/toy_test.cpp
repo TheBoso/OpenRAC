@@ -216,10 +216,10 @@ void vehicles() {
         CHECK(each.kind == Kind::Vehicle && rides(toy_of_class(each.number, 0)) && !toy_of_class(each.number, 0).lives());
         int levels = 0;
         for (const int level : story_levels()) levels += drives_on(each.number, level);
-        CHECK(levels > 0 && levels < static_cast<int>(story_levels().size()));
+        CHECK((levels > 0) == (each.number != 4290) && levels < static_cast<int>(story_levels().size()));   // the Manned Turret is only the maps'
         for (const int map : maps()) CHECK(drives_on(each.number, map) == (each.number != 9790));   // no map has the Hover Turret's code
     }
-    CHECK(found == 5 && story_levels().size() == 12);
+    CHECK(found == 6 && story_levels().size() == 12);
 }
 
 }  // namespace

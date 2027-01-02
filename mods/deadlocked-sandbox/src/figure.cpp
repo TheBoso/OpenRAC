@@ -70,6 +70,24 @@ constexpr Topped kTopped[] = {
 #include "topped.inc"
 };
 
+// Parts that a class has more than one set of, in files of their own, and the ones it shows: of class `part`, a bit each.
+// The first row that names it counts: the variant's own first, then its class's.
+struct Shown {
+    int number, part;
+    unsigned parts;
+};
+constexpr Shown kShown[] = {
+#include "shown.inc"
+};
+constexpr int kPartClasses = 100000, kPartsMost = 15;  // how the port's extractor numbers them
+
+unsigned parts_of(int number, int part) {
+    for (const int of : {number, moby_class(number)})
+        for (const Shown& each : kShown)
+            if (each.number == of && each.part == part) return each.parts;
+    return 0;
+}
+
 // Another's parts with it, that much higher.
 void add(Mesh& mesh, const Mesh& other, float up) {
     const auto before = static_cast<std::uint32_t>(mesh.corners.size());
@@ -215,26 +233,46 @@ std::size_t animation_of(const json::Value* all, int number) {
     return 0;
 }
 
-std::optional<Mesh> stand(const std::filesystem::path& file, const Stance& stance) {
+// `parts` of it with it, a bit each: they have its joints, and its animations.
+std::optional<Mesh> stand(const std::filesystem::path& levels, int level, int oclass, unsigned parts, const Stance& stance) {
+    char name[48];
+    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
+    const std::filesystem::path file = levels / name;
     const auto glb = open_glb(file, true);
     if (!glb) return std::nullopt;
-    const auto plain = mesh_of(*glb, 0, file.parent_path());
+    auto plain = mesh_of(*glb, 0, file.parent_path());
     if (!plain || !glb->head.contains("skins")) return plain;
+    std::vector<std::pair<Glb, Mesh>> more;
+    for (int i = 0; i < kPartsMost; ++i) {
+        if (!(parts >> i & 1u)) continue;
+        std::snprintf(name, sizeof name, "moby_%d.glb", kPartClasses + oclass * 16 + i);
+        const auto part = open_glb(file.parent_path() / name, true);
+        const auto shape = part ? mesh_of(*part, 0, file.parent_path()) : std::nullopt;
+        if (shape && part->head.contains("skins")) more.emplace_back(*part, *shape);
+    }
     const json::Value* all = glb->head.find("animations");
     const float whole = reach(*plain);
     const std::size_t first = animation_of(all, stance.sequence);
     for (std::size_t i = first; i < std::min(first + kPosesTried, all ? all->size() : 0); ++i) {
         Mesh mesh = *plain;
         try {
-            bend(*glb, mesh, pose_of(*glb, i, i == first ? static_cast<std::size_t>(stance.key) : 0));
+            const std::vector<Matrix> pose = pose_of(*glb, i, i == first ? static_cast<std::size_t>(stance.key) : 0);
+            bend(*glb, mesh, pose);
+            if (reach(mesh) <= whole * kFolded) continue;
+            for (const auto& [from, shape] : more) {
+                Mesh part = shape;
+                bend(from, part, pose);
+                add(mesh, part, 0);
+            }
+            return mesh;
         } catch (const Broken&) {
             break;
         } catch (const json::Error&) {
             break;
         }
-        if (reach(mesh) > whole * kFolded) return mesh;
     }
     // As it was made, with its arms out, where it has no animation to stand by.
+    for (const auto& [from, shape] : more) add(*plain, shape, 0);
     return plain;
 }
 
@@ -254,22 +292,20 @@ void dye(Mesh& mesh, int oclass, int palette) {
 
 Stance rest_of(int oclass) {
     for (const Rest& each : kRests)
-        if (each.oclass == oclass) return each.stance;
+        if (each.oclass == moby_class(oclass)) return each.stance;
     return {};
 }
 
 std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette, const Stance& stance) {
     // Who leads the Pincer Rays is not to be seen: they are.
     if (oclass == kRayLeader) oclass = kRay;
-    char name[48];
-    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, moby_class(oclass));
+    const int base = moby_class(oclass);
     try {
-        auto mesh = stand(levels / name, stance);
+        auto mesh = stand(levels, level, base, parts_of(oclass, base), stance);
         if (mesh) dye(*mesh, oclass, palette);
         for (const Topped& each : kTopped) {
-            if (!mesh || each.oclass != oclass) continue;
-            std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, each.top);
-            if (const auto top = stand(levels / name, rest_of(each.top))) add(*mesh, *top, each.up);
+            if (!mesh || each.oclass != base) continue;
+            if (const auto top = stand(levels, level, each.top, parts_of(oclass, each.top), rest_of(each.top))) add(*mesh, *top, each.up);
         }
         return mesh;
     } catch (const Broken&) {

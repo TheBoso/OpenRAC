@@ -79,6 +79,7 @@ On the **Utilities** tab, under **Vehicles**. **Triangle** beside one gets you i
 | Hoverbike | Catacrom Graveyard, Sarathos Swamp, Torval Ruins | R1: guns, L1 or Cross: jump, L2 and R2: strafe |
 | Landstalker (Vehicle) | All but Valix Lighthouse | R1: guns, hold L1: mortars, Cross: jump, L2 and R2: sidestep |
 | Hovership | Dark Cathedral, Valix Lighthouse, Tempus Station, Ghost Station | R1: guns, hold L1 and let go: missiles, R2 and L2: up and down |
+| Manned Turret | The multiplayer maps | R1: guns |
 
 A vehicle is driven by its planet's own code, and the other planets do not have it. The menu marks those "Not here".
 
@@ -121,6 +122,10 @@ Right click for the options: delete, disable AI, duplicate, change faction, brin
 - A boss fights around the place where you spawn it, and follows when you go further than that. The screen has room
   for one boss's health: with several, it shows one of them.
 - One Robot Zombie in ten has no head, as in the game.
+- Some enemies come in variants, as the game's missions send them out: the DZ Striker with a jetpack, a rifle, a rocket
+  launcher or Blade Balls to throw, the Executioner with grenades, the Tremor in armour, and the Leviathan in armour,
+  as one that waits in the ground and comes up once its enemy is some way off, or as the king of them.
+- Gleeman Vox drops **Spider Bots** and sends **Vox's Drones** in his fight, and you can spawn both without him.
 - There are three Landstalkers: the **Landstalker** under Enemies walks and fights, the **Landstalker Turret** is its
   gun on a base, and the **Landstalker (Vehicle)** is empty until you drive it.
 - The Pincer Ray cannot be seen, and the cameras do not attack.

@@ -1,6 +1,7 @@
 // Deadlocked's levels, and everybody and everything in them by name, kind and level. No game in here.
 #pragma once
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -21,6 +22,9 @@ inline constexpr int kArenaMap = 41;
 // A class that comes in two forms has a second number, so much higher (tools/names.txt).
 inline constexpr int kOtherForm = 0x10000;
 constexpr int moby_class(int number) { return number % kOtherForm; }
+// Of an enemy that the game's encounters give abilities the second number is those, four bits each (a jetpack, a
+// rifle, armour): what the port is asked for (OPENRAC_SPAWN_FROM_KIT). 0 for one that has none to be given.
+std::uint32_t kit_of(int number);
 
 const std::vector<Class>& classes();
 const Class* find_class(int number);

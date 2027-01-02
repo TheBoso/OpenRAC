@@ -135,7 +135,7 @@ int Toybox::send(const Stood& stood, int oclass, int level, std::uint32_t flags,
     std::fill(from.extent, from.extent + 3, reach);
     from.yaw = stood.yaw;
     from.scale = stood.how.scale == 1.0f ? 0.0f : stood.how.scale;
-    from.flags = flags;
+    from.flags = flags | kit_of(oclass);
     const int slot = mod_.moby_spawn_from(from);
     if (slot < 0) return -1;
     // A slot that comes round again is a new moby's.

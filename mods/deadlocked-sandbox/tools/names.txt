@@ -1,14 +1,21 @@
 # The classes the sandbox lists: number, kind, name. The enemies' names are the game's own (its results screen's).
 # Kinds, in the menu's order: Enemy, Ghost, Boss, Turret, Vehicle, Ally, Character, Animal, Crate, Pickup, Pad, Ship, Prop.
 # "9935:8496" is a class that is another look of 8496, whose code runs it: it is in the levels that have both.
+# "8388+1.5.9" is an 8388 with abilities 1, 5 and 9, which the game's encounters give some of a class (kit_of in
+# src/catalogue.hpp); "@4" says that only level 4 has it.
 # tools/catalogue.py makes src/classes.inc of it, with the levels of sdk/catalogue/rac4/classes.tsv.
 # Not here: the heroes' bodies (8554, 9419, 9870, 9872, 9873, 9875), which have no movement of their own.
 8496 Enemy DZ Striker
+8496+1 Enemy DZ Jetpack Striker
+8496+3 Enemy DZ Range Striker
+8496+4 Enemy DZ Rocket Striker
+8496+12 Enemy DZ Blade Ball Striker
 9935:8496 Enemy DZ Berserker
 9937:8496 Enemy DZ Viper
 9940:8496 Enemy DZ Stinger
 9943:8496 Enemy DZ Annihilator
 8353 Enemy Executioner
+8353+2 Enemy Grenadier Executioner
 9953:8353 Enemy Overlord
 8273 Enemy Tri-spike Swarmer
 9877:8273 Enemy Claw Tooth Swarmer
@@ -19,13 +26,23 @@
 9279 Enemy Cycloid
 9465 Enemy Laser Back
 8388 Enemy Leviathan
+8388+9 Enemy Armoured Leviathan
+8388+5 Enemy Burrowing Leviathan
+8388+1.5.9@4 Enemy King Leviathan
 9215 Enemy Shrieker
 # Who leads the Pincer Rays, and brings them: one of them alone (9260) waits for a leader.
 9399 Enemy Pincer Rays
 9427 Enemy Tremor
+9427+9 Enemy Armoured Tremor
 9584 Enemy Reaper
 8507 Enemy DZ Striker Legs
+# What Vox sends out in his fight.
+9736 Enemy Spider Bot
+9896 Enemy Vox's Drones
 9325 Ghost DZ Ghost Striker
+9325+1 Ghost DZ Ghost Jetpack Striker
+9325+3 Ghost DZ Ghost Range Striker
+9325+12 Ghost DZ Ghost Blade Ball Striker
 9320 Ghost DZ Ghost Executioner
 9315 Ghost Ghost Zombie
 9328 Ghost Ghost Zombie Crawler
@@ -49,6 +66,7 @@
 8276 Vehicle Hoverbike
 8366 Vehicle Hovership
 9790 Vehicle Hover Turret
+4290 Vehicle Manned Turret
 9867 Ally Combat Bot
 10 Character Clank
 8484 Character Al
@@ -85,6 +103,7 @@
 14 Pickup Hex Nut
 16 Pickup Cog
 2903 Pickup Bolt Crank
+6898 Pickup Health Box
 5000 Pad Ammo Pad
 5614 Pad Health Pad
 9759 Pad Item Pad
@@ -108,6 +127,12 @@
 8342 Pad Tilting Platform
 9355 Pad Hovering Platform
 8471 Pad Checkpoint Ring
+6529 Pad Oval Platform
+9735 Pad Arena Lift
+9847 Pad Arena Platform
+9296 Pad Observation Deck
+8426 Pad Conveyor Belt
+9835 Pad Hologram Platform
 8234 Pad Hatch
 8284 Ship Dropship
 8330 Ship Troop Transport
@@ -149,16 +174,27 @@
 9521 Prop Wall Panel
 9466 Prop Computer
 9232 Prop Shelf
+10081 Prop Control Console
 9387 Prop Office Chair
 9795 Prop Vendor
 8324 Prop Launching Rocket
+7557 Prop Missile
 8327 Prop Dome Robot
+8269 Prop Arena Camera
 9261 Prop Searchlight
 9581 Prop Boiler
 10011 Prop Reactor Core
 9820 Prop Brazier
+9574 Prop Heater
+10028 Prop Heat Lamp
+8338 Prop Light Column
+9306 Prop Ceiling Light
 9309 Prop Chimney
 9247 Prop Turbine
+9266 Prop Giant Engine
+8467 Prop Fan Blade
+9553 Prop Power Coupling
+9821 Prop Hydraulic Piston
 8421 Prop Generator
 8300 Prop Shield Generator
 8313 Prop Gas Tanks
@@ -173,29 +209,50 @@
 8347 Prop Wooden Door
 8344 Prop Steel Gate
 9209 Prop Blast Door
+9319 Prop Vault Door
 10007 Prop Wide Blast Door
 9254 Prop Narrow Door
 9562 Prop Double Door Frame
 9823 Prop Reinforced Wall
+9359 Prop Metal Wall
+9361 Prop Metal Door
+8427 Prop Broken Gateway
 9358 Prop Wall Section
 9787 Prop Energy Fence
 9768 Prop Team Barrier
+9333 Prop Concrete Pylon
+9352 Prop Steel Pylon
+9573 Prop Pylon Fence
+9432 Prop Signal Post
 8349 Prop Spoked Wheel
 9297 Prop Giant Cog
 8368 Prop Clock Face
 9762 Prop Wheel
+8369 Prop Windmill Sail
+10027 Prop Giant Screw
 8508 Prop Tyre
 9472 Prop Film Reel
 9390 Prop Riser
 8425 Prop Floor Panel
+9412 Prop Glass Panel
+9414 Prop Glass Window
+8199 Prop Turret Base
+9881 Prop Crane Arm
+9445 Prop Support Arm
+9590 Prop Steel Spire
+9591 Prop Steel Tower
 9416 Prop Giant Thorn
 9442 Prop Dead Tree
 9443 Prop Rock Pillar
 9444 Prop Rock Mound
+7691 Prop Rubble
 9828 Prop Mud Mound
 9818 Prop Swamp Pod
 9831 Prop Torn Flag
 9256 Prop Torn Cloth
+8389 Prop Hologram Map
+8392 Prop Hologram Dome
+8393 Prop Hologram Bridge
 9908 Prop Asteroid
 9909 Prop Large Asteroid
 9866 Prop Slime Ball

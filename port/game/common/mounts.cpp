@@ -105,6 +105,8 @@ openrac_creature_leap read_leap(const json::Value& from) {
 
     out.speed = number(from, "speed");
     out.rise = number(from, "rise");
+    out.aside = number(from, "aside");
+    out.near = number(from, "near");
     out.from = number(from, "from");
     out.lands = number(from, "lands");
     out.highest = std::clamp(number(from, "highest"), out.from, std::max(out.from, out.lands));

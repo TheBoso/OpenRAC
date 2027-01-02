@@ -147,14 +147,15 @@ enum {
     OWN_LOOKS = AT_OWN + 0xD8,
     OWN_RUNS = AT_OWN + 0xDC,
     OWN_LEAPS = AT_OWN + 0xE0,
-    OWN_LEAPT_FROM = AT_OWN + 0xE4
+    OWN_LEAPT_FROM = AT_OWN + 0xE4,
+    OWN_LEAP_SPEED = AT_OWN + 0xEC
 };
 
 /* What it does on its way from place to place (OWN_RUNS): nothing of it, runs, or is there and is to attack. */
 enum { RUNS_NOT, RUNS_ON, RUNS_THERE };
 
 /* The actions of an attack. */
-enum { PHASE_ATTACK, PHASE_AFTER, PHASE_BEFORE };
+enum { PHASE_ATTACK, PHASE_AFTER, PHASE_BEFORE, PHASE_TAUNT };
 
 /* What its upper half does, while its legs go on. */
 enum { ABOVE_NOTHING, ABOVE_ATTACKS, ABOVE_AFTER };
@@ -829,9 +830,22 @@ static int leaps(
     if (!GREF(int32_t, settings + OWN_LEAPS)) {
         GREF(int32_t, settings + OWN_LEAPS) = 1;
         GREF(float, settings + OWN_LEAPT_FROM) = GREF(float, pos + 8u);
+        GREF(float, settings + OWN_LEAP_SPEED) = leap->speed;
+
+        if (leap->near > 0.0f && GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) != 0) {
+            float far;
+
+            way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
+            GREF(float, settings + OWN_LEAP_SPEED) =
+                fmaxf(far - leap->near, 0.0f) * (TICKS * 0.5f) / fmaxf(leap->lands - leap->from, 1.0f);
+        }
     }
 
-    shift(moby, settings, c, facing, leap->speed);
+    shift(moby, settings, c, facing, GREF(float, settings + OWN_LEAP_SPEED));
+
+    if (leap->aside != 0.0f) {
+        shift(moby, settings, c, facing + PI * 0.5f, leap->aside);
+    }
 
     const float top = GREF(float, settings + OWN_LEAPT_FROM) + leap->rise;
     const float up = leap->highest > leap->from ? (time - leap->from) / (leap->highest - leap->from) : 1.0f;
@@ -1000,7 +1014,7 @@ int rac4_mounted_act(gaddr moby, int told) {
     const int phase = GREF(int32_t, settings + OWN_PHASE);
     const float facing = GREF(float, settings + AT_MOTION + MOTION_FACING);
 
-    if (told == TOLD_FRAME && phase != PHASE_BEFORE
+    if (told == TOLD_FRAME && (phase == PHASE_ATTACK || phase == PHASE_AFTER)
         && leaps(
             moby, settings, c, phase == PHASE_AFTER ? &attack->leap_after : &attack->leap,
             func_0046C060(moby)
@@ -1048,14 +1062,21 @@ int rac4_mounted_act(gaddr moby, int told) {
         }
     } else if (told == TOLD_END && phase == PHASE_BEFORE) {
         start_phase(moby, settings, PHASE_ATTACK, attack->action);
+    } else if (told == TOLD_END && phase == PHASE_TAUNT) {
+        GREF(int32_t, settings + OWN_HIT) = 0; /* once is enough, whatever else hit meanwhile */
     } else if (told == TOLD_END && phase == PHASE_ATTACK) {
         const int hit = GREF(int32_t, settings + OWN_HIT);
-        const int next = hit && attack->taunt != 0 ? attack->taunt : attack->then;
+        /* One that leaps away first taunts after that (fight). */
+        const int taunts = hit && attack->taunt != 0 && (attack->then == 0 || attack->leap_after.lands <= 0.0f);
 
-        GREF(int32_t, settings + OWN_HIT) = 0;
+        if (taunts || attack->taunt == 0) {
+            GREF(int32_t, settings + OWN_HIT) = 0;
+        }
 
-        if (next != 0) {
-            start_phase(moby, settings, PHASE_AFTER, next);
+        if (taunts) {
+            start_phase(moby, settings, PHASE_TAUNT, attack->taunt);
+        } else if (attack->then != 0) {
+            start_phase(moby, settings, PHASE_AFTER, attack->then);
         } else if (attack + 1 < c->attacks + c->attack_count && attack[1].follows) {
             start_attack(moby, settings, c, (int)(attack + 1 - c->attacks));
         }
@@ -1201,7 +1222,7 @@ static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     if (GREF(int32_t, settings + OWN_HIT) && last != NULL && last->taunt != 0) {
         GREF(int32_t, settings + OWN_HIT) = 0;
-        start_phase(moby, settings, PHASE_AFTER, last->taunt);
+        start_phase(moby, settings, PHASE_TAUNT, last->taunt);
         return;
     }
 

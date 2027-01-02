@@ -35,10 +35,12 @@ enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2, OPENRAC_DIES_SPLASHES 
 #define OPENRAC_MISSILE_OWN 0x1B1E
 
 /* A leap in an action: how fast it goes ahead (back, when under 0), a second, how high it gets, and the frames
- * it leaves the ground on, is highest on, and is down again on. */
+ * it leaves the ground on, is highest on, and is down again on. Also how fast it goes to its left then, and how
+ * near its target it comes down, 0 for no matter where that is: its speed is what takes it there. */
 typedef struct openrac_creature_leap {
     float speed, rise;
     float from, highest, lands; /* lands: 0 for no leap */
+    float aside, near;
 } openrac_creature_leap;
 
 /* A step to its left in an action, to its right with a speed under 0. Frames as above. */

@@ -146,13 +146,14 @@ faster than it is stored (`0.75`); the frames of the attack are still those of t
 
 An attack has one to three actions: `before`, `action` and `then`. One that `follows` is made right after the one
 before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes
-on with that action in place of `then`. Of the attacks its target is in reach of,
+on with that action in place of `then`, or after it when it leaps in that. Of the attacks its target is in reach of,
 one is picked at random, each as likely unless one says how many times as `often` it is; `rest` is how many frames go by after it, at the least and at the most. A frame is
 1/30 s, as the games count them. With `held` the joint is one of what it holds, and with `other`
 there is a second joint, which shots take turns with. An action that `repeats` is played so many times. With a
 `dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
 `follows`. With a `leap` it leaves the ground in it, and with a `leap_after` in the action `then`: at a `speed`
-ahead (back, when under 0), `rise` high, `from` a frame, `highest` on one and down again when it `lands`. With a
+ahead (back, when under 0) and `aside` to its left, `rise` high, `from` a frame, `highest` on one and down again when it
+`lands`; or, in place of a speed, so `near` its target. With a
 `step` it goes to its left in the action `before` (to its right, when the `speed` is under 0), `from` a frame `to`
 another, and with a `step_after` in `then`. The kinds:
 

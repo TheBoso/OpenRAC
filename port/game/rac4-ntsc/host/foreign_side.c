@@ -25,8 +25,8 @@ void func_L00_006B7048(gaddr hero); /* hero_update_target_listing */
 void func_L00_005F15B8(int moby);   /* frame_queue_push */
 gaddr rac4_hero_moby(void);
 
-/* squad_get, and what is wrapped of the squad's (libraries.tsv): squad_bot_init, squad_update and
- * squad_set_member_goal. */
+/* squad_get, and what is wrapped of the squad's (libraries.tsv): squad_bot_init, squad_update,
+ * squad_set_member_goal and squad_bot_can_shoot_target. */
 gaddr func_0047D4E8(void);
 int func_L01_004A1F90(gaddr moby);
 int func_L01_004A1F90__game(gaddr moby);
@@ -34,6 +34,8 @@ void func_L01_005A5A08(void);
 void func_L01_005A5A08__game(void);
 void func_L01_005A5538(int member, __int128 goal, int a2, int keep_off);
 void func_L01_005A5538__game(int member, __int128 goal, int a2, int keep_off);
+int func_L01_004A4C48(gaddr moby);
+int func_L01_004A4C48__game(gaddr moby);
 
 enum {
     MOBY_POS = 0x10,
@@ -63,6 +65,9 @@ enum {
 #define DAMAGE_TAKES 0x78u
 /* A hero's, in his own record (moby_get_damage_vars). */
 #define HERO_DAMAGE 0x1F9Cu
+/* Where their body is, and how far off it is put for who may shoot them. */
+#define HERO_BODY_CENTER 0xF0u
+#define OUT_OF_THE_WAY 1000.0f
 /* What a hit is: one on a hero, and one of a hero's on whoever is no hero. */
 #define HIT_ON_HERO 0x1
 #define HIT_BY_HERO 0x800
@@ -506,6 +511,28 @@ void func_L01_005A5538(int member, __int128 goal, int a2, int keep_off) {
         && GREF(gaddr, func_0047D4E8() + SQUAD_MEMBERS + (gaddr)member * 4u) != 0) {
         func_L01_005A5538__game(member, goal, a2, keep_off);
     }
+}
+
+/* squad_bot_can_shoot_target: a combat bot holds its fire while the hero is in the way of it. One that is
+ * their enemy does not, and could never fire at them. */
+int func_L01_004A4C48(gaddr moby) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr hero = rac4_hero();
+
+    if (noted == NULL || (noted->side != RAC4_SIDE_ENEMIES && !noted->fight_all) || noted->no_hero
+        || hero == 0) {
+        return func_L01_004A4C48__game(moby);
+    }
+
+    float* const height = &GREF(float, hero + HERO_BODY_CENTER + 8u);
+    const float was = *height;
+
+    *height = was + OUT_OF_THE_WAY;
+
+    const int result = func_L01_004A4C48__game(moby);
+
+    *height = was;
+    return result;
 }
 
 /* ---- openrac_game_play's calls ---- */

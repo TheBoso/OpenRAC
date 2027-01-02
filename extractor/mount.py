@@ -8,6 +8,7 @@ OUT is the mounts' folder in Deadlocked's data folder (mounts/); the game's own 
 
     mount.json    which disc it is of, its classes, and how its creatures behave
     classes.bin   the classes' data in Deadlocked's layout (mount_class.py), one after another
+    maps.bin      the ground and the sky of each of its maps (mount_map.py), one after another
 
 The models are not in it: they are the game's levels extracted for the port (extract.py port), which
 the port finds beside the game's own data, or in DIR. docs/port/DMOD.md says how it is used.
@@ -33,6 +34,7 @@ from disc import Disc  # noqa: E402
 from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
 from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints  # noqa: E402
+from mount_map import map_of, maps  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -368,9 +370,10 @@ def levels(disc: Disc):
             yield entry["id"], load_wad_level(source, source.level(entry["id"]))
 
 
-def collect(disc: Disc, say) -> dict[int, tuple[int, bytes]]:
+def collect(disc: Disc, say, chart) -> dict[int, tuple[int, bytes]]:
     """Every moby class with data, by number: the first level that has it, and the data. On these
-    discs a class is the same in every level that has it, but for nine of Up Your Arsenal's."""
+    discs a class is the same in every level that has it, but for nine of Up Your Arsenal's. CHART
+    is given each level."""
     found = {}
     for number, level in levels(disc):
         for entry in level.table(0x18, 32):
@@ -379,6 +382,7 @@ def collect(disc: Disc, say) -> dict[int, tuple[int, bytes]]:
                 data = bytes(level.block(at))
                 if len(data) >= HEADER:
                     found[oclass] = (number, data)
+        chart(level)
         say(f"level {number}: {len(found)} classes")
     return found
 
@@ -387,7 +391,15 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
     """Writes the mount of DISC in OUT and returns what mount.json says."""
     names, minds, flying, looks = class_names(game), creatures(game), missiles(game), bolts(game)
     classes, left_out, blob = [], [], bytearray()
-    found = collect(disc, say)
+    atlas, charted, grounds = maps(HERE / "mounts" / game), [], bytearray()
+
+    def chart(level) -> None:
+        if str(level.id) in atlas.get("maps", ()):
+            entry, ground, sky = map_of(level, atlas)
+            charted.append(entry | {"at": len(grounds), "size": len(ground), "sky": len(sky)})
+            grounds.extend(ground + sky)
+
+    found = collect(disc, say, chart)
     given = given_numbers(game, names, found)
     sequences = {oclass: data[0xC] for oclass, (_, data) in found.items()}
     for oclass, (level, data) in sorted(found.items()):
@@ -425,7 +437,9 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
     if found_levels:
         result["levels"] = found_levels
     result |= {"classes": classes, "left_out": left_out, "bolts": list(looks.values())}
+    result |= {"maps": charted, "keeps": atlas.get("keeps", [])}
     (out / "classes.bin").write_bytes(blob)
+    (out / "maps.bin").write_bytes(grounds)
     (out / "mount.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     return result
 

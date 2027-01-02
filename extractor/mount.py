@@ -300,7 +300,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     rate = rates.get(attack.get("action"), 1.0)
     moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
     for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then"),
-                          ("step_in", "action")):
+                          ("step_in", "action"), ("dash", "action")):
         if which in attack:
             its = rates.get(attack.get(action), 1.0)
             moved[which] = attack[which] | {k: attack[which][k] / its for k in ("from", "to", "highest", "lands")

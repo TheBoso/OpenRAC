@@ -1,0 +1,43 @@
+{
+  "class": 2501,
+  "scale": [1.0, 1.0],
+  "health": 4,
+  "body": {"radius": 0.825, "height": 2.2, "step": 0.5},
+  "move": {"speed": 6.0, "roams": 3.0, "acceleration": 8.0, "turn": 25.1, "turn_acceleration": 12.57, "keeps": 12},
+  "sight": {"range": 20, "height": 14},
+  "holds": {"class": 2592, "joint": 0},
+  "sequences": {
+    "0": {"for": "stand"},
+    "5": {"for": "walk", "speed": 3.0},
+    "6": {"for": "walk", "speed": 6.0},
+    "1": {"for": "act", "action": 3},
+    "3": {"for": "act", "action": 4},
+    "4": {"for": "act", "action": 5},
+    "9": {"for": "act", "action": 6, "rate": 1.8},
+    "10": {"for": "act", "action": 7},
+    "11": {"for": "act", "action": 8},
+    "12": {"for": "act", "action": 9},
+    "13": {"for": "act", "action": 10},
+    "17": {"for": "act", "action": 11},
+    "18": {"for": "act", "action": 12},
+    "14": {"for": "flinch", "strength": 2, "speed": 8, "rise": 5, "ends": 23},
+    "15": {"for": "die", "speed": 12, "rise": 9.6, "highest": 6, "lands": 14, "ends": 30}
+  },
+  "fidgets": [3, 4, 5],
+  "attacks": [
+    {"kind": "melee", "often": 6, "action": 10, "reach": 3.0, "angle": 30, "from": 11, "to": 13, "radius": 0.6, "joint": 3,
+     "damage": 3, "push": 3.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "before": 8, "action": 7, "repeats": 4, "reach": 18, "angle": 30, "shots": [5],
+     "held": true, "joint": 0, "damage": 3, "speed": 14, "bolt": "brute_bolt", "taunt": 9, "rest": [0, 5]},
+    {"kind": "shot", "before": 6, "action": 7, "repeats": 3, "near": 1.5, "reach": 18, "angle": 30, "shots": [5],
+     "held": true, "joint": 0, "damage": 3, "speed": 14, "bolt": "brute_bolt", "taunt": 9, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 11, "repeats": 3, "reach": 25, "angle": 30, "shots": [],
+     "step_in": {"speed": -2.5, "from": 0, "to": 99}, "taunt": 9, "rest": [0, 5]},
+    {"kind": "shot", "before": 6, "action": 7, "repeats": 4, "near": 1.5, "reach": 18, "angle": 30, "shots": [5],
+     "held": true, "joint": 0, "damage": 3, "speed": 14, "bolt": "brute_bolt", "taunt": 9, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 12, "repeats": 3, "reach": 25, "angle": 30, "shots": [],
+     "step_in": {"speed": 2.5, "from": 0, "to": 99}, "taunt": 9, "rest": [0, 5]},
+    {"kind": "shot", "before": 6, "action": 7, "repeats": 5, "near": 1.5, "reach": 18, "angle": 30, "shots": [5],
+     "held": true, "joint": 0, "damage": 3, "speed": 14, "bolt": "brute_bolt", "then": 8, "taunt": 9, "rest": [0, 5]}
+  ]
+}

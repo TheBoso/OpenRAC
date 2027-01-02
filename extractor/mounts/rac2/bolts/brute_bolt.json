@@ -1,0 +1,23 @@
+{
+  "speeds": [
+    {"until": 0.18, "head": 5.3, "tail": 0},
+    {"until": 0.36, "head": 9, "tail": 0},
+    {"head": 14, "tail": 14}
+  ],
+  "life": 4.5,
+  "layers": [
+    {"shape": "strip", "picture": 23, "colour": "3080103f", "colour_behind": "30801010", "width": [0.48, 0.16], "flickers": [0, 0.18], "scroll": 5},
+    {"shape": "strip", "picture": 23, "colour": "3080107f", "colour_behind": "30801020", "width": [0.32, 0.1], "flickers": [0, 0.12], "scroll": 5},
+    {"shape": "ball", "picture": 44, "colour": "18400838", "size": 0.7, "flickers": [0, 0.1], "turns": "any", "toward": 0.25},
+    {"shape": "ball", "picture": 44, "colour": "30801060", "size": 0.35, "flickers": [0, 0.05], "turns": "any", "toward": 0.25},
+    {"shape": "ball", "picture": 44, "colour": "80808060", "size": 0.17, "flickers": [0, 0.03], "turns": "any", "toward": 0.25}
+  ],
+  "leaves": [
+    {"picture": "16.0", "blend": "normal", "rate": 50, "colour": "30903060", "colour_end": "90701000", "life": [0.17, 0.5], "size": 0.2, "size_end": [0.3, 1.0]}
+  ],
+  "impact": [
+    {"picture": "5A.0", "count": 20, "colour": "ffffff7f", "life": [0.33, 0.58], "quick": 0.25, "size": 0.05, "ray": 0.9, "ray_behind": 2, "speed": [4.5, 6], "within": 80, "up": [0, 6], "gravity": 14.6},
+    {"picture": "17.0", "count": 45, "colour": "ffa06040", "colour_end": "ffa06000", "life": [0.67, 1.17], "size": 0.45, "size_end": 0.7, "strays": 0.3, "speed": [0.3, 0.6]}
+  ],
+  "explosion": {"scale": 0.3, "counts": [0, 0, 0], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"], "dome": "ff000028"}
+}

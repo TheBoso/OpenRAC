@@ -4,7 +4,7 @@
     {
       "class": 5821,
       "scale": [1.25, 1.5],
-      "health": 30,
+      "health": 10,
       "body": {"radius": 0.4, "height": 1.0, "step": 0.5},
       "move": {"speed": 4.0, "acceleration": 12.0, "turn": 6.28, "turn_acceleration": 31.4},
       "sight": {"range": 20, "height": 14},
@@ -21,7 +21,7 @@
       "fidgets": [3, 4],
       "attacks": [
         {"kind": "melee", "action": 5, "reach": 1.4, "angle": 25, "from": 6, "to": 10,
-         "radius": 0.5, "joint": 1, "damage": 5, "push": 0.75, "then": 6, "back": 4.0}
+         "radius": 0.5, "joint": 1, "damage": 2, "push": 0.75, "then": 6, "back": 4.0}
       ]
     }
   ]

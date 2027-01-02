@@ -120,7 +120,7 @@ enum {
  * attack it is in, whether that has hit, which of its actions it is at (PHASE_*), how many of its shots are
  * fired, what it holds, how many times its class's size it is, and whether something is in the way of its
  * shots. The rest is room for what the game takes by address: a joint's matrix, a shot's velocity, a
- * colour, a line, and where the joint that hurts was the tick before. */
+ * colour, a line, where the joint that hurts was the tick before, and how many times its action has played. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -137,7 +137,8 @@ enum {
     OWN_COLOUR = AT_OWN + 0x90,
     OWN_BLOCKED = AT_OWN + 0x94,
     OWN_LINE = AT_OWN + 0xA0,
-    OWN_SWING = AT_OWN + 0xC0
+    OWN_SWING = AT_OWN + 0xC0,
+    OWN_REPEATED = AT_OWN + 0xD0
 };
 
 /* The actions of an attack. */
@@ -149,14 +150,22 @@ enum { TARGET_AT = 0x00, TARGET_CHOSEN = 0x10, TARGET_KINDS = 0x1A, TARGET_HURTS
 
 /* In the motion record: what the mover says of its way, and the action it is at. */
 enum {
+    MOTION_FLAGS = 0x00,
     MOTION_STATE = 0x04,
+    MOTION_WALKS = 0x30,
     MOTION_ACTION = 0x33,
+    MOTION_TOP_SPEED = 0xA0, /* of a walk, and of a flight */
+    MOTION_TOP_FLIGHT = 0xAC,
+    MOTION_GAIN = 0xB0,
     MOTION_FACING = 0xD4,
-    MOTION_GROUND = 0xE4
+    MOTION_GROUND = 0xE4,
+    MOTION_VELOCITY = 0x120
 };
 
 #define WAY_ENDS 0x4u    /* it is there */
 #define WAY_BLOCKED 0x200u /* or cannot go on */
+#define WAY_MOVES_ALOFT 0x10000u /* one that flies has its walks too, and not only where it stands */
+#define FLAG_LEANS 0x40000u
 
 #define DAMAGE_FLAGS 0x2Cu /* in the damage record: who it is, FLAGS_* */
 #define FLAGS_ENEMY 8
@@ -173,6 +182,15 @@ enum {
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
 #define TURNED_AWAY 1.05f
 #define LINE_GROUND 2 /* coll_test_line: the level, and no moby */
+#define LOOKS_DOWN 64.0f
+#define FLIES_AHEAD 4.0f
+#define ZAP_SPARKS 14
+#define ZAP_STRAYS 0.12f
+
+typedef union {
+    __int128 all;
+    float at[4];
+} place;
 
 static float clamp_angle(float a) {
     while (a > PI) {
@@ -256,6 +274,14 @@ static void set_motion(gaddr at, const openrac_creature* c) {
     GREF(float, at + 0xC4u) = c->turn_acceleration / (TICKS * TICKS);
     GREF(float, at + 0xC8u) = c->turn / TICKS;
     GREF(float, at + 0x110u) = 0.8f;
+    GREF(float, at + MOTION_TOP_FLIGHT) = speed;
+
+    if (c->flies) {
+        GREF(uint8_t, at + MOTION_WALKS) = 0;
+        GREF(uint32_t, at + MOTION_STATE) |= WAY_MOVES_ALOFT;
+        GREF(float, at + 0x2Cu) = c->leans;
+        GREF(uint32_t, at + MOTION_FLAGS) |= c->leans > 0.0f ? FLAG_LEANS : 0u;
+    }
 }
 
 static void set_reaction(gaddr at, const openrac_creature* c) {
@@ -324,27 +350,77 @@ void rac4_mounted_start(gaddr moby, const openrac_creature* c) {
 
 /* ---- What it does ---- */
 
-static void stand(gaddr moby, float yaw) {
-    func_0047F8A0(moby, GREF(__int128, moby + MOBY_POS), 0, 0.0f, yaw);
+/* How high one that flies is to be, `far` on its way at `yaw`: over the ground here and there, or over whom it
+ * fights. Never under what it hovers over at the least. */
+static float height_for(gaddr moby, const openrac_creature* c, float far, float yaw) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    const int fights = GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS;
+    place ahead = {GREF(__int128, moby + MOBY_POS)};
+    const float here = func_00473FE8(ahead.all, 0, moby, 1.0f, LOOKS_DOWN);
+
+    ahead.at[0] += cosf(yaw) * fminf(far, FLIES_AHEAD);
+    ahead.at[1] += sinf(yaw) * fminf(far, FLIES_AHEAD);
+    const float there = func_00473FE8(ahead.all, 0, moby, c->hover + 1.0f, LOOKS_DOWN);
+    const float ground = fmaxf(here, there);
+
+    /* Nothing is under it. */
+    if (ground <= 0.0f) {
+        return GREF(float, moby + MOBY_POS + 8u);
+    }
+
+    return fights && c->follows_up
+               ? fmaxf(
+                     GREF(float, settings + AT_TARGET + TARGET_AT + 8u) + c->over,
+                     ground + fminf(c->hover, 0.3f)
+                 )
+               : ground + c->hover;
 }
 
-static void walk(gaddr moby, gaddr to, float speed) {
+/* Goes `far` on at `way`, and faces `yaw`. */
+static void go(gaddr moby, const openrac_creature* c, float far, float way, float speed, float yaw) {
+    place goal = {GREF(__int128, moby + MOBY_POS)};
+
+    /* As far as it is aloft it looks no further, or it would only be as high as it should when it is there. */
+    const float on = c->flies ? fminf(far, FLIES_AHEAD) : far;
+
+    goal.at[0] += cosf(way) * on;
+    goal.at[1] += sinf(way) * on;
+
+    if (c->flies) {
+        goal.at[2] = height_for(moby, c, far, way);
+        /* Near its place no faster than it can stop, or it would bob up and down about it. */
+        const float left = hypotf(on, goal.at[2] - GREF(float, moby + MOBY_POS + 8u));
+
+        speed = far < FLIES_AHEAD ? fminf(speed, sqrtf(c->acceleration * left)) : speed;
+    }
+
+    func_0047F8A0(moby, goal.all, c->flies, speed / TICKS, yaw);
+}
+
+static void stand(gaddr moby, const openrac_creature* c, float yaw) {
+    /* One that flies still goes up and down. */
+    go(moby, c, 0.0f, yaw, c->flies ? c->speed : 0.0f, yaw);
+}
+
+static void walk(gaddr moby, const openrac_creature* c, gaddr to, float speed) {
     float far;
     const float yaw = way_to(moby, to, &far);
 
-    func_0047F8A0(moby, GREF(__int128, to), 0, speed / TICKS, yaw);
+    go(moby, c, far, yaw, speed, yaw);
 }
 
 /* Goes back from where it faces. */
-static void back_off(gaddr moby, float speed, float yaw) {
-    union {
-        __int128 all;
-        float at[4];
-    } goal = {GREF(__int128, moby + MOBY_POS)};
+static void back_off(gaddr moby, const openrac_creature* c, float speed, float yaw) {
+    go(moby, c, 3.0f, yaw + PI, speed, yaw);
+}
 
-    goal.at[0] -= cosf(yaw) * 3.0f;
-    goal.at[1] -= sinf(yaw) * 3.0f;
-    func_0047F8A0(moby, goal.all, 0, speed / TICKS, yaw);
+/* Sets how fast it may go and how fast it gets so, a second. */
+static void hurry(gaddr settings, float speed, float gain) {
+    const gaddr motion = settings + AT_MOTION;
+
+    GREF(float, motion + MOTION_TOP_SPEED) = speed / TICKS;
+    GREF(float, motion + MOTION_TOP_FLIGHT) = speed / TICKS;
+    GREF(float, motion + MOTION_GAIN) = gain / (TICKS * TICKS);
 }
 
 /* Whose side it is on, which a mod may change at any time. */
@@ -372,12 +448,83 @@ static gaddr joint_of(gaddr moby, gaddr settings, const openrac_creature_attack*
     return attack->held ? GREF(gaddr, settings + OWN_HELD) : moby;
 }
 
+/* Hurts whoever is between `from` and `to`, unless it has hit somebody. */
+static void hurt_between(
+    gaddr moby, gaddr settings, const openrac_creature_attack* attack, const float from[3],
+    const float to[3]
+) {
+    const gaddr at = settings + OWN_LINE;
+    const float way = sqrtf(
+        (to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1])
+        + (to[2] - from[2]) * (to[2] - from[2])
+    );
+    const int steps = 1 + (int)fminf(way / fmaxf(attack->radius, 0.1f), 7.0f);
+
+    GREF(float, at + 12u) = 1.0f;
+
+    for (int k = 1; k <= steps && !GREF(int32_t, settings + OWN_HIT); ++k) {
+        for (int axis = 0; axis < 3; ++axis) {
+            GREF(float, at + axis * 4u) =
+                from[axis] + (to[axis] - from[axis]) * (float)k / (float)steps;
+        }
+
+        GREF(int32_t, settings + OWN_HIT) = func_004742D8(
+                                                moby, GREF(__int128, at), hit_kind(settings),
+                                                attack->radius, attack->damage, attack->push, 0, 1, 0
+                                            )
+                                            > 0;
+    }
+}
+
+/* A spark from a joint to its target, as far as it goes, and what it hurts on its way. While it is only
+ * loading there is a glow at the joint, bigger by `share`. */
+static void zap(
+    gaddr moby, gaddr settings, const openrac_creature_attack* attack, int from_joint, float share
+) {
+    const gaddr at = settings + OWN_JOINT, still = settings + OWN_VELOCITY;
+    const gaddr target = settings + AT_TARGET + TARGET_AT;
+    float from[3], to[3];
+
+    func_0046C978(moby, from_joint, at);
+    GREF(__int128, still) = 0;
+
+    if (share < 1.0f) {
+        rac4_mounted_glow(at, still, share * 0.4f, attack->zap_colour);
+        return;
+    }
+
+    for (int axis = 0; axis < 3; ++axis) {
+        from[axis] = GREF(float, at + axis * 4u);
+        to[axis] = (GREF(float, target + axis * 4u) - from[axis]) * 1.5f;
+    }
+
+    const float far = sqrtf(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+
+    for (int axis = 0; axis < 3; ++axis) {
+        to[axis] = from[axis] + to[axis] * (far > attack->zap ? attack->zap / far : 1.0f);
+    }
+
+    for (int k = 0; k < ZAP_SPARKS; ++k) {
+        const float along = ((float)k + func_004725D8(0.0f, 1.0f)) / (float)ZAP_SPARKS;
+        const float off = k == 0 ? 0.0f : ZAP_STRAYS;
+
+        for (int axis = 0; axis < 3; ++axis) {
+            GREF(float, at + axis * 4u) =
+                from[axis] + (to[axis] - from[axis]) * along + func_004725D8(-off, off);
+        }
+
+        rac4_mounted_glow(at, still, func_004725D8(0.1f, 0.3f), attack->zap_colour);
+    }
+
+    hurt_between(moby, settings, attack, from, to);
+}
+
 /* Hurts whoever is at the joint of the attack, or on its way there since the last tick: a swing may go
  * through somebody in between. */
 static void strike(gaddr moby, gaddr settings, const openrac_creature_attack* attack) {
     const gaddr of = joint_of(moby, settings, attack), joint = settings + OWN_JOINT;
     const gaddr swing = settings + OWN_SWING;
-    float from[3], to[3], way = 0.0f;
+    float from[3], to[3];
 
     if (of == 0) {
         return;
@@ -389,24 +536,10 @@ static void strike(gaddr moby, gaddr settings, const openrac_creature_attack* at
     for (int axis = 0; axis < 3; ++axis) {
         to[axis] = GREF(float, joint + axis * 4u);
         from[axis] = GREF(float, swing + 12u) > 1.0f ? GREF(float, swing + axis * 4u) : to[axis];
-        way += (to[axis] - from[axis]) * (to[axis] - from[axis]);
         GREF(float, swing + axis * 4u) = to[axis];
     }
 
-    const int steps = 1 + (int)fminf(sqrtf(way) / fmaxf(attack->radius, 0.1f), 7.0f);
-
-    for (int k = 1; k <= steps && !GREF(int32_t, settings + OWN_HIT); ++k) {
-        for (int axis = 0; axis < 3; ++axis) {
-            GREF(float, joint + axis * 4u) =
-                from[axis] + (to[axis] - from[axis]) * (float)k / (float)steps;
-        }
-
-        GREF(int32_t, settings + OWN_HIT) = func_004742D8(
-                                                moby, GREF(__int128, joint), hit_kind(settings),
-                                                attack->radius, attack->damage, attack->push, 0, 1, 0
-                                            )
-                                            > 0;
-    }
+    hurt_between(moby, settings, attack, from, to);
 }
 
 static void unit(float v[3]) {
@@ -446,7 +579,9 @@ static void fire(
         return;
     }
 
-    func_0046C880(of, attack->joint, joint);
+    const int second = attack->other >= 0 && ((k + GREF(int32_t, settings + OWN_REPEATED)) & 1) != 0;
+
+    func_0046C880(of, second ? attack->other : attack->joint, joint);
 
     /* A muzzle in a wall, and a friend before it. */
     if (!sees_point(moby, settings, c, joint + 0x30u) || !may_shoot(moby, settings, attack)) {
@@ -581,8 +716,9 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     GREF(uint8_t, held + MOBY_OPACITY) = GREF(uint8_t, moby + MOBY_OPACITY);
 }
 
-/* What moby_update_action tells of the action a creature is at: 1 each frame, 4 as it ends. */
-enum { TOLD_FRAME = 1, TOLD_END = 4 };
+/* What moby_update_action tells of the action a creature is at: 1 each frame, 3 as one that repeats starts
+ * over, 4 as it ends. */
+enum { TOLD_FRAME = 1, TOLD_AGAIN = 3, TOLD_END = 4 };
 
 static const openrac_creature* creature_of(gaddr moby) {
     openrac_mounted_class of;
@@ -618,7 +754,17 @@ static void hurt(
 ) {
     const int fired = GREF(int32_t, settings + OWN_FIRED);
 
-    if (attack->kind == OPENRAC_ATTACK_MELEE) {
+    if (attack->zap > 0.0f) {
+        if (time <= attack->to) {
+            const float share = time < attack->from ? time / attack->from : 1.0f;
+
+            zap(moby, settings, attack, attack->joint, share);
+
+            if (attack->other >= 0) {
+                zap(moby, settings, attack, attack->other, share);
+            }
+        }
+    } else if (attack->kind == OPENRAC_ATTACK_MELEE) {
         if (time >= attack->from && time <= attack->to && !GREF(int32_t, settings + OWN_HIT)) {
             strike(moby, settings, attack);
         }
@@ -641,21 +787,34 @@ int rac4_mounted_act(gaddr moby, int told) {
     const float facing = GREF(float, settings + AT_MOTION + MOTION_FACING);
 
     if (told == TOLD_FRAME && phase == PHASE_AFTER && attack->back > 0.0f) {
-        back_off(moby, attack->back, facing);
+        back_off(moby, c, attack->back, facing);
     } else if (told == TOLD_FRAME) {
         const float time = func_0046C060(moby);
         float far, yaw = facing;
 
         /* It follows its target with its eyes until it hurts, and while it shoots. */
         if (GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) != 0
-            && (phase != PHASE_ATTACK || time < attack->from || attack->kind == OPENRAC_ATTACK_SHOT)) {
+            && (phase != PHASE_ATTACK || time < attack->from || attack->kind == OPENRAC_ATTACK_SHOT || attack->dash_follows)) {
             yaw = way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
         }
 
-        stand(moby, yaw);
+        if (phase == PHASE_ATTACK && attack->dash > 0.0f && time >= attack->dash_from
+            && time <= attack->dash_to) {
+            hurry(settings, attack->dash, attack->dash_gain);
+            go(moby, c, 3.0f, attack->dash_follows ? yaw : facing, attack->dash, yaw);
+            hurry(settings, c->speed, c->acceleration);
+        } else {
+            stand(moby, c, yaw);
+        }
 
         if (phase == PHASE_ATTACK) {
             hurt(moby, settings, c, attack, time);
+        }
+    } else if (told == TOLD_AGAIN) {
+        GREF(int32_t, settings + OWN_FIRED) = 0;
+
+        if (phase != PHASE_ATTACK || ++GREF(int32_t, settings + OWN_REPEATED) >= attack->repeats) {
+            func_00481100(moby, action_of(settings), 0);
         }
     } else if (told == TOLD_END && phase == PHASE_BEFORE) {
         start_phase(moby, settings, PHASE_ATTACK, attack->action);
@@ -722,6 +881,7 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
     GREF(int32_t, settings + OWN_ATTACK) = chosen;
     GREF(int32_t, settings + OWN_HIT) = 0;
     GREF(int32_t, settings + OWN_FIRED) = 0;
+    GREF(int32_t, settings + OWN_REPEATED) = 0;
     GREF(float, settings + OWN_SWING + 12u) = 0.0f;
     GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
     return start_phase(
@@ -757,11 +917,24 @@ static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     const float yaw = way_to(moby, at, &far);
 
+    /* One that flies goes on for a while when it is to stop. */
+    if (c->flies && c->acceleration > 0.0f) {
+        const float* v = (const float*)G(settings + AT_MOTION + MOTION_VELOCITY);
+        const float fast = hypotf(v[0], v[1]) * TICKS;
+
+        near += fast * fast / (2.0f * c->acceleration);
+    }
+
+    if (GREF(int32_t, settings + OWN_REST) > 0 && far < c->retreats) {
+        go(moby, c, c->retreats - far + 1.0f, yaw + PI, c->speed, clamp_angle(yaw + PI));
+        return;
+    }
+
     /* It stands before its target while it cannot attack yet, and goes on where its shots do not get there. */
     if (far < near && (!GREF(int32_t, settings + OWN_BLOCKED) || far < 2.0f)) {
-        stand(moby, yaw);
+        stand(moby, c, yaw);
     } else {
-        walk(moby, at, c->speed);
+        walk(moby, c, at, c->speed);
     }
 }
 
@@ -772,7 +945,7 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
     const int next = tick(settings + OWN_WAIT);
 
     if (action_of(settings) != 0) {
-        stand(moby, GREF(float, settings + AT_MOTION + MOTION_FACING));
+        stand(moby, c, GREF(float, settings + AT_MOTION + MOTION_FACING));
         return;
     }
 
@@ -793,12 +966,12 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
             );
         }
     } else {
-        walk(moby, goal, c->roams);
+        walk(moby, c, goal, c->roams);
         return;
     }
 
     GREF(int32_t, settings + OWN_WAIT) = func_00472590(120, 360);
-    stand(moby, GREF(float, settings + AT_MOTION + MOTION_FACING));
+    stand(moby, c, GREF(float, settings + AT_MOTION + MOTION_FACING));
 }
 
 void rac4_mounted_update(gaddr moby) {
@@ -811,6 +984,12 @@ void rac4_mounted_update(gaddr moby) {
     }
 
     if (GREF(uint8_t, moby + MOBY_STATE) == STATE_GONE) {
+        if (c->dies == OPENRAC_DIES_SPLASHES) {
+            GREF(__int128, settings + OWN_LINE) = GREF(__int128, moby + MOBY_POS);
+            GREF(float, settings + OWN_LINE + 8u) += c->height * 0.5f;
+            rac4_mounted_splash(settings + OWN_LINE, settings + OWN_VELOCITY, c->splash, c->splash_colour);
+        }
+
         rac4_delete_parts(moby);
         func_0046BDD0(moby);
         return;

@@ -93,6 +93,12 @@ typedef struct rac4_missile_launch {
 } rac4_missile_launch;
 void rac4_mounted_launch(const rac4_missile_launch* launch);
 void rac4_mounted_missile_update(gaddr moby);
+/* Drops of a colour that fly off from `at`, `far` far; `room` is for a velocity. */
+void rac4_mounted_splash(gaddr at, gaddr room, float far, uint32_t colour);
+
+/* A glow of a colour at `at` for a moment. */
+void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour);
+
 /* What an update makes from here on is of level `level`, as if a creature of it did. Returns the level it was. */
 int rac4_make_as_of(int level);
 

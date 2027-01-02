@@ -116,9 +116,10 @@ us from what the game does, and holds no game data.
 | `faces` | where its front is, in degrees from the model's x axis, when that is not 0 |
 | `palette` | which of its class's palettes it is drawn with |
 | `parts` | the numbers of the parts of its model that are drawn beside its mesh (a helmet, a shoulder plate), as its code turns them on; `holds` may have it too |
-| `dies` | `explodes` for one that blows up where it is; else it fades |
+| `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
 | `also` | other classes that behave so |
-| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said) |
+| `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
+| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `holds` | the class of a thing in its hand, and the joint it is at |
@@ -132,6 +133,9 @@ A creature of two models, legs and an upper half, is the legs, and `holds` the o
 half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one
 `plays` names for it (`{"17": 30}`).
 
+A `die` without `highest` and `lands` ends where it is, at the frame `ends`: for one that bursts or blows up at
+once. One that has them goes on until it is on the ground.
+
 A walk's `speed` is how fast the class goes at its own size when the sequence plays as it is stored. The games
 before Deadlocked play every walk so at the creature's full speed, so it is that speed through its `scale`:
 of two walks, `roams` is the slow one's and `speed` the fast one's. Measured at the feet it can be more: those
@@ -141,11 +145,14 @@ faster than it is stored (`0.75`); the frames of the attack are still those of t
 An attack has one to three actions: `before`, `action` and `then`. With a `taunt`, one that hit somebody goes
 on with that action in place of `then`. Of the attacks its target is in reach of,
 one is picked at random; `rest` is how many frames go by after it, at the least and at the most. A frame is
-1/30 s, as the games count them. With `held` the joint is one of what it holds. The kinds:
+1/30 s, as the games count them. With `held` the joint is one of what it holds, and with `other`
+there is a second joint, which shots take turns with. An action that `repeats` is played so many times. With a
+`dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
+`follows`. The kinds:
 
 | Kind | Does | Has |
 |---|---|---|
-| `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push` |
+| `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then |
 | `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots`, `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
@@ -252,7 +259,7 @@ as Deadlocked needs one of its levels loaded for its program.
 4. **The creature fights**, in the playground.
 5. **The spawn menu** by game.
 6. Sounds: the class's own rows with its level's bank, as for a creature of another level.
-7. More creatures of R&C 3, from their stubs, and with them flying, leaps, and parts that come off.
+7. More creatures of R&C 3, from their stubs, and with them leaps and parts that come off. Flying is done.
 8. R&C 2 and R&C 1: the converter reads them already, their creatures need their definitions.
 9. The launcher makes the mounts when another game is installed.
 10. Weapons and gadgets of the other games. Not designed yet.

@@ -250,6 +250,15 @@ static void home(gaddr moby, gaddr own, const openrac_missile* m) {
     head_on(own);
 }
 
+void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour) {
+    const int clear = (int)(0x68000000u | (colour & 0xFFFFFFu));
+
+    func_00494FC8(at, still, 2, 1, clear, clear, 0, size * PARTICLE, size * PARTICLE, 0.0f);
+    func_00494FC8(
+        at, still, 2, 1, 0x773F3F3F, 0x773F3F3F, 0, size * 0.5f * PARTICLE, size * 0.5f * PARTICLE, 0.0f
+    );
+}
+
 /* What it leaves behind, and how it glows. */
 static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
     const gaddr at = own + OWN_TRAIL, drift = own + OWN_DRIFT, velocity = own + OWN_VELOCITY;
@@ -264,20 +273,11 @@ static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
     GREF(float, drift + 12u) = 0.0f;
 
     if (m->glow > 0.0f) {
-        const int clear = (int)(m->glow_colour & 0xFFFFFFu);
-
         for (uint32_t k = 0; k < 3u; ++k) {
             GREF(float, drift + k * 4u) = 0.0f;
         }
 
-        func_00494FC8(
-            at, drift, 2, 1, (int)(0x68000000u | (uint32_t)clear), (int)(0x68000000u | (uint32_t)clear),
-            0, m->glow * PARTICLE, m->glow * PARTICLE, 0.0f
-        );
-        func_00494FC8(
-            at, drift, 2, 1, 0x773F3F3F, 0x773F3F3F, 0, m->glow * 0.5f * PARTICLE,
-            m->glow * 0.5f * PARTICLE, 0.0f
-        );
+        rac4_mounted_glow(at, drift, m->glow, m->glow_colour);
     }
 
     if (m->trail == OPENRAC_TRAIL_FLAME) {
@@ -333,20 +333,18 @@ static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
 }
 
 /* Drops that fly off from `at`. */
-static void splash(gaddr own, const openrac_missile* m, gaddr at) {
-    const gaddr drift = own + OWN_DRIFT;
-
+void rac4_mounted_splash(gaddr at, gaddr drift, float far, uint32_t colour) {
     for (int drop = 0; drop < SPLASH_DROPS; ++drop) {
-        const float way = func_004725D8(-PI, PI), fast = func_004725D8(0.4f, 1.6f) * m->splash / TICKS;
-        const float size = func_004725D8(0.3f, 0.8f) * m->splash * PARTICLE * 0.5f;
+        const float way = func_004725D8(-PI, PI), fast = func_004725D8(0.4f, 1.6f) * far / TICKS;
+        const float size = func_004725D8(0.3f, 0.8f) * far * PARTICLE * 0.5f;
 
         GREF(float, drift) = cosf(way) * fast;
         GREF(float, drift + 4u) = sinf(way) * fast;
-        GREF(float, drift + 8u) = func_004725D8(1.0f, 3.0f) * m->splash / TICKS;
+        GREF(float, drift + 8u) = func_004725D8(1.0f, 3.0f) * far / TICKS;
         GREF(float, drift + 12u) = 0.0f;
         func_00494FC8(
-            at, drift, func_00472590(20, 40), 1, (int)(0x68000000u | (m->splash_colour & 0xFFFFFFu)),
-            (int)(m->splash_colour & 0xFFFFFFu), 0, size, size * 0.5f, 0.0f
+            at, drift, func_00472590(20, 40), 1, (int)(0x68000000u | (colour & 0xFFFFFFu)),
+            (int)(colour & 0xFFFFFFu), 0, size, size * 0.5f, 0.0f
         );
     }
 }
@@ -374,7 +372,7 @@ static void burst(gaddr moby, gaddr own, const openrac_missile* m, gaddr at) {
     }
 
     if (m->splash > 0.0f) {
-        splash(own, m, at);
+        rac4_mounted_splash(at, own + OWN_DRIFT, m->splash, m->splash_colour);
     }
 
     func_0046BDD0(moby);

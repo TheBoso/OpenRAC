@@ -59,6 +59,14 @@ class ConvertTests(unittest.TestCase):
         block = at + struct.unpack_from("<I", plain, at + 0x18)[0]
         self.assertEqual(struct.unpack_from("<2I", plain, block), (0, 0))
 
+    def test_one_that_flies(self):
+        """The game plays a sequence of the ground only on it, which the traits' first byte says."""
+        creature = {"sequences": {"0": {"for": "stand"}}}
+        for flies, ground in (({}, 1), ({"flies": {}}, 0)):
+            new = convert_class(fixture(), traits({**creature, **flies}))
+            sequence, = struct.unpack_from("<i", new, 0x48)
+            block = sequence + struct.unpack_from("<I", new, sequence + 0x18)[0]
+            self.assertEqual(new[sequence + struct.unpack_from("<I", new, block + 4)[0]], ground)
 
     def test_scale_of_a_root(self):
         """It stays with the root where its class does not say that it goes on."""

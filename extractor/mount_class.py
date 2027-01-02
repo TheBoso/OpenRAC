@@ -43,7 +43,8 @@ class Traits:
     is the number of the action it belongs to, 0 for none. REACTION 1 to 4 is how hard a hit it
     answers, 5 dying. SPEED is how far it goes in a second at the class's own scale, TURN how far
     it turns. HIT is how a hit throws the creature. RATE is how many times as fast as it is stored the
-    class's own code plays it."""
+    class's own code plays it. ALOFT is one of a creature that flies: the game plays the others only
+    on the ground."""
     gait: int = 0
     side: int = 0
     action: int = 0
@@ -53,6 +54,7 @@ class Traits:
     turn: float = 0.0
     hit: "Throw | None" = None
     rate: float = 1.0
+    aloft: bool = False
 
 
 @dataclass
@@ -203,7 +205,7 @@ def traits_block(traits: Traits | None) -> bytes:
         t = traits.hit
         throw = struct.pack("<4B7f", traits.reaction, 0, t.ends, 0, t.drag, t.speed, t.rise, t.up, t.down,
                             t.highest, t.lands)
-    record = struct.pack("<8BI2f", 1, 0, 0, traits.gait, traits.side, traits.action, traits.reaction, 0,
+    record = struct.pack("<8BI2f", not traits.aloft, 0, 0, traits.gait, traits.side, traits.action, traits.reaction, 0,
                          traits.flags, traits.speed, traits.turn)
     return struct.pack("<2I", 8 if throw else 0, 8 + len(throw)) + throw + record
 

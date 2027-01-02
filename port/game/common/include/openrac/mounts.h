@@ -27,8 +27,9 @@ enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDES = 2 };
 /* The kinds of attacks. */
 enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
 
-/* What is left to do of one that is dead, as the game numbers it: it fades, or blows up where it is. */
-enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2 };
+/* What is left to do of one that is dead, as the game numbers it: it fades, blows up where it is,
+ * or splashes. */
+enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2, OPENRAC_DIES_SPLASHES = 5 };
 
 /* What an attack has for its missile when Deadlocked's own flies: the one its turrets fire. */
 #define OPENRAC_MISSILE_OWN 0x1B1E
@@ -42,6 +43,7 @@ typedef struct openrac_creature_attack {
     int32_t then;   /* the action after it, 0 for none, */
     int32_t taunt;  /* and the one instead when it hit somebody, 0 for the same */
     int32_t joint;  /* the joint that hurts, or that shots come from */
+    int32_t other;  /* and a second one, which shots take turns with, -1 for none */
     int32_t held;   /* it is a joint of what the creature holds */
     float near;     /* how far its target is to be at the least, */
     float reach;    /* and at the most, */
@@ -49,9 +51,15 @@ typedef struct openrac_creature_attack {
     float damage;   /* of each shot, for shots */
     float back;     /* how fast it goes back in the action after it, a second */
     int32_t rest_least, rest_most; /* the ticks from its end to the next attack */
+    float dash, dash_gain;     /* how fast it goes on ahead in it, 0 for not at all, how fast it gets so, */
+    float dash_from, dash_to;  /* the frames it does so on, */
+    int32_t dash_follows;      /* and whether it turns after its target then */
+    int32_t repeats;           /* how many times its action plays, each time as if it were the first */
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
+    float zap;      /* how long a spark goes from the joint to its target, and hurts all along, 0 for none, */
+    uint32_t zap_colour;
     float push;     /* how hard it pushes whom it hits */
     /* Shots. */
     int32_t shot_count;
@@ -71,6 +79,8 @@ typedef struct openrac_creature {
     float scale[2]; /* how many times its class's size it is, from and to */
     float health;
     int32_t dies; /* OPENRAC_DIES_* */
+    float splash; /* how far it splashes, and the colour of that */
+    uint32_t splash_colour;
     int32_t parts; /* the parts of its model that are drawn beside its mesh, a bit for each */
     int32_t palette[OPENRAC_SIDES]; /* the palette of its class it is drawn with, 0 for the first */
     float radius, height; /* its body */
@@ -78,7 +88,13 @@ typedef struct openrac_creature {
     float speed, acceleration;
     float roams; /* its speed when nothing is about */
     float turn, turn_acceleration;
+    float retreats; /* how far it goes away from whom it fights until its next attack, 0 for not at all */
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
+    int32_t flies;
+    float hover;  /* how high over the ground it flies, */
+    float over;   /* and, when it fights, over the middle of whom it fights: with follows_up */
+    int32_t follows_up;
+    float leans;  /* how far it leans at its full speed */
     float sight, sight_height; /* how far it sees, and how far up and down */
     int32_t holds, holds_joint; /* the class of what it holds, 0 for nothing, and the joint it is at */
     int32_t holds_parts; /* as parts, of what it holds */

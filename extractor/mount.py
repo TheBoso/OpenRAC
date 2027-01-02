@@ -94,6 +94,7 @@ OWN_MISSILE = 0x1B1E  # What Deadlocked's turrets fire, for a creature whose mis
 def traits(creature: dict) -> dict[int, Traits]:
     """What each of a creature's sequences is for."""
     result = {}
+    repeated = {attack["action"] for attack in creature.get("attacks", ()) if attack.get("repeats", 1) > 1}
     for number, what in creature["sequences"].items():
         use = what["for"]
         if use == "stand":
@@ -101,16 +102,19 @@ def traits(creature: dict) -> dict[int, Traits]:
         elif use == "walk":
             made = Traits(gait=1, flags=0x20, speed=what["speed"])
         elif use == "act":
-            made = Traits(action=what["action"], flags=2, rate=what.get("rate", 1.0))  # Told of every frame.
+            # Told of every frame; and, when it repeats, each time it starts over.
+            made = Traits(action=what["action"], flags=6 if what["action"] in repeated else 2, rate=what.get("rate", 1.0))
             check(made.rate > 0, "a sequence that is played at no speed")
         elif use == "flinch":
             made = Traits(reaction=what["strength"], hit=Throw(speed=what["speed"], rise=what["rise"], ends=what["ends"]))
         elif use == "die":
             made = Traits(reaction=5, hit=Throw(
                 speed=what.get("speed", Throw.speed), rise=what.get("rise", Throw.rise),
-                highest=what["highest"], lands=what["lands"], ends=what["ends"]))
+                # Without these it ends where it is, and does not wait for the ground.
+                highest=what.get("highest", -1), lands=what.get("lands", -1), ends=what["ends"]))
         else:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
+        made.aloft = "flies" in creature
         result[int(number)] = made
     return result
 

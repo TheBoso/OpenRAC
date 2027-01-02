@@ -120,6 +120,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
+    out.other = whole(from, "other", -1);
     out.held = from["held"].boolean(false) ? 1 : 0;
     out.near = number(from, "near");
     out.reach = number(from, "reach", 1.0f);
@@ -130,6 +131,16 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.damage = number(from, "damage", 1.0f);
     out.push = number(from, "push");
     out.back = number(from, "back");
+    const json::Value& dash = from["dash"];
+
+    out.dash = number(dash, "speed");
+    out.dash_gain = number(dash, "acceleration", 40.0f);
+    out.dash_from = number(dash, "from");
+    out.dash_to = number(dash, "to");
+    out.dash_follows = dash["follows"].boolean(false) ? 1 : 0;
+    out.repeats = std::max(1, whole(from, "repeats", 1));
+    out.zap = number(from["zap"], "length");
+    out.zap_colour = colour(from["zap"]["light"].string());
     // Written in frames, of two ticks each, as all that is in a definition.
     const json::Value& rest = from["rest"];
 
@@ -149,7 +160,13 @@ openrac_creature read_creature(const json::Value& from) {
     out.scale[0] = static_cast<float>(scale[std::size_t{0}].number(1.0));
     out.scale[1] = static_cast<float>(scale[std::size_t{1}].number(out.scale[0]));
     out.health = std::max(1.0f, number(from, "health", 1.0f));
-    out.dies = from["dies"].string() == "explodes" ? OPENRAC_DIES_EXPLODES : OPENRAC_DIES_FADES;
+    const std::string& dies = from["dies"].string();
+
+    out.dies = dies == "explodes"   ? OPENRAC_DIES_EXPLODES
+               : dies == "splashes" ? OPENRAC_DIES_SPLASHES
+                                    : OPENRAC_DIES_FADES;
+    out.splash = number(from, "splash", 1.0f);
+    out.splash_colour = colour(from["splash_light"].string());
     out.parts = parts_of(from);
 
     for (int side = 0; side < OPENRAC_SIDES; ++side) {
@@ -168,6 +185,14 @@ openrac_creature read_creature(const json::Value& from) {
     out.turn = number(move, "turn", 6.28f);
     out.turn_acceleration = number(move, "turn_acceleration", 31.4f);
     out.keeps = number(move, "keeps");
+    out.retreats = number(move, "retreats");
+    const json::Value& flies = from["flies"];
+
+    out.flies = flies.is_object() ? 1 : 0;
+    out.hover = number(flies, "height", 1.0f);
+    out.follows_up = flies["over"].is_number() ? 1 : 0;
+    out.over = number(flies, "over");
+    out.leans = radians(number(flies, "leans"));
     out.sight = number(sight, "range", 20.0f);
     out.sight_height = number(sight, "height", 10.0f);
     out.holds = whole(from["holds"], "number");

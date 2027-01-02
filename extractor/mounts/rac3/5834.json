@@ -10,12 +10,13 @@
     "5": {"for": "stand"},
     "1": {"for": "act", "action": 5},
     "6": {"for": "act", "action": 3},
-    "11": {"for": "act", "action": 4},
     "4": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
   },
   "fidgets": [5],
   "attacks": [
-    {"kind": "shot", "action": 3, "then": 4, "reach": 10, "rest": [20, 30], "angle": 20, "shots": [1],
-     "joint": 0, "damage": 1, "speed": 15, "bolt": "drone_streak"}
+    {"kind": "shot", "action": 3, "repeats": 3, "step_in": {"speed": 1.5, "from": 0, "to": 60}, "reach": 16, "rest": [0, 0],
+     "angle": 20, "shots": [1], "joint": 0, "damage": 5, "speed": 15, "bolt": "drone_streak"},
+    {"kind": "shot", "action": 3, "repeats": 3, "step_in": {"speed": -1.5, "from": 0, "to": 60}, "reach": 16, "rest": [0, 0],
+     "angle": 20, "shots": [1], "joint": 0, "damage": 5, "speed": 15, "bolt": "drone_streak"}
   ]
 }

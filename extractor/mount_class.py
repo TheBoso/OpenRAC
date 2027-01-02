@@ -288,13 +288,15 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: f
                   moves: bytes | None = None) -> bytes:
     """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence. FACES
     is where its front is, in degrees from the x axis, which is where a creature goes. MOVES: the
-    class whose sequences it has, when they are not its own."""
+    class whose sequences it has, when they are not its own. It has that one's joint lists too, as
+    what it does says from which of them it fires."""
     traits, moves = traits or {}, moves or data
     joints, count, sounds = data[8], moves[0xC], data[0xD]
     check(moves[8] == joints, "it is to move as a class with other joints")
     check(min(len(data), len(moves) - 4 * count) >= HEADER, "a moby class cut short")
     check(max(traits, default=0) < max(count, 1), "its definition gives a use to a sequence it does not have")
-    collision, _, _, lists = unpack("<4i", data, 0x10)
+    collision, = unpack("<i", data, 0x10)
+    lists, = unpack("<i", moves, 0x1C)
     rows, = unpack("<i", data, 0x28)
     offsets = unpack(f"<{count}i", moves, HEADER) if joints else ()
     inherited: set[int] = set()
@@ -331,7 +333,7 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: f
         put(0x14, binds)
         put(0x18, parents)
     if lists > 0:
-        block = joint_lists(data, lists)
+        block = joint_lists(moves, lists)
         at = put(0x1C, block)
         for k in range(unpack("<i", block)[0]):
             place, = unpack("<i", block, 4 + 4 * k)

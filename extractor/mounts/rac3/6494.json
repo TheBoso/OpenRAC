@@ -1,7 +1,7 @@
 {
   "class": 6494,
   "variants": [
-    {"class": 7564, "health": 28, "hurts": 2}
+    {"class": 7564, "health": 28, "damages": [6, 6, 0, 6, 0, 6]}
   ],
   "scale": [1.0, 1.0],
   "health": 14,
@@ -15,6 +15,8 @@
     "4": {"for": "walk", "speed": 2.2},
     "5": {"for": "walk", "speed": 6.0},
     "1": {"for": "act", "action": 3},
+    "7": {"for": "act", "action": 8},
+    "6": {"for": "act", "action": 9},
     "8": {"for": "act", "action": 4},
     "10": {"for": "act", "action": 5},
     "12": {"for": "act", "action": 6},
@@ -26,8 +28,16 @@
   "fidgets": [3],
   "attacks": [
     {"kind": "melee", "before": 4, "action": 5, "reach": 2.5, "angle": 45, "from": 17, "to": 23, "rest": [0, 10],
-     "radius": 1.0, "joint": 0, "damage": 2, "push": 1.0},
+     "radius": 1.0, "joint": 0, "damage": 3, "push": 1.0},
     {"kind": "melee", "before": 6, "action": 7, "reach": 3.0, "angle": 45, "from": 11, "to": 15, "rest": [0, 10],
-     "radius": 1.3, "joint": 1, "damage": 2, "push": 1.0}
+     "radius": 1.3, "joint": 1, "damage": 3, "push": 1.0},
+    {"kind": "melee", "before": 8, "step": {"speed": 2.0, "from": 0, "to": 60}, "action": 4, "reach": 3.0, "angle": 45,
+     "from": 99, "to": 99, "joint": 0, "damage": 0},
+    {"kind": "melee", "follows": true, "action": 5, "reach": 2.5, "angle": 45, "from": 17, "to": 23, "rest": [0, 10],
+     "radius": 1.0, "joint": 0, "damage": 3, "push": 1.0},
+    {"kind": "melee", "before": 9, "step": {"speed": -2.0, "from": 0, "to": 60}, "action": 6, "reach": 3.0, "angle": 45,
+     "from": 99, "to": 99, "joint": 0, "damage": 0},
+    {"kind": "melee", "follows": true, "action": 7, "reach": 3.0, "angle": 45, "from": 11, "to": 15, "rest": [0, 10],
+     "radius": 1.3, "joint": 1, "damage": 3, "push": 1.0}
   ]
 }

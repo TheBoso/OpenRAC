@@ -1,8 +1,8 @@
 {
   "class": 6969,
   "variants": [
-    {"class": 7075, "health": 50, "hurts": 2},
-    {"class": 7943, "health": 180, "hurts": 3.5}
+    {"class": 7075, "health": 50, "damages": [6, 6]},
+    {"class": 7943, "health": 180, "damages": [13, 13]}
   ],
   "scale": [1.0, 1.0],
   "health": 26,
@@ -26,8 +26,8 @@
   "fidgets": [3],
   "attacks": [
     {"kind": "melee", "action": 7, "reach": 3.5, "angle": 25, "from": 17, "to": 24,
-     "joint": 3, "radius": 2.0, "damage": 2, "push": 1.0},
+     "joint": 3, "radius": 2.0, "damage": 4, "push": 1.0},
     {"kind": "shot", "before": 4, "action": 5, "repeats": 3, "near": 3.5, "reach": 25, "angle": 25, "shots": [0],
-     "joint": 2, "damage": 2, "speed": 45, "colour": 2, "flash": 0.9, "light": "20df40", "then": 6}
+     "joint": 2, "damage": 4, "speed": 45, "bolt": "four_eyed_beam", "then": 6}
   ]
 }

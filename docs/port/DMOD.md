@@ -117,7 +117,7 @@ us from what the game does, and holds no game data.
 | `palette` | which of its class's palettes it is drawn with |
 | `parts` | the numbers of the parts of its model that are drawn beside its mesh (a helmet, a shoulder plate), as its code turns them on; `holds` may have it too |
 | `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
-| `variants` | the same creature in another skin: its `class`, and what is its own: its `health`, how many times as much it `hurts`, or any other part. It moves with the sequences of the first |
+| `variants` | the same creature in another skin: its `class`, and what is its own: its `health`, its `damages` (one for each attack), or any other part. It moves with the sequences and the joint lists of the first |
 | `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
@@ -235,7 +235,9 @@ those the table names. Words that mean nothing here are refused by `mount.py`.
 `mounted_bolt.c` draws and flies it. It hits as Deadlocked's own shots do.
 
 `health` and `damage` are in Deadlocked's scale. A creature that has 1 health in its own game, in all of its
-levels but for a few, has 1 here: one hit ends it.
+levels but for a few, has 1 here: one hit ends it. The hero of the sandbox has 10 health, and loses at least
+1 a hit. So `damage` is the share of ten that the same hit takes from the hero of the creature's own game, with
+the health he has in the first level it is in. A hit that he lives through there takes 9 at the most.
 
 `mounted.c` reads it. It is one state machine for all of them: look about, go to the target, attack, be
 hit, die. It is made of Deadlocked's own parts: its target list, its mover, its picking of animations, its

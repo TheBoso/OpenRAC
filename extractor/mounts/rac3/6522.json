@@ -16,7 +16,7 @@
   },
   "fidgets": [4],
   "attacks": [
-    {"kind": "shot", "action": 3, "reach": 3.0, "angle": 30, "shots": [4, 8, 12, 16, 20, 24, 28, 32], "rest": [0, 5],
-     "held": true, "joint": 0, "damage": 1, "speed": 12, "spread": 6, "look": 0, "colour": 0, "flash": 0.4, "light": "4040ff", "taunt": 4}
+    {"kind": "melee", "action": 3, "reach": 3.0, "angle": 30, "from": 4, "to": 32, "radius": 0.4, "rest": [0, 5],
+     "held": true, "joint": 0, "damage": 2, "zap": {"length": 2.0, "bolt": "sprayer_spray"}, "taunt": 4}
   ]
 }

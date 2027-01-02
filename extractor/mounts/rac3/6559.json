@@ -19,6 +19,6 @@
     {"kind": "melee", "action": 5, "reach": 5.5, "angle": 30, "from": 11, "to": 20, "rest": [0, 10],
      "radius": 1.8, "joint": 0, "damage": 3, "push": 1.5},
     {"kind": "shot", "before": 3, "action": 4, "near": 4, "reach": 16, "angle": 30, "shots": [2, 2.5, 3, 3.5, 4],
-     "rest": [20, 60], "joint": 2, "damage": 1, "spread": 3, "missile": 6808}
+     "rest": [20, 60], "joint": 2, "damage": 8, "spread": 3, "missile": 6808}
   ]
 }

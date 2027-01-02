@@ -15,6 +15,9 @@
     "7": {"for": "act", "action": 7},
     "15": {"for": "act", "action": 8},
     "16": {"for": "act", "action": 9},
+    "11": {"for": "act", "action": 10},
+    "10": {"for": "act", "action": 11},
+    "12": {"for": "act", "action": 12},
     "3": {"for": "die", "speed": 0, "rise": 0, "highest": 6, "lands": 12, "ends": 110}
   },
   "fidgets": [4, 5, 6, 7],
@@ -22,6 +25,9 @@
     {"kind": "melee", "action": 8, "reach": 4.0, "angle": 30, "from": 18, "to": 23,
      "radius": 1.5, "joint": 0, "damage": 3, "push": 2.0, "rest": [30, 60], "then": 9},
     {"kind": "melee", "action": 3, "reach": 4.0, "angle": 30, "from": 30, "to": 35,
-     "radius": 1.5, "joint": 1, "damage": 3, "push": 2.0, "rest": [30, 60]}
+     "radius": 1.5, "joint": 1, "damage": 3, "push": 2.0, "rest": [30, 60]},
+    {"kind": "melee", "before": 10, "action": 11, "reach": 4.0, "angle": 30, "from": 19, "to": 29,
+     "leap": {"speed": 0, "rise": 3.0, "from": 0, "highest": 9, "lands": 30},
+     "radius": 2.0, "joint": 1, "damage": 3, "push": 2.0, "rest": [30, 60], "then": 12}
   ]
 }

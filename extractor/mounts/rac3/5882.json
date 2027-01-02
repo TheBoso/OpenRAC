@@ -20,11 +20,11 @@
   },
   "fidgets": [3, 4, 5],
   "attacks": [
-    {"kind": "melee", "before": 6, "action": 7, "near": 4.5, "reach": 10, "angle": 25, "from": 1, "to": 10,
-     "radius": 2.25, "joint": 1, "damage": 3, "push": 2.5, "then": 10},
+    {"kind": "melee", "before": 6, "action": 7, "near": 4.5, "reach": 9, "angle": 25, "from": 1, "to": 10,
+     "radius": 2.25, "joint": 1, "damage": 5, "push": 2.5, "then": 5, "rest": [0, 5]},
     {"kind": "melee", "action": 4, "reach": 4.5, "angle": 40, "from": 0, "to": 10,
-     "radius": 1.75, "joint": 2, "damage": 2, "push": 2.0},
-    {"kind": "shot", "before": 8, "action": 9, "near": 10, "reach": 24, "angle": 30, "shots": [8],
-     "joint": 0, "damage": 2, "speed": 30, "colour": 2, "flash": 1.0, "light": "90ff00", "then": 10}
+     "radius": 1.75, "joint": 2, "damage": 5, "push": 2.0},
+    {"kind": "shot", "before": 8, "action": 9, "near": 9, "reach": 24, "angle": 30, "shots": [8],
+     "joint": 0, "damage": 5, "speed": 30, "bolt": "swamp_spit", "then": 5, "rest": [0, 5]}
   ]
 }

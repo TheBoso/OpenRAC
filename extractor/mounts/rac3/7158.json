@@ -4,7 +4,8 @@
   "health": 12,
   "parts": [0, 1, 2, 3],
   "body": {"radius": 0.5, "height": 1.6, "step": 0.75, "drop": 1.25},
-  "move": {"speed": 6.0, "roams": 2.0, "acceleration": 16.0, "turn": 15.7, "turn_acceleration": 28.0, "keeps": 7},
+  "move": {"speed": 6.0, "roams": 2.0, "acceleration": 16.0, "turn": 15.7, "turn_acceleration": 28.0, "keeps": 7,
+           "circles": {"near": 6, "far": 12, "waits": [0, 10]}},
   "sight": {"range": 25, "height": 14},
   "sequences": {
     "0": {"for": "stand"},
@@ -12,7 +13,7 @@
     "3": {"for": "walk", "speed": 6.0},
     "1": {"for": "act", "action": 3},
     "5": {"for": "act", "action": 4},
-    "23": {"for": "act", "action": 5},
+    "23": {"for": "act", "action": 5, "rate": 0.54},
     "24": {"for": "act", "action": 6},
     "14": {"for": "flinch", "strength": 2, "speed": 5, "rise": 1, "ends": 31},
     "18": {"for": "die", "speed": 10, "rise": 8, "highest": 7, "lands": 13, "ends": 30},
@@ -20,7 +21,7 @@
   },
   "fidgets": [3, 4],
   "attacks": [
-    {"kind": "shot", "before": 5, "action": 6, "reach": 9, "angle": 25, "shots": [3], "rest": [14, 20],
+    {"kind": "shot", "before": 5, "action": 6, "reach": 14, "angle": 25, "shots": [3], "rest": [14, 20],
      "joint": 0, "damage": 2, "speed": 17, "bolt": "trooper_bar"}
   ]
 }

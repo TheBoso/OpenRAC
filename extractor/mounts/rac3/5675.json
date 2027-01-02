@@ -3,7 +3,8 @@
   "scale": [1.25, 1.25],
   "health": 18,
   "body": {"radius": 0.7, "height": 2.1, "step": 0.75, "drop": 1.0},
-  "move": {"speed": 7.5, "roams": 3.0, "acceleration": 24.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 7},
+  "move": {"speed": 7.5, "roams": 3.0, "acceleration": 24.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 7,
+           "circles": {"near": 5, "far": 12, "waits": [0, 10]}},
   "sight": {"range": 20, "height": 14},
   "sequences": {
     "0": {"for": "stand"},
@@ -21,12 +22,12 @@
   "fidgets": [3],
   "attacks": [
     {"kind": "melee", "action": 7, "reach": 3.0, "rest": [0, 5], "angle": 30, "from": 16, "to": 22,
-     "radius": 0.6, "joint": 7, "damage": 2, "push": 2.0, "dash": {"speed": 10, "acceleration": 30, "from": 10, "to": 18}},
-    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 8, "rest": [0, 5], "angle": 30, "shots": [2.5],
-     "joint": 0, "damage": 2, "speed": 40, "bolt": "sharpshooter_bolt"},
-    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 8, "rest": [0, 5], "angle": 30, "shots": [2.5],
-     "joint": 0, "damage": 2, "speed": 40, "bolt": "sharpshooter_bolt", "then": 6},
-    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 8, "rest": [0, 5], "angle": 30, "shots": [2.5],
-     "joint": 0, "damage": 2, "speed": 40, "bolt": "sharpshooter_bolt", "then": 6}
+     "radius": 0.6, "joint": 7, "damage": 3, "push": 2.0, "dash": {"speed": 10, "acceleration": 30, "from": 10, "to": 18}},
+    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 13, "rest": [0, 5], "angle": 30, "shots": [2.5],
+     "joint": 0, "damage": 3, "speed": 40, "bolt": "sharpshooter_bolt"},
+    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 13, "rest": [0, 5], "angle": 30, "shots": [2.5],
+     "joint": 0, "damage": 3, "speed": 40, "bolt": "sharpshooter_bolt", "then": 6},
+    {"kind": "shot", "before": 4, "action": 5, "near": 3.0, "reach": 13, "rest": [0, 5], "angle": 30, "shots": [2.5],
+     "joint": 0, "damage": 3, "speed": 40, "bolt": "sharpshooter_bolt", "then": 6}
   ]
 }

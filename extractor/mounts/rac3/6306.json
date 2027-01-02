@@ -1,9 +1,10 @@
 {
   "class": 6306,
   "variants": [
-    {"class": 7938},
-    {"class": 7897, "health": 37, "hurts": 1.5},
-    {"class": 7939, "health": 69, "hurts": 2.5}
+    {"class": 7938, "tints": {"ff2020": "20ff20", "ff8020": "ffff20", "ff2030": "20ff30", "ff4060": "40ff60",
+                              "802020": "208020", "dd4020": "40dd20"}},
+    {"class": 7897, "health": 37, "damages": [3]},
+    {"class": 7939, "health": 69, "damages": [6]}
   ],
   "scale": [1.0, 1.0],
   "health": 20,

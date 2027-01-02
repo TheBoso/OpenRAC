@@ -23,11 +23,11 @@
   "fidgets": [8],
   "attacks": [
     {"kind": "melee", "action": 3, "reach": 4.0, "angle": 90, "from": 13, "to": 15, "rest": [0, 5],
-     "radius": 1.4, "joint": 3, "damage": 2, "push": 1.5},
-    {"kind": "shot", "action": 4, "repeats": 3, "near": 4.0, "reach": 20, "angle": 30, "shots": [99], "joint": 3, "damage": 1, "speed": 15},
+     "radius": 1.4, "joint": 3, "damage": 5, "push": 1.5},
+    {"kind": "shot", "action": 4, "repeats": 3, "near": 4.0, "reach": 20, "angle": 30, "shots": [], "joint": 3, "damage": 1, "speed": 15},
     {"kind": "shot", "follows": true, "action": 5, "repeats": 3, "near": 4.0, "reach": 20, "angle": 30, "shots": [4, 12], "joint": 3, "other": 2,
-     "damage": 1, "speed": 15, "spread": 2, "colour": 2, "flash": 0.65, "light": "20df60"},
-    {"kind": "shot", "follows": true, "action": 4, "repeats": 2, "near": 4.0, "reach": 20, "angle": 30, "shots": [99], "joint": 3, "damage": 1, "speed": 15,
+     "damage": 5, "speed": 15, "spread": 2, "bolt": "guard_bolt"},
+    {"kind": "shot", "follows": true, "action": 4, "repeats": 2, "near": 4.0, "reach": 20, "angle": 30, "shots": [], "joint": 3, "damage": 1, "speed": 15,
      "then": 6, "taunt": 7, "rest": [0, 2]}
   ]
 }

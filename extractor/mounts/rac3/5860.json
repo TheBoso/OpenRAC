@@ -19,7 +19,7 @@
   },
   "fidgets": [5],
   "attacks": [
-    {"kind": "shot", "before": 6, "action": 7, "reach": 7, "angle": 20, "shots": [1],
+    {"kind": "shot", "before": 6, "action": 7, "reach": 7, "angle": 20, "shots": [1], "rest": [0, 5],
      "held": true, "joint": 0, "damage": 1, "speed": 20, "bolt": "arc_ball", "then": 8}
   ]
 }

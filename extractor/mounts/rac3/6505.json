@@ -13,7 +13,7 @@
     "5": {"for": "die", "highest": 12, "lands": 24, "ends": 28}
   },
   "attacks": [
-    {"kind": "melee", "action": 3, "reach": 1.5, "angle": 25, "from": 11, "to": 18,
-     "radius": 0.75, "joint": 0, "damage": 1, "push": 0.75, "then": 4}
+    {"kind": "melee", "action": 3, "reach": 1.5, "angle": 25, "from": 11, "to": 18, "rest": [0, 5],
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 0.75, "then": 4}
   ]
 }

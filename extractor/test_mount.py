@@ -191,9 +191,11 @@ class CreatureTests(unittest.TestCase):
 
     def test_variant(self):
         creature = {"class": 1, "health": 5, "scale": [1, 1], "attacks": [{"action": 3, "damage": 2}], "sequences": {}}
-        made = variant_of(creature, {"class": 2, "health": 9, "hurts": 1.5})
+        made = variant_of(creature, {"class": 2, "health": 9, "damages": [3]})
         self.assertEqual(mind_of(made, {}), {"health": 9, "scale": [1, 1], "attacks": [{"action": 3, "damage": 3}]})
         self.assertEqual((made["class"], made["moves"], creature["attacks"][0]["damage"]), (2, 1, 2))
+        with self.assertRaises(FormatError):
+            variant_of(creature, {"class": 2, "damages": [3, 3]})
 
     def test_what_it_fires_has_a_number(self):
         creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "shots": [1], "missile": 7}]}

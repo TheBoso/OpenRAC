@@ -13,7 +13,8 @@
     "4": {"for": "act", "action": 3}
   },
   "attacks": [
-    {"kind": "melee", "action": 3, "reach": 1.7, "angle": 60, "from": 11, "to": 18,
+    {"kind": "melee", "action": 3, "reach": 3.0, "angle": 60, "from": 11, "to": 18, "rest": [0, 5],
+     "dash": {"speed": 6, "acceleration": 240, "from": 11, "to": 12, "follows": true},
      "radius": 1.1, "joint": 0, "damage": 1, "push": 0.75}
   ]
 }

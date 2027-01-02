@@ -82,10 +82,13 @@ def creatures(game: str) -> dict[int, dict]:
 
 
 def variant_of(creature: dict, own: dict) -> dict:
-    """CREATURE in another skin: what OWN says is its own, and its attacks hurt so many times as much. Its
+    """CREATURE in another skin: what OWN says is its own, with the damage of each attack in its `damages`. Its
     sequences are those of CREATURE's class."""
-    made = creature | {k: v for k, v in own.items() if k != "hurts"} | {"moves": creature["class"]}
-    made["attacks"] = [attack | {"damage": attack["damage"] * own.get("hurts", 1)} for attack in creature["attacks"]]
+    made = creature | {k: v for k, v in own.items() if k != "damages"} | {"moves": creature["class"]}
+    if "damages" in own:
+        if len(own["damages"]) != len(creature["attacks"]):
+            raise FormatError(f"{own['class']} has not as many damages as attacks")
+        made["attacks"] = [attack | {"damage": hurts} for attack, hurts in zip(creature["attacks"], own["damages"])]
     return made
 
 

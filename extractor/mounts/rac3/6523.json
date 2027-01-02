@@ -4,7 +4,7 @@
   "health": 3,
   "dies": "explodes",
   "body": {"radius": 0.5, "height": 1.6, "step": 0.5, "drop": 1.0},
-  "move": {"speed": 8.0, "acceleration": 40.0, "turn": 6.28, "turn_acceleration": 31.4},
+  "move": {"speed": 8.0, "acceleration": 40.0, "turn": 6.28, "turn_acceleration": 31.4, "keeps": 3.5},
   "sight": {"range": 20, "height": 14},
   "holds": {"class": 6398, "joint": 0},
   "sequences": {
@@ -18,7 +18,8 @@
   },
   "fidgets": [5],
   "attacks": [
-    {"kind": "melee", "before": 3, "action": 4, "reach": 2.3, "angle": 30, "from": 0, "to": 6, "rest": [30, 44], "taunt": 5,
-     "radius": 0.9, "joint": 0, "damage": 1, "push": 1.0}
+    {"kind": "melee", "before": 3, "action": 4, "reach": 6.0, "angle": 30, "from": 0, "to": 12, "rest": [30, 44], "taunt": 5,
+     "radius": 0.9, "joint": 0, "damage": 2, "push": 1.0,
+     "dash": {"speed": 18, "acceleration": 300, "from": 0, "to": 4}}
   ]
 }

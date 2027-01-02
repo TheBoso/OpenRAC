@@ -21,7 +21,7 @@
   "fidgets": [3, 4],
   "attacks": [
     {"kind": "melee", "action": 6, "reach": 1.5, "angle": 60, "from": 0, "to": 3, "rest": [0, 0],
-     "radius": 1.0, "joint": 0, "damage": 2, "push": 1.0},
+     "radius": 1.0, "joint": 0, "damage": 3, "push": 1.0},
     {"kind": "melee", "follows": true, "action": 7, "reach": 1.5, "from": -1, "to": -1, "rest": [0, 0],
      "leap": {"speed": -8, "rise": 0, "from": 8, "highest": 12, "lands": 18}, "then": 5}
   ]

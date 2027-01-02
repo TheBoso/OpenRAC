@@ -1,9 +1,9 @@
 {
   "class": 5861,
   "variants": [
-    {"class": 7940, "health": 30, "hurts": 1.5},
-    {"class": 7074, "health": 60, "hurts": 2.5},
-    {"class": 7941, "health": 200, "hurts": 4}
+    {"class": 7940, "health": 30, "damages": [3, 1, 3, 3, 3]},
+    {"class": 7074, "health": 60, "damages": [5, 1, 5, 5, 5]},
+    {"class": 7941, "health": 200, "damages": [9, 1, 9, 9, 9]}
   ],
   "scale": [1.0, 1.0],
   "health": 16,
@@ -39,12 +39,12 @@
     {"kind": "shot", "often": 18, "before": 4, "action": 5, "near": 2.5, "reach": 15, "angle": 30, "shots": [3, 7, 11, 15],
      "held": true, "joint": 0, "damage": 1, "speed": 22, "spread": 5, "strays": 0.75, "bolt": "tyhrranoid_bolt"},
     {"kind": "shot", "follows": true, "action": 6, "near": 2.5, "reach": 15, "angle": 30, "shots": [1, 5, 9, 13],
-     "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt", "then": 7},
+     "held": true, "joint": 0, "damage": 2, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt", "then": 7},
     {"kind": "shot", "before": 9, "step": {"speed": 5, "from": 3, "to": 12}, "action": 10, "near": 2.5, "reach": 15, "angle": 30,
-     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 2, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
      "then": 11, "step_after": {"speed": -8, "from": 12, "to": 19}},
     {"kind": "shot", "before": 12, "step": {"speed": -5, "from": 3, "to": 12}, "action": 13, "near": 2.5, "reach": 15, "angle": 30,
-     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 2, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
      "then": 14, "step_after": {"speed": 8, "from": 12, "to": 19}}
   ]
 }

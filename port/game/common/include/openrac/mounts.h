@@ -16,7 +16,7 @@ extern "C" {
  * 203 for Up Your Arsenal. No game has as many levels. */
 #define OPENRAC_MOUNT_LEVEL 200
 
-#define OPENRAC_CREATURE_ATTACKS 4
+#define OPENRAC_CREATURE_ATTACKS 8
 #define OPENRAC_CREATURE_FIDGETS 4
 #define OPENRAC_ATTACK_SHOTS 8
 #define OPENRAC_CREATURE_SEQUENCES 128
@@ -34,6 +34,19 @@ enum { OPENRAC_DIES_FADES = 1, OPENRAC_DIES_EXPLODES = 2, OPENRAC_DIES_SPLASHES 
 /* What an attack has for its missile when Deadlocked's own flies: the one its turrets fire. */
 #define OPENRAC_MISSILE_OWN 0x1B1E
 
+/* A leap in an action: how fast it goes ahead (back, when under 0), a second, how high it gets, and the frames
+ * it leaves the ground on, is highest on, and is down again on. */
+typedef struct openrac_creature_leap {
+    float speed, rise;
+    float from, highest, lands; /* lands: 0 for no leap */
+} openrac_creature_leap;
+
+/* A step to its left in an action, to its right with a speed under 0. Frames as above. */
+typedef struct openrac_creature_step {
+    float speed;
+    float from, to;
+} openrac_creature_step;
+
 /* An attack of a creature. Lengths are in the world's units, angles in radians, times in frames of its
  * sequence. */
 typedef struct openrac_creature_attack {
@@ -42,6 +55,7 @@ typedef struct openrac_creature_attack {
     int32_t action; /* the action it is, */
     int32_t above, above_then; /* or only its upper half plays these sequences, the second -1 for none, and
                                 * its legs go on: above is -1 for an attack that is an action */
+    int32_t follows; /* it is made right after the attack before it in the list, and not by itself */
     int32_t then;   /* the action after it, 0 for none, */
     int32_t taunt;  /* and the one instead when it hit somebody, 0 for the same */
     int32_t joint;  /* the joint that hurts, or that shots come from */
@@ -52,11 +66,14 @@ typedef struct openrac_creature_attack {
     float angle;    /* and how far off straight ahead at the most */
     float damage;   /* of each shot, for shots */
     float back;     /* how fast it goes back in the action after it, a second */
+    openrac_creature_leap leap, leap_after; /* its leap in it, and in the action after it */
+    openrac_creature_step step, step_after; /* its step aside in the action before it, and in the one after it */
     int32_t rest_least, rest_most; /* the ticks from its end to the next attack */
     float dash, dash_gain;     /* how fast it goes on ahead in it, 0 for not at all, how fast it gets so, */
     float dash_from, dash_to;  /* the frames it does so on, */
     int32_t dash_follows;      /* and whether it turns after its target then */
     int32_t repeats;           /* how many times its action plays, each time as if it were the first */
+    int32_t often;             /* how many times as likely it is as an attack with 1 here */
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
@@ -93,7 +110,8 @@ typedef struct openrac_creature {
     float retreats; /* how far it goes away from whom it fights until its next attack, 0 for not at all */
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
     float circles_near, circles_far; /* it runs from place to place this far from whom it fights, 0 for not, */
-    int32_t waits_least, waits_most; /* and stays at each for so many ticks */
+    int32_t waits_least, waits_most; /* and stays at each for so many ticks, or until it has shot there when none
+                                      * of its attacks is its upper half's */
     int32_t flies;
     float hover;  /* how high over the ground it flies, */
     float over;   /* and, when it fights, over the middle of whom it fights: with follows_up */

@@ -100,6 +100,21 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     }
 }
 
+openrac_creature_leap read_leap(const json::Value& from) {
+    openrac_creature_leap out{};
+
+    out.speed = number(from, "speed");
+    out.rise = number(from, "rise");
+    out.from = number(from, "from");
+    out.lands = number(from, "lands");
+    out.highest = std::clamp(number(from, "highest"), out.from, std::max(out.from, out.lands));
+    return out;
+}
+
+openrac_creature_step read_step(const json::Value& from) {
+    return {number(from, "speed"), number(from, "from"), number(from, "to")};
+}
+
 // Reads an attack. False for a kind this version does not know.
 bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     const std::string& kind = from["kind"].string();
@@ -119,6 +134,8 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.action = whole(from, "action");
     out.above = whole(from["above"], "plays", -1);
     out.above_then = whole(from["above"], "then", -1);
+    out.follows = from["follows"].boolean(false) ? 1 : 0;
+    out.often = std::max(whole(from, "often", 1), 1);
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
@@ -133,6 +150,10 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.damage = number(from, "damage", 1.0f);
     out.push = number(from, "push");
     out.back = number(from, "back");
+    out.leap = read_leap(from["leap"]);
+    out.leap_after = read_leap(from["leap_after"]);
+    out.step = read_step(from["step"]);
+    out.step_after = read_step(from["step_after"]);
     const json::Value& dash = from["dash"];
 
     out.dash = number(dash, "speed");

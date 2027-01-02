@@ -123,7 +123,8 @@ enum {
  * fired, what it holds, how many times its class's size it is, and whether something is in the way of its
  * shots. The rest is room for what the game takes by address: a joint's matrix, a shot's velocity, a
  * colour, a line, where the joint that hurts was the tick before, and how many times its action has played.
- * Then: what its upper half does by itself (ABOVE_*), where that looks, and whether it runs to its goal. */
+ * Then: what its upper half does by itself (ABOVE_*), where that looks, whether it runs to its goal, whether it is
+ * in a leap, and how high that began. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -144,8 +145,13 @@ enum {
     OWN_REPEATED = AT_OWN + 0xD0,
     OWN_ABOVE = AT_OWN + 0xD4,
     OWN_LOOKS = AT_OWN + 0xD8,
-    OWN_RUNS = AT_OWN + 0xDC
+    OWN_RUNS = AT_OWN + 0xDC,
+    OWN_LEAPS = AT_OWN + 0xE0,
+    OWN_LEAPT_FROM = AT_OWN + 0xE4
 };
+
+/* What it does on its way from place to place (OWN_RUNS): nothing of it, runs, or is there and is to attack. */
+enum { RUNS_NOT, RUNS_ON, RUNS_THERE };
 
 /* The actions of an attack. */
 enum { PHASE_ATTACK, PHASE_AFTER, PHASE_BEFORE };
@@ -156,6 +162,10 @@ enum { ABOVE_NOTHING, ABOVE_ATTACKS, ABOVE_AFTER };
 /* In the target record (Query in target_list_update): where the one it is after is, who it is, and the
  * flags of those it looks for. */
 enum { TARGET_AT = 0x00, TARGET_CHOSEN = 0x10, TARGET_KINDS = 0x1A, TARGET_HURTS = 0x1C };
+
+/* In the reaction record: for how many ticks it has lain still, where it is in its throw, and the frame it is
+ * highest on, under 0 for one that does not go up and down. */
+enum { REACTION_STILL = 0x10, REACTION_PHASE = 0x14, REACTION_HIGHEST = 0x50, REACTION_LANDED = 2 };
 
 /* In the motion record: what the mover says of its way, and the action it is at. */
 enum {
@@ -194,6 +204,7 @@ enum {
 #define LOOKS_ROUND 0.15f
 #define CIRCLES_ROUND 1.3f
 #define CIRCLES_TRIES 6
+#define ATTACK_DUE 90    /* the ticks it waits at a place for the chance of an attack */
 #define CIRCLES_LEAST 3.0f /* no nearer, or it is not worth it */
 #define RUNS_LONGEST 240 /* ticks */
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
@@ -781,7 +792,62 @@ void rac4_mounted_hit(gaddr moby, gaddr whom) {
 /* Starts an action of its attack. Returns whether it did. */
 static int start_phase(gaddr moby, gaddr settings, int phase, int action) {
     GREF(int32_t, settings + OWN_PHASE) = phase;
+    GREF(int32_t, settings + OWN_LEAPS) = 0;
     return func_00480FB8((int)moby, action, RAC4_MOUNTED_ACT, 0, 1, 0, 0.0f);
+}
+
+/* Takes it on by a tick at `speed`, which may be under 0: not into a wall, nor out over nothing. */
+static void shift(gaddr moby, gaddr settings, const openrac_creature* c, float way, float speed) {
+    const gaddr pos = moby + MOBY_POS, next = settings + OWN_VELOCITY;
+    const float step = speed / TICKS, room = step < 0.0f ? step - c->radius : step + c->radius;
+
+    GREF(__int128, next) = GREF(__int128, pos);
+    GREF(float, next) += cosf(way) * room;
+    GREF(float, next + 4u) += sinf(way) * room;
+    GREF(float, next + 8u) += c->height * 0.6f;
+
+    if (sees_point(moby, settings, c, next)
+        && func_00473FE8(GREF(__int128, next), 0, moby, 1.0f, LOOKS_DOWN) > 0.0f) {
+        GREF(float, pos) += cosf(way) * step;
+        GREF(float, pos + 4u) += sinf(way) * step;
+    }
+}
+
+/* Takes it on in a leap, `time` frames from the start of its action. Returns whether it is in one: the mover
+ * is not asked then, which would keep it on the ground. */
+static int leaps(
+    gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_leap* leap, float time
+) {
+    const gaddr pos = moby + MOBY_POS;
+    const float facing = GREF(float, settings + AT_MOTION + MOTION_FACING);
+    const int lands = time >= leap->lands;
+
+    if (leap->lands <= 0.0f || time < leap->from || (lands && !GREF(int32_t, settings + OWN_LEAPS))) {
+        return 0;
+    }
+
+    if (!GREF(int32_t, settings + OWN_LEAPS)) {
+        GREF(int32_t, settings + OWN_LEAPS) = 1;
+        GREF(float, settings + OWN_LEAPT_FROM) = GREF(float, pos + 8u);
+    }
+
+    shift(moby, settings, c, facing, leap->speed);
+
+    const float top = GREF(float, settings + OWN_LEAPT_FROM) + leap->rise;
+    const float up = leap->highest > leap->from ? (time - leap->from) / (leap->highest - leap->from) : 1.0f;
+
+    if (up < 1.0f) {
+        GREF(float, pos + 8u) = top - leap->rise * (1.0f - up) * (1.0f - up);
+        return 1;
+    }
+
+    const float ground = func_00473FE8(GREF(__int128, pos), 0, moby, 1.0f, LOOKS_DOWN);
+    const float down =
+        lands ? 1.0f : (time - leap->highest) / fmaxf(leap->lands - leap->highest, 0.1f);
+
+    GREF(float, pos + 8u) = ground > 0.0f ? top + (ground - top) * down * down : top;
+    GREF(int32_t, settings + OWN_LEAPS) = !lands;
+    return 1;
 }
 
 /* Does what the attack does `time` frames from its start. */
@@ -879,6 +945,49 @@ static void look(gaddr moby, gaddr settings, const openrac_creature* c) {
     GREF(float, at) = clamp_angle(GREF(float, at) + fmaxf(-most, fminf(turn, most)));
 }
 
+/* Whether it runs from place to place and shoots at each, and not with its upper half as it runs. */
+static int stands_to_shoot(const openrac_creature* c) {
+    int shoots = 0;
+
+    for (int k = 0; k < c->attack_count; ++k) {
+        if (c->attacks[k].above >= 0) {
+            return 0;
+        }
+
+        shoots |= c->attacks[k].kind == OPENRAC_ATTACK_SHOT;
+    }
+
+    return shoots && c->circles_far > 0.0f;
+}
+
+/* Starts an attack. Returns whether its legs are in it. */
+static int start_attack(gaddr moby, gaddr settings, const openrac_creature* c, int chosen) {
+    const openrac_creature_attack* attack = &c->attacks[chosen];
+    const int before = attack->before != 0;
+
+    GREF(int32_t, settings + OWN_ATTACK) = chosen;
+    GREF(int32_t, settings + OWN_HIT) = 0;
+    GREF(int32_t, settings + OWN_FIRED) = 0;
+    GREF(int32_t, settings + OWN_REPEATED) = 0;
+    GREF(float, settings + OWN_SWING + 12u) = 0.0f;
+    GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
+
+    if (attack->above >= 0) {
+        start_above(settings, ABOVE_ATTACKS, attack->above);
+        return 0; /* its legs go on */
+    }
+
+    GREF(int32_t, settings + OWN_RUNS) = RUNS_NOT;
+
+    if (stands_to_shoot(c)) {
+        GREF(int32_t, settings + OWN_WAIT) = func_00472590(c->waits_least, c->waits_most);
+    }
+
+    return start_phase(
+        moby, settings, before ? PHASE_BEFORE : PHASE_ATTACK, before ? attack->before : attack->action
+    );
+}
+
 int rac4_mounted_act(gaddr moby, int told) {
     const openrac_creature* c = creature_of(moby);
     const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
@@ -891,9 +1000,21 @@ int rac4_mounted_act(gaddr moby, int told) {
     const int phase = GREF(int32_t, settings + OWN_PHASE);
     const float facing = GREF(float, settings + AT_MOTION + MOTION_FACING);
 
-    if (told == TOLD_FRAME && phase == PHASE_AFTER && attack->back > 0.0f) {
+    if (told == TOLD_FRAME && phase != PHASE_BEFORE
+        && leaps(
+            moby, settings, c, phase == PHASE_AFTER ? &attack->leap_after : &attack->leap,
+            func_0046C060(moby)
+        )) {
+        if (phase == PHASE_ATTACK) {
+            hurt(moby, settings, c, attack, func_0046C060(moby));
+        }
+    } else if (told == TOLD_FRAME && phase == PHASE_AFTER && attack->back > 0.0f) {
         back_off(moby, c, attack->back, facing);
     } else if (told == TOLD_FRAME) {
+        static const openrac_creature_step none = {0};
+        const openrac_creature_step* aside = phase == PHASE_BEFORE  ? &attack->step
+                                             : phase == PHASE_AFTER ? &attack->step_after
+                                                                    : &none;
         const float time = func_0046C060(moby);
         float far, yaw = facing;
 
@@ -908,6 +1029,10 @@ int rac4_mounted_act(gaddr moby, int told) {
             hurry(settings, attack->dash, attack->dash_gain);
             go(moby, c, 3.0f, attack->dash_follows ? yaw : facing, attack->dash, yaw);
             hurry(settings, c->speed, c->acceleration);
+        } else if (aside->speed != 0.0f && time >= aside->from && time <= aside->to) {
+            /* The mover does not go aside while it is in an action. */
+            shift(moby, settings, c, facing + PI * 0.5f, aside->speed);
+            stand(moby, c, yaw);
         } else {
             stand(moby, c, yaw);
         }
@@ -931,6 +1056,8 @@ int rac4_mounted_act(gaddr moby, int told) {
 
         if (next != 0) {
             start_phase(moby, settings, PHASE_AFTER, next);
+        } else if (attack + 1 < c->attacks + c->attack_count && attack[1].follows) {
+            start_attack(moby, settings, c, (int)(attack + 1 - c->attacks));
         }
     }
 
@@ -968,12 +1095,23 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
     const float yaw = way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
 
     for (int k = 0; k < c->attack_count; ++k) {
+        if (c->attacks[k].follows) {
+            continue;
+        }
+
         const float off = fabsf(clamp_angle(yaw - looks(settings, &c->attacks[k])));
 
-        /* Each that can be made is as likely as the others. */
-        if (in_reach(moby, settings, c, &c->attacks[k], far, off)
-            && func_00472590(0, count++) == 0) {
-            chosen = k;
+        /* On its way to a place it only strikes. */
+        if (GREF(int32_t, settings + OWN_RUNS) == RUNS_ON && c->attacks[k].kind == OPENRAC_ATTACK_SHOT
+            && stands_to_shoot(c)) {
+            continue;
+        }
+
+        if (in_reach(moby, settings, c, &c->attacks[k], far, off)) {
+            const int often = c->attacks[k].often;
+
+            count += often;
+            chosen = func_00472590(1, count) <= often ? k : chosen;
         }
     }
 
@@ -981,24 +1119,7 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
         return 0;
     }
 
-    const openrac_creature_attack* attack = &c->attacks[chosen];
-    const int before = attack->before != 0;
-
-    GREF(int32_t, settings + OWN_ATTACK) = chosen;
-    GREF(int32_t, settings + OWN_HIT) = 0;
-    GREF(int32_t, settings + OWN_FIRED) = 0;
-    GREF(int32_t, settings + OWN_REPEATED) = 0;
-    GREF(float, settings + OWN_SWING + 12u) = 0.0f;
-    GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
-
-    if (attack->above >= 0) {
-        start_above(settings, ABOVE_ATTACKS, attack->above);
-        return 0; /* its legs go on */
-    }
-
-    return start_phase(
-        moby, settings, before ? PHASE_BEFORE : PHASE_ATTACK, before ? attack->before : attack->action
-    );
+    return start_attack(moby, settings, c, chosen);
 }
 
 /* Finds a place to run to about whom it fights, which it can go straight to. Returns whether there is one. */
@@ -1032,14 +1153,16 @@ static void circle(gaddr moby, gaddr settings, const openrac_creature* c) {
     const gaddr goal = settings + OWN_GOAL, runs = settings + OWN_RUNS;
     const int blocked = (GREF(uint32_t, settings + AT_MOTION + MOTION_STATE) & WAY_BLOCKED) != 0;
     const int due = tick(settings + OWN_WAIT);
+    const int stops = stands_to_shoot(c);
     float far;
 
     way_to(moby, goal, &far);
 
-    if (GREF(int32_t, runs) && (due || blocked || far < 0.5f)) {
-        GREF(int32_t, runs) = 0;
-        GREF(int32_t, settings + OWN_WAIT) = func_00472590(c->waits_least, c->waits_most);
-    } else if (!GREF(int32_t, runs)) {
+    if (GREF(int32_t, runs) == RUNS_ON && (due || blocked || far < 0.5f)) {
+        GREF(int32_t, runs) = stops ? RUNS_THERE : RUNS_NOT;
+        GREF(int32_t, settings + OWN_WAIT) =
+            stops ? ATTACK_DUE : func_00472590(c->waits_least, c->waits_most);
+    } else if (GREF(int32_t, runs) != RUNS_ON) {
         way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
 
         /* It does not wait where it is too far off, or its shots do not get there. */
@@ -1050,13 +1173,15 @@ static void circle(gaddr moby, gaddr settings, const openrac_creature* c) {
             }
 
             GREF(int32_t, settings + OWN_BLOCKED) = 0;
-            GREF(int32_t, runs) = 1;
+            GREF(int32_t, runs) = RUNS_ON;
             GREF(int32_t, settings + OWN_WAIT) = RUNS_LONGEST;
         }
     }
 
-    if (GREF(int32_t, runs)) {
+    if (GREF(int32_t, runs) == RUNS_ON) {
         walk(moby, c, goal, c->speed);
+    } else if (stops) {
+        stand(moby, c, way_to(moby, settings + AT_TARGET + TARGET_AT, &far));
     } else {
         stand(moby, c, GREF(float, settings + AT_MOTION + MOTION_FACING));
     }
@@ -1188,12 +1313,20 @@ void rac4_mounted_update(gaddr moby) {
 
     /* A hit throws it, and then it does nothing by itself. */
     if (func_00483368(moby)) {
+        const gaddr reaction = settings + AT_REACTION;
+
         GREF(int32_t, settings + OWN_ABOVE) = ABOVE_NOTHING;
+
+        /* The game ends a reaction that lies still for a second. These play to their end. */
+        if (GREF(uint8_t, reaction + REACTION_PHASE) == REACTION_LANDED
+            || GREF(float, reaction + REACTION_HIGHEST) < 0.0f) {
+            GREF(uint8_t, reaction + REACTION_STILL) = 0;
+        }
     } else {
         if (sees && state == STATE_ROAMS) {
             func_00481100(moby, action_of(settings), 0);
             func_00473A88(moby, STATE_FIGHTS, -1);
-            GREF(int32_t, settings + OWN_RUNS) = 0;
+            GREF(int32_t, settings + OWN_RUNS) = RUNS_NOT;
             GREF(int32_t, settings + OWN_WAIT) = 0;
         } else if (!sees && state == STATE_FIGHTS && action_of(settings) == 0) {
             GREF(__int128, settings + OWN_HOME) = GREF(__int128, moby + MOBY_POS);

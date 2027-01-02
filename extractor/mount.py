@@ -133,6 +133,11 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     has them as the class's own code does, which counts those of the sequence as it is stored."""
     rate = rates.get(attack.get("action"), 1.0)
     moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
+    for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then")):
+        if which in attack:
+            its = rates.get(attack.get(action), 1.0)
+            moved[which] = attack[which] | {k: attack[which][k] / its for k in ("from", "to", "highest", "lands")
+                                              if k in attack[which]}
     if "shots" in attack:
         moved["shots"] = [frame / rate for frame in attack["shots"]]
     return attack | moved

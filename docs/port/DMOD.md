@@ -119,7 +119,7 @@ us from what the game does, and holds no game data.
 | `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
 | `also` | other classes that behave so |
 | `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
-| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most |
+| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `holds` | the class of a thing in its hand, and the joint it is at |
@@ -144,13 +144,17 @@ of two walks, `roams` is the slow one's and `speed` the fast one's. Measured at 
 games let them slide. An act has a `rate` when the class's code plays it slower or
 faster than it is stored (`0.75`); the frames of the attack are still those of the sequence.
 
-An attack has one to three actions: `before`, `action` and `then`. With a `taunt`, one that hit somebody goes
+An attack has one to three actions: `before`, `action` and `then`. One that `follows` is made right after the one
+before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes
 on with that action in place of `then`. Of the attacks its target is in reach of,
-one is picked at random; `rest` is how many frames go by after it, at the least and at the most. A frame is
+one is picked at random, each as likely unless one says how many times as `often` it is; `rest` is how many frames go by after it, at the least and at the most. A frame is
 1/30 s, as the games count them. With `held` the joint is one of what it holds, and with `other`
 there is a second joint, which shots take turns with. An action that `repeats` is played so many times. With a
 `dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
-`follows`. The kinds:
+`follows`. With a `leap` it leaves the ground in it, and with a `leap_after` in the action `then`: at a `speed`
+ahead (back, when under 0), `rise` high, `from` a frame, `highest` on one and down again when it `lands`. With a
+`step` it goes to its left in the action `before` (to its right, when the `speed` is under 0), `from` a frame `to`
+another, and with a `step_after` in `then`. The kinds:
 
 | Kind | Does | Has |
 |---|---|---|

@@ -1558,6 +1558,7 @@ typedef struct {
     uint32_t used, age;
     int tint;
     int kept[OPENRAC_CREATURE_BLADES];
+    float out[OPENRAC_CREATURE_BLADES]; /* how much of each is, 0 to 1 */
     float was[OPENRAC_CREATURE_BLADES][OPENRAC_BOLT_PLACES][2][3];
 } Bladed;
 
@@ -1585,14 +1586,25 @@ static Bladed* bladed_of(gaddr moby, int make) {
     return oldest;
 }
 
-/* The two ends of a blade. */
+/* The two ends of a blade that is `out` so much. */
 static void blade_ends(
-    gaddr moby, const openrac_creature_blade* blade, float from[3], float to[3]
+    gaddr moby, const openrac_creature_blade* blade, float out, float from[3], float to[3]
 ) {
-    GFRAME(room, 0x10);
+    GFRAME(room, 0x40);
 
     func_0046C978(moby, blade->from, room);
     read3(from, room);
+
+    if (blade->length != 0.0f) {
+        float axis[3];
+
+        func_0046C880(moby, blade->to, room);
+        read3(axis, room);
+        resize(axis, 1.0f);
+        along(to, from, axis, blade->length * out);
+        return;
+    }
+
     func_0046C978(moby, blade->to, room);
     read3(to, room);
 }
@@ -1628,7 +1640,9 @@ static void halfway(float out[3], const float from[3], const float to[3], const 
     along(out, middle, way, 1.0f);
 }
 
-void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int swings) {
+void rac4_mounted_blades(
+    gaddr moby, const openrac_creature* c, int side, int fights, int swings
+) {
     if (c->blade_count == 0) {
         return;
     }
@@ -1644,6 +1658,15 @@ void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int sw
 
     for (int k = 0; k < c->blade_count; ++k) {
         const openrac_bolt* b = openrac_game_bolt(of->level, c->blades[k].bolt + of->tint);
+        const float draws = c->blades[k].draws * TICKS;
+
+        if (draws <= 0.0f) {
+            of->out[k] = 1.0f;
+        } else if (fights) {
+            of->out[k] = fminf(of->out[k] + 1.0f / draws, 1.0f);
+        } else {
+            of->out[k] = fmaxf(of->out[k] - 2.0f / draws, 0.0f); /* in twice as fast */
+        }
 
         for (int i = 0; b != NULL && i < b->layer_count; ++i) {
             const openrac_bolt_layer* layer = &b->layers[i];
@@ -1655,13 +1678,13 @@ void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int sw
             }
 
             /* One of a swing alone begins with it. */
-            if (layer->swings && !swings) {
+            if ((layer->swings && !swings) || of->out[k] <= 0.0f) {
                 of->kept[k] = 0;
                 continue;
             }
 
             if (layer->edges[0] == layer->edges[1]) {
-                blade_ends(moby, &c->blades[k], now[0], now[1]);
+                blade_ends(moby, &c->blades[k], of->out[k], now[0], now[1]);
             } else {
                 float axis[3], at[3];
                 GFRAME(room, 0x40);
@@ -1756,7 +1779,11 @@ void rac4_mounted_blades_draw(gaddr moby) {
 
         float from[3], to[3];
 
-        blade_ends(moby, &c->blades[k], from, to);
+        if (of->out[k] <= 0.0f) {
+            continue;
+        }
+
+        blade_ends(moby, &c->blades[k], of->out[k], from, to);
 
         for (int i = 0; b != NULL && i < b->layer_count; ++i) {
             const openrac_bolt_layer* layer = &b->layers[i];

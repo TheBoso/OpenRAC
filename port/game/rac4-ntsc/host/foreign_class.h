@@ -113,7 +113,7 @@ void rac4_mounted_bolt_spark(
     gaddr by, gaddr of, int joint, const float from[3], const float to[3], int index, int side, int first
 );
 void rac4_mounted_bolt_charge(gaddr by, gaddr of, int joint, int index, int side, int ticks);
-void rac4_mounted_blades(gaddr moby, const struct openrac_creature* creature, int side, int swings);
+void rac4_mounted_blades(gaddr moby, const struct openrac_creature* creature, int side, int fights, int swings);
 void rac4_mounted_bolt_update(gaddr moby);
 void rac4_mounted_bolt_draw(gaddr moby);
 void rac4_mounted_blades_draw(gaddr moby);

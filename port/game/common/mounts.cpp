@@ -88,6 +88,7 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
+    out.barrel = from["barrel"].string() == "y" ? 1 : from["barrel"].string() == "z" ? 2 : 0;
     out.missile = whole(from, "missile");
     out.look = whole(from, "look");
     out.flash = number(from, "flash");
@@ -224,6 +225,7 @@ openrac_creature read_creature(const json::Value& from) {
     const json::Value& flies = from["flies"];
 
     out.flies = flies.is_object() ? 1 : 0;
+    out.rises = number(flies, "rises", out.speed);
     out.hover = number(flies, "height", 1.0f);
     out.follows_up = flies["over"].is_number() ? 1 : 0;
     out.over = number(flies, "over");
@@ -263,7 +265,8 @@ openrac_creature read_creature(const json::Value& from) {
     for (const json::Value& blade : from["blades"].items()) {
         if (out.blade_count < OPENRAC_CREATURE_BLADES) {
             out.blades[out.blade_count++] = {
-                whole(blade, "bolt", -1), whole(blade, "from"), whole(blade, "to")
+                whole(blade, "bolt", -1), whole(blade, "from"), whole(blade, "to"),
+                number(blade, "length"), number(blade, "draws")
             };
         }
     }

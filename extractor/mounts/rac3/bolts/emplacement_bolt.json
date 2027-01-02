@@ -1,0 +1,20 @@
+{
+  "life": 0.34,
+  "layers": [
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808080", "colour_behind": "80808000", "width": 0.1, "from": -6, "to": -5.4, "scroll": -5},
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808080", "width": 0.1, "from": -5.4, "to": -0.6, "scroll": -5},
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "80808000", "colour_behind": "80808080", "width": 0.1, "from": -0.6, "to": 0, "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ff400080", "colour_behind": "ff400000", "width": 0.6, "from": -6, "to": -3, "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ff400000", "colour_behind": "ff400080", "width": 0.6, "from": -3, "to": 0, "scroll": -5}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "804020bf", "life": 0.14, "quick": 0.1, "size": 5.25, "size_end": 0.1, "spin": 1},
+    {"picture": "35.0", "colour": "a04020bf", "life": 0.14, "quick": 0.1, "size": 3.75, "size_end": 0.1, "spin": -1},
+    {"picture": "35.0", "colour": "ffffffc0", "life": 0.14, "quick": 0.1, "size": 2.6, "size_end": 0.1, "spin": 1},
+    {"picture": "35.0", "colour": "ffffffb0", "life": 0.14, "quick": 0.1, "size": 1.9, "size_end": 0.1, "spin": -1}
+  ],
+  "flash": {"bolt": "emplacement_flash", "size": 1},
+  "impact": [
+    {"picture": "17.0", "blend": "normal", "colour": "40404040", "life": 1, "size": [0.2, 0.4], "size_end": [0.5, 0.9], "up": [0.3, 1.5], "strays": 0.1, "on": "wall", "count": 4}
+  ]
+}

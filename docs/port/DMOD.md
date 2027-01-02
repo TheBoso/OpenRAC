@@ -118,7 +118,7 @@ us from what the game does, and holds no game data.
 | `parts` | the numbers of the parts of its model that are drawn beside its mesh (a helmet, a shoulder plate), as its code turns them on; `holds` may have it too |
 | `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
 | `variants` | the same creature in another skin: its `class`, and what is its own: its `health`, its `damages` (one for each attack), or any other part. It moves with the sequences and the joint lists of the first |
-| `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
+| `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), how many degrees it `leans` at its full speed, and how fast it `rises` where it stands, when that is not its speed |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
@@ -161,7 +161,7 @@ another, with a `step_after` in `then`, and with a `step_in` in the attack itsel
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
 `mounts/<game>/missiles/<class>.json`, as several creatures may fire it. The attack gives its `speed`,
@@ -192,7 +192,9 @@ itself and needs no file.
 
 With a `bolt` a shot is drawn as its own game does, and not as Deadlocked's. It is the name of a file in
 `mounts/<game>/bolts`, which several creatures may share. A `zap` may have a `bolt` too: the arc from its joint.
-A creature's `blades` are bolts that are always there, each `from` a joint `to` another.
+A creature's `blades` are bolts that are always there, each `from` a joint `to` another; with a `length`, so far
+from the first along the x axis of the second. One that `draws` is out only while it fights, and takes so many
+seconds to come out.
 
 Times are in seconds, speeds for a second, angles in degrees, `spin` and `ring_turns` in turns. Widths are half
 widths, the `size` of a ball is half its side and that of a particle half its diagonal. A colour is `rrggbbaa`,

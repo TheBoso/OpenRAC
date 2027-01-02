@@ -284,8 +284,12 @@ static void set_target(gaddr at, const openrac_creature* c) {
     GREF(float, at + 0x4Cu) = 10.0f; /* how well it is to see one, of 100 */
 }
 
+static float top_speed(const openrac_creature* c) {
+    return c->flies ? fmaxf(c->speed, c->rises) : c->speed;
+}
+
 static void set_motion(gaddr at, const openrac_creature* c) {
-    const float speed = c->speed / TICKS;
+    const float speed = top_speed(c) / TICKS;
     const float gain = c->acceleration / (TICKS * TICKS);
 
     GREF(float, at + 0x10u) = c->step;
@@ -435,12 +439,18 @@ static void go(gaddr moby, const openrac_creature* c, float far, float way, floa
 
 static void stand(gaddr moby, const openrac_creature* c, float yaw) {
     /* One that flies still goes up and down. */
-    go(moby, c, 0.0f, yaw, c->flies ? c->speed : 0.0f, yaw);
+    go(moby, c, 0.0f, yaw, c->flies ? c->rises : 0.0f, yaw);
 }
 
 static void walk(gaddr moby, const openrac_creature* c, gaddr to, float speed) {
     float far;
     const float yaw = way_to(moby, to, &far);
+
+    /* One that stays where it is only turns. */
+    if (speed <= 0.0f) {
+        stand(moby, c, yaw);
+        return;
+    }
 
     go(moby, c, far, yaw, speed, yaw);
 }
@@ -646,7 +656,7 @@ static void fire(
     }
 
     for (int axis = 0; axis < 3; ++axis) {
-        muzzle[axis] = GREF(float, joint + axis * 4u);
+        muzzle[axis] = GREF(float, joint + (uint32_t)attack->barrel * 0x10u + axis * 4u);
         to[axis] = GREF(float, at + axis * 4u) - GREF(float, joint + 0x30u + axis * 4u);
     }
 
@@ -1093,7 +1103,7 @@ int rac4_mounted_act(gaddr moby, int told) {
             && time <= attack->dash_to) {
             hurry(settings, attack->dash, attack->dash_gain);
             go(moby, c, 3.0f, attack->dash_follows ? yaw : facing, attack->dash, yaw);
-            hurry(settings, c->speed, c->acceleration);
+            hurry(settings, top_speed(c), c->acceleration);
         } else if (aside->speed != 0.0f && time >= aside->from && time <= aside->to) {
             /* The mover does not go aside while it is in an action. */
             shift(moby, settings, c, facing + PI * 0.5f, aside->speed);
@@ -1425,5 +1435,8 @@ void rac4_mounted_update(gaddr moby) {
     );
     wear(moby, c->palette[side_of(settings)]);
     hold(moby, settings, c);
-    rac4_mounted_blades(moby, c, side_of(settings), action_of(settings) != 0);
+    rac4_mounted_blades(
+        moby, c, side_of(settings), GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS,
+        action_of(settings) != 0
+    );
 }

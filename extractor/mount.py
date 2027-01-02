@@ -32,7 +32,7 @@ import errors  # noqa: E402
 from disc import Disc  # noqa: E402
 from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
-from mount_class import HEADER, Throw, Traits, convert_class  # noqa: E402
+from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -279,6 +279,8 @@ def traits(creature: dict) -> dict[int, Traits]:
         else:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
         made.aloft = "flies" in creature
+        made.plays = what.get("plays", -1)
+        made.spins = Spin(**what["spins"]) if "spins" in what else None
         result[int(number)] = made
     return result
 
@@ -318,7 +320,7 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
             looks: dict[str, dict] | None = None) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
     class has. LOOKS: the bolts there are, which get those in colours of its own."""
-    mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "sequences")}
+    mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "joints", "sequences")}
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
@@ -329,6 +331,10 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
                 if attack["missile"] not in given:
                     raise FormatError(f"what it fires, {attack['missile']}, is not on the disc")
                 attack["missile"] = given[attack["missile"]]
+            if "brings" in attack:
+                if not set(attack["brings"]["classes"]) <= set(given):
+                    raise FormatError("what it lets out is not on the disc")
+                attack["brings"] = attack["brings"] | {"classes": [given[c] for c in attack["brings"]["classes"]]}
     if "holds" in mind:
         held = mind["holds"]
         for thing in (held, *held.get("also", ())):
@@ -398,7 +404,17 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
             continue
         try:
             moves = found[mind["moves"]][1] if mind and "moves" in mind else None
-            made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0), moves)
+            uses = traits(mind) if mind else None
+            # Its body is as big as it is in the world.
+            body = tuple(mind["body"][k] * 2 / sum(mind["scale"]) for k in ("radius", "height")) if mind else None
+            if mind and not data[8]:
+                lengths = {int(k): use.get("frames", 1) for k, use in mind["sequences"].items()}
+                data = with_joints(data, mind.get("joints", []), lengths, body)
+            elif mind and any("frames" in use for use in mind["sequences"].values()):
+                data = with_body(data, body)
+                for k, use in mind["sequences"].items():
+                    uses[int(k)].frames = use.get("frames", 0)
+            made = convert_class(data, uses, (mind or missile or {}).get("faces", 0.0), moves)
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})
             continue

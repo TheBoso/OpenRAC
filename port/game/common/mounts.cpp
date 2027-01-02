@@ -33,6 +33,13 @@ std::vector<Mount> g_mounts;
 // The data of the classes used so far, by number: the numbers of two games are never the same.
 std::map<int, std::vector<std::uint8_t>> g_data;
 
+// "x", "-y": 1 to 3, less than 0 for against the axis. Without one it is x.
+int axis_of(std::string_view name) {
+    const int axis = name.ends_with('y') ? 2 : name.ends_with('z') ? 3 : 1;
+
+    return name.starts_with('-') ? -axis : axis;
+}
+
 // Returns a member that is a number, `fallback` for one that is not there or not finite.
 float number(const json::Value& of, std::string_view key, float fallback = 0.0f) {
     const auto value = static_cast<float>(of[key].number(fallback));
@@ -106,8 +113,18 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
-    out.barrel = from["barrel"].string() == "y" ? 1 : from["barrel"].string() == "z" ? 2 : 0;
+    out.barrel = axis_of(from["barrel"].string());
     out.missile = whole(from, "missile");
+    out.brings_most = whole(from["brings"], "most", 3);
+    out.brings_speed = number(from["brings"], "speed");
+    out.brings_up = radians(number(from["brings"], "up"));
+
+    for (const json::Value& oclass : from["brings"]["classes"].items()) {
+        if (out.brings_count < OPENRAC_ATTACK_BRINGS) {
+            out.brings[out.brings_count++] = static_cast<int>(oclass.number());
+        }
+    }
+
     out.look = whole(from, "look");
     out.flash = number(from, "flash");
 
@@ -187,6 +204,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.dash_follows = dash["follows"].boolean(false) ? 1 : 0;
     out.repeats = std::max(1, whole(from, "repeats", 1));
     out.bolt = whole(from, "bolt", whole(from["zap"], "bolt", -1));
+    out.bursts = number(from, "bursts");
     out.zap = number(from["zap"], "length");
     out.zap_colour = colour(from["zap"]["light"].string());
     // Written in frames, of two ticks each, as all that is in a definition.
@@ -567,6 +585,7 @@ openrac_missile read_missile(const json::Value& from) {
     out.lands = number(from, "lands");
     out.acceleration = number(homes, "acceleration", 40.0f);
     out.turn = radians(number(homes, "turn"));
+    out.starts_up = radians(number(homes, "up"));
     out.climbs = number(homes, "climbs");
     out.rise_within = number(rises, "within");
     out.rise_climbs = number(rises, "climbs");

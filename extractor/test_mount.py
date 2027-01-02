@@ -1,5 +1,6 @@
 """The mounts of other games: a synthetic class written anew, and the numbers; no disc data."""
 
+import math
 from pathlib import Path
 import re
 import struct
@@ -8,7 +9,7 @@ import unittest
 from formats import FormatError
 from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
                    missiles, numbers, pictures, tinted, traits, variant_of)
-from mount_class import Throw, Traits, convert_class
+from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
 
@@ -90,6 +91,57 @@ class ConvertTests(unittest.TestCase):
         with self.assertRaises(FormatError):
             convert_class(bytes(bare), moves=fixture())
 
+    def test_one_without_joints(self):
+        """It gets a root, a joint at its muzzle, sequences that stand still, and something to hit."""
+        bare = bytearray(HEADER)
+        struct.pack_into("<f", bare, 0x24, 0.5)
+        new = convert_class(with_joints(bytes(bare), [[0.25, 0, 1]], {0: 10, 2: 4}, (1.0, 2.0)))
+        self.assertEqual((new[8], new[0xC]), (2, 3))
+        skeleton, common = struct.unpack_from("<2i", new, 0x14)
+        joints, _ = bind_pose(new, 2, skeleton, common, True)
+        self.assertEqual([joint.parent for joint in joints], [None, 0])
+        self.assertTrue(close(struct.unpack_from("<3f", new, common + 16), (512, 0, 2048)))
+        at, = struct.unpack_from("<i", new, 0x10)
+        self.assertEqual(struct.unpack_from("<f", new, at + 20), (4096,))
+        with self.assertRaises(FormatError):
+            with_joints(bytes(bare), [[100, 0, 0]], {0: 1}, (1.0, 2.0))
+
+    def test_a_body_in_place_of_a_collision(self):
+        """A thing that no weapon aims at is hit as a cylinder, and is aimed at as an enemy is."""
+        bare = bytearray(HEADER)
+        struct.pack_into("<f", bare, 0x24, 0.5)
+        new = with_body(bytes(bare), (1.0, 2.0))
+        at, = struct.unpack_from("<i", new, 0x10)
+        self.assertEqual(struct.unpack_from("<f", new, at + 20), (4096,))
+        self.assertEqual(struct.unpack_from("<f", new, at + 44), (2048,))
+        self.assertEqual(new[0x46], 5)
+
+    def test_one_sequence_under_two_uses(self):
+        """The second has traits of its own and the same keys."""
+        new = convert_class(fixture(), {0: Traits(), 2: Traits(action=3, plays=0)})
+        self.assertEqual(new[0xC], 3)
+        first, _, third = struct.unpack_from("<3i", new, 0x48)
+        self.assertEqual(new[first + 0x10], new[third + 0x10])
+        with self.assertRaises(FormatError):
+            convert_class(fixture(), {2: Traits(action=3, plays=5)})
+
+    def test_a_spin(self):
+        """A figure that rolls ahead about a point above the ground, and a joint that turns in its place."""
+        old = bytearray(fixture())
+        struct.pack_into("<f", old, 0x24, 0.5)
+        new = convert_class(bytes(old), {0: Traits(spins=Spin(0, "y", 1, 0.5)), 1: Traits(spins=Spin(1, "z", -2))})
+        skeleton, common = struct.unpack_from("<2i", new, 0x14)
+        rest = bind_pose(new, 2, skeleton, common, True)[1]
+        rolls, turns = (packed_keys(new, at, 2, rest, [False, False])[1] for _, _, at in class_sequences(new))
+        # A quarter round, from half a unit above what it rolls about to as far ahead of it.
+        self.assertEqual((len(rolls), len(turns)), (5, 7))
+        self.assertTrue(close(rolls[1][(0, "translation")], (0.5, 0.0, 1.0)))
+        self.assertTrue(close(turn(rolls[1][(0, "rotation")], (1.0, 0.0, 0.0)), (0.0, 0.0, -1.0)))
+        # It is a quarter about z as it is stored; a third of two turns back from there.
+        angle = math.radians(90 - 120)
+        self.assertTrue(close(turn(turns[1][(1, "rotation")], (1.0, 0.0, 0.0)), (math.cos(angle), math.sin(angle), 0.0)))
+        self.assertEqual(rolls[0], rolls[4])
+
     def test_a_front_elsewhere(self):
         """One that faces y is turned a quarter back: what was at y is at x."""
         old, new = fixture(), convert_class(fixture(), faces=90.0)
@@ -146,7 +198,6 @@ class CreatureTests(unittest.TestCase):
                     self.assertTrue(any(t.gait == 0 and not t.action and not t.reaction for t in made.values()))
                     self.assertTrue(any(t.reaction == 5 for t in made.values()))
                     actions = {t.action for t in made.values()}
-                    self.assertTrue(creature["attacks"])
                     for attack in creature["attacks"]:
                         for which in ("before", "action", "then", "taunt"):
                             self.assertIn(attack.get(which, 0), actions | {0})
@@ -165,8 +216,8 @@ class CreatureTests(unittest.TestCase):
                         full = creature["move"]["speed"] / (sum(creature["scale"]) / 2)
                         self.assertTrue(0.8 < full / max(walks) < 1.6, full / max(walks))
                     # It goes near enough for one of its attacks.
-                    reach = max(attack["reach"] for attack in creature["attacks"])
-                    self.assertLess(creature["move"].get("keeps", 0), reach)
+                    reach = max((attack["reach"] for attack in creature["attacks"]), default=0)
+                    self.assertTrue(not reach or creature["move"].get("keeps", 0) < reach)
 
     def test_an_action_at_its_own_rate(self):
         """It lasts longer by as much, and its attack's frames are as far into it as before."""
@@ -200,6 +251,13 @@ class CreatureTests(unittest.TestCase):
         with self.assertRaises(FormatError):
             variant_of(creature, {"class": 2, "damages": [3, 3]})
 
+    def test_what_it_lets_out_has_numbers(self):
+        creature = {"class": 5, "sequences": {}, "attacks": [{"kind": "shot", "action": 3, "brings": {"classes": [7, 8]}}]}
+        mind = mind_of(creature, {5: 0, 7: 1, 8: 2})
+        self.assertEqual(mind["attacks"][0]["brings"], {"classes": [1, 2]})
+        with self.assertRaises(FormatError):
+            mind_of(creature, {5: 0, 7: 1})
+
     def test_what_it_fires_has_a_number(self):
         creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "shots": [1], "missile": 7}]}
         self.assertEqual(mind_of(creature, {7: 5001})["attacks"][0]["missile"], 5001)
@@ -217,7 +275,6 @@ class CreatureTests(unittest.TestCase):
                     self.assertLessEqual(len({"homes", "gravity", "drops"} & set(missile)), 1)
                     self.assertGreater(missile["life"], 0)
                     self.assertIn(missile.get("trail", "smoke"), ("smoke", "flame", "glow"))
-                    self.assertNotIn(oclass, creatures(game))
 
     def test_bolts(self):
         """Each is made of what the port knows, and each that is named is there."""

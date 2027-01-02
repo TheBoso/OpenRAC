@@ -1,0 +1,11 @@
+{
+  "class": 5731,
+  "size": 0.4,
+  "blast": 0.6,
+  "life": 4.8,
+  "gravity": 30,
+  "rolls": 500,
+  "tumbles": 660,
+  "splash": 1.0,
+  "splash_light": "c8f000"
+}

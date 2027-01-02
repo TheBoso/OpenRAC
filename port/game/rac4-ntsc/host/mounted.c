@@ -124,8 +124,10 @@ enum {
  * shots. The rest is room for what the game takes by address: a joint's matrix, a shot's velocity, a
  * colour, a line, where the joint that hurts was the tick before, and how many times its action has played.
  * Then: what its upper half does by itself (ABOVE_*), where that looks, whether it runs to its goal, whether it is
- * in a leap, how high that began, and for how many ticks it has loaded what it attacks with. Last: how far each thing
- * it holds has turned, and those it holds beside the first. */
+ * in a leap, how high that began, for how many ticks it has loaded what it attacks with, how fast it leaps,
+ * for how many ticks it has been dying, and its way through the air when another let it out, which is over
+ * when the last of its four numbers is 0. Last: how far each thing it holds has turned, and those it holds beside
+ * the first. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -151,6 +153,8 @@ enum {
     OWN_LEAPT_FROM = AT_OWN + 0xE4,
     OWN_LOADS = AT_OWN + 0xE8,
     OWN_LEAP_SPEED = AT_OWN + 0xEC,
+    OWN_DYING = AT_OWN + 0xF0,
+    OWN_THROWN = AT_OWN + 0x100,
     OWN_TURNED = AT_OWN + 0x110,
     OWN_ALSO = AT_OWN + 0x120
 };
@@ -212,6 +216,8 @@ enum {
 #define ATTACK_DUE 90    /* the ticks it waits at a place for the chance of an attack */
 #define CIRCLES_LEAST 3.0f /* no nearer, or it is not worth it */
 #define RUNS_LONGEST 240 /* ticks */
+#define DYING_LONGEST 480
+#define FALLS 25.0f /* how much faster in a second, one that another let out */
 /* Past this far from straight ahead a shot goes where the muzzle points and not to its target. */
 #define TURNED_AWAY 1.05f
 #define LINE_GROUND 2 /* coll_test_line: the level, and no moby */
@@ -224,6 +230,8 @@ typedef union {
     __int128 all;
     float at[4];
 } place;
+
+static const openrac_creature* creature_of(gaddr moby);
 
 static float clamp_angle(float a) {
     while (a > PI) {
@@ -530,7 +538,7 @@ static void hurt_between(
         (to[0] - from[0]) * (to[0] - from[0]) + (to[1] - from[1]) * (to[1] - from[1])
         + (to[2] - from[2]) * (to[2] - from[2])
     );
-    const int steps = 1 + (int)fminf(way / fmaxf(attack->radius, 0.1f), 7.0f);
+    const int steps = 1 + (int)fminf(way / fmaxf(attack->radius, 0.1f), 23.0f);
 
     GREF(float, at + 12u) = 1.0f;
 
@@ -667,6 +675,62 @@ static int may_shoot(gaddr moby, gaddr settings, const openrac_creature_attack* 
     );
 }
 
+/* Lets out a creature, which comes down on the ground before it does anything. */
+static void bring(gaddr moby, gaddr settings, const openrac_creature_attack* attack, gaddr at) {
+    const float yaw = looks(settings, attack), up = attack->brings_up, speed = attack->brings_speed / TICKS;
+
+    if (rac4_brought_by(moby) >= attack->brings_most) {
+        return;
+    }
+
+    const gaddr made =
+        rac4_bring(attack->brings[func_00472590(0, attack->brings_count - 1)], moby, at, yaw);
+    const openrac_creature* c = made != 0 ? creature_of(made) : NULL;
+
+    if (c != NULL && !c->flies) {
+        const gaddr way = GREF(gaddr, made + MOBY_SETTINGS) + OWN_THROWN;
+
+        GREF(float, way) = cosf(up) * cosf(yaw) * speed;
+        GREF(float, way + 4u) = cosf(up) * sinf(yaw) * speed;
+        GREF(float, way + 8u) = sinf(up) * speed;
+        GREF(float, way + 12u) = 1.0f;
+    }
+}
+
+/* Takes it on through the air. Returns whether it is still there. */
+static int falls(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const gaddr pos = moby + MOBY_POS, way = settings + OWN_THROWN, next = settings + OWN_VELOCITY;
+
+    if (GREF(float, way + 12u) == 0.0f) {
+        return 0;
+    }
+
+    GREF(__int128, next) = GREF(__int128, pos);
+    GREF(float, next) += GREF(float, way);
+    GREF(float, next + 4u) += GREF(float, way + 4u);
+    GREF(float, next + 8u) += c->height * 0.6f;
+
+    if (sees_point(moby, settings, c, next)) {
+        GREF(float, pos) += GREF(float, way);
+        GREF(float, pos + 4u) += GREF(float, way + 4u);
+    }
+
+    const float ground = func_00473FE8(GREF(__int128, pos), 0, moby, 1.0f, LOOKS_DOWN);
+
+    GREF(float, pos + 8u) += GREF(float, way + 8u);
+    GREF(float, way + 8u) -= FALLS / (TICKS * TICKS);
+
+    /* Over nothing it is the mover's to say what becomes of it. */
+    if (ground <= 0.0f || (GREF(float, way + 8u) < 0.0f && GREF(float, pos + 8u) <= ground)) {
+        GREF(float, pos + 8u) = fmaxf(GREF(float, pos + 8u), ground);
+        GREF(__int128, way) = 0;
+        GREF(__int128, settings + OWN_HOME) = GREF(__int128, pos);
+        GREF(__int128, settings + OWN_GOAL) = GREF(__int128, pos);
+    }
+
+    return 1;
+}
+
 /* Fires shot `k` of the attack at its target. */
 static void fire(
     gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_attack* attack, int k
@@ -684,6 +748,11 @@ static void fire(
 
     func_0046C880(of, second ? attack->other : attack->joint, joint);
 
+    if (attack->brings_count > 0) {
+        bring(moby, settings, attack, joint + 0x30u);
+        return;
+    }
+
     const int drops = rac4_mounted_drops(moby, attack);
 
     /* A muzzle in a wall, and a friend before it. */
@@ -693,7 +762,8 @@ static void fire(
     }
 
     for (int axis = 0; axis < 3; ++axis) {
-        muzzle[axis] = GREF(float, joint + (uint32_t)attack->barrel * 0x10u + axis * 4u);
+        muzzle[axis] = GREF(float, joint + (uint32_t)(abs(attack->barrel) - 1) * 0x10u + axis * 4u)
+                       * (attack->barrel < 0 ? -1.0f : 1.0f);
         to[axis] = GREF(float, at + axis * 4u) - GREF(float, joint + 0x30u + axis * 4u);
     }
 
@@ -995,6 +1065,31 @@ static void load(gaddr moby, gaddr settings, const openrac_creature_attack* atta
     }
 }
 
+/* Blows itself up at its target, or at the latest `time` its attack says. */
+static void go_off(
+    gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_attack* attack, float time
+) {
+    const gaddr at = settings + OWN_LINE;
+    float far = 1000.0f;
+
+    if (GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) != 0) {
+        way_to(moby, settings + AT_TARGET + TARGET_AT, &far);
+    }
+
+    if (time < attack->from && far > c->radius + attack->radius * 0.25f) {
+        return;
+    }
+
+    GREF(__int128, at) = GREF(__int128, moby + MOBY_POS);
+    GREF(float, at + 8u) += c->height * 0.5f;
+    func_004742D8(
+        moby, GREF(__int128, at), hit_kind(settings), attack->radius, attack->damage, attack->push, 0, 1, 0
+    );
+    rac4_mounted_blast(at, attack->bursts);
+    GREF(int32_t, settings + OWN_HIT) = 1;
+    func_00473A88(moby, STATE_GONE, -1);
+}
+
 /* Does what the attack does `time` frames from its start. */
 static void hurt(
     gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_attack* attack,
@@ -1006,7 +1101,9 @@ static void hurt(
         load(moby, settings, attack);
     }
 
-    if (attack->zap > 0.0f) {
+    if (attack->bursts > 0.0f) {
+        go_off(moby, settings, c, attack, time);
+    } else if (attack->zap > 0.0f) {
         if (time <= attack->to) {
             const float share = time < attack->from ? time / attack->from : 1.0f;
 
@@ -1272,6 +1369,11 @@ static int attacks(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     for (int k = 0; k < c->attack_count; ++k) {
         if (c->attacks[k].follows) {
+            continue;
+        }
+
+        /* All it may let out are about. */
+        if (c->attacks[k].brings_count > 0 && rac4_brought_by(moby) >= c->attacks[k].brings_most) {
             continue;
         }
 
@@ -1609,6 +1711,13 @@ void rac4_mounted_update(gaddr moby) {
             || GREF(float, reaction + REACTION_HIGHEST) < 0.0f) {
             GREF(uint8_t, reaction + REACTION_STILL) = 0;
         }
+
+        /* One whose fall comes to no end, as it hangs in the air or is caught on something. */
+        if (GREF(float, settings + AT_DAMAGE) <= 0.0f && ++GREF(int32_t, settings + OWN_DYING) > DYING_LONGEST) {
+            func_00473A88(moby, STATE_GONE, -1);
+        }
+    } else if (falls(moby, settings, c)) {
+        /* It does nothing before it is down. */
     } else if (driven(moby)) {
         --s_driven.holds;
 

@@ -2857,6 +2857,51 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     return rac4_slot_of(moby);
 }
 
+gaddr rac4_bring(int oclass, gaddr leader, gaddr at, float yaw) {
+    const rac4_noted_moby* of = rac4_noted(leader);
+    openrac_game_spawn_from spawn = {.oclass = oclass, .yaw = yaw};
+
+    if (of == NULL) {
+        return 0;
+    }
+
+    spawn.level = of->level - 1;
+
+    for (unsigned k = 0; k < 3; ++k) {
+        spawn.position[k] = GREF(float, at + 4u * k);
+    }
+
+    const int32_t slot = rac4_moby_spawn_from(&spawn);
+    const gaddr moby = slot >= 0 ? rac4_moby_in(slot) : 0;
+
+    if (moby != 0) {
+        rac4_noted_moby* noted = rac4_noted(moby);
+
+        join_leader(noted, leader);
+        rac4_apply_side(moby);
+
+        if (noted != NULL) {
+            noted->brought = 1;
+        }
+    }
+
+    return moby;
+}
+
+int rac4_brought_by(gaddr leader) {
+    const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
+    int count = 0;
+
+    for (gaddr m = GREF(gaddr, OPENRAC_DATA(MOBYS)); m != 0 && m < end; m += MOBY_SIZE) {
+        const rac4_noted_moby* noted = rac4_noted(m);
+
+        count += noted != NULL && noted->brought && noted->maker == leader
+                 && GREF(uint8_t, m + MOBY_STATE) < STATE_DEAD;
+    }
+
+    return count;
+}
+
 int32_t rac4_moby_maker(int32_t slot) {
     const gaddr moby = rac4_in_level() ? rac4_moby_in(slot) : 0;
     const rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;

@@ -1,0 +1,30 @@
+{
+  "class": 5588,
+  "scale": [1.0, 1.0],
+  "health": 30,
+  "dies": "explodes",
+  "flies": {"height": 1.9},
+  "body": {"radius": 2.4, "height": 1.8, "step": 0.5},
+  "move": {"speed": 6.0, "acceleration": 20.0, "turn": 0.87, "turn_acceleration": 6.0, "keeps": 12},
+  "sight": {"range": 45, "height": 20},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3, "rate": 0.33},
+    "2": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "often": 6, "action": 3, "repeats": 3, "dash": {"speed": 6, "from": 0, "to": 60, "follows": true}, "near": 14, "reach": 50, "angle": 40,
+     "shots": [0], "rest": [0, 5], "joint": 2, "damage": 1, "push": 1, "speed": 60, "missile": 5595},
+    {"kind": "shot", "often": 2, "action": 3, "repeats": 3, "step_in": {"speed": 6, "from": 0, "to": 60}, "reach": 30, "angle": 40,
+     "shots": [0], "rest": [0, 5], "joint": 2, "damage": 1, "push": 1, "speed": 60, "missile": 5595},
+    {"kind": "shot", "often": 2, "action": 3, "repeats": 3, "step_in": {"speed": -6, "from": 0, "to": 60}, "reach": 30, "angle": 40,
+     "shots": [0], "rest": [0, 5], "joint": 2, "damage": 1, "push": 1, "speed": 60, "missile": 5595},
+    {"kind": "shot", "often": 3, "action": 3, "dash": {"speed": 6, "from": 0, "to": 60, "follows": true}, "near": 12, "reach": 50, "angle": 15,
+     "shots": [0], "rest": [0, 10], "joint": 2, "damage": 5, "push": 2, "speed": 25, "missile": 5602},
+    {"kind": "melee", "often": 8, "action": 3, "reach": 15, "angle": 20, "from": 0, "to": 60, "rest": [0, 5],
+     "joint": 2, "radius": 1.0, "damage": 1, "push": 1, "zap": {"length": 16, "bolt": "museum_tank_flames"}},
+    {"kind": "melee", "follows": true, "action": 3, "repeats": 2, "reach": 15, "angle": 20, "from": 0, "to": 60, "rest": [0, 5],
+     "joint": 2, "radius": 1.0, "damage": 1, "push": 1, "zap": {"length": 16, "bolt": "museum_tank_flames"}}
+  ]
+}

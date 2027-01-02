@@ -1,0 +1,15 @@
+{
+  "class": 5788,
+  "scale": 5.66,
+  "size": 0.3,
+  "blast": 0.8,
+  "life": 5,
+  "gravity": 9.8,
+  "lands": 1.2,
+  "rolls": 720,
+  "trail": "flame",
+  "trail_size": 0.4,
+  "trail_light": "ffaf00",
+  "behind": 0.6,
+  "burst": 0.6
+}

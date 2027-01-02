@@ -1,0 +1,28 @@
+{
+  "speeds": [
+    {"head": 50, "tail": 0}
+  ],
+  "stays": true,
+  "life": 1.14,
+  "narrows": {"after": 0.6, "speed": 1.875},
+  "charges": 1,
+  "layers": [
+    {"shape": "strip", "picture": 5, "colour": "20ff205f", "width": 0.4, "scroll": 2},
+    {"shape": "strip", "picture": 5, "colour": "ffff205f", "width": 0.2, "scroll": -2},
+    {"shape": "ball", "picture": 49, "colour": "20ff207f", "size": 1.6, "turns": 300, "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 49, "colour": "20ff207f", "size": 1.6, "turns": -300, "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 44, "colour": "20ff205f", "size": 0.4, "turns": "any", "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 57, "colour": "20ff30ff", "size": 0.6, "turns": "any", "toward": 0.08},
+    {"shape": "ball", "picture": 57, "colour": "20ff304f", "size": 0.8, "turns": "any", "toward": 0.08},
+    {"shape": "ball", "picture": 49, "colour": "40ff6060", "size": 1, "turns": "any", "toward": 0.08}
+  ],
+  "leaves": [
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "8020207f", "colour_end": "8020207f", "life": 0.16, "size": [0.6, 1], "size_end": 0.01, "speed": [0, 5], "up": [5, 13], "gravity": 14.6},
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "dd402030", "colour_end": "dd402030", "life": 0.16, "size": [1.8, 3], "size_end": 0.02, "speed": [0, 5], "up": [5, 13], "gravity": 14.6}
+  ],
+  "charge": [
+    {"picture": "2C.0", "rate": 50, "colour": "40802030", "colour_end": "40802030", "life": 0.04, "size": 4.24, "size_end": 4.24},
+    {"picture": "2C.0", "rate": 50, "colour": "40802040", "colour_end": "40802040", "life": 0.04, "size": 1.7, "size_end": 1.7},
+    {"picture": "74.0", "rate": 50, "count": [2, 6], "colour": "40ff2080", "colour_end": "a0ffa040", "life": [0.33, 0.66], "size": 0.15, "size_end": 0.15, "ray": 1.2, "ray_behind": 0.75, "gathers": [2.4, 12], "within": 45}
+  ]
+}

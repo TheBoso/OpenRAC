@@ -55,6 +55,19 @@ class Traits:
     hit: "Throw | None" = None
     rate: float = 1.0
     aloft: bool = False
+    plays: int = -1  # the class's sequence it is, for one more use of that
+    spins: "Spin | None" = None
+    frames: int = 0  # how long it stands as its sequence begins, in place of playing that
+
+
+@dataclass
+class Spin:
+    """A joint that the class's own code turns while it plays the sequence, which goes round TURNS whole
+    times meanwhile: about its own AXIS or, for the whole figure, about that of the ground, ABOVE it."""
+    joint: int
+    axis: str
+    turns: int
+    above: float | None = None
 
 
 @dataclass
@@ -151,6 +164,65 @@ def turn_roots(keys: list[Key], roots: set[int], rest: list[tuple[int, int, int]
                 key.moves[j] = (round(cosine * x - sine * y), round(sine * x + cosine * y), z)
 
 
+def times(p: tuple, q: tuple) -> tuple:
+    """The product of two quaternions, each with its real part last."""
+    (a, b, c, d), (x, y, z, w) = p, q
+    return (d * x + a * w + b * z - c * y, d * y - a * z + b * w + c * x, d * z + a * y - b * x + c * w,
+            d * w - a * x - b * y - c * z)
+
+
+def split(keys: list[Key], parts: int, rest: list[tuple[int, int, int]]) -> list[Key]:
+    """The same keys, each in up to PARTS of a tick or more."""
+    def between(a: tuple, b: tuple, part: float) -> tuple:
+        return tuple(round(v + (w - v) * part) for v, w in zip(a, b))
+
+    result = []
+    for key, after in zip(keys, keys[1:] + keys[-1:]):
+        count = min(parts, key.ticks)
+        for i in range(count):
+            part = i / count
+            turns = []
+            for a, b in zip(key.turns, after.turns):
+                mixed = [v + (w - v) * part for v, w in zip(a, b)]
+                size = 0x7FFF / (math.hypot(*mixed) or 1)
+                turns.append(tuple(round(v * size) for v in mixed) if i else a)
+            unit = (4096, 4096, 4096)
+            result.append(Key(
+                key.ticks * (i + 1) // count - key.ticks * i // count, turns,
+                {j: between(key.scales.get(j, unit), after.scales.get(j, unit), part) for j in {*key.scales, *after.scales}},
+                {j: between(key.moves.get(j, rest[j]), after.moves.get(j, rest[j]), part) for j in {*key.moves, *after.moves}}))
+    return result
+
+
+def spun(keys: list[Key], spin: Spin, rest: list[tuple[int, int, int]], size: float) -> list[Key]:
+    """The keys with a joint turned all the while, no more than a sixth of a turn from one to the next as
+    far as their ticks go. SIZE is the class's own, 1024 of its units."""
+    check(spin.axis in ("x", "y", "z") and 0 <= spin.joint < len(rest) and spin.turns != 0, "a spin of nothing")
+    check(spin.above is None or 0 < size < math.inf, "a moby class of no size")
+    high = 0.0 if spin.above is None else spin.above * 1024 / size
+    keys = split(keys, math.ceil(6 * abs(spin.turns) / len(keys)), rest)
+    whole, told, axis = sum(key.ticks for key in keys), 0, "xyz".index(spin.axis)
+    for key in keys:
+        angle = math.tau * spin.turns * told / whole
+        told += key.ticks
+        # The games store the inverse of a joint's turn.
+        back = [0.0, 0.0, 0.0, math.cos(angle / 2)]
+        back[axis] = -math.sin(angle / 2)
+        own = spin.above is None
+        q = key.turns[spin.joint]
+        turned = times(back, q) if own else times(q, back)
+        key.turns[spin.joint] = tuple(max(-0x7FFF, min(0x7FFF, round(v))) for v in turned)
+        if not own:
+            place = list(key.moves.get(spin.joint, rest[spin.joint]))
+            place[2] -= high
+            a, b = (axis + 1) % 3, (axis + 2) % 3
+            place[a], place[b] = (math.cos(angle) * place[a] - math.sin(angle) * place[b],
+                                  math.sin(angle) * place[a] + math.cos(angle) * place[b])
+            place[2] += high
+            key.moves[spin.joint] = tuple(round(v) for v in place)
+    return keys
+
+
 def channel_data(keys: list[Key], joints: int, rest: list[tuple[int, int, int]]) -> bytes:
     """The rows of a sequence (moby_anim.packed_keys): a head, then the same number for each key."""
     scaled = sorted({j for key in keys for j in key.scales})
@@ -211,18 +283,25 @@ def traits_block(traits: Traits | None) -> bytes:
 
 
 def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]], inherited: set[int],
-             traits: Traits | None, roots: set[int], yaw: float) -> bytes:
+             traits: Traits | None, roots: set[int], yaw: float, size: float) -> bytes:
     """The sequence at AT of DATA in Deadlocked's layout."""
     keys = frames(data, at, joints, inherited)
     check(bool(keys), "a moby sequence with no frames")
     if yaw:
         turn_roots(keys, roots, rest, yaw)
+    if traits is not None and traits.frames:
+        check(0 < traits.frames < 256, "a moby sequence of too many frames")
+        keys = [Key(2, keys[0].turns, dict(keys[0].scales), dict(keys[0].moves)) for _ in range(traits.frames)]
     one_side(keys)
     if traits is not None and traits.rate != 1.0:
         at_rate(keys, traits.rate)
+    if traits is not None and traits.spins is not None:
+        keys = spun(keys, traits.spins, rest, size)
+        one_side(keys)
     count, sound, triggers = unpack("<3B", data, at + 0x10)
+    check(len(keys) < 256, "a moby sequence of too many frames")
     out = bytearray(span(data, at, 16))
-    out += struct.pack("<4B3I", count, sound, triggers, 0, 0, 0, 0)
+    out += struct.pack("<4B3I", len(keys), sound, triggers, 0, 0, 0, 0)
     tick = 0
     for key in keys:
         out += struct.pack("<2H", key.ticks, tick * 8 & 0xFFFF)
@@ -284,6 +363,58 @@ def collision_block(data: bytes, at: int) -> bytes:
     return span(data, at, 16 + shapes + faces + points)
 
 
+def with_body(data: bytes, body: tuple[float, float]) -> bytes:
+    """Class DATA, a thing that no weapon aims at, with what a creature is hit by in place of its collision: an
+    upright cylinder of BODY, its radius and height in the world at the class's own size."""
+    scale, = unpack("<f", data, 0x24)
+    radius, height = (v * 1024 / scale for v in body)
+    out = bytearray(data)
+    at = align(out)
+    out += struct.pack("<2H3i", 0, 0, 0x20, 0, 0)
+    out += struct.pack("<2BH7f", 3, 4, 0x8003, height, 0, 0, 0, 0, 0, radius)
+    struct.pack_into("<i", out, 0x10, at)
+    struct.pack_into("<H", out, 0x44, 0x5000)  # As the creatures have: weapons aim at it,
+    out[0x46] = 5                              # as at an enemy.
+    return bytes(out)
+
+
+def with_joints(data: bytes, points: list[list[float]], lengths: dict[int, int], body: tuple[float, float]) -> bytes:
+    """Class DATA, which has no joints, with what the game moves, aims, fires and hits a creature by: a root at
+    its origin and a joint at each of POINTS, a sequence that stands still for so many frames for each of
+    LENGTHS, and in place of its collision an upright cylinder of BODY, its radius and height. All are in the
+    world, at the class's own size. It is in the layout of the first three games, as DATA is."""
+    scale, = unpack("<f", data, 0x24)
+    places = [(0.0, 0.0, 0.0), *(tuple(v * 1024 / scale for v in point) for point in points)]
+    check(all(len(place) == 3 and abs(v) < 0x7FFF for place in places for v in place), "a joint too far off")
+    check(all(0 < length < 256 for length in lengths.values()), "a sequence too short or too long")
+    joints, count = len(places), max(lengths) + 1
+    # The table of its sequences takes more room: what follows the header moves down.
+    room = -(-4 * count // 16) * 16
+    out = bytearray(data[:HEADER] + bytes(room) + data[HEADER:])
+    for field in (0x1C, 0x28):
+        at, = unpack("<i", data, field)
+        if at > 0:
+            struct.pack_into("<i", out, field, at + room)
+
+    def put(block: bytes) -> int:
+        at = align(out)
+        out.extend(block)
+        return at
+
+    struct.pack_into("<i", out, 0x14, put(b"".join(
+        struct.pack("<16f", 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for x, y, z in places)))
+    struct.pack_into("<i", out, 0x18, put(b"".join(
+        struct.pack("<3fI", *place, SCRATCHPAD if j else 0) for j, place in enumerate(places))))
+    key = put(struct.pack("<fh5H", 0.5, 0, 0, 8 * joints, 0, 8 * joints, 0)
+              + struct.pack("<4h", 0, 0, 0, 0x7FFF) * joints)
+    for number in range(count):
+        length = lengths.get(number, 1)
+        struct.pack_into("<i", out, HEADER + 4 * number, put(
+            data[0x30:0x40] + struct.pack("<4B2I", length, NO_SOUND, 0, 0, 0, 0) + struct.pack("<I", key) * length))
+    out[8], out[0xC] = joints, count
+    return with_body(bytes(out), body)
+
+
 def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0,
                   moves: bytes | None = None) -> bytes:
     """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence. FACES
@@ -294,18 +425,23 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: f
     joints, count, sounds = data[8], moves[0xC], data[0xD]
     check(moves[8] == joints, "it is to move as a class with other joints")
     check(min(len(data), len(moves) - 4 * count) >= HEADER, "a moby class cut short")
-    check(max(traits, default=0) < max(count, 1), "its definition gives a use to a sequence it does not have")
+    check(all(0 <= (t.plays if t.plays >= 0 else i) < max(count, 1) for i, t in traits.items()),
+          "its definition gives a use to a sequence it does not have")
     collision, = unpack("<i", data, 0x10)
     lists, = unpack("<i", moves, 0x1C)
     rows, = unpack("<i", data, 0x28)
-    offsets = unpack(f"<{count}i", moves, HEADER) if joints else ()
+    offsets = list(unpack(f"<{count}i", moves, HEADER)) if joints else []
+    for i in range(count, max(traits, default=-1) + 1 if joints else 0):
+        offsets.append(offsets[max(traits[i].plays, 0)] if i in traits else 0)
     inherited: set[int] = set()
+    size, = unpack("<f", data, 0x24)
     if joints:
         _, parents, rest = skeleton(data, joints, inherited)
         roots = {j for j in range(joints) if unpack("<I", parents, 16 * j + 12)[0] & NO_PARENT == NO_PARENT}
         # The game looks at every sequence of a class: one that is not there is its first once more.
         first = next((at for at in offsets if at > 0), 0)
-        made = [sequence(moves, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces)
+        made = [sequence(moves, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces,
+                         size)
                 for i, at in enumerate(offsets) if first > 0]
     else:
         made = []

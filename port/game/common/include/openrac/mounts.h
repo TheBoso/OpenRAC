@@ -19,6 +19,7 @@ extern "C" {
 #define OPENRAC_CREATURE_ATTACKS 8
 #define OPENRAC_CREATURE_FIDGETS 4
 #define OPENRAC_ATTACK_SHOTS 16
+#define OPENRAC_ATTACK_BRINGS 4
 #define OPENRAC_CREATURE_SEQUENCES 128
 #define OPENRAC_CREATURE_BLADES 4
 #define OPENRAC_CREATURE_HELD 4
@@ -86,6 +87,7 @@ typedef struct openrac_creature_attack {
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
+    float bursts;   /* how big it blows up as it does, at the first of them or at its target; 0 for not */
     float zap;      /* how long a spark goes from the joint to its target, and hurts all along, 0 for none, */
     uint32_t zap_colour;
     float push;     /* how hard it pushes whom it hits */
@@ -95,8 +97,12 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
-    int32_t barrel;  /* along which axis of the joint that is, 0 to 2 */
+    int32_t barrel;  /* along which axis of the joint that is, 1 to 3, or -1 to -3 against it */
     int32_t missile; /* the class that flies, as it goes by here, or OPENRAC_MISSILE_OWN; 0 for a shot: */
+    int32_t brings[OPENRAC_ATTACK_BRINGS]; /* or it lets out creatures, one of these classes for each shot, */
+    int32_t brings_count;                  /* 0 for not, */
+    int32_t brings_most;                   /* while so many of those it let out are about at the most, */
+    float brings_speed, brings_up;         /* thrown ahead so fast and so steeply, or dropped with no speed; */
     int32_t look;    /* its kind, 0 to 6 */
     int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
     float flash;     /* how big the flash at the muzzle is, 0 for none, */
@@ -178,6 +184,7 @@ typedef struct openrac_missile {
     float gravity;
     float lands; /* the seconds an arc takes, 0 for as long as its speed has it */
     float turn;
+    float starts_up;    /* how much steeper it starts than it is aimed, */
     float climbs;       /* how far over its target what homes flies, */
     float rise_within, rise_climbs, rise_speed, rise_turn; /* from how near it climbs to dive, */
     float dive_within, dive_speed;                         /* and from how near it dives */

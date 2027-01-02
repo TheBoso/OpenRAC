@@ -14,6 +14,7 @@
 #include "foreign_class.h"
 #include "foreign_helpers.h"
 #include "foreign_ship.h"
+#include "foreign_walker.h"
 #include "rac4_game.h"
 
 /* moby_mover_update (libraries.tsv, wrap): a step of a moby toward `goal`, turning to `yaw`. Mode 0 is on
@@ -347,6 +348,11 @@ int rac4_hit_flags(gaddr moby, gaddr attacker, int flags) {
 
     if (damage == 0) {
         return flags;
+    }
+
+    /* No kind at all: it counts for nobody. */
+    if (rac4_walker_spares(moby, attacker)) {
+        return 0;
     }
 
     const int takes = GREF(int32_t, damage + DAMAGE_TAKES);

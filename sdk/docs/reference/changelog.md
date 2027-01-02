@@ -8,6 +8,8 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 The player's other games that Deadlocked has mounted, their classes (mount_info, mount_class, mount_folder), and the maps of theirs that can be travelled to (mount_map).
 
+A mod's camera on Deadlocked (camera_set).
+
 Where a level is heard from while a mod holds the camera, for a camera that stands back from what it shows, on Up Your Arsenal (camera_ear).
 
 A mesh or a sound that a mod wrote in its own data folder, by a "data:" path (data_dir, prop_create, model_create, sound_load).

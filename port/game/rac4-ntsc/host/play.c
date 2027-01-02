@@ -569,6 +569,7 @@ static const openrac_game_play play = {
     .hero_place = rac4_mod_hero_place,
     .camera_position = rac4_mod_camera_position,
     .camera_view = rac4_mod_camera_view,
+    .camera_set = rac4_mod_camera_set,
     .camera_shake = rac4_mod_camera_shake,
     .weapon_record = rac4_mod_weapon_record,
     .mod_blocks = 1,

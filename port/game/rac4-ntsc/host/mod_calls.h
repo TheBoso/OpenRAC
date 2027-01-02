@@ -40,7 +40,9 @@ int rac4_mod_hero_place(const float position[3], float yaw, uint32_t flags);
 /* Each frame (play.c): the place asked for, once the player is in control on foot. */
 void rac4_mod_hero_place_tick(void);
 int rac4_mod_camera_position(float out[3]);
+/* camera_override.c: the camera the game made itself, and a mod's in its place (none for NULL). */
 int rac4_mod_camera_view(float eye[3], float rows[9]);
+int rac4_mod_camera_set(const float eye[3], const float rows[9]);
 int rac4_mod_camera_shake(int channel, float amplitude, int frames);
 gaddr rac4_mod_weapon_record(int32_t item);
 

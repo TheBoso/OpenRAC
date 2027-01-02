@@ -104,14 +104,26 @@ def traits(creature: dict) -> dict[int, Traits]:
     return result
 
 
-def mind_of(creature: dict, given: dict[int, int]) -> dict:
-    """What the port reads of a creature: what it holds goes by its number here."""
+def upper_plays(plays: dict, count: int, held: int) -> list[int]:
+    """Which of the HELD sequences of its upper half goes with each of a creature's COUNT: the one of
+    the same number where PLAYS names no other, or none."""
+    result = [int(plays.get(str(i), i)) for i in range(count)]
+    if any(not 0 <= int(number) < held for number in plays.values()):
+        raise FormatError("its upper half is to play a sequence it does not have")
+    return [number if number < held else -1 for number in result]
+
+
+def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None) -> dict:
+    """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
+    class has."""
     mind = {k: v for k, v in creature.items() if k not in ("class", "also", "faces", "sequences")}
     if "holds" in mind:
         held = mind["holds"]
         if held["class"] not in given:
             raise FormatError(f"what it holds, {held['class']}, is not on the disc")
         mind["holds"] = {"number": given[held["class"]], "joint": held["joint"]}
+        if "plays" in held:
+            mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature["class"]], sequences[held["class"]])
     return mind
 
 
@@ -149,6 +161,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
     classes, left_out, blob = [], [], bytearray()
     found = collect(disc, say)
     given = given_numbers(game, names, found)
+    sequences = {oclass: data[0xC] for oclass, (_, data) in found.items()}
     for oclass, (level, data) in sorted(found.items()):
         number, mind = given.get(oclass), minds.get(oclass)
         if number is None:
@@ -163,7 +176,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
         entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
-            entry["mind"] = mind_of(mind, given)
+            entry["mind"] = mind_of(mind, given, sequences)
         classes.append(entry)
         blob += made
         blob += bytes(-len(blob) % 16)

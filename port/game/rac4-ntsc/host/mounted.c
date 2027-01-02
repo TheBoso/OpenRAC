@@ -47,6 +47,9 @@ float func_00473FE8(__int128 at, int flags, gaddr moby, float above, float below
 /* moby_spawn, moby_attach_to_joint, moby_joint_world_matrix, coll_test_line and shot_path_is_clear (of
  * those on its own side). */
 gaddr func_0046B930(int oclass, int settings_size);
+/* moby_set_anim and moby_recenter_bounds. */
+void func_00473868(gaddr moby, int sequence, int blend, float frame);
+void func_00470870(gaddr moby);
 void func_00479820(gaddr owner, gaddr held, int joint, int flags);
 void func_0046C880(gaddr moby, int joint, gaddr out);
 int func_00441088(gaddr from, gaddr to, int what, gaddr skip, int extra);
@@ -72,13 +75,19 @@ enum {
     MOBY_CLASS_DATA = 0x24,
     MOBY_DRAW_DISTANCE = 0x32,
     MOBY_MODE = 0x34,
+    MOBY_SEQUENCE = 0x40,
+    MOBY_FRAME = 0x44,
+    MOBY_PLAYS = 0x54,
     MOBY_SCALE = 0x70,
     MOBY_UPDATE = 0xA8,
-    MOBY_SETTINGS = 0xAC
+    MOBY_SETTINGS = 0xAC,
+    MOBY_MATRIX = 0xC0
 };
 
 #define MODE_HEADER 0x20u
 #define STATE_DEAD 0x80u /* and over: a dead or free moby */
+#define SEQUENCE_FRAMES 0x10u /* in a sequence: how many it has */
+#define UPPER_BLEND 6         /* the ticks an upper half takes from one sequence to the next */
 #define CLASS_SCALE 0x24u /* in its class's data: its size */
 
 /* Its states. The last is the one a death leaves it in (moby_set_death_state). */
@@ -468,6 +477,34 @@ static void fire(
     }
 }
 
+/* Its upper half is where its legs carry it, but upright, and as far in its sequence as they are in theirs. */
+static void move_upper(gaddr moby, gaddr upper, const openrac_creature* c) {
+    const int playing = GREF(uint8_t, moby + MOBY_PLAYS);
+    const int plays = playing < OPENRAC_CREATURE_SEQUENCES ? c->upper_plays[playing] : -1;
+
+    for (uint32_t row = 0; row < 3; ++row) {
+        GREF(__int128, upper + MOBY_MATRIX + row * 16u) = GREF(__int128, moby + MOBY_MATRIX + row * 16u);
+    }
+
+    func_00470870(upper);
+
+    if (plays < 0) {
+        return;
+    }
+
+    if (GREF(uint8_t, upper + MOBY_PLAYS) != plays) {
+        func_00473868(upper, plays, UPPER_BLEND, 0.0f);
+    }
+
+    const float of = (float)GREF(uint8_t, GREF(gaddr, moby + MOBY_SEQUENCE) + SEQUENCE_FRAMES);
+    const float has = (float)GREF(uint8_t, GREF(gaddr, upper + MOBY_SEQUENCE) + SEQUENCE_FRAMES);
+
+    if (of > 0.0f && has > 0.0f) {
+        GREF(float, upper + MOBY_FRAME) =
+            fminf(GREF(float, moby + MOBY_FRAME) * has / of, has - 0.001f);
+    }
+}
+
 /* Spawns what it holds, and keeps it in its place: it is a part of the creature, and goes with it. */
 static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     gaddr held = GREF(gaddr, settings + OWN_HELD);
@@ -490,6 +527,11 @@ static void hold(gaddr moby, gaddr settings, const openrac_creature* c) {
     }
 
     func_00479820(moby, held, c->holds_joint, 0);
+
+    if (c->upper) {
+        move_upper(moby, held, c);
+    }
+
     GREF(uint8_t, held + MOBY_OPACITY) = GREF(uint8_t, moby + MOBY_OPACITY);
 }
 

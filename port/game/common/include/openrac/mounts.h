@@ -19,6 +19,7 @@ extern "C" {
 #define OPENRAC_CREATURE_ATTACKS 4
 #define OPENRAC_CREATURE_FIDGETS 4
 #define OPENRAC_ATTACK_SHOTS 8
+#define OPENRAC_CREATURE_SEQUENCES 128
 
 /* The kinds of attacks. */
 enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
@@ -69,6 +70,8 @@ typedef struct openrac_creature {
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
     float sight, sight_height; /* how far it sees, and how far up and down */
     int32_t holds, holds_joint; /* the class of what it holds, 0 for nothing, and the joint it is at */
+    int32_t upper; /* what it holds is its upper half: it stands upright there, and moves as it does, */
+    int8_t upper_plays[OPENRAC_CREATURE_SEQUENCES]; /* with this sequence to each of its own, -1 for none */
     int32_t fidget_count, attack_count;
     int32_t fidgets[OPENRAC_CREATURE_FIDGETS]; /* the actions it does when nothing is about */
     openrac_creature_attack attacks[OPENRAC_CREATURE_ATTACKS];

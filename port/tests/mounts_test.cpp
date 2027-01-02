@@ -22,7 +22,7 @@ constexpr const char* kClasses = R"([
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
    "move": {"speed": 4}, "dies": "explodes", "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5, "rest": [20, 30]},
    {"kind": "song", "action": 6}, {"kind": "shot", "before": 7, "action": 8, "held": true, "shots": [1, 5.5],
-    "speed": 22, "strays": 2, "light": "4090ff"}], "holds": {"number": 5228, "joint": 1}}},
+    "speed": 22, "strays": 2, "light": "4090ff"}], "holds": {"number": 5228, "joint": 1, "plays": [2, -1]}}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
 
 // A folder of the test's own, gone at the end.
@@ -78,6 +78,8 @@ void test_a_mount() {
     CHECK(noid != nullptr && noid->creature->attacks[0].rest_most == 60);
     CHECK(noid != nullptr && noid->creature->attacks[1].rest_most == 50);
     CHECK(noid != nullptr && noid->creature->holds == 5228 && noid->creature->holds_joint == 1);
+    CHECK(noid != nullptr && noid->creature->upper == 1 && noid->creature->upper_plays[0] == 2);
+    CHECK(noid != nullptr && noid->creature->upper_plays[1] == -1 && noid->creature->upper_plays[2] == -1);
 
     if (noid != nullptr) {
         const openrac_creature_attack& shot = noid->creature->attacks[1];

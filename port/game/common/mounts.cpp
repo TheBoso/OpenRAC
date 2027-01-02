@@ -138,6 +138,17 @@ openrac_creature read_creature(const json::Value& from) {
     out.sight_height = number(sight, "height", 10.0f);
     out.holds = whole(from["holds"], "number");
     out.holds_joint = whole(from["holds"], "joint");
+    std::fill(std::begin(out.upper_plays), std::end(out.upper_plays), std::int8_t{-1});
+    std::size_t sequence = 0;
+
+    // Which sequence of its upper half goes with each of its own.
+    for (const json::Value& plays : from["holds"]["plays"].items()) {
+        if (sequence < OPENRAC_CREATURE_SEQUENCES) {
+            out.upper_plays[sequence++] =
+                static_cast<std::int8_t>(std::clamp(plays.number(-1.0), -1.0, 127.0));
+            out.upper = 1;
+        }
+    }
 
     for (const json::Value& action : from["fidgets"].items()) {
         if (out.fidget_count < OPENRAC_CREATURE_FIDGETS) {

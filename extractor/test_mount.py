@@ -143,6 +143,13 @@ class CreatureTests(unittest.TestCase):
         with self.assertRaises(FormatError):
             mind_of(creature, {})
 
+    def test_an_upper_half_plays_along(self):
+        creature = {"class": 4, "holds": {"class": 7, "joint": 0, "plays": {"1": 4}}, "sequences": {}}
+        holds = mind_of(creature, {7: 5001}, {4: 7, 7: 5})["holds"]
+        self.assertEqual(holds["plays"], [0, 4, 2, 3, 4, -1, -1])
+        with self.assertRaises(FormatError):
+            mind_of(creature, {7: 5001}, {4: 7, 7: 3})
+
 
 if __name__ == "__main__":
     unittest.main()

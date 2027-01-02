@@ -1,0 +1,27 @@
+{
+  "class": 7139,
+  "scale": [1.0, 1.0],
+  "health": 2,
+  "dies": "explodes",
+  "body": {"radius": 0.3, "height": 0.67, "step": 0.5},
+  "move": {"speed": 2.25, "roams": 0.75, "acceleration": 15.0, "turn": 9.42, "turn_acceleration": 18.85, "keeps": 1.5},
+  "sight": {"range": 22, "height": 10},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "3": {"for": "walk", "speed": 0.75},
+    "4": {"for": "walk", "speed": 1.5},
+    "5": {"for": "act", "action": 4},
+    "6": {"for": "act", "action": 5},
+    "2": {"for": "act", "action": 6},
+    "7": {"for": "flinch", "strength": 2, "speed": 4, "rise": 1, "ends": 25},
+    "8": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [3],
+  "attacks": [
+    {"kind": "melee", "action": 4, "reach": 2.5, "angle": 30, "from": 10, "to": 16, "rest": [5, 5],
+     "leap": {"near": 0.5, "rise": 0.5, "from": 2, "highest": 5.5, "lands": 9},
+     "radius": 0.35, "joint": 2, "damage": 1, "push": 1.0, "then": 5, "taunt": 6,
+     "leap_after": {"speed": -4.29, "rise": 0.5, "from": 5, "highest": 12, "lands": 19}}
+  ]
+}

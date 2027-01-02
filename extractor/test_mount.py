@@ -9,7 +9,7 @@ import unittest
 from formats import FormatError
 from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
                    missiles, numbers, pictures, tinted, traits, variant_of)
-from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_joints
+from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
 
@@ -105,6 +105,16 @@ class ConvertTests(unittest.TestCase):
         self.assertEqual(struct.unpack_from("<f", new, at + 20), (4096,))
         with self.assertRaises(FormatError):
             with_joints(bytes(bare), [[100, 0, 0]], {0: 1}, (1.0, 2.0))
+
+    def test_a_body_in_place_of_a_collision(self):
+        """A thing that no weapon aims at is hit as a cylinder, and is aimed at as an enemy is."""
+        bare = bytearray(HEADER)
+        struct.pack_into("<f", bare, 0x24, 0.5)
+        new = with_body(bytes(bare), (1.0, 2.0))
+        at, = struct.unpack_from("<i", new, 0x10)
+        self.assertEqual(struct.unpack_from("<f", new, at + 20), (4096,))
+        self.assertEqual(struct.unpack_from("<f", new, at + 44), (2048,))
+        self.assertEqual(new[0x46], 5)
 
     def test_one_sequence_under_two_uses(self):
         """The second has traits of its own and the same keys."""
@@ -237,6 +247,13 @@ class CreatureTests(unittest.TestCase):
         self.assertEqual((made["class"], made["moves"], creature["attacks"][0]["damage"]), (2, 1, 2))
         with self.assertRaises(FormatError):
             variant_of(creature, {"class": 2, "damages": [3, 3]})
+
+    def test_what_it_lets_out_has_numbers(self):
+        creature = {"class": 5, "sequences": {}, "attacks": [{"kind": "shot", "action": 3, "brings": {"classes": [7, 8]}}]}
+        mind = mind_of(creature, {5: 0, 7: 1, 8: 2})
+        self.assertEqual(mind["attacks"][0]["brings"], {"classes": [1, 2]})
+        with self.assertRaises(FormatError):
+            mind_of(creature, {5: 0, 7: 1})
 
     def test_what_it_fires_has_a_number(self):
         creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "shots": [1], "missile": 7}]}

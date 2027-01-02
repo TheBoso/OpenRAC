@@ -39,6 +39,7 @@ typedef struct {
     uint8_t arrives;   /* it is to appear as the game has one do, after its setup */
     uint8_t solid;     /* a part of one that appears: 1 + its opacity when it does not (FADE_*) */
     uint8_t squad;     /* a combat bot: 1 + its place in the squad */
+    uint8_t brought;   /* a creature that its maker let out (rac4_bring) */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
     uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
@@ -58,6 +59,11 @@ gaddr rac4_updating(void);
 /* openrac_game_play's moby_spawn_from and moby_maker (game_host.h). */
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn);
 int32_t rac4_moby_maker(int32_t slot);
+
+/* Makes a creature of class `oclass` of a mounted game at `at`, turned to `yaw`, on the side of `leader`, which
+ * lets it out. Returns 0 when there is no room. And how many of those that one let out are about. */
+gaddr rac4_bring(int oclass, gaddr leader, gaddr at, float yaw);
+int rac4_brought_by(gaddr leader);
 
 /* Whether `moby` waits, hidden, in its class's store: whoever needs one takes it from there. */
 int rac4_is_stored(gaddr moby);
@@ -97,6 +103,8 @@ void rac4_mounted_missile_update(gaddr moby);
 /* The mark where it is to come down, and whether what `by` fires with `attack` comes down from above. */
 void rac4_mounted_mark_draw(gaddr moby);
 int rac4_mounted_drops(gaddr by, const struct openrac_creature_attack* attack);
+/* A blast at `at`, which hurts nobody: pieces, smoke and sparks, the more the bigger it is. */
+void rac4_mounted_blast(gaddr at, float size);
 /* Drops of a colour that fly off from `at`, `far` far; `room` is for a velocity. */
 void rac4_mounted_splash(gaddr at, gaddr room, float far, uint32_t colour);
 

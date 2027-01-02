@@ -32,7 +32,7 @@ import errors  # noqa: E402
 from disc import Disc  # noqa: E402
 from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
-from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_joints  # noqa: E402
+from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -325,6 +325,10 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
                 if attack["missile"] not in given:
                     raise FormatError(f"what it fires, {attack['missile']}, is not on the disc")
                 attack["missile"] = given[attack["missile"]]
+            if "brings" in attack:
+                if not set(attack["brings"]["classes"]) <= set(given):
+                    raise FormatError("what it lets out is not on the disc")
+                attack["brings"] = attack["brings"] | {"classes": [given[c] for c in attack["brings"]["classes"]]}
     if "holds" in mind:
         held = mind["holds"]
         if held["class"] not in given:
@@ -393,10 +397,17 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
             continue
         try:
             moves = found[mind["moves"]][1] if mind and "moves" in mind else None
+            uses = traits(mind) if mind else None
+            # Its body is as big as it is in the world.
+            body = tuple(mind["body"][k] * 2 / sum(mind["scale"]) for k in ("radius", "height")) if mind else None
             if mind and not data[8]:
                 lengths = {int(k): use.get("frames", 1) for k, use in mind["sequences"].items()}
-                data = with_joints(data, mind.get("joints", []), lengths, (mind["body"]["radius"], mind["body"]["height"]))
-            made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0), moves)
+                data = with_joints(data, mind.get("joints", []), lengths, body)
+            elif mind and any("frames" in use for use in mind["sequences"].values()):
+                data = with_body(data, body)
+                for k, use in mind["sequences"].items():
+                    uses[int(k)].frames = use.get("frames", 0)
+            made = convert_class(data, uses, (mind or missile or {}).get("faces", 0.0), moves)
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})
             continue

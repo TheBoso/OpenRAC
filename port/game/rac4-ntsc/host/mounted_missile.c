@@ -387,6 +387,18 @@ void rac4_mounted_splash(gaddr at, gaddr drift, float far, uint32_t colour) {
     }
 }
 
+void rac4_mounted_blast(gaddr at, float size) {
+    const int few = size < 0.8f;
+    const int many = few ? 2 : 20;
+    const __int128 none = 0;
+
+    func_0041B500(
+        GREF(__int128, at), size, 0.0f, 0, many, many, many, few ? 2 : 30, few ? 2 : 10, few ? 0 : 4, 0.0f,
+        2.0f, 0, 1, 0, 0, !few, 0, 0x80800, 0, 0x388EF7, 0x63F7, 0x407FFF, 0x20FF, 0x8FFF, 0x3064FF,
+        0x7F60A0FF, 0x280000FF, 0x3064FF, 0, 0, 0, none
+    );
+}
+
 /* Hurts whoever is near `at` and ends it there. */
 static void burst(gaddr moby, gaddr own, const openrac_missile* m, gaddr at) {
     const gaddr by = still_there(own + OWN_BY);
@@ -397,16 +409,7 @@ static void burst(gaddr moby, gaddr own, const openrac_missile* m, gaddr at) {
     );
 
     if (m->burst > 0.0f) {
-        /* The bigger, the more of it: pieces, smoke, sparks. */
-        const int few = m->burst < 0.8f;
-        const int many = few ? 2 : 20;
-        const __int128 none = 0;
-
-        func_0041B500(
-            GREF(__int128, at), m->burst, 0.0f, 0, many, many, many, few ? 2 : 30, few ? 2 : 10,
-            few ? 0 : 4, 0.0f, 2.0f, 0, 1, 0, 0, !few, 0, 0x80800, 0, 0x388EF7, 0x63F7, 0x407FFF, 0x20FF,
-            0x8FFF, 0x3064FF, 0x7F60A0FF, 0x280000FF, 0x3064FF, 0, 0, 0, none
-        );
+        rac4_mounted_blast(at, m->burst);
     }
 
     if (m->splash > 0.0f) {
@@ -720,7 +723,7 @@ void rac4_mounted_launch(const rac4_missile_launch* launch) {
     GREF(float, own + OWN_ROLL) = m->rolls > 0.0f ? func_004725D8(-PI, PI) : 0.0f;
     GREF(float, own + OWN_TUMBLE) = m->tumbles > 0.0f ? func_004725D8(-PI, PI) : 0.0f;
     GREF(float, own + OWN_YAW) = atan2f(launch->way[1], launch->way[0]);
-    GREF(float, own + OWN_PITCH) = atan2f(launch->way[2], hypotf(launch->way[0], launch->way[1]));
+    GREF(float, own + OWN_PITCH) = atan2f(launch->way[2], hypotf(launch->way[0], launch->way[1])) + m->starts_up;
     GREF(float, own + OWN_SHARE) = 1.0f;
     GREF(float, own + OWN_SCALE) = GREF(float, moby + MOBY_SCALE);
     GREF(__int128, own + OWN_SPOT) = GREF(__int128, to);

@@ -122,7 +122,7 @@ us from what the game does, and holds no game data.
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
-| `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body` |
+| `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body`. So may a class with joints have `frames`, when it is one that no weapon hits in its own game |
 | `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard. There may be none |
@@ -166,8 +166,11 @@ another, with a `step_after` in `then`, and with a `step_in` in the attack itsel
 
 | Kind | Does | Has |
 |---|---|---|
-| `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then |
+| `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then; or it `bursts`, so big, as it comes to its target or at the frame `from`, and is gone |
 | `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+
+A `shot` that `brings` lets out creatures in place of shots, on its own side: one of `classes` at random each time,
+while fewer than `most` of them are about (3). It drops them, or throws them ahead at `speed`, `up` by so many degrees.
 
 A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
 `mounts/<game>/missiles/<class>.json`, as several creatures may fire it. The attack gives its `speed`,
@@ -179,7 +182,7 @@ A `missile` is a class of the same game that flies: its rocket, its fireball. It
 | `size`, `blast` | how near it comes to what it meets, and how far it then hurts |
 | `life` | the seconds it flies at the most |
 | `gravity`, `lands` | it goes in an arc that ends at its target: how fast it falls, and the seconds it takes (without that, as long as its speed has it) |
-| `homes` | it goes after its target: how fast it may `turn` (degrees a second), its `acceleration`, how far above it `climbs`; it `rises` from so near (`within`), at another `speed`, `climbs` and `turn`, and `dives` from so near |
+| `homes` | it goes after its target: how fast it may `turn` (degrees a second), its `acceleration`, how many degrees `up` from where it is aimed it starts, how far above it `climbs`; it `rises` from so near (`within`), at another `speed`, `climbs` and `turn`, and `dives` from so near |
 | `drops` | it goes up, out of sight and down on its target, as the Megabot's shells do: the seconds it goes up (`after`), so far `ahead` for each unit up; the seconds its target is marked (`marks`), and how big the `mark` is; `from` how high it comes; how far it `strays` to a side, and how often it comes `straight` on its target instead (0 to 1) |
 | `rolls`, `tumbles` | degrees a second about its own axis, and head over heels |
 | `trail`, `trail_size`, `trail_light`, `behind` | `smoke`, `flame` or `glow`, how big, its colour, and how far behind its middle that begins |

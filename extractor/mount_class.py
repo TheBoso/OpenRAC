@@ -57,6 +57,7 @@ class Traits:
     aloft: bool = False
     plays: int = -1  # the class's sequence it is, for one more use of that
     spins: "Spin | None" = None
+    frames: int = 0  # how long it stands as its sequence begins, in place of playing that
 
 
 @dataclass
@@ -288,6 +289,9 @@ def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]]
     check(bool(keys), "a moby sequence with no frames")
     if yaw:
         turn_roots(keys, roots, rest, yaw)
+    if traits is not None and traits.frames:
+        check(0 < traits.frames < 256, "a moby sequence of too many frames")
+        keys = [Key(2, keys[0].turns, dict(keys[0].scales), dict(keys[0].moves)) for _ in range(traits.frames)]
     one_side(keys)
     if traits is not None and traits.rate != 1.0:
         at_rate(keys, traits.rate)
@@ -359,6 +363,21 @@ def collision_block(data: bytes, at: int) -> bytes:
     return span(data, at, 16 + shapes + faces + points)
 
 
+def with_body(data: bytes, body: tuple[float, float]) -> bytes:
+    """Class DATA, a thing that no weapon aims at, with what a creature is hit by in place of its collision: an
+    upright cylinder of BODY, its radius and height in the world at the class's own size."""
+    scale, = unpack("<f", data, 0x24)
+    radius, height = (v * 1024 / scale for v in body)
+    out = bytearray(data)
+    at = align(out)
+    out += struct.pack("<2H3i", 0, 0, 0x20, 0, 0)
+    out += struct.pack("<2BH7f", 3, 4, 0x8003, height, 0, 0, 0, 0, 0, radius)
+    struct.pack_into("<i", out, 0x10, at)
+    struct.pack_into("<H", out, 0x44, 0x5000)  # As the creatures have: weapons aim at it,
+    out[0x46] = 5                              # as at an enemy.
+    return bytes(out)
+
+
 def with_joints(data: bytes, points: list[list[float]], lengths: dict[int, int], body: tuple[float, float]) -> bytes:
     """Class DATA, which has no joints, with what the game moves, aims, fires and hits a creature by: a root at
     its origin and a joint at each of POINTS, a sequence that stands still for so many frames for each of
@@ -382,9 +401,6 @@ def with_joints(data: bytes, points: list[list[float]], lengths: dict[int, int],
         out.extend(block)
         return at
 
-    radius, height = (v * 1024 / scale for v in body)
-    struct.pack_into("<i", out, 0x10, put(struct.pack("<2H3i", 0, 0, 0x20, 0, 0)
-                                          + struct.pack("<2BH7f", 3, 4, 0x8003, height, 0, 0, 0, 0, 0, radius)))
     struct.pack_into("<i", out, 0x14, put(b"".join(
         struct.pack("<16f", 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for x, y, z in places)))
     struct.pack_into("<i", out, 0x18, put(b"".join(
@@ -395,10 +411,8 @@ def with_joints(data: bytes, points: list[list[float]], lengths: dict[int, int],
         length = lengths.get(number, 1)
         struct.pack_into("<i", out, HEADER + 4 * number, put(
             data[0x30:0x40] + struct.pack("<4B2I", length, NO_SOUND, 0, 0, 0, 0) + struct.pack("<I", key) * length))
-    struct.pack_into("<H", out, 0x44, 0x5000)  # As the creatures with joints have: weapons aim at it,
-    out[0x46] = 5                              # as at an enemy.
     out[8], out[0xC] = joints, count
-    return bytes(out)
+    return with_body(bytes(out), body)
 
 
 def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0,

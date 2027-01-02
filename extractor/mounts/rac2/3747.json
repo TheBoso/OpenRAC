@@ -1,0 +1,41 @@
+{
+  "class": 3747,
+  "scale": [1.0, 1.0],
+  "health": 10,
+  "parts": [0, 1, 2],
+  "sheds": {"0": 0.72, "1": 0.44, "2": 0.11},
+  "body": {"radius": 0.825, "height": 1.8, "step": 0.75},
+  "move": {"speed": 6.0, "roams": 4.0, "acceleration": 12.0, "turn": 50.0, "turn_acceleration": 25.1, "keeps": 14},
+  "sight": {"range": 24, "height": 14},
+  "sequences": {
+    "21": {"for": "stand"},
+    "3": {"for": "walk", "speed": 4.0},
+    "13": {"for": "walk", "speed": 6.0},
+    "1": {"for": "act", "action": 3},
+    "4": {"for": "act", "action": 4},
+    "22": {"for": "act", "action": 5},
+    "14": {"for": "act", "action": 6},
+    "5": {"for": "act", "action": 7},
+    "19": {"for": "act", "action": 8},
+    "6": {"for": "act", "action": 9},
+    "8": {"for": "flinch", "strength": 2, "speed": 14, "rise": 3, "ends": 12},
+    "12": {"for": "flinch", "strength": 4, "speed": 15.75, "rise": 15.25, "ends": 48},
+    "10": {"for": "die", "speed": 17, "rise": 10.5, "highest": 8, "lands": 18, "ends": 39}
+  },
+  "fidgets": [3, 4, 5],
+  "attacks": [
+    {"kind": "shot", "action": 8, "then": 9, "repeats": 2, "reach": 18, "angle": 30, "shots": [1],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [0, 0]},
+    {"kind": "shot", "action": 8, "then": 9, "repeats": 3, "reach": 18, "angle": 30, "shots": [1],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [0, 0]},
+    {"kind": "shot", "action": 8, "then": 9, "repeats": 4, "reach": 18, "angle": 30, "shots": [1],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [0, 0]},
+    {"kind": "shot", "before": 6, "action": 7, "then": 9, "reach": 18, "angle": 30, "shots": [3],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [30, 30]},
+    {"kind": "shot", "before": 6, "action": 7, "reach": 18, "angle": 30, "shots": [3],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 6, "repeats": 2, "reach": 18, "angle": 30, "shots": [], "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 7, "then": 9, "reach": 18, "angle": 30, "shots": [3],
+     "joint": 0, "damage": 2, "speed": 40, "bolt": "brute_blast", "rest": [30, 30]}
+  ]
+}

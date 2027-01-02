@@ -8,7 +8,7 @@
   "sight": {"range": 32, "height": 14},
   "sequences": {
     "0": {"for": "stand"},
-    "1": {"for": "walk", "speed": 10.0},
+    "1": {"for": "walk", "speed": 20.0},
     "3": {"for": "act", "action": 3},
     "4": {"for": "act", "action": 4},
     "5": {"for": "act", "action": 5},

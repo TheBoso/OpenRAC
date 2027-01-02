@@ -15,8 +15,6 @@
   },
   "attacks": [
     {"kind": "melee", "action": 3, "reach": 2.4, "angle": 60, "from": 11, "to": 18,
-     "radius": 1.1, "joint": 0, "damage": 3, "push": 1.5},
-    {"kind": "melee", "action": 3, "reach": 2.4, "angle": 60, "from": 11, "to": 18,
-     "radius": 1.1, "joint": 0, "damage": 3, "push": 1.5, "then": 4}
+     "radius": 1.1, "joint": 0, "damage": 3, "push": 1.5, "taunt": 4}
   ]
 }

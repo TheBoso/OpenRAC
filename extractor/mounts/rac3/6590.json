@@ -8,7 +8,7 @@
   "sight": {"range": 25, "height": 14},
   "sequences": {
     "3": {"for": "stand"},
-    "4": {"for": "walk", "speed": 6.5},
+    "4": {"for": "walk", "speed": 8.7},
     "1": {"for": "act", "action": 3},
     "5": {"for": "act", "action": 4},
     "6": {"for": "act", "action": 5},
@@ -20,8 +20,8 @@
   "fidgets": [3],
   "attacks": [
     {"kind": "melee", "action": 4, "reach": 2.5, "angle": 30, "from": 13, "to": 16,
-     "radius": 0.6, "joint": 0, "damage": 2, "push": 1.0, "then": 6, "rest": [20, 20]},
+     "radius": 0.6, "joint": 0, "damage": 2, "push": 1.0, "taunt": 6, "rest": [25, 25]},
     {"kind": "melee", "action": 5, "reach": 2.5, "angle": 30, "from": 13, "to": 16,
-     "radius": 0.6, "joint": 1, "damage": 2, "push": 1.0, "rest": [30, 30]}
+     "radius": 0.6, "joint": 1, "damage": 2, "push": 1.0, "taunt": 6, "rest": [25, 25]}
   ]
 }

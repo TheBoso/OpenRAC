@@ -4,7 +4,7 @@
   "health": 16,
   "palette": [1, 0],
   "body": {"radius": 0.7, "height": 2.2, "step": 1.0, "drop": 2.0},
-  "move": {"speed": 5.5, "acceleration": 16.0, "turn": 9.4, "turn_acceleration": 25.1, "keeps": 10},
+  "move": {"speed": 5.5, "roams": 2.75, "acceleration": 16.0, "turn": 9.4, "turn_acceleration": 25.1, "keeps": 10},
   "sight": {"range": 30, "height": 14},
   "holds": {"class": 4254, "joint": 0, "plays": {"15": 28, "17": 30, "18": 31}},
   "sequences": {
@@ -13,8 +13,8 @@
     "7": {"for": "act", "action": 4},
     "17": {"for": "act", "action": 5},
     "18": {"for": "act", "action": 6},
-    "9": {"for": "walk", "speed": 3.2},
-    "10": {"for": "walk", "speed": 9.3},
+    "9": {"for": "walk", "speed": 2.75},
+    "10": {"for": "walk", "speed": 5.5},
     "11": {"for": "flinch", "strength": 2, "speed": 4, "rise": 1, "ends": 29},
     "12": {"for": "flinch", "strength": 4, "speed": 8, "rise": 4, "ends": 39},
     "13": {"for": "die", "highest": 8, "lands": 20, "ends": 29}

@@ -123,7 +123,7 @@ class CreatureTests(unittest.TestCase):
                     actions = {t.action for t in made.values()}
                     self.assertTrue(creature["attacks"])
                     for attack in creature["attacks"]:
-                        for which in ("before", "action", "then"):
+                        for which in ("before", "action", "then", "taunt"):
                             self.assertIn(attack.get(which, 0), actions | {0})
                         self.assertTrue(attack["action"])
                         self.assertTrue("holds" in creature or not attack.get("held"))
@@ -133,9 +133,29 @@ class CreatureTests(unittest.TestCase):
                             self.assertEqual(attack["kind"], "shot")
                             self.assertTrue(0 < len(attack["shots"]) <= 8)
                             self.assertEqual(attack["shots"], sorted(attack["shots"]))
+                    # At its full speed its walk plays about as it is stored, as in its own game.
+                    walks = [t.speed for t in made.values() if t.gait == 1]
+                    if walks:
+                        full = creature["move"]["speed"] / (sum(creature["scale"]) / 2)
+                        self.assertTrue(0.8 < full / max(walks) < 1.2, full / max(walks))
                     # It goes near enough for one of its attacks.
                     reach = max(attack["reach"] for attack in creature["attacks"])
                     self.assertLess(creature["move"].get("keeps", 0), reach)
+
+    def test_an_action_at_its_own_rate(self):
+        """It lasts longer by as much, and its attack's frames are as far into it as before."""
+        stored, slow = convert_class(fixture()), convert_class(fixture(), {0: Traits(action=3, rate=0.5)})
+
+        def lasts(data):
+            at, = struct.unpack_from("<i", data, 0x48)
+            return sum(struct.unpack_from("<H", data, at + 0x20 + 4 * k)[0] for k in range(data[at + 0x10]))
+
+        self.assertEqual(lasts(slow), 2 * lasts(stored))
+        creature = {"class": 1, "sequences": {"0": {"for": "act", "action": 3, "rate": 0.5}},
+                    "attacks": [{"action": 3, "from": 4, "to": 6, "rest": [5, 9]}, {"action": 2, "shots": [1]}]}
+        self.assertEqual(traits(creature)[0].rate, 0.5)
+        self.assertEqual(mind_of(creature, {})["attacks"],
+                         [{"action": 3, "from": 8, "to": 12, "rest": [5, 9]}, {"action": 2, "shots": [1]}])
 
     def test_what_it_holds_has_a_number(self):
         creature = {"class": 1, "also": [2], "health": 5, "sequences": {}, "holds": {"class": 7, "joint": 3}}

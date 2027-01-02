@@ -4,6 +4,7 @@
   "health": 6,
   "dies": "explodes",
   "parts": [5, 6],
+  "sheds": {"5": 0.62, "6": 0.62},
   "body": {"radius": 0.35, "height": 1.0, "step": 0.5},
   "move": {"speed": 4.0, "roams": 4.0, "acceleration": 18.0, "turn": 25.1, "turn_acceleration": 62.8},
   "sight": {"range": 25, "height": 14},

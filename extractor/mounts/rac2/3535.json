@@ -3,11 +3,13 @@
   "scale": [1.0, 1.0],
   "health": 8,
   "parts": [0, 1, 2],
+  "sheds": {"0": 0.67, "1": 0.5, "2": 0.25},
   "dies": "explodes",
   "body": {"radius": 0.6, "height": 1.3, "step": 0.4, "drop": 0.4},
   "move": {"speed": 8.0, "roams": 2.0, "acceleration": 16.0, "turn": 6.28, "turn_acceleration": 4.19, "keeps": 2.0},
   "sight": {"range": 24, "height": 12},
-  "holds": {"class": 2722, "joint": 1},
+  "holds": {"class": 2722, "joint": 1, "scale": 0.75, "spins": [400, 1250],
+            "also": [{"class": 2722, "joint": 0, "scale": 0.75, "spins": [400, 1250]}]},
   "sequences": {
     "2": {"for": "stand"},
     "3": {"for": "act", "action": 3},
@@ -25,7 +27,7 @@
   "fidgets": [3, 4, 5, 6],
   "blades": [{"bolt": "chainsaw_trail", "from": 0, "to": 1}],
   "attacks": [
-    {"kind": "melee", "action": 7, "reach": 2.8, "angle": 22, "from": 18, "to": 24, "rest": [0, 1],
+    {"kind": "melee", "action": 7, "start": 4, "reach": 2.8, "angle": 22, "from": 18, "to": 24, "rest": [0, 1],
      "radius": 0.6, "joint": 1, "damage": 1, "push": 1.0, "taunt": 8}
   ]
 }

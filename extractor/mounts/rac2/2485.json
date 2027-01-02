@@ -5,7 +5,9 @@
   "body": {"radius": 0.6, "height": 1.3, "step": 0.5},
   "move": {"speed": 8.0, "roams": 4.0, "acceleration": 16.0, "turn": 6.28, "turn_acceleration": 4.19, "keeps": 2.0},
   "sight": {"range": 20, "height": 10},
-  "holds": {"class": 2722, "joint": 2},
+  "holds": {"class": 2722, "joint": 2, "scale": 0.75, "spins": 900,
+            "also": [{"class": 2722, "joint": 0, "scale": 0.75, "spins": 900},
+                     {"class": 2722, "joint": 1, "scale": 0.75, "spins": 900}]},
   "sequences": {
     "2": {"for": "stand"},
     "4": {"for": "act", "action": 3},

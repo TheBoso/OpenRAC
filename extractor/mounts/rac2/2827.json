@@ -3,8 +3,10 @@
   "variants": [
     {"class": 4396, "scale": [1.0, 1.0], "health": 3, "blades": [],
      "move": {"speed": 6.0, "roams": 3.0, "acceleration": 20.0, "turn": 25.1, "turn_acceleration": 12.57, "keeps": 2.0},
+     "holds": {"class": 2722, "joint": 2, "scale": 0.75, "spins": [40, 720],
+               "also": [{"class": 2722, "joint": 0, "scale": 0.75, "spins": [40, 720]}]},
      "attacks": [
-       {"kind": "melee", "action": 7, "reach": 3.0, "angle": 20, "from": 18, "to": 21, "rest": [0, 1],
+       {"kind": "melee", "action": 7, "start": 7, "reach": 3.0, "angle": 20, "from": 18, "to": 21, "rest": [0, 1],
         "radius": 0.6, "joint": 1, "damage": 1, "push": 1.5}
      ]}
   ],
@@ -14,7 +16,8 @@
   "body": {"radius": 0.6, "height": 1.4, "step": 0.9, "drop": 0.9},
   "move": {"speed": 6.0, "roams": 3.0, "acceleration": 12.0, "turn": 6.28, "turn_acceleration": 4.19, "keeps": 2.0},
   "sight": {"range": 20, "height": 10},
-  "holds": {"class": 2722, "joint": 2},
+  "holds": {"class": 2722, "joint": 2, "scale": 0.75, "spins": [400, 1250],
+            "also": [{"class": 2722, "joint": 0, "scale": 0.75, "spins": [400, 1250]}]},
   "sequences": {
     "2": {"for": "stand"},
     "4": {"for": "act", "action": 3},

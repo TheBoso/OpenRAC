@@ -6,6 +6,7 @@
   "move": {"speed": 1.9, "roams": 1.9, "acceleration": 20.0, "turn": 25.1, "turn_acceleration": 25.1, "keeps": 3.0},
   "sight": {"range": 25, "height": 14},
   "parts": [0, 1, 2, 3, 4],
+  "sheds": {"0": 0.6, "1": 0.4, "2": 0.3, "3": 0.2, "4": 0.1},
   "holds": {"class": 2520, "joint": 2},
   "sequences": {
     "0": {"for": "stand"},

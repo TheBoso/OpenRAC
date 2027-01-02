@@ -18,11 +18,13 @@
   "scale": [1.0, 1.0],
   "health": 7,
   "parts": [0, 1, 2],
+  "sheds": {"0": 0.71, "1": 0.43, "2": 0.28},
   "dies": "explodes",
   "body": {"radius": 0.6, "height": 1.3, "step": 0.5},
   "move": {"speed": 6.0, "roams": 3.0, "acceleration": 20.0, "turn": 25.1, "turn_acceleration": 12.57, "keeps": 2.0},
   "sight": {"range": 20, "height": 10},
-  "holds": {"class": 2722, "joint": 2},
+  "holds": {"class": 2722, "joint": 2, "scale": 0.75, "spins": [40, 720],
+            "also": [{"class": 2722, "joint": 0, "scale": 0.75, "spins": [40, 720]}]},
   "sequences": {
     "2": {"for": "stand"},
     "6": {"for": "act", "action": 3},
@@ -37,7 +39,7 @@
   },
   "fidgets": [3, 4, 5],
   "attacks": [
-    {"kind": "melee", "action": 6, "reach": 2.5, "angle": 30, "from": 18, "to": 21, "rest": [0, 1],
+    {"kind": "melee", "action": 6, "start": 5, "reach": 2.5, "angle": 30, "from": 18, "to": 21, "rest": [0, 1],
      "radius": 0.6, "joint": 1, "damage": 2, "push": 1.0}
   ]
 }

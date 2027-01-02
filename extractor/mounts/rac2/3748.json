@@ -2,6 +2,8 @@
   "class": 3748,
   "scale": [1.0, 1.0],
   "health": 14,
+  "parts": [0, 1, 2, 3],
+  "sheds": {"0": 0.73, "1": 0.53, "2": 0.33, "3": 0.13},
   "body": {"radius": 0.825, "height": 2.1, "step": 0.5},
   "move": {"speed": 6.0, "roams": 2.5, "acceleration": 12.0, "turn": 50.0, "turn_acceleration": 25.1, "keeps": 16},
   "sight": {"range": 24, "height": 14},

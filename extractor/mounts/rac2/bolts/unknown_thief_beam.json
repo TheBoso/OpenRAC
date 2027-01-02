@@ -1,0 +1,31 @@
+{
+  "speeds": [
+    {"until": 0.1, "head": 240, "tail": 0},
+    {"head": 0, "tail": 0}
+  ],
+  "stays": true,
+  "life": 0.5,
+  "swells": {"step": 0.0625, "sizes": [1, 1, 1, 1, 1, 1, 1, 1], "alphas": [0.12, 0.37, 0.62, 0.87, 0.87, 0.62, 0.37, 0.12]},
+  "layers": [
+    {"shape": "strip", "picture": 5, "colour": "60400060", "width": 0.25},
+    {"shape": "strip", "picture": 5, "colour": "00800060", "width": 0.05},
+    {"shape": "strip", "picture": 49, "colour": "ff000050", "width": 0.8, "per": 0.625},
+    {"shape": "strip", "picture": 49, "colour": "ff000070", "width": 0.8, "per": 0.625},
+    {"shape": "strip", "picture": 49, "colour": "ff000050", "width": 0.333, "per": 1.5},
+    {"shape": "strip", "picture": 49, "colour": "ff000070", "width": 0.333, "per": 1.5}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 0.55, "colour": "80301058", "colour_end": "80301058", "life": 0.2, "size": 0.0, "size_end": 0.47, "spin": -0.8},
+    {"picture": "35.0", "rate": 0.55, "colour": "80800058", "colour_end": "80800058", "life": 0.2, "size": 0.0, "size_end": 0.28, "spin": -0.8},
+    {"picture": "1D.0", "rate": 0.55, "colour": "80500010", "colour_end": "80500010", "life": 0.2, "size": 0.0, "size_end": 0.66, "spin": -0.8},
+    {"picture": "1D.0", "rate": 0.55, "colour": "8060001e", "colour_end": "8060001e", "life": 0.2, "size": 0.0, "size_end": 0.42, "spin": -0.8},
+    {"picture": "35.0", "rate": 0.4955, "colour": "80301058", "colour_end": "80301058", "life": 0.2, "size": 0.47, "size_end": 0.94, "spin": 0.8},
+    {"picture": "35.0", "rate": 0.4955, "colour": "80800058", "colour_end": "80800058", "life": 0.2, "size": 0.28, "size_end": 0.57, "spin": 0.8},
+    {"picture": "1D.0", "rate": 0.4955, "colour": "80500010", "colour_end": "80500010", "life": 0.2, "size": 0.66, "size_end": 1.32, "spin": 0.8},
+    {"picture": "1D.0", "rate": 0.4955, "colour": "8060001e", "colour_end": "8060001e", "life": 0.2, "size": 0.42, "size_end": 0.85, "spin": 0.8},
+    {"picture": "35.0", "rate": 0.451, "colour": "80301058", "colour_end": "80301058", "life": 0.37, "size": 0.94, "size_end": 1.41, "spin": -0.8},
+    {"picture": "35.0", "rate": 0.451, "colour": "80800058", "colour_end": "80800058", "life": 0.37, "size": 0.57, "size_end": 0.85, "spin": -0.8},
+    {"picture": "1D.0", "rate": 0.451, "colour": "80500010", "colour_end": "80500010", "life": 0.37, "size": 1.32, "size_end": 1.98, "spin": -0.8},
+    {"picture": "1D.0", "rate": 0.451, "colour": "8060001e", "colour_end": "8060001e", "life": 0.37, "size": 0.85, "size_end": 1.27, "spin": -0.8}
+  ]
+}

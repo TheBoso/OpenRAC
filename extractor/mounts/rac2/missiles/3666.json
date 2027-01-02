@@ -1,0 +1,12 @@
+{
+  "class": 3666,
+  "scale": 0.75,
+  "size": 0.333,
+  "blast": 4.0,
+  "life": 20,
+  "homes": {"turn": 60, "acceleration": 8, "up": 0},
+  "trail": "smoke",
+  "trail_size": 0.4,
+  "behind": 0.3,
+  "burst": 1.0
+}

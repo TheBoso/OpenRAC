@@ -1,0 +1,34 @@
+{
+  "class": 2859,
+  "scale": [1.5, 1.5],
+  "health": 1,
+  "body": {"radius": 0.5, "height": 1.4, "step": 0.5},
+  "move": {"speed": 4.0, "roams": 3.0, "acceleration": 8.0, "turn": 11.5, "turn_acceleration": 7.7},
+  "sight": {"range": 20, "height": 10},
+  "sequences": {
+    "0": {"for": "stand"},
+    "7": {"for": "walk", "speed": 2.67},
+    "1": {"for": "act", "action": 3},
+    "4": {"for": "act", "action": 4},
+    "5": {"for": "act", "action": 5},
+    "8": {"for": "act", "action": 6, "rate": 0.8},
+    "6": {"for": "act", "action": 7},
+    "2": {"for": "act", "action": 8},
+    "3": {"for": "act", "action": 9},
+    "10": {"for": "die", "speed": 11, "rise": 9.5, "highest": 13, "lands": 22, "ends": 29},
+    "14": {"for": "die", "speed": 11, "rise": 9.5, "highest": 13, "lands": 22, "ends": 29}
+  },
+  "fidgets": [3, 4, 5],
+  "attacks": [
+    {"kind": "melee", "action": 6, "reach": 3.0, "angle": 60, "from": 18, "to": 26, "radius": 0.3, "joint": 0,
+     "damage": 2, "push": 1.0, "zap": {"length": 3.0, "bolt": "muckdweller_spit"}, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 7, "repeats": 3, "reach": 20, "shots": [], "rest": [0, 0],
+     "leap": {"speed": -1.5, "aside": 1.0, "rise": 0, "from": 0, "highest": 0, "lands": 28}},
+    {"kind": "shot", "follows": true, "action": 4, "then": 8, "reach": 20, "shots": [], "rest": [0, 0]},
+    {"kind": "melee", "action": 6, "reach": 3.0, "angle": 60, "from": 18, "to": 26, "radius": 0.3, "joint": 0,
+     "damage": 2, "push": 1.0, "zap": {"length": 3.0, "bolt": "muckdweller_spit"}, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 7, "repeats": 3, "reach": 20, "shots": [], "rest": [0, 0],
+     "leap": {"speed": -1.5, "aside": -1.0, "rise": 0, "from": 0, "highest": 0, "lands": 28}},
+    {"kind": "shot", "follows": true, "action": 5, "then": 9, "reach": 20, "shots": [], "rest": [0, 0]}
+  ]
+}

@@ -42,7 +42,8 @@ class Traits:
     GAIT 0 is standing, 1 walking, 2 in the air; SIDE 0 forward, 1 back, 2 left and 3 right. ACTION
     is the number of the action it belongs to, 0 for none. REACTION 1 to 4 is how hard a hit it
     answers, 5 dying. SPEED is how far it goes in a second at the class's own scale, TURN how far
-    it turns. HIT is how a hit throws the creature."""
+    it turns. HIT is how a hit throws the creature. RATE is how many times as fast as it is stored the
+    class's own code plays it."""
     gait: int = 0
     side: int = 0
     action: int = 0
@@ -51,6 +52,7 @@ class Traits:
     speed: float = 0.0
     turn: float = 0.0
     hit: "Throw | None" = None
+    rate: float = 1.0
 
 
 @dataclass
@@ -121,6 +123,15 @@ def one_side(keys: list[Key]) -> None:
     for before, key in zip(keys, keys[1:]):
         key.turns = [tuple(max(-0x7FFF, -v) for v in q) if sum(a * b for a, b in zip(q, p)) < 0 else q
                      for q, p in zip(key.turns, before.turns)]
+
+
+def at_rate(keys: list[Key], rate: float) -> None:
+    """Makes the keys last as long as at RATE times their speed, each to the nearest tick from the first."""
+    stored = told = 0
+    for key in keys:
+        stored += key.ticks
+        key.ticks = max(SMALLEST_FRAME, round(stored / rate) - told)
+        told += key.ticks
 
 
 def turn_roots(keys: list[Key], roots: set[int], rest: list[tuple[int, int, int]], yaw: float) -> None:
@@ -205,6 +216,8 @@ def sequence(data: bytes, at: int, joints: int, rest: list[tuple[int, int, int]]
     if yaw:
         turn_roots(keys, roots, rest, yaw)
     one_side(keys)
+    if traits is not None and traits.rate != 1.0:
+        at_rate(keys, traits.rate)
     count, sound, triggers = unpack("<3B", data, at + 0x10)
     out = bytearray(span(data, at, 16))
     out += struct.pack("<4B3I", count, sound, triggers, 0, 0, 0, 0)

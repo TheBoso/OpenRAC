@@ -30,7 +30,7 @@ from openrac_common import background  # noqa: E402
 
 import errors  # noqa: E402
 from disc import Disc  # noqa: E402
-from formats import FormatError  # noqa: E402
+from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
 from mount_class import HEADER, Throw, Traits, convert_class  # noqa: E402
 import wads  # noqa: E402
@@ -91,7 +91,8 @@ def traits(creature: dict) -> dict[int, Traits]:
         elif use == "walk":
             made = Traits(gait=1, flags=0x20, speed=what["speed"])
         elif use == "act":
-            made = Traits(action=what["action"], flags=2)  # Told of every frame.
+            made = Traits(action=what["action"], flags=2, rate=what.get("rate", 1.0))  # Told of every frame.
+            check(made.rate > 0, "a sequence that is played at no speed")
         elif use == "flinch":
             made = Traits(reaction=what["strength"], hit=Throw(speed=what["speed"], rise=what["rise"], ends=what["ends"]))
         elif use == "die":
@@ -113,10 +114,23 @@ def upper_plays(plays: dict, count: int, held: int) -> list[int]:
     return [number if number < held else -1 for number in result]
 
 
+def timed(attack: dict, rates: dict[int, float]) -> dict:
+    """An attack with its frames where they are once its action is played at its rate of RATES. A definition
+    has them as the class's own code does, which counts those of the sequence as it is stored."""
+    rate = rates.get(attack["action"], 1.0)
+    moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
+    if "shots" in attack:
+        moved["shots"] = [frame / rate for frame in attack["shots"]]
+    return attack | moved
+
+
 def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
     class has."""
     mind = {k: v for k, v in creature.items() if k not in ("class", "also", "faces", "sequences")}
+    rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
+    if "attacks" in mind:
+        mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
     if "holds" in mind:
         held = mind["holds"]
         if held["class"] not in given:

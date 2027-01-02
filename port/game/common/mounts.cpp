@@ -104,6 +104,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.before = whole(from, "before");
     out.action = whole(from, "action");
     out.then = whole(from, "then");
+    out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
     out.held = from["held"].boolean(false) ? 1 : 0;
     out.near = number(from, "near");
@@ -147,6 +148,7 @@ openrac_creature read_creature(const json::Value& from) {
     out.step = number(body, "step", 0.5f);
     out.drop = number(body, "drop", 1.0f);
     out.speed = number(move, "speed", 3.0f);
+    out.roams = number(move, "roams", out.speed * 0.5f);
     out.acceleration = number(move, "acceleration", 16.0f);
     out.turn = number(move, "turn", 6.28f);
     out.turn_acceleration = number(move, "turn_acceleration", 31.4f);

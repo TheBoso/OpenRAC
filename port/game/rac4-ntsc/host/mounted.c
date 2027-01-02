@@ -626,8 +626,13 @@ int rac4_mounted_act(gaddr moby, int told) {
         }
     } else if (told == TOLD_END && phase == PHASE_BEFORE) {
         start_phase(moby, settings, PHASE_ATTACK, attack->action);
-    } else if (told == TOLD_END && phase == PHASE_ATTACK && attack->then != 0) {
-        start_phase(moby, settings, PHASE_AFTER, attack->then);
+    } else if (told == TOLD_END && phase == PHASE_ATTACK) {
+        const int hit = GREF(int32_t, settings + OWN_HIT);
+        const int next = hit && attack->taunt != 0 ? attack->taunt : attack->then;
+
+        if (next != 0) {
+            start_phase(moby, settings, PHASE_AFTER, next);
+        }
     }
 
     return 1;
@@ -744,7 +749,7 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
             );
         }
     } else {
-        walk(moby, goal, c->speed * 0.5f);
+        walk(moby, goal, c->roams);
         return;
     }
 

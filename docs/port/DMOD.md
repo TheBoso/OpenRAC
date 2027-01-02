@@ -117,7 +117,7 @@ us from what the game does, and holds no game data.
 | `palette` | which of its class's palettes it is drawn with |
 | `dies` | `explodes` for one that blows up where it is; else it fades |
 | `also` | other classes that behave so |
-| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights |
+| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said) |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
 | `holds` | the class of a thing in its hand, and the joint it is at |
@@ -131,7 +131,14 @@ A creature of two models, legs and an upper half, is the legs, and `holds` the o
 half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one
 `plays` names for it (`{"17": 30}`).
 
-An attack has one to three actions: `before`, `action` and `then`. Of the attacks its target is in reach of,
+A walk's `speed` is how fast the class goes at its own size when the sequence plays as it is stored. The games
+before Deadlocked play every walk so at the creature's full speed, so it is that speed through its `scale`:
+of two walks, `roams` is the slow one's and `speed` the fast one's. Measured at the feet it can be more: those
+games let them slide. An act has a `rate` when the class's code plays it slower or
+faster than it is stored (`0.75`); the frames of the attack are still those of the sequence.
+
+An attack has one to three actions: `before`, `action` and `then`. With a `taunt`, one that hit somebody goes
+on with that action in place of `then`. Of the attacks its target is in reach of,
 one is picked at random; `rest` is how many frames go by after it, at the least and at the most. A frame is
 1/30 s, as the games count them. With `held` the joint is one of what it holds. The kinds:
 
@@ -165,7 +172,10 @@ python extractor/mount_stubs.py <disc> <extracted levels> <folder outside the re
    leaps, beams). What many need is made first, for all of them.
 3. Who takes a creature reads its code and its picture, fills in the definition, writes it as
    `mounts/<game>/<class>.json`, makes the mount again and tries it on the flat map.
-4. A class whose code another class has too is done with it.
+4. Many creatures do something else after an attack that hit than after one that missed: a laugh, a roar, a
+   cheer. Look for the flag their code sets when it hits, and give it as the `taunt`. Look too for what it
+   writes in `anim_speed`, which is the `rate`.
+5. A class whose code another class has too is done with it.
 
 The pages have pictures of the game's models, so the tool refuses to write them in the repository.
 

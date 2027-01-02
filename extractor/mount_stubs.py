@@ -308,7 +308,9 @@ def to_do(stub: Stub, in_c: bool) -> list[str]:
             if in_c else "Its code is not in C. Find it in the level's listing, or go by the picture and say so in the commit.",
             "Look at the picture and give each sequence its use; leave out those nothing plays.",
             "Fill in the blanks. Speeds and distances are the game's (its code counts 50 ticks a second on a PAL disc); "
-            "health and damage are in Deadlocked's scale."]
+            "health and damage are in Deadlocked's scale.",
+            "See what it does after an attack that hit: many laugh or roar then, and only then (taunt). "
+            "See whether its code changes how fast a sequence plays (rate)."]
     todo += [f"Does it need {what}? If a definition cannot say that yet, make it for all creatures first." for what in stub.lacks]
     if stub.same:
         todo.append("Do the classes with the same code together.")

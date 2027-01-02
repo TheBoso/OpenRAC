@@ -36,7 +36,8 @@ typedef struct openrac_creature_attack {
     int32_t kind;   /* OPENRAC_ATTACK_* */
     int32_t before; /* the action before it, 0 for none */
     int32_t action; /* the action it is */
-    int32_t then;   /* the action after it, 0 for none */
+    int32_t then;   /* the action after it, 0 for none, */
+    int32_t taunt;  /* and the one instead when it hit somebody, 0 for the same */
     int32_t joint;  /* the joint that hurts, or that shots come from */
     int32_t held;   /* it is a joint of what the creature holds */
     float near;     /* how far its target is to be at the least, */
@@ -70,6 +71,7 @@ typedef struct openrac_creature {
     float radius, height; /* its body */
     float step, drop;     /* how high a step it climbs, and how deep one it goes down */
     float speed, acceleration;
+    float roams; /* its speed when nothing is about */
     float turn, turn_acceleration;
     float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
     float sight, sight_height; /* how far it sees, and how far up and down */

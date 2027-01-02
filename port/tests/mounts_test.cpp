@@ -170,6 +170,7 @@ void test_maps() {
     CHECK(map.match_host == 42 && map.nodes == 1 && map.moby_count == 1 && map.mobys[0].oclass == 8309);
     CHECK(map.mobys[0].position[2] == 3.0f && map.mobys[0].rotation[2] == 0.5f && map.mobys[0].colour[2] == 30);
     // A word of no moby and one that is no whole word's are left out.
+    CHECK(openrac_game_match_map(0) == 20340 && openrac_game_match_map(1) == 0);
     CHECK(map.word_count == 1 && map.words[0].offset == 8 && map.words[0].value == -1);
     CHECK(map.settings_size == 2 && map.settings[1] == 0x0B && map.lights_size == 1);
     CHECK(map.start[2] == 3.0f && map.start[3] == 0.5f);

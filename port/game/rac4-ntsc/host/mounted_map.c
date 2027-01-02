@@ -129,9 +129,7 @@ int rac4_map_level(int number) {
     return map.host;
 }
 
-/* The map that the level being loaded is a match on, 0 for none. */
-static int match_map(void) {
-    const int level = GREF(int32_t, CURRENT_LEVEL);
+int rac4_map_match_now(int level) {
     const int whole = level >= MATCH_FIRST + MATCH_SPLIT ? level - MATCH_SPLIT : level;
     static int asked_for;
     openrac_mounted_map map;
@@ -152,6 +150,9 @@ static int match_map(void) {
                ? s_map.match
                : 0;
 }
+
+/* The map that the level being loaded is a match on, 0 for none. */
+static int match_map(void) { return rac4_map_match_now(GREF(int32_t, CURRENT_LEVEL)); }
 
 int rac4_map_match(int number) {
     openrac_mounted_map map;

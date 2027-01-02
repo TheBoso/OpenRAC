@@ -382,6 +382,9 @@ typedef struct openrac_mounted_map {
  * that cannot be read. */
 int openrac_game_mounted_map(int number, openrac_mounted_map* out);
 
+/* The number of the map at `place` in the list of those a match can be played on, 0 past the last. */
+int openrac_game_match_map(int place);
+
 #ifdef __cplusplus
 }
 #endif

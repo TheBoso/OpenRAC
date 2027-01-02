@@ -849,6 +849,18 @@ const Map* find_map(int number) {
 
 }  // namespace openrac::mounts
 
+extern "C" int openrac_game_match_map(int place) {
+    for (const openrac::mounts::Mount& mount : openrac::mounts::all()) {
+        for (const openrac::mounts::Map& map : mount.maps) {
+            if (map.match_host != 0 && place-- == 0) {
+                return map.number;
+            }
+        }
+    }
+
+    return 0;
+}
+
 extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
     using namespace openrac::mounts;
     // What maps.bin has of the map asked for last, which is all that is needed at a time.

@@ -320,7 +320,8 @@ A **match** is played on a map in another host, one of the multiplayer maps (`ma
 gets the map's mobys, cuboids and paths (`change_match`): nodes, weapons, vehicles, flags and the places to begin
 at. `match.classes` says which class of Deadlocked's stands for each of the other game's, and a moby is a copy of
 the host's first one of its class, so nothing of Deadlocked's is in the mount. Classes that are not in the list are
-left out. `OPENRAC_RAC4_MATCH_MAP=20340` has every match in that host played on the map.
+left out. In **Multiplayer**, **Local Play** the maps are in the list behind the disc's eleven (`mounted_match.c`).
+`OPENRAC_RAC4_MATCH_MAP=20340` has every match in that host played on the map.
 
 A map goes by its mount's level times 100 and its own number: R&C 3's level 40 is 20340. `play_travel` takes
 that number, and a mod gets the list from `mount_map`. In the sandbox they are in **Planets**.

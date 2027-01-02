@@ -1,0 +1,27 @@
+{
+  "class": 4022,
+  "scale": [1.0, 1.0],
+  "health": 1,
+  "body": {"radius": 0.35, "height": 1.1, "step": 1.0, "drop": 2.5},
+  "move": {"speed": 4.0, "roams": 2.5, "acceleration": 16.0, "turn": 6.28, "turn_acceleration": 25.1},
+  "sight": {"range": 16, "height": 10},
+  "sequences": {
+    "0": {"for": "stand"},
+    "7": {"for": "walk", "speed": 4.0},
+    "12": {"for": "walk", "plays": 7, "speed": 3.12},
+    "1": {"for": "act", "action": 3},
+    "2": {"for": "act", "action": 4},
+    "5": {"for": "act", "action": 5},
+    "6": {"for": "act", "action": 6},
+    "3": {"for": "act", "action": 7},
+    "8": {"for": "act", "action": 8},
+    "9": {"for": "flinch", "strength": 2, "speed": 9.9, "rise": 7.1, "ends": 30},
+    "10": {"for": "die", "speed": 9.8, "rise": 8.6, "highest": 6, "lands": 11, "ends": 30}
+  },
+  "fidgets": [3, 4, 5, 6],
+  "notices": {"action": 7, "often": 0.5},
+  "attacks": [
+    {"kind": "melee", "action": 8, "start": 2, "reach": 1.2, "angle": 60, "from": 10, "to": 11, "radius": 0.75, "joint": 0,
+     "damage": 1, "push": 1.0, "rest": [0, 0]}
+  ]
+}

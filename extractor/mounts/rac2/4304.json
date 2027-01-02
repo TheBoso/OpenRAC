@@ -1,0 +1,41 @@
+{
+  "class": 4304,
+  "scale": [1.45, 1.45],
+  "health": 12,
+  "body": {"radius": 0.9, "height": 2.4, "step": 0.75, "drop": 0.75},
+  "move": {"speed": 6.0, "roams": 3.0, "acceleration": 12.0, "turn": 25.1, "turn_acceleration": 25.1, "keeps": 2.5},
+  "sight": {"range": 30, "height": 10},
+  "sequences": {
+    "13": {"for": "stand"},
+    "2": {"for": "walk", "speed": 2.07},
+    "3": {"for": "walk", "speed": 4.14},
+    "4": {"for": "act", "action": 3},
+    "5": {"for": "act", "action": 4},
+    "6": {"for": "act", "action": 5},
+    "7": {"for": "act", "action": 6},
+    "10": {"for": "act", "action": 7},
+    "11": {"for": "flinch", "strength": 2, "speed": 7.5, "rise": 5.3, "ends": 15},
+    "8": {"for": "flinch", "strength": 4, "speed": 9.5, "rise": 3.5, "ends": 50},
+    "9": {"for": "die", "speed": 9.5, "rise": 3.5, "highest": 9, "lands": 13, "ends": 35}
+  },
+  "fidgets": [5, 6],
+  "notices": {"action": 6, "often": 0.5},
+  "attacks": [
+    {"kind": "melee", "often": 4, "action": 3, "near": 4.0, "reach": 7.0, "angle": 30, "from": 4, "to": 19, "ends": 30,
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 1.0, "rest": [0, 0],
+     "leap": {"near": 1.5, "rise": 0, "from": 4, "highest": 9, "lands": 15}},
+    {"kind": "shot", "follows": true, "action": 4, "ends": 21, "reach": 10, "angle": 180, "shots": [], "joint": 0, "then": 5, "rest": [0, 0],
+     "leap": {"speed": -14, "rise": 0, "from": 4, "highest": 9, "lands": 14}},
+    {"kind": "melee", "action": 3, "near": 4.0, "reach": 7.0, "angle": 30, "from": 4, "to": 19, "ends": 30,
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 1.0, "then": 6, "rest": [0, 0],
+     "leap": {"near": 1.5, "rise": 0, "from": 4, "highest": 9, "lands": 15}},
+    {"kind": "melee", "often": 4, "action": 7, "reach": 3.0, "angle": 30, "from": 1, "to": 14, "ends": 25,
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 1.0, "rest": [0, 0]},
+    {"kind": "shot", "follows": true, "action": 4, "ends": 21, "reach": 10, "angle": 180, "shots": [], "joint": 0, "then": 5, "rest": [0, 0],
+     "leap": {"speed": -14, "rise": 0, "from": 4, "highest": 9, "lands": 14}},
+    {"kind": "melee", "action": 7, "reach": 3.0, "angle": 30, "from": 1, "to": 14, "ends": 25,
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 1.0, "then": 5, "rest": [0, 0]},
+    {"kind": "melee", "action": 7, "reach": 3.0, "angle": 30, "from": 1, "to": 14, "ends": 25,
+     "radius": 0.75, "joint": 0, "damage": 2, "push": 1.0, "then": 6, "rest": [0, 0]}
+  ]
+}

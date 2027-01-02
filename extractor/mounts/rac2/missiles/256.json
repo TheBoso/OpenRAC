@@ -1,0 +1,10 @@
+{
+  "class": 256,
+  "scale": 6.0,
+  "size": 0.5,
+  "blast": 2.0,
+  "life": 3,
+  "trail": "smoke",
+  "trail_size": 0.25,
+  "burst": 0.6
+}

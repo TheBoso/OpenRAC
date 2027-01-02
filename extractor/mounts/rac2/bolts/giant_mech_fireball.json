@@ -1,0 +1,19 @@
+{
+  "life": 1.0,
+  "ends": true,
+  "size": 2.5,
+  "layers": [
+    {"shape": "ball", "picture": 41, "turns": "any", "toward": 1.0, "colour": "5f371fff", "size": 3.4},
+    {"shape": "ball", "picture": 41, "turns": "any", "toward": 1.0, "colour": "7f3f2fff", "size": 2.6},
+    {"shape": "ball", "picture": 11, "turns": "any", "toward": 1.0, "colour": "7f5f3fff", "size": 1.3}
+  ],
+  "leaves": [
+    {"picture": "1A.0", "rate": 50, "colour": ["5f371f7f", "7f3f2f7f", "3f2f0f7f"], "colour_end": "7f1f1f4f", "life": 0.74, "size": 1.0, "size_end": 0.3, "speed": [5, 12], "within": 180, "up": [-6, 6]}
+  ],
+  "charge": [
+    {"picture": "1A.0", "rate": 50, "colour": "5f371f2f", "colour_end": "7f3f2f2f", "life": 0.1, "size": [1.5, 2.6], "size_end": 2.8},
+    {"picture": "1A.0", "rate": 50, "colour": "7f5f3f4f", "colour_end": "7f5f3f00", "life": 0.1, "size": [0.6, 1.2], "size_end": 1.3},
+    {"picture": "74.0", "rate": 50, "count": [1, 5], "colour": "6f472f7f", "colour_end": "6f472f00", "life": [0.3, 0.45], "size": 0.06, "size_end": 0.06, "ray": 8, "ray_behind": 1, "gathers": [6, 11], "within": 180}
+  ],
+  "explosion": {"scale": 1.0, "counts": [6, 6, 6], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

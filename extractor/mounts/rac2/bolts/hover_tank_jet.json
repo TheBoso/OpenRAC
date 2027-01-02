@@ -1,0 +1,7 @@
+{
+  "layers": [
+    {"shape": "strip", "picture": 11, "colour": "cf000000", "colour_behind": "ff0000cf", "width": [0.05, 0.2]},
+    {"shape": "strip", "picture": 11, "colour": "80000000", "colour_behind": "ffff0060", "width": [0.03, 0.12]},
+    {"shape": "strip", "picture": 11, "colour": "0000ff00", "colour_behind": "4f7fffef", "width": [0.01, 0.06]}
+  ]
+}

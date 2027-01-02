@@ -1,0 +1,28 @@
+{
+  "class": 3893,
+  "scale": [1.0, 1.0],
+  "health": 35,
+  "parts": [0, 1, 2],
+  "sheds": {"0": 0.71, "1": 0.43, "2": 0.21},
+  "dies": "explodes",
+  "flies": {"height": 1.5},
+  "body": {"radius": 2.6, "height": 1.8, "step": 0.5},
+  "move": {"speed": 4.0, "roams": 4.0, "acceleration": 8.0, "turn": 2.09, "turn_acceleration": 1.57, "keeps": 10},
+  "sight": {"range": 20, "height": 16},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "2": {"for": "flinch", "strength": 2, "speed": 0, "rise": 0, "ends": 30},
+    "3": {"for": "die", "plays": 0, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "blades": [{"bolt": "hover_tank_jet", "from": 3, "to": 3, "length": -1.7}, {"bolt": "hover_tank_jet", "from": 4, "to": 4, "length": -1.7}],
+  "attacks": [
+    {"kind": "shot", "action": 3, "repeats": 18, "reach": 18, "angle": 20, "shots": [1], "rest": [90, 90], "joint": 2, "damage": 1,
+     "speed": 25, "bolt": "hover_tank_v2_bolt"},
+    {"kind": "shot", "action": 3, "repeats": 18, "step_in": {"speed": 4, "from": 0, "to": 99}, "reach": 18, "angle": 20, "shots": [1],
+     "rest": [90, 90], "joint": 2, "damage": 1, "speed": 25, "bolt": "hover_tank_v2_bolt"},
+    {"kind": "shot", "action": 3, "repeats": 18, "step_in": {"speed": -4, "from": 0, "to": 99}, "reach": 18, "angle": 20, "shots": [1],
+     "rest": [90, 90], "joint": 2, "damage": 1, "speed": 25, "bolt": "hover_tank_v2_bolt"}
+  ]
+}

@@ -1,0 +1,28 @@
+{
+  "class": 3771,
+  "scale": [1.0, 1.0],
+  "health": 25,
+  "dies": "explodes",
+  "flies": {"height": 6, "rises": 6},
+  "body": {"radius": 3.2, "height": 2.2, "step": 0.5},
+  "move": {"speed": 12.0, "roams": 6.0, "acceleration": 24.0, "turn": 12.57, "turn_acceleration": 6.28, "keeps": 12},
+  "sight": {"range": 25, "height": 32},
+  "sequences": {
+    "0": {"for": "stand", "frames": 30, "spins": {"joint": 5, "axis": "z", "turns": -4}},
+    "3": {"for": "act", "action": 3, "spins": {"joint": 5, "axis": "z", "turns": -1}},
+    "5": {"for": "act", "action": 4, "plays": 3, "spins": {"joint": 5, "axis": "z", "turns": -1}},
+    "4": {"for": "flinch", "strength": 4, "speed": 0, "rise": 0, "ends": 44, "spins": {"joint": 5, "axis": "z", "turns": -6}},
+    "6": {"for": "die", "plays": 0, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "action": 3, "repeats": 6, "step_in": {"speed": 12, "from": 0, "to": 99}, "reach": 20, "angle": 45, "shots": [1.5, 1.5],
+     "rest": [0, 0], "joint": 2, "other": 3, "damage": 1, "speed": 50, "bolt": "attack_copter_bolt"},
+    {"kind": "shot", "follows": true, "action": 4, "repeats": 6, "step_in": {"speed": -12, "from": 0, "to": 99}, "reach": 30, "angle": 45,
+     "shots": [1.5, 1.5], "rest": [30, 30], "joint": 2, "other": 3, "damage": 1, "speed": 50, "bolt": "attack_copter_bolt"},
+    {"kind": "shot", "action": 3, "repeats": 6, "step_in": {"speed": -12, "from": 0, "to": 99}, "reach": 20, "angle": 45, "shots": [1.5, 1.5],
+     "rest": [0, 0], "joint": 2, "other": 3, "damage": 1, "speed": 50, "bolt": "attack_copter_bolt"},
+    {"kind": "shot", "follows": true, "action": 4, "repeats": 6, "step_in": {"speed": 12, "from": 0, "to": 99}, "reach": 30, "angle": 45,
+     "shots": [1.5, 1.5], "rest": [30, 30], "joint": 2, "other": 3, "damage": 1, "speed": 50, "bolt": "attack_copter_bolt"}
+  ]
+}

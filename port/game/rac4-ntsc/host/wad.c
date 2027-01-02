@@ -8,6 +8,7 @@
  * (common/lib/wad_routine.h).
  */
 #include "game/common/lib/wad_routine.h"
+#include "mounted_map.h"
 #include "rac4_version.h"
 
 /* Decompresses the WAD at guest address `source` to `destination`. Returns the decompressed size,
@@ -16,6 +17,7 @@ int func_00469C40(int source, int destination) {
     const int written = openrac_wad_routine(source, destination, "Deadlocked");
 
     rac4_file_unpacked((gaddr)destination, (uint32_t)written);
+    rac4_map_unpacked((gaddr)source, (gaddr)destination, (uint32_t)written);
 
     return written;
 }

@@ -7,6 +7,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <optional>
@@ -32,6 +33,21 @@ struct Class {
     std::optional<openrac_missile> missile;    // how it flies, when a creature fires it
 };
 
+// A level of a mounted game that the running one can be played on.
+struct Map {
+    int level = 0;   // its number in its own game
+    int number = 0;  // and the one it goes by here (OPENRAC_MAP_NUMBERS)
+    int host = 0;    // the running game's level it is loaded in
+    std::string name;
+    std::string scenery;    // the folder of its extracted level
+    std::uint32_t at = 0;   // where its ground is in maps.bin
+    std::uint32_t size = 0;
+    std::uint32_t sky = 0;  // the size of its sky, which is behind it
+    std::vector<std::uint8_t> settings;  // as openrac_mounted_map has them
+    std::vector<std::uint8_t> lights;
+    std::array<float, 4> start{};
+};
+
 // A mounted game.
 struct Mount {
     std::string game;     // "rac3"
@@ -42,6 +58,8 @@ struct Mount {
     std::filesystem::path levels;  // its game's extracted levels, with the models
     std::vector<Class> classes;    // by number
     std::vector<openrac_bolt> bolts;  // how what its creatures fire looks, as they name them
+    std::vector<Map> maps;
+    std::vector<std::int32_t> keeps;  // what stays of the running game's level on each of them
 };
 
 // Reads the mount in `folder`, whose game's levels are in `games_root` when it names no folder of its
@@ -65,5 +83,8 @@ const Mount* of_level(int level);
 
 // Returns the class of `mount` that goes by `number`; null for none.
 const Class* find_class(const Mount& mount, int number);
+
+// Returns the map that goes by `number`, of any game mounted; null for none.
+const Map* find_map(int number);
 
 }  // namespace openrac::mounts

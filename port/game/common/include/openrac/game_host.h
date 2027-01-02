@@ -1417,6 +1417,9 @@ typedef struct openrac_game_play {
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */
     void (*camera_ear)(const float position[3]);
+    /* The mounted game's map that the level loaded is (openrac/mounts.h), 0 for none: `travel` takes the
+     * number of one. NULL for a game that has no mounted maps. */
+    int32_t (*map_now)(void);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

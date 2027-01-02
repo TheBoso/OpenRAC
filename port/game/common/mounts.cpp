@@ -636,6 +636,54 @@ const std::vector<std::uint8_t>& class_data(const Mount& mount, const Class& of)
     return g_data.emplace(of.number, std::move(bytes)).first->second;
 }
 
+// Reads the bytes `text` has two hexadecimal digits for each of; none for another text.
+std::vector<std::uint8_t> from_hex(const std::string& text) {
+    std::vector<std::uint8_t> out(text.size() / 2);
+
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const char* const from = text.data() + 2 * i;
+        const auto [end, error] = std::from_chars(from, from + 2, out[i], 16);
+
+        if (error != std::errc{} || end != from + 2) {
+            return {};
+        }
+    }
+
+    return out;
+}
+
+// Reads a map of `mount`'s list. False for one whose ground does not fit in the `bytes` of maps.bin.
+bool read_map(const json::Value& from, const Mount& mount, std::uintmax_t bytes, Map& out) {
+    out.level = whole(from, "level", -1);
+    out.host = whole(from, "host", -1);
+    out.name = from["name"].string();
+    const int at = whole(from, "at", -1), size = whole(from, "size", -1), sky = whole(from, "sky");
+
+    if (out.level < 0 || sky < 0 || out.level >= OPENRAC_MAP_NUMBERS || out.host <= 0 || at < 0 || size <= 0
+        || static_cast<std::uintmax_t>(at) + static_cast<std::uintmax_t>(size)
+                   + static_cast<std::uintmax_t>(sky)
+               > bytes) {
+        return false;
+    }
+
+    out.sky = static_cast<std::uint32_t>(sky);
+    out.number = mount.level * OPENRAC_MAP_NUMBERS + out.level;
+    out.at = static_cast<std::uint32_t>(at);
+    out.size = static_cast<std::uint32_t>(size);
+    out.settings = from_hex(from["settings"].string());
+    out.lights = from_hex(from["lights"].string());
+
+    for (std::size_t i = 0; i < out.start.size(); ++i) {
+        out.start[i] = static_cast<float>(from["start"][i].number());
+    }
+
+    const std::string folder = "level_" + std::string(out.level < 10 ? "0" : "") + std::to_string(out.level);
+    const std::u8string scenery = (mount.levels / folder).u8string();
+
+    out.scenery.assign(scenery.begin(), scenery.end());
+    return true;
+}
+
 }  // namespace
 
 bool read(const fs::path& folder, const fs::path& games_root, Mount& out, std::string& error) {
@@ -686,6 +734,22 @@ bool read(const fs::path& folder, const fs::path& games_root, Mount& out, std::s
         out.bolts.push_back(read_bolt(bolt));
     }
 
+    for (const json::Value& entry : root["maps"].items()) {
+        const std::uintmax_t grounds = fs::file_size(folder / "maps.bin", none);
+        Map map;
+
+        if (none || !read_map(entry, out, grounds, map)) {
+            error = "a map is not in maps.bin";
+            return false;
+        }
+
+        out.maps.push_back(std::move(map));
+    }
+
+    for (const json::Value& kept : root["keeps"].items()) {
+        out.keeps.push_back(static_cast<std::int32_t>(kept.number()));
+    }
+
     std::ranges::sort(out.classes, {}, &Class::number);
 
     if (std::ranges::adjacent_find(out.classes, {}, &Class::number) != out.classes.end()) {
@@ -716,7 +780,7 @@ void mount_all(const fs::path& data, const fs::path& games_root) {
         } else if (!fs::is_directory(mount.levels, none)) {
             log::warn("{} is not mounted: its levels are not in {}", game, mount.levels.string());
         } else {
-            log::info("{} is mounted: {} classes", mount.title, mount.classes.size());
+            log::info("{} is mounted: {} classes, {} maps", mount.title, mount.classes.size(), mount.maps.size());
             g_mounts.push_back(std::move(mount));
         }
     }
@@ -736,7 +800,65 @@ const Class* find_class(const Mount& mount, int number) {
     return found != mount.classes.end() && found->number == number ? &*found : nullptr;
 }
 
+const Map* find_map(int number) {
+    const Mount* mount = of_level(number / OPENRAC_MAP_NUMBERS);
+
+    if (mount == nullptr) {
+        return nullptr;
+    }
+
+    const auto found = std::ranges::find(mount->maps, number, &Map::number);
+
+    return found != mount->maps.end() ? &*found : nullptr;
+}
+
 }  // namespace openrac::mounts
+
+extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {
+    using namespace openrac::mounts;
+    // The ground and the sky read last, which is all that is needed at a time.
+    static std::vector<std::uint8_t> ground;
+    static int ground_of = 0;
+    const Map* map = find_map(number);
+
+    if (map == nullptr) {
+        return 0;
+    }
+
+    const Mount& mount = *of_level(number / OPENRAC_MAP_NUMBERS);
+
+    if (ground_of != number) {
+        std::ifstream file(mount.folder / "maps.bin", std::ios::binary);
+
+        ground.resize(map->size + map->sky);
+        file.seekg(map->at);
+        file.read(reinterpret_cast<char*>(ground.data()), static_cast<std::streamsize>(ground.size()));
+        ground_of = file ? number : 0;
+    }
+
+    if (ground_of == 0) {
+        openrac::log::warn("the ground of {} cannot be read", map->name);
+        return 0;
+    }
+
+    *out = {};
+    out->number = number;
+    out->host = map->host;
+    out->name = map->name.c_str();
+    out->scenery = map->scenery.c_str();
+    out->ground = ground.data();
+    out->ground_size = map->size;
+    out->sky = ground.data() + map->size;
+    out->sky_size = map->sky;
+    out->settings = map->settings.data();
+    out->settings_size = static_cast<std::uint32_t>(map->settings.size());
+    out->lights = map->lights.data();
+    out->lights_size = static_cast<std::uint32_t>(map->lights.size());
+    std::ranges::copy(map->start, out->start);
+    out->keeps = mount.keeps.data();
+    out->keep_count = static_cast<std::int32_t>(mount.keeps.size());
+    return 1;
+}
 
 extern "C" int openrac_game_mounted_class(int oclass, int level, openrac_mounted_class* out) {
     using namespace openrac::mounts;

@@ -39,6 +39,10 @@ constexpr const char* kBolts = R"([
    "flash": {"bolt": 1, "size": 0.65}, "dome": {"size": 0.875, "colour": "0000ff28"}},
   {"layers": []}])";
 
+constexpr const char* kMaps = R"([
+  {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "size": 4, "sky": 2},
+  {"level": 7, "name": "Nowhere", "host": 5, "settings": "0", "lights": "xx", "start": [], "at": 0, "size": 4}])";
+
 // A folder of the test's own, gone at the end.
 struct Folder {
     fs::path path = fs::temp_directory_path() / "openrac_mounts_test";
@@ -59,10 +63,11 @@ void write_mount(const fs::path& data, const std::string& game, const std::strin
     fs::create_directories(data / "levels");
     std::ofstream(folder / "mount.json", std::ios::binary)
         << R"({"format": 1, "game": ")" << game << R"(", "version": "pal", "title": "Third", "levels": ")"
-        << (data / "levels").generic_string() << R"(", "bolts": )" << kBolts << R"(, "classes": )" << classes
+        << (data / "levels").generic_string() << R"(", "keeps": [7, 9], "maps": )" << kMaps << R"(, "bolts": )" << kBolts << R"(, "classes": )" << classes
         << "}";
     std::ofstream(folder / "classes.bin", std::ios::binary)
         << std::string(96, 'a') << std::string(80, 'b');
+    std::ofstream(folder / "maps.bin", std::ios::binary) << std::string(4, 'c') << std::string(4, 'd') << "ee";
 }
 
 void test_a_mount() {
@@ -146,6 +151,27 @@ void test_a_mount() {
     CHECK(of.data_size == 96 && of.data[0] == 'a' && of.creature == nullptr && of.missile != nullptr);
     CHECK(openrac_game_mounted_class(5228, 202, &of) == 0);
     CHECK(openrac_game_mounted_class(500, 203, &of) == 0);
+}
+
+void test_maps() {
+    const Folder folder;
+    openrac_mounted_map map{};
+
+    write_mount(folder.path, "rac3", kClasses);
+    mounts::mount_all(folder.path, {});
+    CHECK(mounts::find_map(20340) != nullptr && mounts::find_map(20341) == nullptr);
+    CHECK(mounts::find_map(40) == nullptr);
+    CHECK(openrac_game_mounted_map(20340, &map) == 1 && map.number == 20340 && map.host == 4);
+    CHECK(std::string(map.name) == "Isles" && std::string(map.scenery).ends_with("level_40"));
+    CHECK(map.ground_size == 4 && map.ground[0] == 'd' && map.ground[3] == 'd');
+    CHECK(map.sky_size == 2 && map.sky[1] == 'e');
+    CHECK(map.settings_size == 2 && map.settings[1] == 0x0B && map.lights_size == 1);
+    CHECK(map.start[2] == 3.0f && map.start[3] == 0.5f);
+    CHECK(map.keep_count == 2 && map.keeps[1] == 9);
+    // One after the other, and what is no byte is none.
+    CHECK(openrac_game_mounted_map(20307, &map) == 1 && map.ground_size == 4 && map.ground[0] == 'c' && map.sky_size == 0);
+    CHECK(map.settings_size == 0 && map.lights_size == 0 && map.start[0] == 0.0f);
+    CHECK(openrac_game_mounted_map(20308, &map) == 0);
 }
 
 void test_bolts() {
@@ -235,6 +261,7 @@ void test_what_does_not_fit_is_left_out() {
 
 int main() {
     test_a_mount();
+    test_maps();
     test_bolts();
     test_what_does_not_fit_is_left_out();
     return test::result();

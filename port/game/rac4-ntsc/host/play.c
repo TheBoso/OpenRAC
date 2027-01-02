@@ -21,6 +21,7 @@
 #include "foreign_ship.h"
 #include "foreign_walker.h"
 #include "mod_calls.h"
+#include "mounted_map.h"
 #include "mp_protocol.h"
 #include "mp_wide.h"
 #include "openrac/game_host.h"
@@ -208,9 +209,9 @@ enum {
     MOBY_ROT = 0xF0
 };
 
-/* The port's memory for a level, which Deadlocked puts nothing in. */
+/* The port's memory for a level, which Deadlocked puts nothing in. A mounted map's ground is at its end. */
 static gaddr level_block(uint32_t size) {
-    return rac4_in_level() && size <= GUEST_PORT_WORLDS_SIZE ? GUEST_PORT_WORLDS : 0;
+    return rac4_in_level() && size <= GUEST_PORT_WORLDS_SIZE - rac4_map_ground() ? GUEST_PORT_WORLDS : 0;
 }
 
 /* Reads the level's moby table. 0 when there is none or it reads as junk. */
@@ -496,14 +497,18 @@ static int start(int level, const uint8_t* save, uint32_t size) {
     return story_level(to) && rac4_start_level(to);
 }
 
-/* In a level: the game's own request, as its exits ask. */
-static int travel(int level) {
+/* In a level: the game's own request, as its exits ask. A mounted map is asked for as its host. */
+static int travel(int number) {
+    const int level = rac4_map_level(number);
+
     /* Travel is from a story level to a story level. */
-    if (!rac4_in_level() || !story_level(GREF(int32_t, CURRENT_LEVEL)) || !story_level(level)) {
+    if (!rac4_in_level() || !story_level(GREF(int32_t, CURRENT_LEVEL)) || !story_level(level)
+        || !rac4_start_level(level)) {
+        rac4_map_drop();
         return 0;
     }
 
-    return rac4_start_level(level);
+    return 1;
 }
 
 /* Reads the level, the bolts and the play time of `save`; this game has no gold bolts. */
@@ -573,6 +578,7 @@ static const openrac_game_play play = {
     .moby_damage = rac4_moby_damage,
     .moby_follow = rac4_moby_follow,
     .moby_fight_all = rac4_moby_fight_all,
+    .map_now = rac4_map_now,
 };
 
 /* The frame hook installed before play_frame, which play_frame runs after its own work. */
@@ -582,6 +588,7 @@ static void (*s_previous_frame)(unsigned frame);
  * then runs the hook that was there before. */
 static void play_frame(unsigned frame) {
     follow_motion();
+    rac4_map_tick();
     rac4_mod_hero_place_tick();
     rac4_appear_tick();
     rac4_helper_tick();

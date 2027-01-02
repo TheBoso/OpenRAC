@@ -330,6 +330,36 @@ typedef struct openrac_mounted_class {
  * to `out`, or 0: no such mount, no such class, or data that cannot be read. */
 int openrac_game_mounted_class(int oclass, int level, openrac_mounted_class* out);
 
+/* ---- Maps ---- */
+
+/* A map goes by its mount's level times this and its own number there: 20340 for Up Your Arsenal's
+ * level 40. */
+#define OPENRAC_MAP_NUMBERS 100
+
+/* A level of a mounted game that the running one can be played on. It stays for as long as the program
+ * runs, but for its ground: until another map is asked for. */
+typedef struct openrac_mounted_map {
+    int32_t number;
+    int32_t host;     /* the level of the running game it is loaded in the place of the ground of, */
+    const char* name;
+    const char* scenery; /* and the extracted level it is drawn as */
+    const uint8_t* ground; /* its collision, as the running game reads it */
+    uint32_t ground_size;
+    const uint8_t* sky; /* and its sky, which has the same layout in both */
+    uint32_t sky_size;  /* 0 for none */
+    const uint8_t* settings; /* what its level's settings begin with */
+    uint32_t settings_size;
+    const uint8_t* lights; /* its sets of light, 64 bytes each */
+    uint32_t lights_size;
+    float start[4]; /* where one begins: x, y, z, and the way one faces */
+    const int32_t* keeps; /* the classes of the running game's level that stay on it */
+    int32_t keep_count;
+} openrac_mounted_map;
+
+/* Finds the map of number `number`. Returns 1 and writes it to `out`, or 0: no such map, or a ground
+ * that cannot be read. */
+int openrac_game_mounted_map(int number, openrac_mounted_map* out);
+
 #ifdef __cplusplus
 }
 #endif

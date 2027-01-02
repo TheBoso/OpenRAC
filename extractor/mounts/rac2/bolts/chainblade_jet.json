@@ -1,0 +1,7 @@
+{
+  "layers": [],
+  "charge": [
+    {"picture": "61.2", "rate": 60, "count": 2, "colour": "2080ff7f", "colour_end": "2080ff00", "life": [0.06, 0.2], "size": [0.9, 1.4], "size_end": 0.5, "up": [-16, -8], "strays": 0.05},
+    {"picture": "61.2", "rate": 60, "colour": "aaffff7f", "colour_end": "ffffff00", "life": 0.08, "size": 0.7, "up": [-20, -12], "strays": 0.05}
+  ]
+}

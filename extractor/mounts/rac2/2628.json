@@ -1,0 +1,39 @@
+{
+  "class": 2628,
+  "scale": [1.0, 1.0],
+  "health": 150,
+  "dies": "explodes",
+  "body": {"radius": 2.5, "height": 9.6, "step": 1.0, "drop": 1.0},
+  "move": {"speed": 3.1, "roams": 3.1, "acceleration": 6.0, "turn": 6.28, "turn_acceleration": 12.57, "keeps": 10},
+  "sight": {"range": 60, "height": 30},
+  "holds": {"class": 2635, "joint": 0,
+    "plays": {"2": 3, "3": 6, "4": 7, "5": 8, "6": 9, "7": 10, "8": 11, "9": 13, "11": 10, "12": 10},
+    "also": [{"class": 2636, "joint": 4, "above": true}]},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "walk", "speed": 3.1},
+    "10": {"for": "act", "action": 3},
+    "6": {"for": "act", "action": 4},
+    "11": {"for": "act", "action": 5, "plays": 7, "rate": 0.01064, "spins": {"joint": 0, "axis": "z", "turns": 1, "above": 0}},
+    "12": {"for": "act", "action": 6, "plays": 7, "rate": 0.01064, "spins": {"joint": 0, "axis": "z", "turns": 1, "above": 0}},
+    "8": {"for": "act", "action": 7},
+    "9": {"for": "die", "speed": 0, "rise": 0, "ends": 69}
+  },
+  "fidgets": [3],
+  "attacks": [
+    {"kind": "shot", "above": {"plays": 5}, "often": 18, "reach": 45, "angle": 180, "shots": [3, 3], "held": true, "joint": 0, "other": 1,
+     "speed": 40, "damage": 2, "bolt": "b2_brawler_shot", "rest": [8, 21]},
+    {"kind": "shot", "action": 4, "ends": 28, "reach": 45, "angle": 180, "shots": [], "joint": 0, "speed": 40, "rest": [0, 0]},
+    {"kind": "melee", "follows": true, "action": 5, "reach": 45, "angle": 180, "from": 0, "to": 1, "radius": 0.9, "joint": 2, "other": 8,
+     "damage": 2, "push": 1.5, "rest": [0, 0], "dash": {"speed": 1.9, "acceleration": 6, "from": 0, "to": 1, "follows": true}},
+    {"kind": "melee", "follows": true, "action": 6, "reach": 45, "angle": 180, "from": 0, "to": 1, "radius": 0.9, "joint": 4, "other": 6,
+     "damage": 2, "push": 1.5, "rest": [0, 0], "dash": {"speed": 1.9, "acceleration": 6, "from": 0, "to": 1, "follows": true}},
+    {"kind": "melee", "follows": true, "action": 5, "reach": 45, "angle": 180, "from": 0, "to": 1, "radius": 0.9, "joint": 2, "other": 8,
+     "damage": 2, "push": 1.5, "rest": [0, 0], "dash": {"speed": 1.9, "acceleration": 6, "from": 0, "to": 1, "follows": true}},
+    {"kind": "melee", "follows": true, "action": 6, "reach": 45, "angle": 180, "from": 0, "to": 1, "radius": 0.9, "joint": 4, "other": 6,
+     "damage": 2, "push": 1.5, "rest": [0, 0], "dash": {"speed": 1.9, "acceleration": 6, "from": 0, "to": 1, "follows": true}},
+    {"kind": "melee", "follows": true, "action": 5, "reach": 45, "angle": 180, "from": 0, "to": 1, "radius": 0.9, "joint": 2, "other": 8,
+     "damage": 2, "push": 1.5, "rest": [0, 0], "dash": {"speed": 1.9, "acceleration": 6, "from": 0, "to": 1, "follows": true}},
+    {"kind": "shot", "follows": true, "action": 7, "ends": 45, "reach": 45, "angle": 180, "shots": [], "joint": 0, "speed": 40, "rest": [15, 30]}
+  ]
+}

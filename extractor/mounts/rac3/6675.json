@@ -1,0 +1,43 @@
+{
+  "class": 6675,
+  "scale": [0.5, 0.5],
+  "health": 250,
+  "dies": "explodes",
+  "flies": {"height": 4.6, "rises": 4, "leans": 10},
+  "body": {"radius": 4.0, "height": 2.0, "step": 0.5},
+  "move": {"speed": 15.0, "roams": 5.5, "acceleration": 5.8, "turn": 2.8, "turn_acceleration": 1.4, "keeps": 20, "retreats": 14},
+  "sight": {"range": 50, "height": 30},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3, "plays": 0, "rate": 0.0167},
+    "2": {"for": "act", "action": 4, "plays": 0, "rate": 0.1333},
+    "3": {"for": "act", "action": 5, "plays": 0, "rate": 0.0333},
+    "4": {"for": "act", "action": 6, "plays": 0, "rate": 0.0111},
+    "5": {"for": "act", "action": 7, "plays": 0, "rate": 0.0083},
+    "6": {"for": "act", "action": 8, "plays": 0, "rate": 0.0268},
+    "7": {"for": "act", "action": 9, "plays": 0, "rate": 0.0133},
+    "8": {"for": "act", "action": 10, "plays": 0, "rate": 0.0285},
+    "9": {"for": "die", "plays": 0, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "often": 2, "before": 3, "step": {"speed": 5.5, "from": 0, "to": 60}, "action": 4, "repeats": 6,
+     "step_in": {"speed": 5.5, "from": 0, "to": 60}, "then": 5, "step_after": {"speed": -5.5, "from": 0, "to": 60},
+     "reach": 45, "angle": 180, "shots": [0], "rest": [30, 60], "joint": 0, "other": 1, "damage": 3, "push": 1, "speed": 17,
+     "missile": 5788, "flash": 2, "light": "804020"},
+    {"kind": "shot", "often": 2, "before": 3, "step": {"speed": -5.5, "from": 0, "to": 60}, "action": 4, "repeats": 6,
+     "step_in": {"speed": -5.5, "from": 0, "to": 60}, "then": 5, "step_after": {"speed": 5.5, "from": 0, "to": 60},
+     "reach": 45, "angle": 180, "shots": [0], "rest": [30, 60], "joint": 1, "other": 0, "damage": 3, "push": 1, "speed": 17,
+     "missile": 5788, "flash": 2, "light": "804020"},
+    {"kind": "shot", "before": 6, "step": {"speed": 6.4, "from": 0, "to": 60}, "action": 7, "step_in": {"speed": -6, "from": 0, "to": 60},
+     "then": 8, "step_after": {"speed": -3, "from": 0, "to": 60}, "reach": 26, "angle": 60, "shots": [0], "rest": [90, 130],
+     "joint": 2, "damage": 3, "speed": 200, "spread": 14, "bolt": "daxx_beam"},
+    {"kind": "shot", "before": 6, "step": {"speed": -6.4, "from": 0, "to": 60}, "action": 7, "step_in": {"speed": 6, "from": 0, "to": 60},
+     "then": 8, "step_after": {"speed": 3, "from": 0, "to": 60}, "reach": 26, "angle": 60, "shots": [0], "rest": [90, 130],
+     "joint": 3, "damage": 3, "speed": 200, "spread": 14, "bolt": "daxx_beam"},
+    {"kind": "shot", "before": 9, "action": 10, "step_in": {"speed": 3, "from": 0, "to": 60}, "reach": 26, "angle": 60,
+     "shots": [0, 0], "rest": [90, 130], "joint": 2, "other": 3, "damage": 3, "speed": 200, "spread": 14, "bolt": "daxx_beams"},
+    {"kind": "shot", "before": 9, "action": 10, "repeats": 2, "step_in": {"speed": -3, "from": 0, "to": 60}, "reach": 26, "angle": 60,
+     "shots": [0, 0], "rest": [90, 130], "joint": 2, "other": 3, "damage": 3, "speed": 200, "spread": 14, "bolt": "daxx_beams"}
+  ]
+}

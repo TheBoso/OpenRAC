@@ -584,7 +584,7 @@
 3398	prop	Star Topped Generator (Dobbo)
 3401	prop	Tall Column Platform (Dobbo)
 3402	boss	Megapede
-3403	prop	Megapede Body Segment
+3403	enemy	Megapede Body Segment
 3404	prop	Megapede Tail
 3412	vehicle	Brown Starfighter
 3413	effect	Orange Crystal Shot (Dobbo Orbit)

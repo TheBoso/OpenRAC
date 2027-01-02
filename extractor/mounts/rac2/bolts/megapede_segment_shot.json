@@ -1,0 +1,14 @@
+{
+  "life": 1.0,
+  "size": 0.2,
+  "layers": [
+    {"shape": "ball", "picture": 11, "colour": "ff202070", "size": 0.14, "turns": "any", "flickers": [0, 0.06]},
+    {"shape": "ball", "picture": 11, "colour": "ffff2070", "size": 0.07, "turns": "any", "flickers": [0, 0.03]},
+    {"shape": "strip", "picture": 11, "colour": "ff202050", "width": 0.12, "from": -0.5}
+  ],
+  "impact": [
+    {"picture": "35.0", "count": 5, "colour": "ff202060", "life": 0.6, "quick": 0.1, "size": [0.3, 0.5], "size_end": [0.05, 0.1], "speed": [3, 6], "up": [5, 10], "gravity": 20},
+    {"picture": "35.0", "count": 5, "colour": "ffff207f", "life": 0.6, "quick": 0.1, "size": [0.15, 0.3], "size_end": [0.03, 0.06], "speed": [3, 6], "up": [5, 10], "gravity": 20},
+    {"picture": "17.0", "blend": "normal", "count": 4, "colour": "20202030", "colour_end": "20202000", "life": [0.6, 1.2], "size": [0.3, 0.75], "strays": 0.1, "speed": [0.1, 0.6], "up": [0.2, 1]}
+  ]
+}

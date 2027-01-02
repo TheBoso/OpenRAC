@@ -81,6 +81,13 @@ def creatures(game: str) -> dict[int, dict]:
     return found
 
 
+def missiles(game: str) -> dict[int, dict]:
+    """Class number -> how it flies, for what creatures fire (mounts/GAME/missiles/CLASS.json)."""
+    paths = sorted((HERE / "mounts" / game / "missiles").glob("*.json"))
+    found = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    return {missile["class"]: missile for missile in found}
+
+
 def traits(creature: dict) -> dict[int, Traits]:
     """What each of a creature's sequences is for."""
     result = {}
@@ -131,6 +138,11 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
+        for attack in mind["attacks"]:
+            if "missile" in attack:
+                if attack["missile"] not in given:
+                    raise FormatError(f"what it fires, {attack['missile']}, is not on the disc")
+                attack["missile"] = given[attack["missile"]]
     if "holds" in mind:
         held = mind["holds"]
         if held["class"] not in given:
@@ -171,18 +183,18 @@ def collect(disc: Disc, say) -> dict[int, tuple[int, bytes]]:
 
 def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | None, say=lambda text: None) -> dict:
     """Writes the mount of DISC in OUT and returns what mount.json says."""
-    names, minds = class_names(game), creatures(game)
+    names, minds, flying = class_names(game), creatures(game), missiles(game)
     classes, left_out, blob = [], [], bytearray()
     found = collect(disc, say)
     given = given_numbers(game, names, found)
     sequences = {oclass: data[0xC] for oclass, (_, data) in found.items()}
     for oclass, (level, data) in sorted(found.items()):
-        number, mind = given.get(oclass), minds.get(oclass)
+        number, mind, missile = given.get(oclass), minds.get(oclass), flying.get(oclass)
         if number is None:
             left_out.append({"class": oclass, "why": "no number is left for it"})
             continue
         try:
-            made = convert_class(data, traits(mind) if mind else None, mind.get("faces", 0.0) if mind else 0.0)
+            made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0))
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})
             continue
@@ -191,6 +203,8 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
             entry["mind"] = mind_of(mind, given, sequences)
+        if missile:
+            entry["missile"] = {k: v for k, v in missile.items() if k not in ("class", "faces")}
         classes.append(entry)
         blob += made
         blob += bytes(-len(blob) % 16)

@@ -56,7 +56,8 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
-    int32_t look;    /* the kind of shot of Deadlocked's, 0 to 6 */
+    int32_t missile; /* the class that flies, as it goes by here, 0 for a shot of Deadlocked's: */
+    int32_t look;    /* its kind, 0 to 6 */
     int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
     float flash;     /* how big the flash at the muzzle is, 0 for none, */
     uint32_t light[OPENRAC_SIDES]; /* and its colour */
@@ -83,11 +84,42 @@ typedef struct openrac_creature {
     openrac_creature_attack attacks[OPENRAC_CREATURE_ATTACKS];
 } openrac_creature;
 
+/* What a missile leaves behind. */
+enum { OPENRAC_TRAIL_NONE = 0, OPENRAC_TRAIL_SMOKE = 1, OPENRAC_TRAIL_FLAME = 2, OPENRAC_TRAIL_GLOW = 3 };
+
+/* How a class flies that a creature fires: straight on, in an arc with a gravity, or after its target with
+ * a turn. Speeds are for a second, angles in radians. */
+typedef struct openrac_missile {
+    float scale;        /* how many times its class's size it is */
+    float size;         /* how near it has to come to what it meets */
+    float blast;        /* how far it hurts from where it ends, 0 for only whom it meets */
+    float life;         /* the seconds it flies at the most */
+    float acceleration; /* for what homes */
+    float gravity;
+    float lands; /* the seconds an arc takes, 0 for as long as its speed has it */
+    float turn;
+    float climbs;       /* how far over its target what homes flies, */
+    float rise_within, rise_climbs, rise_speed, rise_turn; /* from how near it climbs to dive, */
+    float dive_within, dive_speed;                         /* and from how near it dives */
+    float rolls;
+    float tumbles; /* head over heels */
+    float burst;   /* how big it blows up, 0 for not at all */
+    float splash;  /* how far it splashes, 0 for not at all, */
+    uint32_t splash_colour;
+    int32_t trail; /* OPENRAC_TRAIL_* */
+    float trail_size;
+    uint32_t trail_colour; /* of a flame */
+    float glow; /* how big the light about it is, 0 for none, */
+    uint32_t glow_colour;
+    float behind; /* and how far behind its middle that is, and its trail begins */
+} openrac_missile;
+
 /* A mounted class. Its data and its creature stay for as long as the program runs. */
 typedef struct openrac_mounted_class {
     const uint8_t* data;
     uint32_t data_size;
     const openrac_creature* creature; /* NULL for one that only stands there */
+    const openrac_missile* missile;   /* NULL for one that does not fly */
 } openrac_mounted_class;
 
 /* Finds the class that goes by number `oclass` in the mount of level `level`. Returns 1 and writes it

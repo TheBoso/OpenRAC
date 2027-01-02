@@ -20,9 +20,9 @@
   "fidgets": [3],
   "attacks": [
     {"kind": "shot", "before": 4, "action": 5, "near": 6, "reach": 12, "angle": 30, "shots": [1], "rest": [30, 45],
-     "joint": 0, "damage": 2, "speed": 20, "look": 0, "colour": 1, "flash": 0.9, "light": "ff8030"},
+     "joint": 0, "damage": 2, "speed": 20, "missile": 2943, "flash": 0.9, "light": "ff8030"},
     {"kind": "shot", "before": 4, "action": 5, "near": 4, "reach": 7, "angle": 30, "shots": [1], "rest": [30, 45],
-     "joint": 0, "damage": 2, "speed": 20, "look": 0, "colour": 1, "flash": 0.9, "light": "ff8030", "then": 6, "back": 6.0},
+     "joint": 0, "damage": 2, "speed": 20, "missile": 2943, "flash": 0.9, "light": "ff8030", "then": 6, "back": 6.0},
     {"kind": "melee", "before": 7, "action": 8, "reach": 4.5, "angle": 30, "from": 0, "to": 60, "rest": [0, 10],
      "radius": 1.2, "joint": 0, "damage": 2, "push": 1.0}
   ]

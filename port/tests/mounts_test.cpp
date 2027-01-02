@@ -22,8 +22,9 @@ constexpr const char* kClasses = R"([
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
    "move": {"speed": 4}, "dies": "explodes", "attacks": [{"kind": "melee", "action": 5, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30]},
    {"kind": "song", "action": 6}, {"kind": "shot", "before": 7, "action": 8, "held": true, "shots": [1, 5.5],
-    "speed": 22, "strays": 2, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "plays": [2, -1]}}},
-  {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
+    "speed": 22, "strays": 2, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "plays": [2, -1]}}},
+  {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate",
+   "missile": {"size": 0.5, "blast": 4, "trail": "smoke", "homes": {"turn": 180, "dives": {"within": 5}}}}])";
 
 // A folder of the test's own, gone at the end.
 struct Folder {
@@ -69,6 +70,11 @@ void test_a_mount() {
 
     CHECK(mounts::find_class(*mount, 500) == nullptr);
     CHECK(crate != nullptr && crate->oclass == 500 && crate->level == 2 && !crate->creature);
+    CHECK(crate != nullptr && crate->missile && crate->missile->blast == 4.0f);
+    CHECK(crate != nullptr && crate->missile->turn > 3.14f && crate->missile->turn < 3.15f);
+    CHECK(crate != nullptr && crate->missile->dive_within == 5.0f && crate->missile->rise_within == 0.0f);
+    CHECK(crate != nullptr && crate->missile->trail == OPENRAC_TRAIL_SMOKE && crate->missile->gravity == 0.0f);
+    CHECK(noid != nullptr && !noid->missile && noid->creature && noid->creature->attacks[1].missile == 5228);
     CHECK(noid != nullptr && noid->creature && noid->creature->health == 30.0f);
     CHECK(noid != nullptr && noid->creature->fidget_count == 2 && noid->creature->fidgets[1] == 4);
     // An attack of a kind this version does not know is left out.
@@ -100,7 +106,7 @@ void test_a_mount() {
     CHECK(openrac_game_mounted_class(5481, 203, &of) == 1);
     CHECK(of.data_size == 80 && of.data[0] == 'b' && of.data[79] == 'b' && of.creature != nullptr);
     CHECK(openrac_game_mounted_class(5228, 203, &of) == 1);
-    CHECK(of.data_size == 96 && of.data[0] == 'a' && of.creature == nullptr);
+    CHECK(of.data_size == 96 && of.data[0] == 'a' && of.creature == nullptr && of.missile != nullptr);
     CHECK(openrac_game_mounted_class(5228, 202, &of) == 0);
     CHECK(openrac_game_mounted_class(500, 203, &of) == 0);
 }

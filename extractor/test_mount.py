@@ -6,7 +6,7 @@ import struct
 import unittest
 
 from formats import FormatError
-from mount import FREE, GAMES, class_names, creatures, given_numbers, mind_of, numbers, traits
+from mount import FREE, GAMES, class_names, creatures, given_numbers, mind_of, missiles, numbers, traits
 from mount_class import Throw, Traits, convert_class
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -133,6 +133,7 @@ class CreatureTests(unittest.TestCase):
                             self.assertEqual(attack["kind"], "shot")
                             self.assertTrue(0 < len(attack["shots"]) <= 8)
                             self.assertEqual(attack["shots"], sorted(attack["shots"]))
+                            self.assertTrue("missile" not in attack or attack["missile"] in missiles(game))
                     # At its full speed its walk plays about as it is stored, as in its own game.
                     walks = [t.speed for t in made.values() if t.gait == 1]
                     if walks:
@@ -162,6 +163,23 @@ class CreatureTests(unittest.TestCase):
         self.assertEqual(mind_of(creature, {7: 5001}), {"health": 5, "holds": {"number": 5001, "joint": 3}})
         with self.assertRaises(FormatError):
             mind_of(creature, {})
+
+    def test_what_it_fires_has_a_number(self):
+        creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "shots": [1], "missile": 7}]}
+        self.assertEqual(mind_of(creature, {7: 5001})["attacks"][0]["missile"], 5001)
+        self.assertEqual(creature["attacks"][0]["missile"], 7)
+        with self.assertRaises(FormatError):
+            mind_of(creature, {})
+
+    def test_missiles(self):
+        """Each goes one way, and lives long enough to get somewhere."""
+        for game in GAMES:
+            for oclass, missile in missiles(game).items():
+                with self.subTest(game=game, oclass=oclass):
+                    self.assertFalse("homes" in missile and "gravity" in missile)
+                    self.assertGreater(missile["life"], 0)
+                    self.assertIn(missile.get("trail", "smoke"), ("smoke", "flame", "glow"))
+                    self.assertNotIn(oclass, creatures(game))
 
     def test_an_upper_half_plays_along(self):
         creature = {"class": 4, "holds": {"class": 7, "joint": 0, "plays": {"1": 4}}, "sequences": {}}

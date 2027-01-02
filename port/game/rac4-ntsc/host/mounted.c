@@ -477,10 +477,26 @@ static void fire(
 
     GREF(float, velocity + 12u) = 0.0f;
     GREF(uint32_t, settings + OWN_COLOUR) = 0x80000000u;
-    const gaddr shot = func_L01_004289F0(
-        joint + 0x30u, velocity, (int)moby, 1, (int)(settings + OWN_COLOUR), -1, -1, 1.6f,
-        attack->damage
-    );
+    gaddr shot = 0;
+
+    if (attack->missile != 0) {
+        const rac4_missile_launch launch = {
+            .attack = attack,
+            .by = moby,
+            .after = lost ? 0 : GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN),
+            .at = joint + 0x30u,
+            .target_at = at,
+            .way = {to[0], to[1], to[2]},
+            .kind = hit_kind(settings),
+        };
+
+        rac4_mounted_launch(&launch);
+    } else {
+        shot = func_L01_004289F0(
+            joint + 0x30u, velocity, (int)moby, 1, (int)(settings + OWN_COLOUR), -1, -1, 1.6f,
+            attack->damage
+        );
+    }
 
     if (shot != 0) {
         func_L01_00428BB0(shot, attack->look);
@@ -576,6 +592,15 @@ static const openrac_creature* creature_of(gaddr moby) {
                : NULL;
 }
 
+void rac4_mounted_hit(gaddr moby, gaddr whom) {
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+
+    if (creature_of(moby) != NULL && settings != 0
+        && GREF(gaddr, settings + AT_TARGET + TARGET_CHOSEN) == whom) {
+        GREF(int32_t, settings + OWN_HIT) = 1;
+    }
+}
+
 /* Starts an action of its attack. Returns whether it did. */
 static int start_phase(gaddr moby, gaddr settings, int phase, int action) {
     GREF(int32_t, settings + OWN_PHASE) = phase;
@@ -633,6 +658,8 @@ int rac4_mounted_act(gaddr moby, int told) {
     } else if (told == TOLD_END && phase == PHASE_ATTACK) {
         const int hit = GREF(int32_t, settings + OWN_HIT);
         const int next = hit && attack->taunt != 0 ? attack->taunt : attack->then;
+
+        GREF(int32_t, settings + OWN_HIT) = 0;
 
         if (next != 0) {
             start_phase(moby, settings, PHASE_AFTER, next);
@@ -704,6 +731,15 @@ static void fight(gaddr moby, gaddr settings, const openrac_creature* c) {
 
     /* An attack moves it by itself (rac4_mounted_act). */
     if (action_of(settings) != 0) {
+        return;
+    }
+
+    /* What it threw hit its target after it was done with the attack. */
+    const openrac_creature_attack* last = attack_of(c, settings);
+
+    if (GREF(int32_t, settings + OWN_HIT) && last != NULL && last->taunt != 0) {
+        GREF(int32_t, settings + OWN_HIT) = 0;
+        start_phase(moby, settings, PHASE_AFTER, last->taunt);
         return;
     }
 

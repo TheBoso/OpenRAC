@@ -1,0 +1,18 @@
+{
+  "class": 7191,
+  "scale": 0.75,
+  "size": 1.3,
+  "blast": 4.25,
+  "life": 2.66,
+  "homes": {
+    "turn": 70, "climbs": 4.75, "acceleration": 40,
+    "rises": {"within": 10, "climbs": 9, "speed": 8, "turn": 180},
+    "dives": {"within": 5, "speed": 30}
+  },
+  "rolls": 360,
+  "trail": "smoke",
+  "behind": 1.2,
+  "glow": 1.5,
+  "light": "7f4020",
+  "burst": 1.5
+}

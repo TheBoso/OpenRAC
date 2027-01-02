@@ -392,6 +392,10 @@ void rac4_told_hits(uint32_t first) {
         GREF(int, hit + HIT_FLAGS) =
             rac4_hit_flags(GREF(gaddr, hit + HIT_MOBY), attacker, GREF(int, hit + HIT_FLAGS));
         GREF(float, hit + HIT_DAMAGE) *= rac4_damage_times(attacker);
+
+        if (attacker != 0) {
+            rac4_mounted_hit(attacker, GREF(gaddr, hit + HIT_MOBY));
+        }
     }
 }
 

@@ -75,6 +75,7 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
+    out.missile = whole(from, "missile");
     out.look = whole(from, "look");
     out.flash = number(from, "flash");
 
@@ -185,6 +186,46 @@ openrac_creature read_creature(const json::Value& from) {
     return out;
 }
 
+openrac_missile read_missile(const json::Value& from) {
+    openrac_missile out{};
+    const json::Value& homes = from["homes"];
+    const json::Value& rises = homes["rises"];
+    const json::Value& dives = homes["dives"];
+    const std::string& trail = from["trail"].string();
+    const std::string& tint = from["trail_light"].string();
+
+    out.scale = number(from, "scale", 1.0f);
+    out.size = std::max(0.1f, number(from, "size", 0.3f));
+    out.blast = number(from, "blast");
+    out.life = std::clamp(number(from, "life", 3.0f), 0.1f, 60.0f);
+    out.gravity = number(from, "gravity");
+    out.lands = number(from, "lands");
+    out.acceleration = number(homes, "acceleration", 40.0f);
+    out.turn = radians(number(homes, "turn"));
+    out.climbs = number(homes, "climbs");
+    out.rise_within = number(rises, "within");
+    out.rise_climbs = number(rises, "climbs");
+    out.rise_speed = number(rises, "speed", 10.0f);
+    out.rise_turn = radians(number(rises, "turn", 180.0f));
+    out.dive_within = number(dives, "within");
+    out.dive_speed = number(dives, "speed", 30.0f);
+    out.rolls = radians(number(from, "rolls"));
+    out.tumbles = radians(number(from, "tumbles"));
+    out.burst = number(from, "burst");
+    out.splash = number(from, "splash");
+    out.splash_colour = colour(from["splash_light"].string());
+    out.trail = trail == "smoke"   ? OPENRAC_TRAIL_SMOKE
+                : trail == "flame" ? OPENRAC_TRAIL_FLAME
+                : trail == "glow"  ? OPENRAC_TRAIL_GLOW
+                                   : OPENRAC_TRAIL_NONE;
+    out.trail_size = number(from, "trail_size", 1.0f);
+    out.trail_colour = colour(tint.empty() ? "808080" : tint);
+    out.glow = number(from, "glow");
+    out.glow_colour = colour(from["light"].string());
+    out.behind = number(from, "behind");
+    return out;
+}
+
 // Reads a class of the list. False for one that does not fit in the `bytes` of classes.bin.
 bool read_class(const json::Value& from, std::uintmax_t bytes, Class& out) {
     out.oclass = whole(from, "class", -1);
@@ -208,6 +249,10 @@ bool read_class(const json::Value& from, std::uintmax_t bytes, Class& out) {
 
     if (from["mind"].is_object()) {
         out.creature = read_creature(from["mind"]);
+    }
+
+    if (from["missile"].is_object()) {
+        out.missile = read_missile(from["missile"]);
     }
 
     return true;
@@ -351,5 +396,6 @@ extern "C" int openrac_game_mounted_class(int oclass, int level, openrac_mounted
     out->data = data.data();
     out->data_size = static_cast<std::uint32_t>(data.size());
     out->creature = of->creature ? &*of->creature : nullptr;
+    out->missile = of->missile ? &*of->missile : nullptr;
     return 1;
 }

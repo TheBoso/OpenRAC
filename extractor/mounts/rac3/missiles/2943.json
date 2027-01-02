@@ -1,0 +1,11 @@
+{
+  "class": 2943,
+  "scale": 0.25,
+  "size": 0.3,
+  "life": 3,
+  "rolls": 270,
+  "trail": "flame",
+  "glow": 1.0,
+  "light": "803010",
+  "burst": 0.75
+}

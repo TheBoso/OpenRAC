@@ -145,7 +145,28 @@ one is picked at random; `rest` is how many frames go by after it, at the least 
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push` |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots`, `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots`, `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+
+A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
+`mounts/<game>/missiles/<class>.json`, as several creatures may fire it. The attack gives its `speed`,
+`damage` and `push`.
+
+| Part | Says |
+|---|---|
+| `scale`, `faces` | how many times its class's size it is, and where its front is |
+| `size`, `blast` | how near it comes to what it meets, and how far it then hurts |
+| `life` | the seconds it flies at the most |
+| `gravity`, `lands` | it goes in an arc that ends at its target: how fast it falls, and the seconds it takes (without that, as long as its speed has it) |
+| `homes` | it goes after its target: how fast it may `turn` (degrees a second), its `acceleration`, how far above it `climbs`; it `rises` from so near (`within`), at another `speed`, `climbs` and `turn`, and `dives` from so near |
+| `rolls`, `tumbles` | degrees a second about its own axis, and head over heels |
+| `trail`, `trail_size`, `trail_light`, `behind` | `smoke`, `flame` or `glow`, how big, its colour, and how far behind its middle that begins |
+| `glow`, `light` | the light about it, and its colour |
+| `burst` | how big it blows up |
+| `splash`, `splash_light` | how far it splashes, and the colour of that |
+
+With neither `gravity` nor `homes` it goes straight on. `mounted_missile.c` flies it. The smoke and the flames
+are the same functions in both games, so they look as they did. One that hits after its attack has ended still
+gives the creature its `taunt`.
 
 `mounted.c` reads it. It is one state machine for all of them: look about, go to the target, attack, be
 hit, die. It is made of Deadlocked's own parts: its target list, its mover, its picking of animations, its
@@ -210,6 +231,7 @@ as Deadlocked needs one of its levels loaded for its program.
 | A class that comes from a mount and not from a level | `foreign_class.c`: one branch where a class is noted |
 | Its model from the other game's folder, drawn under its new number | `prop_meshes.cpp` |
 | Settings for a creature with none on the disc | new `mounted.c` |
+| What it fires, a moby of its own | new `mounted_missile.c` |
 | The creature's update | new `mounted.c` |
 | The list for mods | three calls at the end of `openrac_api` |
 

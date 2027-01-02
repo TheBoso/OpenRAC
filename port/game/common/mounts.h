@@ -29,6 +29,7 @@ struct Class {
     std::string kind;  // "enemy", "crate"...; empty when nobody named it
     std::string name;
     std::optional<openrac_creature> creature;  // how it behaves, when it does
+    std::optional<openrac_missile> missile;    // how it flies, when a creature fires it
 };
 
 // A mounted game.

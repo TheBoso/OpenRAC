@@ -2923,6 +2923,7 @@ static void register_stand_ins(void) {
         {READY_CALL, ready_call, "foreign_class_ready"},
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
         {MOUNTED_UPDATE, rac4_mounted_update, "mounted_update"},
+        {RAC4_MISSILE_UPDATE, rac4_mounted_missile_update, "mounted_missile_update"},
     };
     openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0] + 1];
     size_t n = 0;

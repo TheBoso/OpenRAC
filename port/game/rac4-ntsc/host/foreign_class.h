@@ -76,6 +76,22 @@ struct openrac_creature;
 void rac4_mounted_start(gaddr moby, const struct openrac_creature* creature);
 void rac4_mounted_update(gaddr moby);
 int rac4_mounted_act(gaddr moby, int told);
+/* Something `moby` did hurts `whom`: its swing, its shot or its missile. */
+void rac4_mounted_hit(gaddr moby, gaddr whom);
+
+/* mounted_missile.c: what a creature fires. Who does and whom after (0 for nobody), from where, to where and
+ * which way, and the kind of its hits. */
+struct openrac_creature_attack;
+#define RAC4_MISSILE_UPDATE 0x0FF20060u
+typedef struct rac4_missile_launch {
+    const struct openrac_creature_attack* attack;
+    gaddr by, after;
+    gaddr at, target_at;
+    float way[3];
+    int kind;
+} rac4_missile_launch;
+void rac4_mounted_launch(const rac4_missile_launch* launch);
+void rac4_mounted_missile_update(gaddr moby);
 
 /* foreign_arrive.c: the effect one appears with, a moby fastened to it (bone_effect_update), and the
  * opacity of one not seen through. */

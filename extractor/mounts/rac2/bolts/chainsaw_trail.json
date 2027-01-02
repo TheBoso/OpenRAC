@@ -1,0 +1,6 @@
+{
+  "layers": [
+    {"shape": "trail", "picture": 5, "colour": "80402040", "colour_behind": "80402000", "places": 8, "between": true, "repeats": 0, "swings": true,
+     "edges": [0.6, -0.55]}
+  ]
+}

@@ -1,0 +1,40 @@
+{
+  "class": 2827,
+  "variants": [
+    {"class": 4396, "scale": [1.0, 1.0], "health": 3, "blades": [],
+     "move": {"speed": 6.0, "roams": 3.0, "acceleration": 20.0, "turn": 25.1, "turn_acceleration": 12.57, "keeps": 2.0},
+     "attacks": [
+       {"kind": "melee", "action": 7, "reach": 3.0, "angle": 20, "from": 18, "to": 21, "rest": [0, 1],
+        "radius": 0.6, "joint": 1, "damage": 1, "push": 1.5}
+     ]}
+  ],
+  "scale": [1.1, 1.1],
+  "health": 2,
+  "dies": "explodes",
+  "body": {"radius": 0.6, "height": 1.4, "step": 0.9, "drop": 0.9},
+  "move": {"speed": 6.0, "roams": 3.0, "acceleration": 12.0, "turn": 6.28, "turn_acceleration": 4.19, "keeps": 2.0},
+  "sight": {"range": 20, "height": 10},
+  "holds": {"class": 2722, "joint": 2},
+  "sequences": {
+    "2": {"for": "stand"},
+    "4": {"for": "act", "action": 3},
+    "6": {"for": "act", "action": 4},
+    "7": {"for": "act", "action": 5},
+    "8": {"for": "walk", "speed": 2.73},
+    "11": {"for": "walk", "speed": 5.45},
+    "16": {"for": "act", "action": 7},
+    "17": {"for": "act", "action": 8},
+    "27": {"for": "act", "action": 6},
+    "19": {"for": "flinch", "strength": 2, "speed": 4.5, "rise": 5.2, "ends": 29},
+    "21": {"for": "flinch", "strength": 4, "speed": 11.5, "rise": 6.5, "ends": 39},
+    "22": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [3, 4, 5],
+  "blades": [{"bolt": "chainsaw_trail", "from": 0, "to": 2}],
+  "attacks": [
+    {"kind": "melee", "action": 6, "reach": 2.8, "angle": 12, "from": 18, "to": 24, "rest": [0, 1],
+     "radius": 0.6, "joint": 1, "damage": 3, "push": 1.0, "taunt": 8},
+    {"kind": "melee", "action": 7, "reach": 2.8, "angle": 12, "from": 18, "to": 24, "rest": [0, 1],
+     "radius": 0.6, "joint": 1, "damage": 3, "push": 1.0, "taunt": 8}
+  ]
+}

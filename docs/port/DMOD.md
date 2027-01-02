@@ -127,6 +127,27 @@ creatures of Deadlocked and the other way round, without a line about it.
 A creature that the data cannot say gets a small function of its own, named in its definition. The order is:
 first the data, then a new kind of attack or movement that others can use too, then a function.
 
+### Making a creature
+
+The meshes, textures and animations of a whole game are converted in one run of `mount.py`. What a creature
+does is not on the disc as data: it is code, and has to be read. `mount_stubs.py` prepares that work, and
+each creature is then made by hand or by an agent.
+
+```text
+python extractor/mount_stubs.py <disc> <extracted levels> <folder outside the repository>
+```
+
+1. It writes a page for each creature: its original code in the decomp and the functions that belong to it,
+   its health and damage in each level, every sequence measured and drawn, where the code plays it and asks
+   for its frames, a definition with blanks, and what is left to do. It decides nothing.
+2. Its `README.md` lists them, those with the least missing first, and counts what the port may lack (shots,
+   flying, leaps). What many need is made first, for all of them.
+3. Who takes a creature reads its code and its picture, fills in the definition, adds it to
+   `mounts/<game>.json`, makes the mount again and tries it on the flat map.
+4. A class whose code another class has too is done with it.
+
+The pages have pictures of the game's models, so the tool refuses to write them in the repository.
+
 ### No code per planet
 
 Nothing of this asks which level is loaded. A mounted class is registered in the slots that no level
@@ -171,7 +192,7 @@ as Deadlocked needs one of its levels loaded for its program.
 4. **The creature fights**, in the playground.
 5. **The spawn menu** by game.
 6. Sounds: the class's own rows with its level's bank, as for a creature of another level.
-7. More creatures of R&C 3, and with them ranged attacks, flying, and parts that come off.
+7. More creatures of R&C 3, from their stubs, and with them ranged attacks, flying, and parts that come off.
 8. R&C 2 and R&C 1: the converter reads them already, their creatures need their definitions.
 9. The launcher makes the mounts when another game is installed.
 10. Weapons and gadgets of the other games. Not designed yet.

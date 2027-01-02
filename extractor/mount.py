@@ -32,7 +32,7 @@ import errors  # noqa: E402
 from disc import Disc  # noqa: E402
 from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
-from mount_class import HEADER, Throw, Traits, convert_class  # noqa: E402
+from mount_class import HEADER, Throw, Traits, convert_class, with_joints  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -312,7 +312,7 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
             looks: dict[str, dict] | None = None) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
     class has. LOOKS: the bolts there are, which get those in colours of its own."""
-    mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "sequences")}
+    mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "joints", "sequences")}
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
@@ -391,6 +391,9 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
             continue
         try:
             moves = found[mind["moves"]][1] if mind and "moves" in mind else None
+            if mind and not data[8]:
+                lengths = {int(k): use.get("frames", 1) for k, use in mind["sequences"].items()}
+                data = with_joints(data, mind.get("joints", []), lengths, (mind["body"]["radius"], mind["body"]["height"]))
             made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0), moves)
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})

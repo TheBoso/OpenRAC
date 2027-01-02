@@ -8,7 +8,7 @@ import unittest
 from formats import FormatError
 from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
                    missiles, numbers, pictures, tinted, traits, variant_of)
-from mount_class import Throw, Traits, convert_class
+from mount_class import HEADER, Throw, Traits, convert_class, with_joints
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
 
@@ -89,6 +89,21 @@ class ConvertTests(unittest.TestCase):
         bare[8] = 1
         with self.assertRaises(FormatError):
             convert_class(bytes(bare), moves=fixture())
+
+    def test_one_without_joints(self):
+        """It gets a root, a joint at its muzzle, sequences that stand still, and something to hit."""
+        bare = bytearray(HEADER)
+        struct.pack_into("<f", bare, 0x24, 0.5)
+        new = convert_class(with_joints(bytes(bare), [[0.25, 0, 1]], {0: 10, 2: 4}, (1.0, 2.0)))
+        self.assertEqual((new[8], new[0xC]), (2, 3))
+        skeleton, common = struct.unpack_from("<2i", new, 0x14)
+        joints, _ = bind_pose(new, 2, skeleton, common, True)
+        self.assertEqual([joint.parent for joint in joints], [None, 0])
+        self.assertTrue(close(struct.unpack_from("<3f", new, common + 16), (512, 0, 2048)))
+        at, = struct.unpack_from("<i", new, 0x10)
+        self.assertEqual(struct.unpack_from("<f", new, at + 20), (4096,))
+        with self.assertRaises(FormatError):
+            with_joints(bytes(bare), [[100, 0, 0]], {0: 1}, (1.0, 2.0))
 
     def test_a_front_elsewhere(self):
         """One that faces y is turned a quarter back: what was at y is at x."""

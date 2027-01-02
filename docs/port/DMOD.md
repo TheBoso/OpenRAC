@@ -122,6 +122,7 @@ us from what the game does, and holds no game data.
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
+| `joints` | for a class that is only a model (a tank, a cannon): the places it fires from, `[x, y, z]` at its own size. They are its joints 1, 2 and on, 0 is where it stands. Each of its `sequences` stands still for so many `frames`, and it is hit as an upright cylinder of its `body` |
 | `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |

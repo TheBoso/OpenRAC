@@ -284,6 +284,48 @@ def collision_block(data: bytes, at: int) -> bytes:
     return span(data, at, 16 + shapes + faces + points)
 
 
+def with_joints(data: bytes, points: list[list[float]], lengths: dict[int, int], body: tuple[float, float]) -> bytes:
+    """Class DATA, which has no joints, with what the game moves, aims, fires and hits a creature by: a root at
+    its origin and a joint at each of POINTS, a sequence that stands still for so many frames for each of
+    LENGTHS, and in place of its collision an upright cylinder of BODY, its radius and height. All are in the
+    world, at the class's own size. It is in the layout of the first three games, as DATA is."""
+    scale, = unpack("<f", data, 0x24)
+    places = [(0.0, 0.0, 0.0), *(tuple(v * 1024 / scale for v in point) for point in points)]
+    check(all(len(place) == 3 and abs(v) < 0x7FFF for place in places for v in place), "a joint too far off")
+    check(all(0 < length < 256 for length in lengths.values()), "a sequence too short or too long")
+    joints, count = len(places), max(lengths) + 1
+    # The table of its sequences takes more room: what follows the header moves down.
+    room = -(-4 * count // 16) * 16
+    out = bytearray(data[:HEADER] + bytes(room) + data[HEADER:])
+    for field in (0x1C, 0x28):
+        at, = unpack("<i", data, field)
+        if at > 0:
+            struct.pack_into("<i", out, field, at + room)
+
+    def put(block: bytes) -> int:
+        at = align(out)
+        out.extend(block)
+        return at
+
+    radius, height = (v * 1024 / scale for v in body)
+    struct.pack_into("<i", out, 0x10, put(struct.pack("<2H3i", 0, 0, 0x20, 0, 0)
+                                          + struct.pack("<2BH7f", 3, 4, 0x8003, height, 0, 0, 0, 0, 0, radius)))
+    struct.pack_into("<i", out, 0x14, put(b"".join(
+        struct.pack("<16f", 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -x, -y, -z, 1) for x, y, z in places)))
+    struct.pack_into("<i", out, 0x18, put(b"".join(
+        struct.pack("<3fI", *place, SCRATCHPAD if j else 0) for j, place in enumerate(places))))
+    key = put(struct.pack("<fh5H", 0.5, 0, 0, 8 * joints, 0, 8 * joints, 0)
+              + struct.pack("<4h", 0, 0, 0, 0x7FFF) * joints)
+    for number in range(count):
+        length = lengths.get(number, 1)
+        struct.pack_into("<i", out, HEADER + 4 * number, put(
+            data[0x30:0x40] + struct.pack("<4B2I", length, NO_SOUND, 0, 0, 0, 0) + struct.pack("<I", key) * length))
+    struct.pack_into("<H", out, 0x44, 0x5000)  # As the creatures with joints have: weapons aim at it,
+    out[0x46] = 5                              # as at an enemy.
+    out[8], out[0xC] = joints, count
+    return bytes(out)
+
+
 def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0,
                   moves: bytes | None = None) -> bytes:
     """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence. FACES

@@ -21,7 +21,7 @@
       "fidgets": [3, 4],
       "attacks": [
         {"kind": "melee", "action": 5, "reach": 1.4, "angle": 25, "from": 6, "to": 10,
-         "radius": 0.5, "joint": 1, "damage": 5, "push": 0.75, "then": 6}
+         "radius": 0.5, "joint": 1, "damage": 5, "push": 0.75, "then": 6, "back": 4.0}
       ]
     }
   ]

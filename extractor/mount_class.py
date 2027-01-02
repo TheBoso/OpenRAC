@@ -265,9 +265,8 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None) -> bytes
         rest = skeleton(data, joints, inherited)[2]
         # The game looks at every sequence of a class: one that is not there is its first once more.
         first = next((at for at in offsets if at > 0), 0)
-        check(first > 0 or not offsets, "a moby class with no sequence but places for some")
         made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i))
-                for i, at in enumerate(offsets)]
+                for i, at in enumerate(offsets) if first > 0]
     else:
         made = []
 

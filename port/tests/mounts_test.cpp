@@ -21,7 +21,8 @@ constexpr const char* kClasses = R"([
   {"class": 5821, "number": 5481, "level": 1, "at": 96, "size": 80, "kind": "enemy", "name": "Noid",
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
    "move": {"speed": 4}, "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5},
-   {"kind": "song", "action": 6}]}},
+   {"kind": "song", "action": 6}, {"kind": "shot", "before": 7, "action": 8, "held": true, "shots": [1, 5.5],
+    "speed": 22, "strays": 2, "light": "4090ff"}], "holds": {"number": 5228, "joint": 1}}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
 
 // A folder of the test's own, gone at the end.
@@ -71,7 +72,16 @@ void test_a_mount() {
     CHECK(noid != nullptr && noid->creature && noid->creature->health == 30.0f);
     CHECK(noid != nullptr && noid->creature->fidget_count == 2 && noid->creature->fidgets[1] == 4);
     // An attack of a kind this version does not know is left out.
-    CHECK(noid != nullptr && noid->creature->attack_count == 1);
+    CHECK(noid != nullptr && noid->creature->attack_count == 2);
+    CHECK(noid != nullptr && noid->creature->holds == 5228 && noid->creature->holds_joint == 1);
+
+    if (noid != nullptr) {
+        const openrac_creature_attack& shot = noid->creature->attacks[1];
+
+        CHECK(shot.kind == OPENRAC_ATTACK_SHOT && shot.before == 7 && shot.action == 8 && shot.held == 1);
+        CHECK(shot.shot_count == 2 && shot.shots[1] == 5.5f && shot.speed == 22.0f);
+        CHECK(shot.strays == 1.0f && shot.colour == -1 && shot.light == 0x84FF9040u);
+    }
 
     openrac_mounted_class of{};
 

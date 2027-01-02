@@ -18,24 +18,39 @@ extern "C" {
 
 #define OPENRAC_CREATURE_ATTACKS 4
 #define OPENRAC_CREATURE_FIDGETS 4
+#define OPENRAC_ATTACK_SHOTS 8
 
 /* The kinds of attacks. */
-enum { OPENRAC_ATTACK_MELEE = 1 };
+enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
 
 /* An attack of a creature. Lengths are in the world's units, angles in radians, times in frames of its
  * sequence. */
 typedef struct openrac_creature_attack {
     int32_t kind;   /* OPENRAC_ATTACK_* */
+    int32_t before; /* the action before it, 0 for none */
     int32_t action; /* the action it is */
     int32_t then;   /* the action after it, 0 for none */
-    int32_t joint;  /* the joint that hurts */
-    float reach;    /* how near its target is to be, */
+    int32_t joint;  /* the joint that hurts, or that shots come from */
+    int32_t held;   /* it is a joint of what the creature holds */
+    float near;     /* how far its target is to be at the least, */
+    float reach;    /* and at the most, */
     float angle;    /* and how far off straight ahead at the most */
+    float damage;   /* of each shot, for shots */
+    float back;     /* how fast it goes back in the action after it, a second */
+    /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
-    float damage;
-    float push; /* how hard it pushes whom it hits */
-    float back; /* how fast it goes back in the action after it, a second */
+    float push;     /* how hard it pushes whom it hits */
+    /* Shots. */
+    int32_t shot_count;
+    float shots[OPENRAC_ATTACK_SHOTS]; /* the frames they are fired on */
+    float speed;                       /* how fast they fly, a second */
+    float spread;                      /* how far off they go at random, */
+    float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
+    int32_t look;    /* the kind of shot of Deadlocked's, 0 to 6 */
+    int32_t colour;  /* the team whose colour they have, -1 for their kind's own */
+    float flash;     /* how big the flash at the muzzle is, 0 for none, */
+    uint32_t light;  /* and its colour */
 } openrac_creature_attack;
 
 /* How a creature behaves. Speeds are for a second. */
@@ -46,7 +61,9 @@ typedef struct openrac_creature {
     float step, drop;     /* how high a step it climbs, and how deep one it goes down */
     float speed, acceleration;
     float turn, turn_acceleration;
+    float keeps; /* how near it goes to whom it fights, 0 for as near as its attacks need */
     float sight, sight_height; /* how far it sees, and how far up and down */
+    int32_t holds, holds_joint; /* the class of what it holds, 0 for nothing, and the joint it is at */
     int32_t fidget_count, attack_count;
     int32_t fidgets[OPENRAC_CREATURE_FIDGETS]; /* the actions it does when nothing is about */
     openrac_creature_attack attacks[OPENRAC_CREATURE_ATTACKS];

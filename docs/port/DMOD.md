@@ -70,7 +70,7 @@ number. So a creature's definition gives the use of each sequence, and the conve
  disc ──► extract.py port ──► level_NN/mobys/moby_N.glb       (the launcher does this already)
    └────► mount.py ─────────► mounts/<game>/classes.bin       data in Deadlocked's layout
  extractor/mounts/<game>.tsv ►              mount.json        what there is, and how it behaves
- extractor/mounts/<game>.json►
+ extractor/mounts/<game>/*  ►
                                    │
                     port/game/common/mounts.cpp               finds the mounts, reads the lists
                                    │
@@ -107,17 +107,28 @@ the level of a mounted one is 200 and the game's number: 203 for R&C 3.
 
 ### A creature
 
-What is a creature's own is data, in `extractor/mounts/<game>.json`. It is written by us from what the game
-does, and holds no game data.
+What is a creature's own is data, in `extractor/mounts/<game>/<class>.json`, a file for each. It is written by
+us from what the game does, and holds no game data.
 
 | Part | Says |
 |---|---|
 | `scale`, `health`, `body` | how big it is, what it stands, its radius and the steps it climbs |
-| `move` | its speed, how fast it speeds up and turns |
+| `also` | other classes that behave so |
+| `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
+| `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
-| `attacks` | each attack: its kind, its action, from how far, on which frames it hurts, where, how hard |
+| `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
+
+An attack has one to three actions: `before`, `action` and `then`. Of the attacks its target is in reach of,
+one is picked at random. A frame is 1/30 s, as the games count them. With `held` the joint is one of what it
+holds. The kinds:
+
+| Kind | Does | Has |
+|---|---|---|
+| `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots`, `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light` |
 
 `mounted.c` reads it. It is one state machine for all of them: look about, go to the target, attack, be
 hit, die. It is made of Deadlocked's own parts: its target list, its mover, its picking of animations, its
@@ -140,10 +151,10 @@ python extractor/mount_stubs.py <disc> <extracted levels> <folder outside the re
 1. It writes a page for each creature: its original code in the decomp and the functions that belong to it,
    its health and damage in each level, every sequence measured and drawn, where the code plays it and asks
    for its frames, a definition with blanks, and what is left to do. It decides nothing.
-2. Its `README.md` lists them, those with the least missing first, and counts what the port may lack (shots,
-   flying, leaps). What many need is made first, for all of them.
-3. Who takes a creature reads its code and its picture, fills in the definition, adds it to
-   `mounts/<game>.json`, makes the mount again and tries it on the flat map.
+2. Its `README.md` lists them, those with the least missing first, and counts what the port may lack (flying,
+   leaps, beams). What many need is made first, for all of them.
+3. Who takes a creature reads its code and its picture, fills in the definition, writes it as
+   `mounts/<game>/<class>.json`, makes the mount again and tries it on the flat map.
 4. A class whose code another class has too is done with it.
 
 The pages have pictures of the game's models, so the tool refuses to write them in the repository.
@@ -192,7 +203,7 @@ as Deadlocked needs one of its levels loaded for its program.
 4. **The creature fights**, in the playground.
 5. **The spawn menu** by game.
 6. Sounds: the class's own rows with its level's bank, as for a creature of another level.
-7. More creatures of R&C 3, from their stubs, and with them ranged attacks, flying, and parts that come off.
+7. More creatures of R&C 3, from their stubs, and with them flying, leaps, and parts that come off.
 8. R&C 2 and R&C 1: the converter reads them already, their creatures need their definitions.
 9. The launcher makes the mounts when another game is installed.
 10. Weapons and gadgets of the other games. Not designed yet.

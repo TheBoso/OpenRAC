@@ -70,11 +70,15 @@ def given_numbers(game: str, listed, found) -> dict[int, int]:
 
 
 def creatures(game: str) -> dict[int, dict]:
-    """Class number -> how it behaves (mounts/GAME.json)."""
-    path = HERE / "mounts" / f"{game}.json"
-    if not path.is_file():
-        return {}
-    return {c["class"]: c for c in json.loads(path.read_text(encoding="utf-8"))["creatures"]}
+    """Class number -> how it behaves (mounts/GAME/CLASS.json). Those it names in "also" behave so too."""
+    found = {}
+    for path in sorted((HERE / "mounts" / game).glob("*.json")):
+        creature = json.loads(path.read_text(encoding="utf-8"))
+        for oclass in (creature["class"], *creature.get("also", ())):
+            if oclass in found:
+                raise FormatError(f"{path.name}: class {oclass} has a definition already")
+            found[oclass] = creature
+    return found
 
 
 def traits(creature: dict) -> dict[int, Traits]:
@@ -89,13 +93,24 @@ def traits(creature: dict) -> dict[int, Traits]:
         elif use == "act":
             made = Traits(action=what["action"], flags=2)  # Told of every frame.
         elif use == "flinch":
-            made = Traits(reaction=what.get("strength", 2), hit=Throw(ends=what["ends"]))
+            made = Traits(reaction=what["strength"], hit=Throw(speed=what["speed"], rise=what["rise"], ends=what["ends"]))
         elif use == "die":
             made = Traits(reaction=5, hit=Throw(highest=what["highest"], lands=what["lands"], ends=what["ends"]))
         else:
             raise FormatError(f"a creature's sequence is for {use!r}, which is nothing")
         result[int(number)] = made
     return result
+
+
+def mind_of(creature: dict, given: dict[int, int]) -> dict:
+    """What the port reads of a creature: what it holds goes by its number here."""
+    mind = {k: v for k, v in creature.items() if k not in ("class", "also", "sequences")}
+    if "holds" in mind:
+        held = mind["holds"]
+        if held["class"] not in given:
+            raise FormatError(f"what it holds, {held['class']}, is not on the disc")
+        mind["holds"] = {"number": given[held["class"]], "joint": held["joint"]}
+    return mind
 
 
 def levels(disc: Disc):
@@ -146,7 +161,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
         entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
-            entry["mind"] = {k: v for k, v in mind.items() if k not in ("class", "sequences")}
+            entry["mind"] = mind_of(mind, given)
         classes.append(entry)
         blob += made
         blob += bytes(-len(blob) % 16)

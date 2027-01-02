@@ -257,6 +257,7 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None) -> bytes
     traits = traits or {}
     joints, count, sounds = data[8], data[0xC], data[0xD]
     check(len(data) >= HEADER + 4 * count, "a moby class cut short")
+    check(max(traits, default=0) < max(count, 1), "its definition gives a use to a sequence it does not have")
     collision, _, _, lists = unpack("<4i", data, 0x10)
     rows, = unpack("<i", data, 0x28)
     offsets = unpack(f"<{count}i", data, HEADER) if joints else ()

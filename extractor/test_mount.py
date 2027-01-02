@@ -6,7 +6,7 @@ import struct
 import unittest
 
 from formats import FormatError
-from mount import FREE, GAMES, class_names, creatures, given_numbers, numbers, traits
+from mount import FREE, GAMES, class_names, creatures, given_numbers, mind_of, numbers, traits
 from mount_class import Throw, Traits, convert_class
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -98,9 +98,27 @@ class CreatureTests(unittest.TestCase):
                     self.assertTrue(any(t.gait == 0 and not t.action and not t.reaction for t in made.values()))
                     self.assertTrue(any(t.reaction == 5 for t in made.values()))
                     actions = {t.action for t in made.values()}
+                    self.assertTrue(creature["attacks"])
                     for attack in creature["attacks"]:
-                        self.assertIn(attack["action"], actions)
-                        self.assertLessEqual(attack["from"], attack["to"])
+                        for which in ("before", "action", "then"):
+                            self.assertIn(attack.get(which, 0), actions | {0})
+                        self.assertTrue(attack["action"])
+                        self.assertTrue("holds" in creature or not attack.get("held"))
+                        if attack["kind"] == "melee":
+                            self.assertLessEqual(attack["from"], attack["to"])
+                        else:
+                            self.assertEqual(attack["kind"], "shot")
+                            self.assertTrue(0 < len(attack["shots"]) <= 8)
+                            self.assertEqual(attack["shots"], sorted(attack["shots"]))
+                    # It goes near enough for one of its attacks.
+                    reach = max(attack["reach"] for attack in creature["attacks"])
+                    self.assertLess(creature["move"].get("keeps", 0), reach)
+
+    def test_what_it_holds_has_a_number(self):
+        creature = {"class": 1, "also": [2], "health": 5, "sequences": {}, "holds": {"class": 7, "joint": 3}}
+        self.assertEqual(mind_of(creature, {7: 5001}), {"health": 5, "holds": {"number": 5001, "joint": 3}})
+        with self.assertRaises(FormatError):
+            mind_of(creature, {})
 
 
 if __name__ == "__main__":

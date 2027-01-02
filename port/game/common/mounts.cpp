@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <map>
@@ -47,16 +48,55 @@ int whole(const json::Value& of, std::string_view key, int fallback = 0) {
 
 float radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0f; }
 
+// Reads a colour written as "rrggbb" into the game's order, as bright as its flashes are.
+std::uint32_t colour(const std::string& text) {
+    std::uint32_t rgb = 0xFFFFFF;
+
+    if (text.size() == 6) {
+        std::from_chars(text.data(), text.data() + text.size(), rgb, 16);
+    }
+
+    return 0x84000000u | (rgb & 0xFFu) << 16 | (rgb & 0xFF00u) | (rgb >> 16 & 0xFFu);
+}
+
+// Reads what only an attack with shots has.
+void read_shots(const json::Value& from, openrac_creature_attack& out) {
+    for (const json::Value& frame : from["shots"].items()) {
+        if (out.shot_count < OPENRAC_ATTACK_SHOTS) {
+            out.shots[out.shot_count++] = static_cast<float>(frame.number());
+        }
+    }
+
+    out.speed = std::max(1.0f, number(from, "speed", 20.0f));
+    out.spread = radians(number(from, "spread"));
+    out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
+    out.look = whole(from, "look");
+    out.colour = whole(from, "colour", -1);
+    out.flash = number(from, "flash");
+    out.light = colour(from["light"].string());
+}
+
 // Reads an attack. False for a kind this version does not know.
 bool read_attack(const json::Value& from, openrac_creature_attack& out) {
-    if (from["kind"].string() != "melee") {
+    const std::string& kind = from["kind"].string();
+
+    out = {};
+
+    if (kind == "melee") {
+        out.kind = OPENRAC_ATTACK_MELEE;
+    } else if (kind == "shot") {
+        out.kind = OPENRAC_ATTACK_SHOT;
+        read_shots(from, out);
+    } else {
         return false;
     }
 
-    out.kind = OPENRAC_ATTACK_MELEE;
+    out.before = whole(from, "before");
     out.action = whole(from, "action");
     out.then = whole(from, "then");
     out.joint = whole(from, "joint");
+    out.held = from["held"].boolean(false) ? 1 : 0;
+    out.near = number(from, "near");
     out.reach = number(from, "reach", 1.0f);
     out.angle = radians(number(from, "angle", 30.0f));
     out.from = number(from, "from");
@@ -86,8 +126,11 @@ openrac_creature read_creature(const json::Value& from) {
     out.acceleration = number(move, "acceleration", 16.0f);
     out.turn = number(move, "turn", 6.28f);
     out.turn_acceleration = number(move, "turn_acceleration", 31.4f);
+    out.keeps = number(move, "keeps");
     out.sight = number(sight, "range", 20.0f);
     out.sight_height = number(sight, "height", 10.0f);
+    out.holds = whole(from["holds"], "number");
+    out.holds_joint = whole(from["holds"], "joint");
 
     for (const json::Value& action : from["fidgets"].items()) {
         if (out.fidget_count < OPENRAC_CREATURE_FIDGETS) {

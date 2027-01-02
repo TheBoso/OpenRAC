@@ -21,6 +21,8 @@ extern "C" {
 #define OPENRAC_ATTACK_SHOTS 16
 #define OPENRAC_CREATURE_SEQUENCES 128
 #define OPENRAC_CREATURE_BLADES 4
+#define OPENRAC_CREATURE_HELD 4
+#define OPENRAC_CREATURE_PARTS 15
 
 /* What differs between one that fights the hero and one on the hero's side. */
 enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDES = 2 };
@@ -62,7 +64,8 @@ typedef struct openrac_creature_attack {
     int32_t then;   /* the action after it, 0 for none, */
     int32_t taunt;  /* and the one instead when it hit somebody, 0 for the same */
     int32_t joint;  /* the joint that hurts, or that shots come from */
-    int32_t other;  /* and a second one, which shots take turns with, -1 for none */
+    int32_t other;  /* and a second one, which shots take turns with, and to which all along the line from the
+                     * first is hurt by a melee, -1 for none */
     int32_t held;   /* it is a joint of what the creature holds */
     float near;     /* how far its target is to be at the least, */
     float reach;    /* and at the most, */
@@ -78,6 +81,8 @@ typedef struct openrac_creature_attack {
     int32_t dash_follows;      /* and whether it turns after its target then */
     int32_t repeats;           /* how many times its action plays, each time as if it were the first */
     int32_t often;             /* how many times as likely it is as an attack with 1 here */
+    float start;               /* the frame its action starts on */
+    int32_t walks;             /* a player who goes about as it goes on meanwhile */
     /* Melee. */
     float from, to; /* the frames it hurts on */
     float radius;   /* how far from the joint */
@@ -109,6 +114,14 @@ typedef struct openrac_creature_blade {
     float draws;  /* out only while it fights, the seconds that takes; 0: always out */
 } openrac_creature_blade;
 
+/* A thing at a joint of a creature. It turns about its own z axis, at the second speed while it attacks. */
+typedef struct openrac_creature_held {
+    int32_t number, joint;
+    int32_t parts;
+    float scale;    /* how many times its class's size */
+    float spins[2]; /* a second */
+} openrac_creature_held;
+
 /* How a creature behaves. Speeds are for a second. */
 typedef struct openrac_creature {
     float scale[2]; /* how many times its class's size it is, from and to */
@@ -135,8 +148,12 @@ typedef struct openrac_creature {
     int32_t follows_up;
     float leans;  /* how far it leans at its full speed */
     float sight, sight_height; /* how far it sees, and how far up and down */
-    int32_t holds, holds_joint; /* the class of what it holds, 0 for nothing, and the joint it is at */
-    int32_t holds_parts; /* as parts, of what it holds */
+    int32_t held_count;
+    openrac_creature_held held[OPENRAC_CREATURE_HELD]; /* the first is what its attacks and `upper` mean */
+    float sheds[OPENRAC_CREATURE_PARTS]; /* the share of its health under which each part comes off, 0: never */
+    int32_t notices; /* the action it does when it first sees whom it fights, 0 for none, */
+    float notices_often; /* and how often, 0 to 1 */
+    int32_t jumps; /* the action it is in when it jumps for a player, 0 for none */
     int32_t upper; /* what it holds is its upper half: it stands upright there, and moves as it does, */
     int8_t upper_plays[OPENRAC_CREATURE_SEQUENCES]; /* with this sequence to each of its own, -1 for none */
     int32_t fidget_count, attack_count;

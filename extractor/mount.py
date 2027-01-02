@@ -296,7 +296,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     """An attack with its frames where they are once its action is played at its rate of RATES. A definition
     has them as the class's own code does, which counts those of the sequence as it is stored."""
     rate = rates.get(attack.get("action"), 1.0)
-    moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
+    moved = {k: attack[k] / rate for k in ("from", "to", "start") if k in attack}
     for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then"),
                           ("step_in", "action")):
         if which in attack:
@@ -306,6 +306,12 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     if "shots" in attack:
         moved["shots"] = [frame / rate for frame in attack["shots"]]
     return attack | moved
+
+
+def thing_held(says: dict, given: dict[int, int]) -> dict:
+    """One thing a creature holds, by its number here."""
+    return {"number": given[says["class"]], "joint": says["joint"]} | {
+        k: says[k] for k in ("parts", "scale", "spins") if k in says}
 
 
 def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None,
@@ -325,11 +331,12 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
                 attack["missile"] = given[attack["missile"]]
     if "holds" in mind:
         held = mind["holds"]
-        if held["class"] not in given:
-            raise FormatError(f"what it holds, {held['class']}, is not on the disc")
-        mind["holds"] = {"number": given[held["class"]], "joint": held["joint"]}
-        if "parts" in held:
-            mind["holds"]["parts"] = held["parts"]
+        for thing in (held, *held.get("also", ())):
+            if thing["class"] not in given:
+                raise FormatError(f"what it holds, {thing['class']}, is not on the disc")
+        mind["holds"] = thing_held(held, given)
+        if "also" in held:
+            mind["holds"]["also"] = [thing_held(thing, given) for thing in held["also"]]
         if "plays" in held:
             mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature.get("moves", creature["class"])],
                                                 sequences[held["class"]])

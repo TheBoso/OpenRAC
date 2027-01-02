@@ -77,6 +77,24 @@ int parts_of(const json::Value& from) {
     return parts;
 }
 
+// Reads a thing it holds. False for none.
+bool read_held(const json::Value& from, openrac_creature_held& out) {
+    const json::Value& spins = from["spins"];
+
+    out.number = whole(from, "number");
+    out.joint = whole(from, "joint");
+    out.parts = parts_of(from);
+    out.scale = number(from, "scale", 1.0f);
+
+    for (std::size_t k = 0; k < 2; ++k) {
+        out.spins[k] = radians(
+            static_cast<float>((spins.items().empty() ? spins : spins[k]).number(0.0))
+        );
+    }
+
+    return out.number != 0;
+}
+
 // Reads what only an attack with shots has.
 void read_shots(const json::Value& from, openrac_creature_attack& out) {
     for (const json::Value& frame : from["shots"].items()) {
@@ -139,6 +157,8 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.above_then = whole(from["above"], "then", -1);
     out.follows = from["follows"].boolean(false) ? 1 : 0;
     out.often = std::max(whole(from, "often", 1), 1);
+    out.start = number(from, "start");
+    out.walks = from["walks"].boolean(false) ? 1 : 0;
     out.then = whole(from, "then");
     out.taunt = whole(from, "taunt");
     out.joint = whole(from, "joint");
@@ -232,9 +252,24 @@ openrac_creature read_creature(const json::Value& from) {
     out.leans = radians(number(flies, "leans"));
     out.sight = number(sight, "range", 20.0f);
     out.sight_height = number(sight, "height", 10.0f);
-    out.holds = whole(from["holds"], "number");
-    out.holds_joint = whole(from["holds"], "joint");
-    out.holds_parts = parts_of(from["holds"]);
+
+    if (read_held(from["holds"], out.held[0])) {
+        out.held_count = 1;
+
+        for (const json::Value& also : from["holds"]["also"].items()) {
+            if (out.held_count < OPENRAC_CREATURE_HELD && read_held(also, out.held[out.held_count])) {
+                ++out.held_count;
+            }
+        }
+    }
+
+    for (int part = 0; part < OPENRAC_CREATURE_PARTS; ++part) {
+        out.sheds[part] = number(from["sheds"], std::to_string(part));
+    }
+
+    out.notices = whole(from["notices"], "action");
+    out.notices_often = number(from["notices"], "often", 1.0f);
+    out.jumps = whole(from, "jumps");
     std::fill(std::begin(out.upper_plays), std::end(out.upper_plays), std::int8_t{-1});
     std::size_t sequence = 0;
 

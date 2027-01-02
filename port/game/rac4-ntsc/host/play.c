@@ -573,6 +573,7 @@ static const openrac_game_play play = {
     .moby_damage = rac4_moby_damage,
     .moby_follow = rac4_moby_follow,
     .moby_fight_all = rac4_moby_fight_all,
+    .moby_play_as = rac4_mounted_drive,
 };
 
 /* The frame hook installed before play_frame, which play_frame runs after its own work. */

@@ -78,6 +78,11 @@ void rac4_mounted_update(gaddr moby);
 int rac4_mounted_act(gaddr moby, int told);
 /* Something `moby` did hurts `whom`: its swing, its shot or its missile. */
 void rac4_mounted_hit(gaddr moby, gaddr whom);
+/* openrac_game_play's moby_play_as: a player goes about as the creature in `slot`. */
+int32_t rac4_mounted_drive(
+    int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, int32_t* attack_count,
+    float* height
+);
 
 /* mounted_missile.c: what a creature fires. Who does and whom after (0 for nobody), from where, to where and
  * which way, and the kind of its hits. */

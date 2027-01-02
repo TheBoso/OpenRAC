@@ -122,7 +122,10 @@ us from what the game does, and holds no game data.
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |
 | `sequences` | what each of its sequences is for: stand, walk, act, flinch, die |
-| `holds` | the class of a thing in its hand, and the joint it is at |
+| `holds` | the class of a thing in its hand, and the joint it is at; its `scale`, when it is not its class's size there, and how many degrees a second it `spins` about its own z axis: as it goes about, and as it attacks. More of them are in a list in it, `also` |
+| `sheds` | which of its `parts` come off as it is hurt, and under which share of its health: `{"0": 0.72, "1": 0.44}` |
+| `notices` | the `action` it does when it first sees whom it fights, and how `often` it does, 0 to 1 |
+| `jumps` | the action it is in when it jumps for a player who goes about as it |
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
 | `tints` | its bolts in other colours than their files say (`{"ff2020": "20ff20"}`), a variant's for the most; or a list, of which each creature has one at random |
@@ -149,8 +152,9 @@ An attack has one to three actions: `before`, `action` and `then`. One that `fol
 before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes
 on with that action in place of `then`, or after it when it leaps in that. Of the attacks its target is in reach of,
 one is picked at random, each as likely unless one says how many times as `often` it is; `rest` is how many frames go by after it, at the least and at the most. A frame is
-1/30 s, as the games count them. With `held` the joint is one of what it holds, and with `other`
-there is a second joint, which shots take turns with. An action that `repeats` is played so many times. With a
+1/30 s, as the games count them. With a `start` the attack's own sequence begins on that frame, when it plays for the first time. With `held` the joint
+is one of what it holds, and with `other` there is a second joint: shots take turns with it, and a `melee` hurts all
+along the line between the two. With `walks`, a player who goes about as the creature goes on while it attacks. An action that `repeats` is played so many times. With a
 `dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
 `follows`. With a `leap` it leaves the ground in it, and with a `leap_after` in the action `then`: at a `speed`
 ahead (back, when under 0) and `aside` to its left, `rise` high, `from` a frame, `highest` on one and down again when it
@@ -285,6 +289,12 @@ The sandbox has headings in **Creatures** and **Objects**, and a list by planet.
 game**, with an entry for Deadlocked and one for each mounted game. The search finds them all. The pages by
 kind have a mounted creature once it has a definition; the others only stand there, and are in their game's
 page. Without a mount the heading is not there.
+
+The options of a mounted creature (right click in the grab mode) have **Play as moby**: the player goes about as it.
+The left stick walks it, Cross makes it jump, Square or R1 is its first attack, Circle, L1, R2 and L2 those after
+it, and Triangle leaves it. The hero is with it, unseen and hurt by nothing, so the camera and the level follow. It
+fights on the hero's side meanwhile, and is over when it dies. The mod says what the pad does with `moby_play_as`;
+`drive` in `host/mounted.c` does it, with the same attacks, sequences and speeds as it has by itself.
 
 A mod gets the list from `mount_info` and `mount_class`, and the folder of the models from `mount_folder`.
 

@@ -186,6 +186,9 @@ class CreatureTests(unittest.TestCase):
     def test_what_it_holds_has_a_number(self):
         creature = {"class": 1, "variants": [{"class": 2}], "health": 5, "sequences": {}, "holds": {"class": 7, "joint": 3}}
         self.assertEqual(mind_of(creature, {7: 5001}), {"health": 5, "holds": {"number": 5001, "joint": 3}})
+        creature["holds"]["also"] = [{"class": 7, "joint": 4, "scale": 0.75, "spins": [400, 1250]}]
+        self.assertEqual(mind_of(creature, {7: 5001})["holds"]["also"],
+                         [{"number": 5001, "joint": 4, "scale": 0.75, "spins": [400, 1250]}])
         with self.assertRaises(FormatError):
             mind_of(creature, {})
 

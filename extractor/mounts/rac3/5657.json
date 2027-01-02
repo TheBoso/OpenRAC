@@ -25,14 +25,18 @@
     "26": {"for": "die", "speed": 0, "rise": 0, "ends": 46}
   },
   "fidgets": [3],
+  "blades": [{"bolt": "ninja_blade_trail", "from": 0, "to": 1},
+             {"bolt": "ninja_blade", "from": 2, "to": 3}],
   "attacks": [
     {"kind": "melee", "before": 4, "action": 5, "reach": 3.0, "angle": 30, "from": 12, "to": 20,
-     "radius": 1.1, "joint": 7, "damage": 1, "push": 1.25, "then": 6, "back": 1.8},
+     "radius": 1.1, "joint": 7, "damage": 1, "push": 1.25, "then": 6,
+     "leap_after": {"speed": -4.69, "rise": 3.0, "from": 8, "highest": 16, "lands": 24}},
     {"kind": "melee", "action": 7, "reach": 2.5, "angle": 25, "from": 12, "to": 21,
      "radius": 1.0, "joint": 1, "damage": 2, "push": 1.25, "taunt": 8},
-    {"kind": "melee", "action": 9, "near": 3.0, "reach": 6.0, "angle": 30, "from": 22, "to": 28,
-     "dash": {"speed": 7.5, "acceleration": 120, "from": 8, "to": 24, "follows": true},
-     "radius": 1.2, "joint": 4, "damage": 2, "push": 0.55, "then": 10},
+    {"kind": "melee", "action": 9, "near": 2.0, "reach": 6.0, "angle": 30, "from": 22, "to": 28,
+     "leap": {"near": 1.5, "rise": 3.5, "from": 8, "highest": 16, "lands": 24},
+     "radius": 1.2, "joint": 4, "damage": 2, "push": 0.55, "then": 10,
+     "leap_after": {"speed": 0, "aside": 5.6, "rise": 2.0, "from": 7, "highest": 16, "lands": 23}},
     {"kind": "shot", "action": 11, "near": 4.0, "reach": 15, "angle": 30, "shots": [15.5], "rest": [25, 50],
      "joint": 4, "damage": 1, "speed": 25, "missile": 5790}
   ]

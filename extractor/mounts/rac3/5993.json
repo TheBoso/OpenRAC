@@ -28,15 +28,21 @@
     "22": {"for": "die", "speed": 0, "rise": 0, "ends": 47}
   },
   "fidgets": [3],
+  "blades": [{"bolt": "twin_blade_trail", "from": 0, "to": 1},
+             {"bolt": "twin_blade", "from": 2, "to": 3}],
   "attacks": [
     {"kind": "melee", "action": 4, "reach": 2.5, "angle": 45, "from": 14, "to": 24,
-     "radius": 0.5, "joint": 4, "damage": 1, "push": 0.5, "then": 8, "back": 1.2, "taunt": 11},
+     "radius": 0.5, "joint": 4, "damage": 1, "push": 0.5, "then": 8, "taunt": 11,
+     "leap_after": {"speed": -4.69, "rise": 3.0, "from": 8, "highest": 16, "lands": 24}},
     {"kind": "melee", "action": 5, "reach": 2.5, "angle": 45, "from": 12, "to": 20,
-     "radius": 1.1, "joint": 8, "damage": 1, "push": 0.5, "then": 8, "back": 1.2, "taunt": 10},
+     "radius": 1.1, "joint": 8, "damage": 1, "push": 0.5, "then": 8, "taunt": 10,
+     "leap_after": {"speed": -4.69, "rise": 3.0, "from": 8, "highest": 16, "lands": 24}},
     {"kind": "melee", "action": 6, "reach": 3.0, "angle": 45, "from": 12, "to": 21,
-     "radius": 1.0, "joint": 1, "damage": 1, "push": 0.5, "then": 9, "taunt": 10},
-    {"kind": "melee", "action": 7, "near": 2.5, "reach": 6.0, "angle": 45, "from": 22, "to": 26,
-     "dash": {"speed": 7.0, "acceleration": 120, "from": 8, "to": 24, "follows": true},
-     "radius": 1.2, "joint": 4, "damage": 1, "push": 0.5, "then": 9, "taunt": 11}
+     "radius": 1.0, "joint": 1, "damage": 1, "push": 0.5, "then": 9, "taunt": 10,
+     "leap_after": {"speed": 0, "aside": 5.6, "rise": 3.0, "from": 7, "highest": 16, "lands": 23}},
+    {"kind": "melee", "action": 7, "near": 2.0, "reach": 6.0, "angle": 45, "from": 22, "to": 26,
+     "leap": {"near": 1.5, "rise": 3.5, "from": 8, "highest": 16, "lands": 24},
+     "radius": 1.2, "joint": 4, "damage": 1, "push": 0.5, "then": 9, "taunt": 11,
+     "leap_after": {"speed": 0, "aside": 5.6, "rise": 3.0, "from": 7, "highest": 16, "lands": 23}}
   ]
 }

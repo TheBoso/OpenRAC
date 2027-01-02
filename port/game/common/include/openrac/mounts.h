@@ -99,10 +99,13 @@ typedef struct openrac_creature_attack {
                    * as above */
 } openrac_creature_attack;
 
-/* A blade of light between two of its joints, drawn all the time: openrac_game_bolt's number. */
+/* A blade of light between two of its joints: openrac_game_bolt's number. With a length it goes from the
+ * one so far along the x axis of the joint `to`. */
 typedef struct openrac_creature_blade {
     int32_t bolt;
     int32_t from, to;
+    float length; /* 0: to that joint itself; less: against the axis */
+    float draws;  /* out only while it fights, the seconds that takes; 0: always out */
 } openrac_creature_blade;
 
 /* How a creature behaves. Speeds are for a second. */

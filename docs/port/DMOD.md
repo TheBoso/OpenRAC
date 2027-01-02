@@ -192,7 +192,9 @@ itself and needs no file.
 
 With a `bolt` a shot is drawn as its own game does, and not as Deadlocked's. It is the name of a file in
 `mounts/<game>/bolts`, which several creatures may share. A `zap` may have a `bolt` too: the arc from its joint.
-A creature's `blades` are bolts that are always there, each `from` a joint `to` another.
+A creature's `blades` are bolts that are always there, each `from` a joint `to` another; with a `length`, so far
+from the first along the x axis of the second. One that `draws` is out only while it fights, and takes so many
+seconds to come out.
 
 Times are in seconds, speeds for a second, angles in degrees, `spin` and `ring_turns` in turns. Widths are half
 widths, the `size` of a ball is half its side and that of a particle half its diagonal. A colour is `rrggbbaa`,

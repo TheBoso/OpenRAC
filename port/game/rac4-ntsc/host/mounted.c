@@ -1425,5 +1425,8 @@ void rac4_mounted_update(gaddr moby) {
     );
     wear(moby, c->palette[side_of(settings)]);
     hold(moby, settings, c);
-    rac4_mounted_blades(moby, c, side_of(settings), action_of(settings) != 0);
+    rac4_mounted_blades(
+        moby, c, side_of(settings), GREF(uint8_t, moby + MOBY_STATE) == STATE_FIGHTS,
+        action_of(settings) != 0
+    );
 }

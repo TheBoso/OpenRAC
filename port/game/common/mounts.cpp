@@ -263,7 +263,8 @@ openrac_creature read_creature(const json::Value& from) {
     for (const json::Value& blade : from["blades"].items()) {
         if (out.blade_count < OPENRAC_CREATURE_BLADES) {
             out.blades[out.blade_count++] = {
-                whole(blade, "bolt", -1), whole(blade, "from"), whole(blade, "to")
+                whole(blade, "bolt", -1), whole(blade, "from"), whole(blade, "to"),
+                number(blade, "length"), number(blade, "draws")
             };
         }
     }

@@ -23,7 +23,7 @@ constexpr const char* kClasses = R"([
    "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
    {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": true, "shots": [1, 5.5],
     "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1]},
-   "tints": 2, "blades": [{"bolt": 1, "from": 2, "to": 3}]}},
+   "tints": 2, "blades": [{"bolt": 1, "from": 2, "to": 3, "length": -2.5}]}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate",
    "missile": {"size": 0.5, "blast": 4, "trail": "smoke", "drops": {"from": 24}, "homes": {"turn": 180, "dives": {"within": 5}}}}])";
 
@@ -195,7 +195,7 @@ void test_bolts() {
     CHECK(openrac_game_mounted_class(5481, 203, &of) == 1);
     CHECK(of.creature->attacks[0].bolt == 1 && of.creature->attacks[1].bolt == -1);
     CHECK(of.creature->attacks[2].bolt == 0);
-    CHECK(of.creature->blade_count == 1 && of.creature->blades[0].to == 3);
+    CHECK(of.creature->blade_count == 1 && of.creature->blades[0].to == 3 && of.creature->blades[0].length == -2.5f);
     CHECK(of.creature->tints == 2);
 }
 

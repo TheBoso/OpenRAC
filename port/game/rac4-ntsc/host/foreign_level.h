@@ -61,18 +61,4 @@ uint32_t rac4_level_sounds(int level, const uint8_t** rows);
 /* Returns the number in the level's bank of the sound that such a row names as `sound`, or -1. */
 int rac4_level_sound_number(int level, int sound);
 
-/* A picture of a level's effects: eight bits a texel, and a palette of 256 colours. */
-typedef struct {
-    const uint8_t* pixels;
-    const uint8_t* palette;
-    uint16_t width, height;
-} rac4_level_picture;
-
-/* Effect texture `number` of `level`, and sprite `number` of its particles. Return 0 when it has none. */
-int rac4_level_effect(int level, int number, rac4_level_picture* out);
-int rac4_level_sprite(int level, int number, rac4_level_picture* out);
-/* The sprites that the particles of type `type` have in `level`: their numbers at `*list`. Returns how many, 0
- * for a type with none. */
-uint32_t rac4_level_sprites(int level, int type, const uint8_t** list);
-
 #endif

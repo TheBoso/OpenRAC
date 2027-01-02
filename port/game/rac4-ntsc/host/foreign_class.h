@@ -33,14 +33,13 @@ typedef struct {
     uint8_t solid;     /* a part of one that appears: 1 + its opacity when it does not (FADE_*) */
     uint8_t squad;     /* a combat bot: 1 + its place in the squad */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
+    uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;
     int16_t own_kinds;
 } rac4_noted_moby;
 
 /* Returns what is noted of `moby`, NULL for none or past the end. */
-    uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
-    uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
 rac4_noted_moby* rac4_noted(gaddr moby);
 
 /* Returns the moby in `slot` of the moby table, 0 past its end. */

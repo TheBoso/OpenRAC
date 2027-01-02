@@ -222,19 +222,6 @@ enum {
 #define LAYERS 0x00266B00u /* the layers of the mobys' animation */
 #define LAYERS_USED 0x00266F00u
 #define LAYER_COUNT 32u
-/* The same with the word elsewhere (particle_update_custom). */
-#define PARTICLE_CUSTOM 0x24u
-/* One that changes by keys (particle_update_path_keys): this word names {its colours, a word each, its sizes
- * and its times, two bytes each, the last key but one, its life, its drag}. */
-#define PARTICLE_KEYS 0x30u
-#define KEYS_SIZES 0x04u
-#define KEYS_TIMES 0x08u
-#define KEYS_LAST 0x0Cu
-#define KEYS_SIZE 0x18u
-#define KEYS_MOST 64
-/* And one that moves by rules (particle_update_configured): this word names them. */
-#define PARTICLE_RULES 0x2Cu
-#define PARTICLE_RULES_SIZE 0x80u
 #define LAYER_SIZE 0x20u
 #define LAYER_NEXT 0x10u
 #define POSES 0x00266FC0u /* the poses kept for the blends; a layer names one first */
@@ -2026,6 +2013,28 @@ gaddr func_00490968(int type) {
 
 /* ---- Making a moby ---- */
 
+/* Writes the settings of the moby placed as `is` at `at`. */
+static void write_settings(const rac4_level_class* is, gaddr at) {
+    memcpy(G(at), is->settings, is->settings_size);
+
+    /* The pointers in them are offsets from their start. */
+    for (size_t pair = 0; pair + 8 <= is->pointers_size; pair += 8) {
+        int32_t number;
+        uint32_t offset;
+
+        memcpy(&number, is->pointers + pair, 4);
+        memcpy(&offset, is->pointers + pair + 4, 4);
+
+        if (number < 0) {
+            break;
+        }
+
+        if (number == is->settings_number && offset + 4u <= is->settings_size) {
+            GREF(gaddr, at + offset) += at;
+        }
+    }
+}
+
 /* Writes class `f`'s settings for `moby` into the port's memory and returns their address, 0 for no
  * room. */
 static gaddr make_settings(const Foreign* f, gaddr moby) {
@@ -2094,6 +2103,44 @@ static void drop_beams(void) {
             GREF(gaddr, GREF(gaddr, m + MOBY_SETTINGS) + PACK_BEAMS) = 0;
         }
     }
+}
+
+static void free_from_level(gaddr moby);
+
+/* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
+ * for. Where the level places one with just those it is that one, with its size and health (the King
+ * Leviathan); else it is the usual one with them. KIT_NONE stands for no ability, in a class whose usual one
+ * has some. */
+static void give_kit(gaddr moby, gaddr record) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    const uint32_t at = record + RECORD_KIT - settings;
+    uint8_t kit[KIT_SIZE] = {0};
+    const Foreign* f = moby_class(moby);
+    rac4_level_class is;
+
+    for (uint32_t k = 0; k < 3u; ++k) {
+        kit[k] = (uint8_t)(noted->kit >> (4u * k) & 15u);
+        kit[k] = kit[k] == KIT_NONE ? 0 : kit[k];
+    }
+
+    if (f != NULL && f->is.placed != NULL
+        && rac4_find_level_placed(f->level, f->oclass, at, kit, KIT_SIZE, &is)
+        && is.settings_size == f->is.settings_size) {
+        float usual, scale;
+
+        memcpy(&usual, f->is.placed + RAC4_PLACED_SCALE * 4, 4);
+        memcpy(&scale, is.placed + RAC4_PLACED_SCALE * 4, 4);
+
+        if (usual > 0.0f) {
+            GREF(float, moby + MOBY_SCALE) *= scale / usual;
+        }
+
+        write_settings(&is, settings);
+        free_from_level(moby);
+    }
+
+    memcpy(G(settings + at), kit, KIT_SIZE);
 }
 
 /* Before its first update: `moby` is of no encounter, and is to be up from the start. */
@@ -2207,44 +2254,6 @@ static void arrive_call(gaddr moby) {
 
 /* The same from the loaded program, which a match's map may have without the effect. */
 static void arrive_native(const Foreign* f, gaddr moby) {
-static void free_from_level(gaddr moby);
-
-/* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
- * for. Where the level places one with just those it is that one, with its size and health (the King
- * Leviathan); else it is the usual one with them. KIT_NONE stands for no ability, in a class whose usual one
- * has some. */
-static void give_kit(gaddr moby, gaddr record) {
-    const rac4_noted_moby* noted = rac4_noted(moby);
-    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
-    const uint32_t at = record + RECORD_KIT - settings;
-    uint8_t kit[KIT_SIZE] = {0};
-    const Foreign* f = moby_class(moby);
-    rac4_level_class is;
-
-    for (uint32_t k = 0; k < 3u; ++k) {
-        kit[k] = (uint8_t)(noted->kit >> (4u * k) & 15u);
-        kit[k] = kit[k] == KIT_NONE ? 0 : kit[k];
-    }
-
-    if (f != NULL && f->is.placed != NULL
-        && rac4_find_level_placed(f->level, f->oclass, at, kit, KIT_SIZE, &is)
-        && is.settings_size == f->is.settings_size) {
-        float usual, scale;
-
-        memcpy(&usual, f->is.placed + RAC4_PLACED_SCALE * 4, 4);
-        memcpy(&scale, is.placed + RAC4_PLACED_SCALE * 4, 4);
-
-        if (usual > 0.0f) {
-            GREF(float, moby + MOBY_SCALE) *= scale / usual;
-        }
-
-        write_settings(&is, settings);
-        free_from_level(moby);
-    }
-
-    memcpy(G(settings + at), kit, KIT_SIZE);
-}
-
     const Foreign* effect = find_class(RAC4_ARRIVAL, f->level);
 
     if (effect == NULL || effect->native) {
@@ -2569,6 +2578,7 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
                       : hostile                                             ? RAC4_SIDE_ENEMIES
                                                                             : RAC4_SIDE_OWN;
         noted->no_hero = (spawn->flags & OPENRAC_GAME_SPAWN_FROM_NO_HERO) != 0;
+        noted->kit = (uint16_t)((spawn->flags & OPENRAC_GAME_SPAWN_FROM_KIT) >> KIT_SHIFT);
         noted->due = f->update != 0;
 
         /* Nobody sees it before the effect does its part. */
@@ -2693,7 +2703,6 @@ static void register_stand_ins(void) {
         {READY_CALL, ready_call, "foreign_class_ready"},
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
     };
-        noted->kit = (uint16_t)((spawn->flags & OPENRAC_GAME_SPAWN_FROM_KIT) >> KIT_SHIFT);
     openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0]];
     size_t n = 0;
 

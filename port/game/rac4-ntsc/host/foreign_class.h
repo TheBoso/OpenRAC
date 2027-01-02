@@ -27,6 +27,7 @@ typedef struct {
     gaddr maker;       /* the moby whose update made it, 0 for a mod or the level */
     float damage;      /* how many times its own damage its hits do, 0 for as they are */
     int16_t oclass;    /* its class: a moby of another class in its place is another moby */
+    int16_t runs;      /* the class it was made of, when it has another's model since; 0 for its own */
     uint8_t level;     /* 1 + the level its class is of, 0 for the loaded one's own */
     uint8_t side;      /* RAC4_SIDE_* */
     uint8_t no_hero;   /* the hero is nobody to it */

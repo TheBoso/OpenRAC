@@ -56,6 +56,8 @@ gaddr func_00490968__game(int type);
 /* moby_change_class, the levels' own (libraries.tsv, wrap). */
 int func_L01_005926C8(gaddr moby, int oclass, int sequences_of);
 int func_L01_005926C8__game(gaddr moby, int oclass, int sequences_of);
+int func_00473DE0(gaddr moby, int oclass);
+int func_00473DE0__game(gaddr moby, int oclass);
 gaddr func_L01_00588BC0(int oclass);
 gaddr func_L01_00588BC0__game(int oclass);
 
@@ -1489,10 +1491,12 @@ static Foreign* find_class(int oclass, int level) {
     return NULL;
 }
 
-/* Returns the imported class of `moby`, of the level it came from, or NULL. */
+/* Returns the imported class of `moby`, of the level it came from, or NULL: the one it was made of, where
+ * it was given another's model since. */
 static Foreign* moby_class(gaddr moby) {
-    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
     const rac4_noted_moby* noted = rac4_noted(moby);
+    const int oclass = noted != NULL && noted->runs != 0 ? noted->runs
+                                                         : GREF(int16_t, moby + MOBY_OCLASS);
     Foreign* f = noted != NULL && noted->level != 0 ? find_class(oclass, noted->level - 1) : NULL;
 
     return f != NULL ? f : find_class(oclass, -1);
@@ -2090,6 +2094,39 @@ int func_L01_005926C8(gaddr moby, int oclass, int sequences_of) {
     }
 
     return func_L01_005926C8__game(moby, oclass, sequences_of);
+}
+
+/* moby_change_class of the game's program: the bolts that fly from what is destroyed are a moby of one
+ * class with another's model. A match has no bolts, so the model comes from a level whose creature is
+ * here. Of a class in no table the game makes a moby that it puts in a list past the last one
+ * (moby_update_list_build), and the next frame ends in a crash: a moby keeps its own class then. */
+int func_00473DE0(gaddr moby, int oclass) {
+    rac4_noted_moby* noted = rac4_noted(moby);
+    const int was = GREF(int16_t, moby + MOBY_OCLASS);
+    int modelless = 0;
+
+    if (s_foreign_count != 0 && s_loads == rac4_program_loads() && (unsigned)oclass < CLASS_NUMBERS
+        && slot_of_class(oclass, &modelless) == NO_SLOT) {
+        int found = s_updating != 0 && import_class(oclass, s_updating_level) != NULL;
+
+        /* The list grows as a class is imported. */
+        for (int k = 0, count = s_foreign_count; !found && k < count; ++k) {
+            found = import_class(oclass, s_foreign[k].level) != NULL;
+        }
+
+        if (!found) {
+            return 0;
+        }
+    }
+
+    const int changed = func_00473DE0__game(moby, oclass);
+
+    if (changed && noted != NULL && noted->runs == 0
+        && GREF(gaddr, moby + MOBY_UPDATE) == SPAWNED_UPDATE) {
+        noted->runs = (int16_t)was;
+    }
+
+    return changed;
 }
 
 /* callback_list_append: what the foreign program adds is kept for leave_draws. */

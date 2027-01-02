@@ -1,0 +1,43 @@
+{
+  "class": 6687,
+  "scale": [1.0, 1.0],
+  "health": 150,
+  "dies": "explodes",
+  "body": {"radius": 2.0, "height": 4.5, "step": 1.0, "drop": 2.0},
+  "move": {"speed": 7.0, "roams": 5.0, "acceleration": 20.0, "turn": 6.28, "turn_acceleration": 12.57, "keeps": 12},
+  "sight": {"range": 50, "height": 20},
+  "sequences": {
+    "0": {"for": "stand"},
+    "8": {"for": "walk", "speed": 7.0},
+    "1": {"for": "act", "action": 3},
+    "2": {"for": "act", "action": 4},
+    "3": {"for": "act", "action": 5},
+    "4": {"for": "act", "action": 6},
+    "5": {"for": "act", "action": 7},
+    "6": {"for": "act", "action": 8},
+    "9": {"for": "act", "action": 9},
+    "10": {"for": "act", "action": 10},
+    "13": {"for": "act", "action": 13},
+    "14": {"for": "act", "action": 14},
+    "15": {"for": "act", "action": 15},
+    "16": {"for": "die", "speed": 0, "rise": 0, "ends": 118}
+  },
+  "fidgets": [13, 14, 15, 9],
+  "attacks": [
+    {"kind": "shot", "often": 2, "before": 3, "action": 4, "leap": {"near": 7, "rise": 7, "from": 0, "highest": 13, "lands": 29},
+     "near": 9, "reach": 32, "angle": 60, "shots": [], "joint": 4, "damage": 1},
+    {"kind": "melee", "follows": true, "before": 5, "action": 6, "reach": 32, "angle": 180, "from": 30, "to": 50, "joint": 0, "radius": 1.0,
+     "damage": 1, "push": 4, "zap": {"length": 12, "bolt": "twin_whip"}},
+    {"kind": "shot", "follows": true, "before": 3, "action": 4, "leap": {"speed": -13, "rise": 7, "from": 0, "highest": 13, "lands": 29},
+     "reach": 32, "angle": 180, "shots": [], "joint": 4, "damage": 1},
+    {"kind": "shot", "follows": true, "before": 5, "action": 8, "repeats": 4, "reach": 32, "angle": 180, "shots": [20.5],
+     "joint": 0, "damage": 1, "speed": 30, "bolt": "twin_wave"},
+    {"kind": "shot", "follows": true, "action": 10, "reach": 32, "angle": 180, "shots": [], "joint": 4, "damage": 1},
+    {"kind": "melee", "action": 7, "reach": 12, "angle": 60, "from": 30, "to": 90, "joint": 0, "radius": 1.0,
+     "damage": 1, "push": 4, "zap": {"length": 14, "bolt": "twin_double_whip"}},
+    {"kind": "shot", "follows": true, "before": 3, "action": 4, "leap": {"speed": -13, "rise": 7, "from": 0, "highest": 13, "lands": 29},
+     "reach": 32, "angle": 180, "shots": [], "joint": 4, "damage": 1, "then": 5},
+    {"kind": "shot", "before": 9, "action": 8, "repeats": 5, "near": 9, "reach": 32, "angle": 60, "shots": [20.5],
+     "joint": 0, "damage": 1, "speed": 30, "bolt": "twin_wave"}
+  ]
+}

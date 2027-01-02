@@ -1,0 +1,13 @@
+{
+  "class": 7297,
+  "scale": 1.25,
+  "size": 0.2,
+  "blast": 1.5,
+  "life": 6,
+  "drops": {"after": 1.66, "ahead": 0.2, "marks": 1.0, "mark": 0.8, "from": 20, "strays": 9, "straight": 0.1},
+  "rolls": 320,
+  "trail": "flame",
+  "trail_size": 0.5,
+  "trail_light": "ffa060",
+  "burst": 0.75
+}

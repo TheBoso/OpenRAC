@@ -1,0 +1,24 @@
+{
+  "class": 7176,
+  "scale": [0.5, 0.5],
+  "health": 30,
+  "dies": "explodes",
+  "body": {"radius": 1.2, "height": 5.5, "step": 1.0, "drop": 1.0},
+  "move": {"speed": 10.0, "acceleration": 30.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 15},
+  "sight": {"range": 32, "height": 14},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "walk", "speed": 10.0},
+    "3": {"for": "act", "action": 3},
+    "4": {"for": "act", "action": 4},
+    "5": {"for": "act", "action": 5},
+    "6": {"for": "flinch", "strength": 2, "speed": 0, "rise": 0, "ends": 31},
+    "2": {"for": "die", "speed": 0, "rise": 0, "highest": 1, "lands": 2, "ends": 6}
+  },
+  "attacks": [
+    {"kind": "shot", "before": 3, "action": 4, "reach": 20, "rest": [0, 5], "angle": 30, "shots": [2, 6, 10, 14, 18, 22, 26],
+     "joint": 2, "damage": 1, "speed": 30, "spread": 1, "look": 3, "colour": 1, "flash": 0.9, "light": "ff4010", "then": 5},
+    {"kind": "shot", "before": 3, "action": 4, "reach": 20, "rest": [0, 5], "angle": 30, "shots": [4, 8, 12, 16, 20, 24, 28],
+     "joint": 3, "damage": 1, "speed": 30, "spread": 1, "look": 3, "colour": 1, "flash": 0.9, "light": "ff4010", "then": 5}
+  ]
+}

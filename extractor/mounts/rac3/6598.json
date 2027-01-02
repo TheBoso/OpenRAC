@@ -1,0 +1,29 @@
+{
+  "class": 6598,
+  "scale": [0.5, 0.5],
+  "health": 12,
+  "dies": "explodes",
+  "body": {"radius": 1.0, "height": 3.2, "step": 1.0, "drop": 1.0},
+  "move": {"speed": 7.5, "acceleration": 16.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 8},
+  "sight": {"range": 25, "height": 14},
+  "sequences": {
+    "5": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "20": {"for": "act", "action": 4},
+    "22": {"for": "act", "action": 5},
+    "8": {"for": "act", "action": 6},
+    "9": {"for": "act", "action": 7},
+    "10": {"for": "act", "action": 8},
+    "16": {"for": "flinch", "strength": 2, "speed": 1, "rise": 0, "ends": 41},
+    "17": {"for": "die", "speed": 0, "rise": 0, "highest": 1, "lands": 2, "ends": 3}
+  },
+  "fidgets": [3],
+  "attacks": [
+    {"kind": "shot", "before": 4, "action": 5, "near": 6, "reach": 12, "angle": 30, "shots": [1], "rest": [30, 45],
+     "joint": 0, "damage": 2, "speed": 20, "look": 0, "colour": 1, "flash": 0.9, "light": "ff8030"},
+    {"kind": "shot", "before": 4, "action": 5, "near": 4, "reach": 7, "angle": 30, "shots": [1], "rest": [30, 45],
+     "joint": 0, "damage": 2, "speed": 20, "look": 0, "colour": 1, "flash": 0.9, "light": "ff8030", "then": 6, "back": 6.0},
+    {"kind": "melee", "before": 7, "action": 8, "reach": 4.5, "angle": 30, "from": 0, "to": 60, "rest": [0, 10],
+     "radius": 1.2, "joint": 0, "damage": 2, "push": 1.0}
+  ]
+}

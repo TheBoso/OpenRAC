@@ -17,6 +17,9 @@
  *   its start       a wave's enemies are placed asleep and the encounter that sends one sets it up by
  *                   its class's interface (encounter_member_setup): the same is done here
  *
+ * A class of another game that is mounted (openrac/mounts.h) is had the same way, by the number it goes by
+ * and its mount's level. Its data is the mount's, and its update the port's (mounted.c).
+ *
  * A class such a moby makes (its shot, its shield) is imported the same way as it is first made. A
  * function that the foreign code leaves for later (a draw callback, an update set by hand) is the
  * loaded level's copy where it has one, else a stand-in that goes back in for the call.
@@ -32,6 +35,7 @@
 #include "foreign_level.h"
 #include "mp_net.h"
 #include "openrac/foreign.h"
+#include "openrac/mounts.h"
 #include "openrac/sound_engine.h"
 #include "rac4_game.h"
 #include "rac4_version.h"
@@ -89,6 +93,7 @@ int32_t rac4_slot_of(gaddr moby);
 #define ARRIVE_CALL 0x0FF20028u
 #define SETUP_CALL 0x0FF20030u
 #define READY_CALL 0x0FF20038u
+#define MOUNTED_UPDATE 0x0FF20040u
 #define LATER_BASE 0x0FF30000u
 #define LATER_MAX 32
 
@@ -264,6 +269,7 @@ typedef struct {
     gaddr there;         /* its update in its level's program, 0 for none */
     gaddr stored[2];     /* the first and the last of its store, in its level's program */
     rac4_level_class is; /* the disc's */
+    const openrac_creature* creature; /* how one of a mounted game behaves, NULL for none */
     int said;
 } Foreign;
 
@@ -1268,6 +1274,9 @@ static void unload_banks(void) {
     s_bank_count = 0;
 }
 
+/* Whether `level` is that of a mounted game. */
+static int is_mount(int level) { return level >= OPENRAC_MOUNT_LEVEL; }
+
 /* Numbers the sounds of a class whose data is at `data`. */
 static void number_sounds(const rac4_level_class* of, gaddr data) {
     const gaddr sounds = GREF(gaddr, data + CLASS_SOUND_TABLE);
@@ -1275,7 +1284,8 @@ static void number_sounds(const rac4_level_class* of, gaddr data) {
 
     for (uint32_t k = 0; k < count; ++k) {
         const gaddr at = sounds + k * SOUND_ROW;
-        const int number = rac4_class_sound_number(of, k);
+        /* The banks of a mounted game are not read yet. */
+        const int number = is_mount(of->level) ? -1 : rac4_class_sound_number(of, k);
         const int32_t bank = number >= 0 ? bank_place(of->level, of->mission) : NO_BANK;
 
         /* A class whose bank cannot be told is silent. */
@@ -1508,6 +1518,27 @@ static void share_slot(const Foreign* f) {
     }
 }
 
+/* Notes class `oclass` of the mount of level `level`. NULL when it has none. */
+static Foreign* note_mounted(int oclass, int level) {
+    Foreign made = {.oclass = oclass, .level = level, .native = 1, .slot = NO_SLOT};
+    openrac_mounted_class of;
+
+    if (s_foreign_count == FOREIGN_MAX || !openrac_game_mounted_class(oclass, level, &of)) {
+        return NULL;
+    }
+
+    made.is.level = level;
+    made.is.mission = -1;
+    made.is.row = -1;
+    made.is.data = of.data;
+    made.is.data_size = of.data_size;
+    made.is.settings_number = -1;
+    made.creature = of.creature;
+    made.update = of.creature != NULL ? MOUNTED_UPDATE : 0;
+    s_foreign[s_foreign_count] = made;
+    return &s_foreign[s_foreign_count++];
+}
+
 /* Notes class `oclass` as level `level` has it. NULL when the level does not have it or there is no
  * room to. */
 static Foreign* note_class(int oclass, int level) {
@@ -1557,14 +1588,16 @@ static Foreign* import_class(int oclass, int level) {
     ++s_asked;
 
     if (oclass <= 0 || (unsigned)oclass >= CLASS_NUMBERS || level <= 0
-        || level >= RAC4_FOREIGN_LEVELS) {
+        || (level >= RAC4_FOREIGN_LEVELS && !is_mount(level))) {
         return NULL;
     }
 
     Foreign* f = find_class(oclass, level);
     const int asked_in_level = f == NULL && s_running == level;
 
-    f = f != NULL ? f : note_class(oclass, level);
+    f = f != NULL          ? f
+        : is_mount(level) ? note_mounted(oclass, level)
+                          : note_class(oclass, level);
 
     if (f == NULL) {
         return NULL;
@@ -2181,9 +2214,19 @@ static void arrive_call(gaddr moby) {
     rac4_appear(moby);
 }
 
+/* The level whose effect a moby of class `f` appears with: its own, or for one of a mounted game the
+ * loaded one, else the first. */
+static int arrival_level(const Foreign* f) {
+    gaddr update = 0;
+
+    return !is_mount(f->level)                          ? f->level
+           : program_has(s_loaded, RAC4_ARRIVAL, &update) ? s_loaded
+                                                        : 1;
+}
+
 /* The same from the loaded program, which a match's map may have without the effect. */
 static void arrive_native(const Foreign* f, gaddr moby) {
-    const Foreign* effect = find_class(RAC4_ARRIVAL, f->level);
+    const Foreign* effect = find_class(RAC4_ARRIVAL, arrival_level(f));
 
     if (effect == NULL || effect->native) {
         arrive_call(moby);
@@ -2436,7 +2479,7 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
 
         /* Nobody sees it before the effect does its part. */
         if ((spawn->flags & OPENRAC_GAME_SPAWN_FROM_ARRIVE) != 0
-            && import_class(RAC4_ARRIVAL, f->level) != NULL) {
+            && import_class(RAC4_ARRIVAL, arrival_level(f)) != NULL) {
             noted->arrives = 1;
             GREF(uint8_t, moby + MOBY_OPACITY) = 0;
         }
@@ -2449,7 +2492,13 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     }
 
     place_moby(f, moby, spawn);
-    free_from_level(moby);
+
+    if (f->creature != NULL) {
+        rac4_mounted_start(moby, f->creature);
+    } else {
+        free_from_level(moby);
+    }
+
     rac4_make_arena(moby, of);
 
     if (of != spawn->oclass) {
@@ -2543,8 +2592,9 @@ static void register_stand_ins(void) {
         {SETUP_CALL, setup_call, "foreign_class_setup"},
         {READY_CALL, ready_call, "foreign_class_ready"},
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
+        {MOUNTED_UPDATE, rac4_mounted_update, "mounted_update"},
     };
-    openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0]];
+    openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0] + 1];
     size_t n = 0;
 
     /* Each has its address, 16 bytes apart. */
@@ -2560,5 +2610,8 @@ static void register_stand_ins(void) {
         entries[n].name = k_own[i].name;
     }
 
+    entries[n].address = RAC4_MOUNTED_ACT;
+    entries[n].fn = (openrac_host_fn)rac4_mounted_act;
+    entries[n++].name = "mounted_act";
     openrac_guest_register(OPENRAC_OVERLAY_EXE, entries, n);
 }

@@ -60,6 +60,15 @@ gaddr rac4_pack_first(gaddr moby);
 /* Deletes the mobys that are only a part of `moby`, which it made: a walker's upper half. */
 void rac4_delete_parts(gaddr moby);
 
+/* mounted.c: the creatures of the other games that are mounted (openrac/mounts.h). Gives `moby`, just
+ * made with empty settings, what its creature says; its update; and what the game tells of its actions,
+ * at a code address of the port's own, past the game's memory. */
+struct openrac_creature;
+#define RAC4_MOUNTED_ACT 0x0FF20050u
+void rac4_mounted_start(gaddr moby, const struct openrac_creature* creature);
+void rac4_mounted_update(gaddr moby);
+int rac4_mounted_act(gaddr moby, int told);
+
 /* foreign_arrive.c: the effect one appears with, a moby fastened to it (bone_effect_update), and the
  * opacity of one not seen through. */
 #define RAC4_ARRIVAL 0x1E29

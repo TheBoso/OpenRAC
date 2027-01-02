@@ -95,7 +95,8 @@ enum {
     MOBY_GENERATION = 0x2D,
     MOBY_UPDATE = 0xA8,
     MOBY_SETTINGS = 0xAC,
-    MOBY_PARENT = 0xB8
+    MOBY_PARENT = 0xB8,
+    MOBY_MATRIX = 0xC0
 };
 
 #define STATE_DEAD 0x80u
@@ -237,8 +238,10 @@ static float either_way(float least, float most) {
 /* A particle of the port's, at the places the game draws one from. In its own 32 bytes: its way
  * a tick and how much faster it falls each, its first and last colour, its last size, the ticks
  * it has in all, those until half of its change is done, and how far it turns (256 of 256 for a
- * 256th of a turn). */
+ * 256th of a turn). A ray has its far end where that way is, and the rest its own way: its second
+ * colour is that end's, and it is gone in its last quick ticks. */
 enum {
+    PUFF_SHAPE = 0x01,
     PUFF_PICTURE = 0x02,
     PUFF_ALPHA = 0x03,
     PUFF_COLOUR = 0x04,
@@ -254,8 +257,18 @@ enum {
     PUFF_LAST_SIZE = 0x38,
     PUFF_TICKS = 0x3C,
     PUFF_QUICK = 0x3D,
-    PUFF_TURNS = 0x3E
+    PUFF_TURNS = 0x3E,
+    RAY_BEHIND = 0x0C,      /* the colour of its far end, */
+    RAY_WIDE = 0x1C,        /* half its width, */
+    RAY_TAIL = 0x20,        /* its far end */
+    RAY_TAIL_WIDE = 0x2C,   /* and how many times as wide that is, */
+    RAY_LAST_WIDE = 0x38,   /* half its width at last, */
+    RAY_FAST = 0x3E         /* how far it goes in a tick */
 };
+
+#define SHAPE_SPRITE 0
+#define SHAPE_RAY 3
+#define RAY_STEPS 1024.0f /* of a unit */
 
 #define PUFF_IN_RANGE 0x44 /* as the game's own have it: seen as far as they are */
 
@@ -283,6 +296,35 @@ static uint32_t mix(uint32_t from, uint32_t to, float by) {
     return out;
 }
 
+/* Moves both ends of a ray on, the way it lies. */
+static void ray_update(gaddr p, int left) {
+    const float quick = GREF(uint8_t, p + PUFF_QUICK), wide = GREF(float, p + RAY_WIDE);
+    const float fast = (float)GREF(int16_t, p + RAY_FAST) / RAY_STEPS;
+    const float there = quick > 0.0f ? fminf((float)left / quick, 1.0f) : 1.0f;
+    float at[3], tail[3], way[3];
+
+    read3(at, p + PUFF_POS);
+    read3(tail, p + RAY_TAIL);
+    along(way, at, tail, -1.0f);
+    resize(way, fast);
+    along(at, at, way, 1.0f);
+    along(tail, tail, way, 1.0f);
+    write4(
+        p + PUFF_POS,
+        at,
+        wide + (GREF(float, p + RAY_LAST_WIDE) - wide) / (float)(left + 1)
+    );
+    write3(p + RAY_TAIL, tail);
+
+    for (int end = 0; end < 2; ++end) {
+        const uint32_t colour = GREF(uint32_t, p + (end == 0 ? PUFF_FIRST : PUFF_LAST));
+        const uint32_t clear = (uint32_t)((float)(colour >> 24) * there);
+
+        GREF(uint32_t, p + (end == 0 ? PUFF_COLOUR : RAY_BEHIND)) =
+            (colour & 0xFFFFFFu) | clear << 24;
+    }
+}
+
 void rac4_mounted_puff_update(gaddr p) {
     const int left = --GREF(int16_t, p + PUFF_LEFT);
 
@@ -292,6 +334,26 @@ void rac4_mounted_puff_update(gaddr p) {
     }
 
     const int age = GREF(uint8_t, p + PUFF_TICKS) - left;
+    const int ray = GREF(uint8_t, p + PUFF_SHAPE) == SHAPE_RAY;
+
+    /* One that is there later is clear until then. */
+    if (age <= 0) {
+        GREF(uint32_t, p + PUFF_COLOUR) =
+            GREF(uint32_t, p + PUFF_FIRST) & (age < 0 ? 0xFFFFFFu : 0xFFFFFFFFu);
+
+        if (ray) {
+            GREF(uint32_t, p + RAY_BEHIND) =
+                GREF(uint32_t, p + PUFF_LAST) & (age < 0 ? 0xFFFFFFu : 0xFFFFFFFFu);
+        }
+
+        return;
+    }
+
+    if (ray) {
+        ray_update(p, left);
+        return;
+    }
+
     const float before = changed(p, age - 1), now = changed(p, age);
     const int turns = GREF(int16_t, p + PUFF_TURNS);
     const float size = GREF(float, p + PUFF_SIZE);
@@ -340,6 +402,52 @@ typedef struct {
     float half, share;
     int side, somebody, age;
 } Source;
+
+/* A way of length 1, at most `within` off `way`: any at all for half a turn. */
+static void any_way(float out[3], const float way[3], float within) {
+    float left[3], up[3];
+
+    if (within >= PI - 1e-3f) {
+        const float yaw = func_004725D8(-PI, PI), z = func_004725D8(-1.0f, 1.0f);
+        const float flat = sqrtf(fmaxf(0.0f, 1.0f - z * z));
+
+        out[0] = cosf(yaw) * flat;
+        out[1] = sinf(yaw) * flat;
+        out[2] = z;
+        return;
+    }
+
+    const float yaw = func_004725D8(-within, within), pitch = func_004725D8(-within, within);
+
+    sides(way, left, up);
+
+    for (int axis = 0; axis < 3; ++axis) {
+        out[axis] = (way[axis] * cosf(yaw) + left[axis] * sinf(yaw)) * cosf(pitch)
+                    + up[axis] * sinf(pitch);
+    }
+}
+
+/* Makes a particle into a ray that ends at `at` and goes on as `drift`. */
+static void make_ray(
+    gaddr p, const openrac_bolt_puff* puff, const float at[3], const float drift[3], float share
+) {
+    const float fast = length(drift);
+    float way[3], tail[3];
+
+    if (fast > 1e-6f) {
+        along(way, drift, drift, 0.0f);
+        resize(way, 1.0f);
+    } else {
+        any_way(way, way, PI);
+    }
+
+    along(tail, at, way, -puff->ray);
+    GREF(uint8_t, p + PUFF_SHAPE) = SHAPE_RAY;
+    write4(p + PUFF_POS, at, any(puff->size) * share);
+    write4(p + RAY_TAIL, tail, puff->ray_behind);
+    GREF(float, p + RAY_LAST_WIDE) = any(puff->size_end) * share;
+    GREF(int16_t, p + RAY_FAST) = (int16_t)fminf(fast * RAY_STEPS, 32000.0f);
+}
 
 /* Makes one. */
 static void make_puff(const openrac_bolt_puff* puff, const Source* from, int type, int k, int of) {
@@ -397,23 +505,44 @@ static void make_puff(const openrac_bolt_puff* puff, const Source* from, int typ
     const gaddr list = GREF(gaddr, PARTICLE_LISTS + (gaddr)puff->list * 4u);
     const int entry = puff->entry + (puff->among > 1 ? func_00472590(0, puff->among - 1) : 0);
     const int ticks = (int)fminf(fmaxf(any(puff->life) * TICKS + 0.5f, 2.0f), 250.0f);
+    const int wait = (int)(any(puff->after) * TICKS);
+    const uint32_t seen = wait > 0 ? 0xFFFFFFu : 0xFFFFFFFFu;
 
+    if (puff->bursts[1] > 0.0f) {
+        any_way(to_eye, from->way, puff->within);
+        along(drift, drift, to_eye, any(puff->bursts) / TICKS);
+    }
+
+    if (puff->gathers[1] > 0.0f) {
+        const float far = any(puff->gathers);
+
+        any_way(to_eye, from->way, puff->within);
+        along(at, at, to_eye, far);
+        along(drift, drift, to_eye, -far / (float)ticks);
+    }
+
+    GREF(uint8_t, p + PUFF_SHAPE) = SHAPE_SPRITE;
     GREF(uint8_t, p + PUFF_PICTURE) = list != 0 ? GREF(uint8_t, list + (gaddr)entry) : 0;
     GREF(uint8_t, p + PUFF_ALPHA) = (uint8_t)(normal ? NORMAL : ADD);
     GREF(uint8_t, p + PUFF_ANGLE) = (uint8_t)func_00472590(0, 255);
     GREF(uint8_t, p + PUFF_RANGE) = PUFF_IN_RANGE;
-    GREF(int16_t, p + PUFF_LEFT) = (int16_t)ticks;
+    GREF(int16_t, p + PUFF_LEFT) = (int16_t)(ticks + wait);
     GREF(float, p + PUFF_SIZE) = any(puff->size) * from->share * PARTICLE;
     write4(p + PUFF_POS, at, 1.0f);
     write3(p + PUFF_WAY, drift);
     GREF(float, p + PUFF_FALLS) = puff->gravity / (TICKS * TICKS);
-    GREF(uint32_t, p + PUFF_COLOUR) = puff->colour[from->side][0];
+    GREF(uint32_t, p + PUFF_COLOUR) = puff->colour[from->side][0] & seen;
     GREF(uint32_t, p + PUFF_FIRST) = puff->colour[from->side][0];
     GREF(uint32_t, p + PUFF_LAST) = puff->colour[from->side][1];
     GREF(float, p + PUFF_LAST_SIZE) = any(puff->size_end) * from->share * PARTICLE;
     GREF(uint8_t, p + PUFF_TICKS) = (uint8_t)ticks;
     GREF(uint8_t, p + PUFF_QUICK) = (uint8_t)fminf(puff->quick * TICKS, 255.0f);
     GREF(int16_t, p + PUFF_TURNS) = (int16_t)(puff->spin / (2.0f * PI) * 65536.0f / TICKS);
+
+    if (puff->ray > 0.0f) {
+        make_ray(p, puff, at, drift, from->share);
+        GREF(uint32_t, p + RAY_BEHIND) = puff->colour[from->side][1] & seen;
+    }
 }
 
 /* Makes those of `puffs` that are due. */
@@ -591,6 +720,8 @@ static void draw_strip(
         middle[axis] = (front[axis] + back[axis]) * 0.5f;
     }
 
+    const float repeats = layer->per > 0.0f ? layer->per * length(way) : layer->repeats;
+
     broad(brush, middle, way, side);
     along(corners[0], back, side, wide_behind * brush->wide);
     along(corners[1], back, side, -wide_behind * brush->wide);
@@ -598,7 +729,7 @@ static void draw_strip(
     along(corners[3], front, side, -wide_ahead * brush->wide);
 
     for (int k = 0; k < 4; ++k) {
-        float s = k < 2 ? 0.0f : layer->repeats, v = (float)(k & 1);
+        float s = k < 2 ? 0.0f : repeats, v = (float)(k & 1);
 
         if (turn != 0.0f) {
             const float x = s - 0.5f, y = v - 0.5f;
@@ -863,6 +994,29 @@ static void begin_brush(Brush* brush, gaddr room, float t, int side) {
     GREF(gaddr, room + 8u) = room + ROOM_PLACES;
     *brush = (Brush){.room = room, .t = t, .wide = 1.0f, .alpha = 1.0f, .side = side};
     read3(brush->eye, CAMERA_PLACE);
+}
+
+void rac4_mounted_square(gaddr at, float half, float turn, int picture, uint32_t colour) {
+    static const float k_places[4][2] = {{1, 0}, {1, 1}, {0, 0}, {0, 1}};
+    static const float k_corners[4][2] = {{-1, 1}, {-1, -1}, {1, 1}, {1, -1}};
+    const openrac_bolt_layer layer = {.picture = picture, .blend = OPENRAC_MIX_ADD};
+    const uint32_t colours[4] = {colour, colour, colour, colour};
+    float corners[4][3];
+    Brush brush;
+
+    GFRAME(room, ROOM_SIZE);
+    begin_brush(&brush, room, 0.0f, 0);
+
+    for (int k = 0; k < 4; ++k) {
+        const float x = k_corners[k][0] * half, y = k_corners[k][1] * half;
+
+        read3(corners[k], at);
+        corners[k][0] += x * cosf(turn) - y * sinf(turn);
+        corners[k][1] += x * sinf(turn) + y * cosf(turn);
+    }
+
+    start_layer(&layer);
+    send(&brush, corners, k_places, colours, 0);
 }
 
 void rac4_mounted_bolt_draw(gaddr moby) {
@@ -1185,6 +1339,25 @@ static int level_of(gaddr moby) {
     return noted != NULL ? noted->level - 1 : -1;
 }
 
+static const openrac_creature* creature_of(gaddr moby, int level) {
+    openrac_mounted_class of;
+
+    return openrac_game_mounted_class(GREF(int16_t, moby + MOBY_OCLASS), level, &of) ? of.creature
+                                                                                     : NULL;
+}
+
+/* Which of its colours a creature has: the same for as long as it is there. */
+static int tint_of(gaddr moby, const openrac_creature* c) {
+    const uint32_t which = (moby >> 4) * 31u + GREF(uint8_t, moby + MOBY_GENERATION) * 17u;
+
+    return c != NULL && c->tints > 1 ? (int)((which * 2654435761u >> 16) % (uint32_t)c->tints) : 0;
+}
+
+/* The bolt `index` of an attack of the creature `by`, in its colours. */
+static int tinted(gaddr by, int level, int index) {
+    return index >= 0 ? index + tint_of(by, creature_of(by, level)) : index;
+}
+
 /* Makes a shot into the bolt `index`. */
 static const openrac_bolt* dress(
     gaddr shot, int level, int index, int side, int is, const float way[3], float size
@@ -1238,6 +1411,8 @@ static gaddr still_shot(gaddr by, const float at[3], const float way[3]) {
 
 int rac4_mounted_bolt(gaddr shot, gaddr by, gaddr of, int joint, int index, int side) {
     const int level = level_of(by);
+
+    index = tinted(by, level, index);
     const gaddr own = shot != 0 ? GREF(gaddr, shot + MOBY_SETTINGS) : 0;
     const openrac_bolt* b = openrac_game_bolt(level, index);
 
@@ -1291,8 +1466,10 @@ void rac4_mounted_bolt_spark(
     int first
 ) {
     const int level = level_of(by);
-    const openrac_bolt* b = openrac_game_bolt(level, index);
 
+    index = tinted(by, level, index);
+
+    const openrac_bolt* b = openrac_game_bolt(level, index);
     float way[3], end[3];
 
     if (b == NULL || (!first && b->layer_count > 0)) {
@@ -1342,7 +1519,8 @@ void rac4_mounted_bolt_spark(
 }
 
 void rac4_mounted_bolt_charge(gaddr by, gaddr of, int joint, int index, int side, int ticks) {
-    const openrac_bolt* b = openrac_game_bolt(level_of(by), index);
+    const int level = level_of(by);
+    const openrac_bolt* b = openrac_game_bolt(level, tinted(by, level, index));
 
     float at[3], way[3];
     GFRAME(room, 0x40);
@@ -1352,7 +1530,7 @@ void rac4_mounted_bolt_charge(gaddr by, gaddr of, int joint, int index, int side
     }
 
     func_0046C880(of, joint, room);
-    read3(way, room);
+    read3(way, by + MOBY_MATRIX);
     read3(at, room + 0x30u);
     resize(way, 1.0f);
 
@@ -1378,6 +1556,7 @@ typedef struct {
     uint8_t side, swings;
     int level;
     uint32_t used, age;
+    int tint;
     int kept[OPENRAC_CREATURE_BLADES];
     float was[OPENRAC_CREATURE_BLADES][OPENRAC_BOLT_PLACES][2][3];
 } Bladed;
@@ -1406,13 +1585,6 @@ static Bladed* bladed_of(gaddr moby, int make) {
     return oldest;
 }
 
-static const openrac_creature* creature_of(gaddr moby, int level) {
-    openrac_mounted_class of;
-
-    return openrac_game_mounted_class(GREF(int16_t, moby + MOBY_OCLASS), level, &of) ? of.creature
-                                                                                     : NULL;
-}
-
 /* The two ends of a blade. */
 static void blade_ends(
     gaddr moby, const openrac_creature_blade* blade, float from[3], float to[3]
@@ -1425,6 +1597,37 @@ static void blade_ends(
     read3(to, room);
 }
 
+/* Puts a place before those a trail has. */
+static void remember(float was[][2][3], int* kept, const float now[2][3]) {
+    for (int at = OPENRAC_BOLT_PLACES - 1; at > 0; --at) {
+        for (int value = 0; value < 6; ++value) {
+            was[at][value / 3][value % 3] = was[at - 1][value / 3][value % 3];
+        }
+    }
+
+    for (int value = 0; value < 6; ++value) {
+        was[0][value / 3][value % 3] = now[value / 3][value % 3];
+    }
+
+    *kept = *kept < OPENRAC_BOLT_PLACES ? *kept + 1 : OPENRAC_BOLT_PLACES;
+}
+
+/* The place halfway from `from` to `to` on a turn about `middle`. */
+static void halfway(float out[3], const float from[3], const float to[3], const float middle[3]) {
+    float a[3], b[3], way[3];
+
+    along(a, from, middle, -1.0f);
+    along(b, to, middle, -1.0f);
+    along(way, a, b, 1.0f);
+
+    if (length(way) < 1e-3f) {
+        along(way, a, a, 0.0f);
+    }
+
+    resize(way, (length(a) + length(b)) * 0.5f);
+    along(out, middle, way, 1.0f);
+}
+
 void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int swings) {
     if (c->blade_count == 0) {
         return;
@@ -1433,18 +1636,19 @@ void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int sw
     Bladed* of = bladed_of(moby, 1);
 
     of->level = level_of(moby);
+    of->tint = tint_of(moby, c);
     of->side = (uint8_t)side;
     of->swings = (uint8_t)swings;
     of->used = ++s_bladed_clock;
     ++of->age;
 
     for (int k = 0; k < c->blade_count; ++k) {
-        const openrac_bolt* b = openrac_game_bolt(of->level, c->blades[k].bolt);
+        const openrac_bolt* b = openrac_game_bolt(of->level, c->blades[k].bolt + of->tint);
 
         for (int i = 0; b != NULL && i < b->layer_count; ++i) {
             const openrac_bolt_layer* layer = &b->layers[i];
 
-            float (*was)[2][3] = of->was[k];
+            float now[2][3];
 
             if (layer->shape != OPENRAC_LAYER_TRAIL) {
                 continue;
@@ -1456,14 +1660,8 @@ void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int sw
                 continue;
             }
 
-            for (int at = OPENRAC_BOLT_PLACES - 1; at > 0; --at) {
-                for (int value = 0; value < 6; ++value) {
-                    was[at][value / 3][value % 3] = was[at - 1][value / 3][value % 3];
-                }
-            }
-
             if (layer->edges[0] == layer->edges[1]) {
-                blade_ends(moby, &c->blades[k], was[0][0], was[0][1]);
+                blade_ends(moby, &c->blades[k], now[0], now[1]);
             } else {
                 float axis[3], at[3];
                 GFRAME(room, 0x40);
@@ -1472,11 +1670,20 @@ void rac4_mounted_blades(gaddr moby, const openrac_creature* c, int side, int sw
                 read3(axis, room);
                 read3(at, room + 0x30u);
                 resize(axis, 1.0f);
-                along(was[0][0], at, axis, layer->edges[0]);
-                along(was[0][1], at, axis, layer->edges[1]);
+                along(now[0], at, axis, layer->edges[0]);
+                along(now[1], at, axis, layer->edges[1]);
             }
 
-            of->kept[k] = of->kept[k] < OPENRAC_BOLT_PLACES ? of->kept[k] + 1 : OPENRAC_BOLT_PLACES;
+            if (layer->between && of->kept[k] > 0) {
+                float half[2][3], middle[3];
+
+                read3(middle, moby + MOBY_POS);
+                halfway(half[0], of->was[k][0][0], now[0], middle);
+                halfway(half[1], of->was[k][0][1], now[1], middle);
+                remember(of->was[k], &of->kept[k], half);
+            }
+
+            remember(of->was[k], &of->kept[k], now);
         }
     }
 
@@ -1545,7 +1752,7 @@ void rac4_mounted_blades_draw(gaddr moby) {
     brush.alpha = fminf((float)GREF(uint8_t, moby + MOBY_OPACITY) / 128.0f, 1.0f);
 
     for (int k = 0; k < c->blade_count; ++k) {
-        const openrac_bolt* b = openrac_game_bolt(of->level, c->blades[k].bolt);
+        const openrac_bolt* b = openrac_game_bolt(of->level, c->blades[k].bolt + of->tint);
 
         float from[3], to[3];
 

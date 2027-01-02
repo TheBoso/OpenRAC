@@ -7,7 +7,7 @@ import unittest
 
 from formats import FormatError
 from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
-                   missiles, numbers, pictures, traits, variant_of)
+                   missiles, numbers, pictures, tinted, traits, variant_of)
 from mount_class import Throw, Traits, convert_class
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -156,7 +156,7 @@ class CreatureTests(unittest.TestCase):
                             self.assertLessEqual(attack["from"], attack["to"])
                         else:
                             self.assertEqual(attack["kind"], "shot")
-                            self.assertTrue(0 < len(attack["shots"]) <= 8)
+                            self.assertLessEqual(len(attack["shots"]), 16)
                             self.assertEqual(attack["shots"], sorted(attack["shots"]))
                             self.assertIn(attack.get("missile", "deadlocked"), {"deadlocked", *missiles(game)})
                     # At its full speed its walk plays about as it is stored, or up to half as fast again, as in its own game.
@@ -209,7 +209,7 @@ class CreatureTests(unittest.TestCase):
         for game in GAMES:
             for oclass, missile in missiles(game).items():
                 with self.subTest(game=game, oclass=oclass):
-                    self.assertFalse("homes" in missile and "gravity" in missile)
+                    self.assertLessEqual(len({"homes", "gravity", "drops"} & set(missile)), 1)
                     self.assertGreater(missile["life"], 0)
                     self.assertIn(missile.get("trail", "smoke"), ("smoke", "flame", "glow"))
                     self.assertNotIn(oclass, creatures(game))
@@ -229,19 +229,22 @@ class CreatureTests(unittest.TestCase):
                     if "flash" in bolt:
                         self.assertNotIn("flash", list(looks.values())[bolt["flash"]["bolt"]])
             for creature in creatures(game).values():
-                bolts_by_place({"attacks": [dict(a) | ({"zap": dict(a["zap"])} if "zap" in a else {})
-                                            for a in creature["attacks"]],
-                                "blades": [dict(b) for b in creature.get("blades", ())]}, list(looks))
+                attacks = [dict(a) | ({"zap": dict(a["zap"])} if "zap" in a else {}) for a in creature["attacks"]]
+                mind = {"attacks": attacks,
+                        "blades": [dict(b) for b in creature.get("blades", ())], "tints": creature.get("tints", {})}
+                tinted(mind, creature["class"], own := dict(looks))
+                bolts_by_place(mind, list(own))
 
     def test_what_a_bolt_says(self):
-        known = {"63": (63, "same"), "6/104": (62, "turned")}
+        known = {"63": (63, "same"), "6/104": (62, "turned"), "6F.0": ("5A.0", "same")}
         bolt = {"layers": [{"shape": "strip", "picture": 63}, {"shape": "plane", "picture": "6/104"}],
-                "leaves": [{"picture": "5C.1"}], "flash": {"bolt": "b"},
+                "leaves": [{"picture": "5C.1"}], "charge": [{"picture": "6F.0", "ray": 2}], "flash": {"bolt": "b"},
                 "explosion": {"scale": 0.5, "counts": [5, 0, 5], "flames": [["301010", "10107f"]] * 2, "sparks": ["ff7f40"] * 4,
                               "dome": "0000ff28"}}
         made = bolt_of(bolt, ["a", "b"], known)
         self.assertEqual([(k["picture"], k.get("turned")) for k in made["layers"]], [(63, None), (62, True)])
         self.assertEqual((made["leaves"][0]["picture"], made["flash"]), ([0x5C, 1], {"bolt": 1, "size": 1}))
+        self.assertEqual(made["charge"][0]["picture"], [0x5A, 0])
         # Its flames, and the two of its three kinds of sparks that there are, one of them a pair.
         self.assertEqual([p["picture"] for p in made["impact"]],
                          [[0x5C, 0], [0x5C, 0], [0x5C, 5], [0x5C, 6], [0x61, 1], [0x35, 0], [0x61, 3]])
@@ -255,17 +258,37 @@ class CreatureTests(unittest.TestCase):
     def test_a_bolt_by_its_place(self):
         creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "bolt": "b"}, {"action": 3, "zap": {"bolt": "a"}}],
                     "blades": [{"bolt": "b", "from": 0, "to": 1}]}
-        mind = mind_of(creature, {}, None, ["a", "b"])
+        mind = mind_of(creature, {}, None, {"a": {}, "b": {}})
         self.assertEqual((mind["attacks"][0]["bolt"], mind["attacks"][1]["zap"]["bolt"], mind["blades"][0]["bolt"]), (1, 0, 1))
         self.assertEqual((creature["attacks"][1]["zap"], creature["blades"][0]["bolt"]), ({"bolt": "a"}, "b"))
         with self.assertRaises(FormatError):
-            mind_of(creature, {}, None, ["a"])
+            mind_of(creature, {}, None, {"a": {}})
+
+    def test_a_bolt_in_its_own_colours(self):
+        """Two tints are two bolts, one after the other; another creature with the same bolt keeps its own."""
+        bolt = {"layers": [{"picture": 5, "colour": ["ff20205f", "20ff205f"], "colour_behind": "ff202000"}],
+                "leaves": [{"picture": [53, 0], "colour": "8020207f"}]}
+        looks = {"a": bolt, "b": {"layers": []}}
+        creature = {"class": 7, "sequences": {}, "attacks": [{"action": 3, "bolt": "a"}, {"action": 3, "bolt": "b"}]}
+        mind = mind_of(creature | {"tints": [{}, {"ff2020": "2020ff", "8020207f": "20208040"}]}, {}, None, looks)
+        self.assertEqual((mind["tints"], [a["bolt"] for a in mind["attacks"]], len(looks)), (2, [2, 4], 6))
+        first, second = list(looks.values())[2:4]
+        self.assertEqual(first, bolt)
+        self.assertEqual(second["layers"][0],
+                         {"picture": 5, "colour": ["2020ff5f", "20ff205f"], "colour_behind": "2020ff00"})
+        self.assertEqual(second["leaves"][0]["colour"], "20208040")
+        self.assertEqual(mind_of(creature, {}, None, looks)["attacks"][0]["bolt"], 0)
+        with self.assertRaises(FormatError):
+            mind_of(creature | {"tints": {"ff2021": "2020ff"}}, {}, None, looks)
 
     def test_pictures(self):
         known = pictures("rac3")
         self.assertEqual((known["19"], known["29"][0], known["8"][0]), ((19, "same"), 29, 17))
         self.assertEqual(known["6/105"], (62, "turned"))
-        self.assertTrue(all(how in ("same", "near", "turned") and 0 <= number < 256 for number, how in known.values()))
+        particles = {named for named in known if "." in named}
+        self.assertEqual(known["6F.0"], ("5A.0", "same"))
+        self.assertTrue(all(how in ("same", "near", "turned") for _, how in known.values()))
+        self.assertTrue(all(0 <= number < 256 for named, (number, _) in known.items() if named not in particles))
 
     def test_an_upper_half_plays_along(self):
         creature = {"class": 4, "holds": {"class": 7, "joint": 0, "plays": {"1": 4}}, "sequences": {}}

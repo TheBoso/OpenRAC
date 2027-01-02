@@ -125,6 +125,7 @@ us from what the game does, and holds no game data.
 | `holds` | the class of a thing in its hand, and the joint it is at |
 | `fidgets` | the actions it plays when nothing is about |
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard |
+| `tints` | its bolts in other colours than their files say (`{"ff2020": "20ff20"}`), a variant's for the most; or a list, of which each creature has one at random |
 
 A `palette`, and a shot's `colour` and `light`, may be a list of two: a foe's, and that of one on the hero's
 side.
@@ -155,12 +156,12 @@ there is a second joint, which shots take turns with. An action that `repeats` i
 ahead (back, when under 0) and `aside` to its left, `rise` high, `from` a frame, `highest` on one and down again when it
 `lands`; or, in place of a speed, so `near` its target. With a
 `step` it goes to its left in the action `before` (to its right, when the `speed` is under 0), `from` a frame `to`
-another, and with a `step_after` in `then`. The kinds:
+another, with a `step_after` in `then`, and with a `step_in` in the attack itself. The kinds:
 
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots`, `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points, `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
 `mounts/<game>/missiles/<class>.json`, as several creatures may fire it. The attack gives its `speed`,
@@ -173,13 +174,14 @@ A `missile` is a class of the same game that flies: its rocket, its fireball. It
 | `life` | the seconds it flies at the most |
 | `gravity`, `lands` | it goes in an arc that ends at its target: how fast it falls, and the seconds it takes (without that, as long as its speed has it) |
 | `homes` | it goes after its target: how fast it may `turn` (degrees a second), its `acceleration`, how far above it `climbs`; it `rises` from so near (`within`), at another `speed`, `climbs` and `turn`, and `dives` from so near |
+| `drops` | it goes up, out of sight and down on its target, as the Megabot's shells do: the seconds it goes up (`after`), so far `ahead` for each unit up; the seconds its target is marked (`marks`), and how big the `mark` is; `from` how high it comes; how far it `strays` to a side, and how often it comes `straight` on its target instead (0 to 1) |
 | `rolls`, `tumbles` | degrees a second about its own axis, and head over heels |
 | `trail`, `trail_size`, `trail_light`, `behind` | `smoke`, `flame` or `glow`, how big, its colour, and how far behind its middle that begins |
 | `glow`, `light` | the light about it, and its colour |
 | `burst` | how big it blows up |
 | `splash`, `splash_light` | how far it splashes, and the colour of that |
 
-With neither `gravity` nor `homes` it goes straight on. `mounted_missile.c` flies it. The smoke and the flames
+With neither `gravity`, `homes` nor `drops` it goes straight on. `mounted_missile.c` flies it. The smoke and the flames
 are the same functions in both games, so they look as they did. One that hits after its attack has ended still
 gives the creature its `taunt`.
 
@@ -196,6 +198,11 @@ Times are in seconds, speeds for a second, angles in degrees, `spin` and `ring_t
 widths, the `size` of a ball is half its side and that of a particle half its diagonal. A colour is `rrggbbaa`,
 where 80 is all of it: a texture is multiplied by it. It may be a list of two, a foe's and that of one on the
 hero's side. A value of a particle may be a list of two, the least and the most.
+
+A particle goes `speed` over the ground, `up` and `ahead`. One that `bursts` goes any way there is, or so far
+`within` its own way; one that `gathers` begins so far off in such a way and comes in. It may be there some time
+`after` the others. A `ray` is a line so long, `ray_behind` times as wide at its far end, which has `colour_end`, and
+gone in its last `quick` seconds.
 
 | Part | Says |
 |---|---|
@@ -217,11 +224,13 @@ A layer is a `strip` along its way that faces the camera (the whole of it, or `f
 `colour` is at the front and `colour_behind` at the back. `flickers` and `shines` are new at random each time,
 `scroll` is how often its picture goes by in a second, and `blend` is `normal` or `full` in place of added light.
 The picture of a `trail` goes along it once, the newest end last; with `repeats` 0 it is only the picture's middle.
+With `between` a trail has a place more between each two, so that a fast swing is a curve. On a strip the picture
+is once, `repeats` times, or `per` times on each unit of its length.
 
 A layer's `picture` is the number of R&C 3's effect picture. `pictures.tsv` says which of Deadlocked's that is:
 most are the same picture, some only the nearest. Once its own pictures are mounted only that table changes. A
-particle's picture is the list it is in and its place there (`5C.1`): in all lists that are used both games have
-the same ones. Words that mean nothing here are refused by `mount.py`.
+particle's picture is the list it is in and its place there (`5C.1`): both games have the same ones there, but for
+those the table names. Words that mean nothing here are refused by `mount.py`.
 
 `mounted_bolt.c` draws and flies it. It hits as Deadlocked's own shots do.
 

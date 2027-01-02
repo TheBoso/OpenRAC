@@ -18,7 +18,7 @@ extern "C" {
 
 #define OPENRAC_CREATURE_ATTACKS 8
 #define OPENRAC_CREATURE_FIDGETS 4
-#define OPENRAC_ATTACK_SHOTS 8
+#define OPENRAC_ATTACK_SHOTS 16
 #define OPENRAC_CREATURE_SEQUENCES 128
 #define OPENRAC_CREATURE_BLADES 4
 
@@ -70,7 +70,8 @@ typedef struct openrac_creature_attack {
     float damage;   /* of each shot, for shots */
     float back;     /* how fast it goes back in the action after it, a second */
     openrac_creature_leap leap, leap_after; /* its leap in it, and in the action after it */
-    openrac_creature_step step, step_after; /* its step aside in the action before it, and in the one after it */
+    openrac_creature_step step, step_after; /* its step aside in the action before it, and in the one after it, */
+    openrac_creature_step step_in;          /* and in itself, each time it plays */
     int32_t rest_least, rest_most; /* the ticks from its end to the next attack */
     float dash, dash_gain;     /* how fast it goes on ahead in it, 0 for not at all, how fast it gets so, */
     float dash_from, dash_to;  /* the frames it does so on, */
@@ -136,6 +137,7 @@ typedef struct openrac_creature {
     int32_t fidget_count, attack_count;
     int32_t fidgets[OPENRAC_CREATURE_FIDGETS]; /* the actions it does when nothing is about */
     openrac_creature_attack attacks[OPENRAC_CREATURE_ATTACKS];
+    int32_t tints; /* each of its bolts is so many, one after the other, and it has one of them */
     int32_t blade_count;
     openrac_creature_blade blades[OPENRAC_CREATURE_BLADES];
 } openrac_creature;
@@ -143,8 +145,8 @@ typedef struct openrac_creature {
 /* What a missile leaves behind. */
 enum { OPENRAC_TRAIL_NONE = 0, OPENRAC_TRAIL_SMOKE = 1, OPENRAC_TRAIL_FLAME = 2, OPENRAC_TRAIL_GLOW = 3 };
 
-/* How a class flies that a creature fires: straight on, in an arc with a gravity, or after its target with
- * a turn. Speeds are for a second, angles in radians. */
+/* How a class flies that a creature fires: straight on, in an arc with a gravity, after its target with a
+ * turn, or up, out of sight and down on its target. Speeds are for a second, angles in radians. */
 typedef struct openrac_missile {
     float scale;        /* how many times its class's size it is */
     float size;         /* how near it has to come to what it meets */
@@ -168,6 +170,12 @@ typedef struct openrac_missile {
     float glow; /* how big the light about it is, 0 for none, */
     uint32_t glow_colour;
     float behind; /* and how far behind its middle that is, and its trail begins */
+    float drops_from;  /* it comes down from so high over its target, 0 for one that does not: */
+    float drops_after; /* the seconds it goes up, smaller and smaller, */
+    float drops_ahead; /* so far ahead for each unit up, */
+    float drops_marks; /* and those a mark is on the ground before it comes, */
+    float drops_size;  /* half as wide as this */
+    float drops_strays, drops_straight; /* how far beside its target, and how often right on it, 0 to 1 */
 } openrac_missile;
 
 /* ---- Bolts: how what a creature fires is drawn, and how it flies ---- */
@@ -201,6 +209,7 @@ typedef struct openrac_bolt_layer {
     uint32_t colour[2][2]; /* of a side, at the front and behind */
     float scroll;        /* the picture's way along it a second */
     float repeats;       /* how often it is on it, or on a piece of an arc; 0: a trail's middle */
+    float per;           /* of a strip: how often on each unit of its length, 0 for `repeats` */
     float turns;         /* radians a second */
     int32_t turns_any;   /* or another way each time */
     float toward;        /* how far it is moved to the camera */
@@ -212,6 +221,7 @@ typedef struct openrac_bolt_layer {
     int32_t places;      /* of a trail: how many it remembers, */
     float edges[2];      /* from where to where on the joint's axis; both 0: the whole blade */
     int32_t swings;      /* only in an action */
+    int32_t between;     /* and half a tick between each two, so that a fast swing is a curve */
 } openrac_bolt_layer;
 
 enum {
@@ -239,6 +249,10 @@ typedef struct openrac_bolt_puff {
     float size[2], size_end[2]; /* half their diagonal */
     float spin;       /* radians a second */
     float speed[2], within; /* over the ground, so many radians off the way to the camera */
+    float bursts[2];  /* any way there is, so many radians at the most off its own */
+    float gathers[2]; /* it begins so far off, in such a way, and comes in by its end */
+    float after[2];   /* it is there so many seconds later */
+    float ray, ray_behind; /* a line so long along its way, its end so many times as wide; 0: none */
     float up[2], ahead[2], gravity;
     float near;       /* only so near the camera, 0 for always */
 } openrac_bolt_puff;

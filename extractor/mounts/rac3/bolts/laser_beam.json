@@ -1,0 +1,23 @@
+{
+  "speeds": [
+    {"head": 200, "tail": 0}
+  ],
+  "tail": "joint",
+  "stays": true,
+  "life": 0.117,
+  "layers": [
+    {"shape": "strip", "picture": 43, "colour": "20208040", "width": 0.25},
+    {"shape": "strip", "picture": 39, "colour": "0000ff80", "colour_behind": "00ffffff", "width": 0.35, "per": 0.6, "scroll": -9.6},
+    {"shape": "ball", "picture": 71, "colour": "20606060", "size": 0.9, "turns": "any", "at": "tail", "toward": 0.4},
+    {"shape": "ball", "picture": 71, "colour": "ffffff80", "size": 0.25, "turns": "any", "at": "tail", "toward": 0.4},
+    {"shape": "ball", "picture": 71, "colour": "20406060", "size": 0.75, "turns": "any", "blend": "normal"},
+    {"shape": "ball", "picture": 71, "colour": "ffffff80", "size": 0.5, "turns": "any", "blend": "normal"}
+  ],
+  "leaves": [
+    {"picture": "59.0", "rate": 50, "count": [0, 2], "strays": 0.3, "life": [0.34, 0.66], "bursts": [3, 5.5], "gravity": 9.8, "colour": "2060807f", "size": [0.25, 0.75]},
+    {"picture": "59.0", "rate": 50, "count": [0, 2], "strays": 0.3, "life": [0.34, 0.66], "bursts": [3, 5.5], "gravity": 9.8, "colour": "ffffff7f", "colour_end": "ffffff40", "size": [0.075, 0.22]}
+  ],
+  "charge": [
+    {"picture": "74.0", "rate": 50, "count": 2, "colour": "20808080", "colour_end": "2080ff30", "life": [0.4, 0.5], "quick": 0.08, "size": 0.02, "size_end": 0.04, "ray": 1.5, "ray_behind": 3, "gathers": [3, 5], "within": 45}
+  ]
+}

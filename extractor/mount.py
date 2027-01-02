@@ -102,21 +102,25 @@ BOLT = {"speeds", "tail", "life", "ends", "size", "stays", "least", "through", "
         "flash", "explosion"}
 LAYER = {"shape", "picture", "blend", "from", "to", "at", "width", "size", "flickers", "as_one", "shines", "colour",
          "colour_behind", "scroll", "repeats", "turns", "toward", "times", "corners", "strays", "copies", "tapers",
-         "overlaps", "branches", "places", "edges", "swings"}
+         "overlaps", "branches", "places", "edges", "swings", "between", "per"}
 PUFF = {"picture", "among", "blend", "count", "rate", "on", "at", "along", "ring", "ring_turns", "strays", "colour",
-        "colour_end", "life", "quick", "size", "size_end", "spin", "speed", "within", "up", "ahead", "gravity", "near"}
+        "colour_end", "life", "quick", "size", "size_end", "spin", "speed", "within", "up", "ahead", "gravity", "near",
+        "bursts", "gathers", "after", "ray", "ray_behind"}
 SHAPES = ("strip", "ball", "plane", "arc", "trail")
 PUFFS = ("leaves", "charge", "muzzle", "impact", "touch")
 
 
-def pictures(game: str) -> dict[str, tuple[int, str]]:
-    """Effect picture of GAME, as a definition names it -> Deadlocked's number for it, and how near that is
-    (mounts/GAME/pictures.tsv)."""
+def pictures(game: str) -> dict[str, tuple[int | str, str]]:
+    """Effect picture of GAME, as a definition names it -> Deadlocked's number for it, and how near that is; a
+    particle's, LIST.PLACE, -> its list and place there (mounts/GAME/pictures.tsv)."""
     path = HERE / "mounts" / game / "pictures.tsv"
     found = {}
     for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
         if line and line[0] != "#":
             named, number, how, _ = line.split("\t")
+            if "." in named:
+                found[named] = (number, how)
+                continue
             level, at, last = named.rpartition("/")
             first, _, end = last.partition("-")
             for k in range(int(end or first) - int(first) + 1):
@@ -175,8 +179,8 @@ def bolt_of(bolt: dict, names: list[str], known: dict[str, tuple[int, str]]) -> 
         puffs = []
         for puff in made.get(which, ()):
             words(puff, PUFF)
-            # A particle's picture is LIST.PLACE, as both games have them.
-            row, _, place = puff["picture"].partition(".")
+            # A particle's picture is LIST.PLACE: both games have most of them at the same.
+            row, _, place = known.get(puff["picture"], (puff["picture"],))[0].partition(".")
             puffs.append(puff | {"picture": [int(row, 16), int(place)]})
         if puffs:
             made[which] = puffs
@@ -193,13 +197,56 @@ def bolts(game: str) -> dict[str, dict]:
     return {name: bolt_of(bolt, list(found), known) for name, bolt in found.items()}
 
 
+def recoloured(bolt: dict, tint: dict[str, str], met: set[str]) -> dict:
+    """BOLT with the colours TINT has for its own: for one with its alpha (rrggbbaa), or for one whatever its alpha
+    is (rrggbb). Puts those of TINT it has in MET."""
+    def other(colour):
+        for known, rest in ((colour, ""), (colour[:6], colour[6:])):
+            if known in tint:
+                met.add(known)
+                return tint[known] + rest
+        return colour
+
+    def walk(says, tells=False):
+        if isinstance(says, dict):
+            return {k: walk(v, k.startswith("colour")) for k, v in says.items()}
+        if isinstance(says, list):
+            return [walk(v, tells) for v in says]
+        return other(says) if tells and isinstance(says, str) else says
+
+    return walk(bolt)
+
+
+def naming_bolts(mind: dict) -> list[dict]:
+    """What may name a bolt: a creature's attacks, their sparks, and its blades."""
+    attacks = mind.get("attacks", ())
+    sparks = [attack["zap"] for attack in attacks if "zap" in attack]
+    return [says for says in (*attacks, *sparks, *mind.get("blades", ())) if "bolt" in says]
+
+
+def tinted(mind: dict, whose: int, looks: dict[str, dict]) -> None:
+    """Gives the creature of class WHOSE its bolts in its own `tints`. Each is put in LOOKS once for every tint, one
+    after the other: the port takes one of them for each creature."""
+    tints = mind["tints"] if isinstance(mind["tints"], list) else [mind["tints"]]
+    met = set()
+    for says in naming_bolts(mind):
+        name = says["bolt"]
+        if name not in looks:
+            raise FormatError(f"there is no bolt {name!r}")
+        for k, tint in enumerate(tints):
+            looks[f"{name}/{whose}/{k}"] = recoloured(looks[name], tint, met)
+        says["bolt"] = f"{name}/{whose}/0"
+    if unknown := {colour for tint in tints for colour in tint} - met:
+        raise FormatError(f"its bolts have no colour {sorted(unknown)}")
+    mind["tints"] = len(tints)
+
+
 def bolts_by_place(mind: dict, names: list[str]) -> None:
     """Puts the place in NAMES for the name of each bolt a creature's attacks and blades have."""
-    for says in (*mind.get("attacks", ()), *(a["zap"] for a in mind.get("attacks", ()) if "zap" in a), *mind.get("blades", ())):
-        if "bolt" in says:
-            if says["bolt"] not in names:
-                raise FormatError(f"there is no bolt {says['bolt']!r}")
-            says["bolt"] = names.index(says["bolt"])
+    for says in naming_bolts(mind):
+        if says["bolt"] not in names:
+            raise FormatError(f"there is no bolt {says['bolt']!r}")
+        says["bolt"] = names.index(says["bolt"])
 
 
 OWN_MISSILE = 0x1B1E  # What Deadlocked's turrets fire, for a creature whose missile is "deadlocked".
@@ -247,7 +294,8 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     has them as the class's own code does, which counts those of the sequence as it is stored."""
     rate = rates.get(attack.get("action"), 1.0)
     moved = {k: attack[k] / rate for k in ("from", "to") if k in attack}
-    for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then")):
+    for which, action in (("leap", "action"), ("leap_after", "then"), ("step", "before"), ("step_after", "then"),
+                          ("step_in", "action")):
         if which in attack:
             its = rates.get(attack.get(action), 1.0)
             moved[which] = attack[which] | {k: attack[which][k] / its for k in ("from", "to", "highest", "lands")
@@ -257,9 +305,10 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     return attack | moved
 
 
-def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None, looks: list[str] = ()) -> dict:
+def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None,
+            looks: dict[str, dict] | None = None) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
-    class has. LOOKS: the names of the bolts there are."""
+    class has. LOOKS: the bolts there are, which get those in colours of its own."""
     mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "sequences")}
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
@@ -286,7 +335,9 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
     for attack in mind.get("attacks", ()):
         if "zap" in attack:
             attack["zap"] = dict(attack["zap"])
-    bolts_by_place(mind, list(looks))
+    if "tints" in mind:
+        tinted(mind, creature["class"], looks)
+    bolts_by_place(mind, list(looks or ()))
     for attack in mind.get("attacks", ()):
         if "above" in attack:
             has = sequences[creature["holds"]["class"]] if "plays" in creature.get("holds", ()) else 0
@@ -345,7 +396,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
         entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
-            entry["mind"] = mind_of(mind, given, sequences, list(looks))
+            entry["mind"] = mind_of(mind, given, sequences, looks)
         if missile:
             entry["missile"] = {k: v for k, v in missile.items() if k not in ("class", "faces")}
         classes.append(entry)

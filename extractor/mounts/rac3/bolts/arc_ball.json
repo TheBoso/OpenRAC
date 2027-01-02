@@ -26,6 +26,8 @@
     {"picture": "17.0", "blend": "normal", "count": 20, "colour": "20202030", "life": 1.5, "size": [0.5, 1], "size_end": [1, 2.1], "up": [0.1, 1.5]},
     {"picture": "17.0", "blend": "normal", "count": 10, "colour": "20202030", "life": 1.5, "size": [0.5, 1], "size_end": [1, 2.1], "up": [0.1, 1.5], "on": "somebody"},
     {"picture": "5B.1", "on": "somebody", "count": 2, "colour": "60aa00aa", "colour_end": "00800040", "life": [0.16, 0.34], "size": [0.38, 1.43], "up": [0.2, 0.8]},
-    {"picture": "5B.1", "on": "wall", "count": 2, "colour": "60aa00aa", "colour_end": "00800040", "life": [0.42, 1], "size": [0.38, 1.43], "up": [0.2, 0.8]}
+    {"picture": "5B.1", "on": "wall", "count": 2, "colour": "60aa00aa", "colour_end": "00800040", "life": [0.42, 1], "size": [0.38, 1.43], "up": [0.2, 0.8]},
+    {"picture": "5B.1", "colour": "60aa00aa", "colour_end": "00800040", "life": [0.26, 0.5], "size": [0.38, 1.43], "size_end": 0, "up": [0.2, 0.8], "strays": 0.05, "on": "somebody", "count": 12, "after": [0, 0.24]},
+    {"picture": "5B.1", "colour": "60aa00aa", "colour_end": "00800040", "life": [0.26, 0.5], "size": [0.38, 1.43], "size_end": 0, "up": [0.2, 0.8], "strays": 0.05, "on": "wall", "count": 35, "after": [0, 0.7]}
   ]
 }

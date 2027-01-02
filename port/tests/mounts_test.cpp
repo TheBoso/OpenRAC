@@ -23,18 +23,18 @@ constexpr const char* kClasses = R"([
    "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
    {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": true, "shots": [1, 5.5],
     "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1]},
-   "blades": [{"bolt": 1, "from": 2, "to": 3}]}},
+   "tints": 2, "blades": [{"bolt": 1, "from": 2, "to": 3}]}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate",
-   "missile": {"size": 0.5, "blast": 4, "trail": "smoke", "homes": {"turn": 180, "dives": {"within": 5}}}}])";
+   "missile": {"size": 0.5, "blast": 4, "trail": "smoke", "drops": {"from": 24}, "homes": {"turn": 180, "dives": {"within": 5}}}}])";
 
 // What is drawn of what they fire.
 constexpr const char* kBolts = R"([
   {"speeds": [{"until": 0.3, "head": 35, "tail": 0}, {"head": 105, "tail": 70}], "life": 0.76, "tail": "joint",
-   "layers": [{"shape": "strip", "picture": 62, "colour": ["30101030", "1010ff60"], "width": [0.5, 0.25], "scroll": -5},
-    {"shape": "strip", "picture": 63, "from": -4, "colour": "606080ff", "colour_behind": "40608000", "blend": "full"},
+   "layers": [{"shape": "strip", "picture": 62, "colour": ["30101030", "1010ff60"], "width": [0.5, 0.25], "scroll": -5, "per": 0.6},
+    {"shape": "strip", "picture": 63, "from": -4, "between": true, "colour": "606080ff", "colour_behind": "40608000", "blend": "full"},
     {"shape": "ball", "picture": 19, "colour": "80808080", "size": 0.8, "turns": "any"},
     {"shape": "ball", "picture": 49, "at": "tail", "size": 0.4, "turns": 180}],
-   "leaves": [{"picture": [44, 0], "rate": 50, "colour": "1010ff60", "size": 1.25, "life": 0.06}],
+   "leaves": [{"picture": [44, 0], "rate": 50, "colour": "1010ff60", "size": 1.25, "life": 0.06, "ray": 1.5, "ray_behind": 3, "gathers": [3, 5], "after": 0.5}],
    "impact": [{"picture": [97, 5], "count": [3, 5], "size": [0.6, 1], "size_end": 0.01, "on": "wall", "within": 90}],
    "flash": {"bolt": 1, "size": 0.65}, "dome": {"size": 0.875, "colour": "0000ff28"}},
   {"layers": []}])";
@@ -88,6 +88,7 @@ void test_a_mount() {
     CHECK(crate != nullptr && crate->missile->turn > 3.14f && crate->missile->turn < 3.15f);
     CHECK(crate != nullptr && crate->missile->dive_within == 5.0f && crate->missile->rise_within == 0.0f);
     CHECK(crate != nullptr && crate->missile->trail == OPENRAC_TRAIL_SMOKE && crate->missile->gravity == 0.0f);
+    CHECK(crate != nullptr && crate->missile->drops_from == 24.0f && crate->missile->drops_after == 2.0f);
     CHECK(noid != nullptr && !noid->missile && noid->creature && noid->creature->attacks[2].missile == 5228);
     CHECK(noid != nullptr && noid->creature && noid->creature->health == 30.0f);
     CHECK(noid != nullptr && noid->creature->fidget_count == 2 && noid->creature->fidgets[1] == 4);
@@ -179,6 +180,10 @@ void test_bolts() {
     CHECK(bolt->layers[3].turns_any == 0 && bolt->layers[3].turns > 3.14f);
     // A particle fades away unless it says what it ends in.
     CHECK(bolt->leaves.count == 1 && bolt->leaves.puffs[0].colour[0][1] == 0x00FF1010u);
+    CHECK(bolt->layers[0].per == 0.6f && bolt->layers[1].per == 0.0f && bolt->layers[1].between == 1);
+    CHECK(bolt->leaves.puffs[0].ray == 1.5f && bolt->leaves.puffs[0].ray_behind == 3.0f);
+    CHECK(bolt->leaves.puffs[0].gathers[1] == 5.0f && bolt->leaves.puffs[0].after[0] == 0.5f);
+    CHECK(bolt->impact.puffs[0].ray == 0.0f && bolt->impact.puffs[0].bursts[1] == 0.0f);
     CHECK(bolt->leaves.puffs[0].list == 0x2C && bolt->leaves.puffs[0].size_end[0] == 1.25f);
     CHECK(bolt->impact.puffs[0].count[0] == 3 && bolt->impact.puffs[0].count[1] == 5);
     CHECK(bolt->impact.puffs[0].on == OPENRAC_PUFF_ON_WALL && bolt->impact.puffs[0].size_end[1] == 0.01f);
@@ -191,6 +196,7 @@ void test_bolts() {
     CHECK(of.creature->attacks[0].bolt == 1 && of.creature->attacks[1].bolt == -1);
     CHECK(of.creature->attacks[2].bolt == 0);
     CHECK(of.creature->blade_count == 1 && of.creature->blades[0].to == 3);
+    CHECK(of.creature->tints == 2);
 }
 
 void test_what_does_not_fit_is_left_out() {

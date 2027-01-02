@@ -156,6 +156,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.leap_after = read_leap(from["leap_after"]);
     out.step = read_step(from["step"]);
     out.step_after = read_step(from["step_after"]);
+    out.step_in = read_step(from["step_in"]);
     const json::Value& dash = from["dash"];
 
     out.dash = number(dash, "speed");
@@ -257,6 +258,8 @@ openrac_creature read_creature(const json::Value& from) {
         }
     }
 
+    out.tints = std::max(1, whole(from, "tints", 1));
+
     for (const json::Value& blade : from["blades"].items()) {
         if (out.blade_count < OPENRAC_CREATURE_BLADES) {
             out.blades[out.blade_count++] = {
@@ -343,6 +346,7 @@ openrac_bolt_layer read_layer(const json::Value& from) {
     two_colours(from, "colour_behind", false, out.colour);
     out.scroll = number(from, "scroll");
     out.repeats = number(from, "repeats", 1.0f);
+    out.per = number(from, "per");
     out.turns_any = from["turns"].string() == "any" ? 1 : 0;
     out.turns = radians(number(from, "turns"));
     out.toward = number(from, "toward");
@@ -363,6 +367,7 @@ openrac_bolt_layer read_layer(const json::Value& from) {
     out.places = std::clamp(whole(from, "places", 10), 2, OPENRAC_BOLT_PLACES);
     both(from, "edges", out.edges);
     out.swings = from["swings"].boolean(false) ? 1 : 0;
+    out.between = from["between"].boolean(false) ? 1 : 0;
     return out;
 }
 
@@ -408,6 +413,11 @@ openrac_bolt_puff read_puff(const json::Value& from) {
     out.within = radians(number(from, "within", 180.0f));
     both(from, "up", out.up);
     both(from, "ahead", out.ahead);
+    both(from, "bursts", out.bursts);
+    both(from, "gathers", out.gathers);
+    both(from, "after", out.after);
+    out.ray = number(from, "ray");
+    out.ray_behind = number(from, "ray_behind", 1.0f);
     out.gravity = number(from, "gravity");
     out.near = number(from, "near");
     return out;
@@ -507,6 +517,7 @@ openrac_missile read_missile(const json::Value& from) {
     const json::Value& homes = from["homes"];
     const json::Value& rises = homes["rises"];
     const json::Value& dives = homes["dives"];
+    const json::Value& drops = from["drops"];
     const std::string& trail = from["trail"].string();
     const std::string& tint = from["trail_light"].string();
 
@@ -539,6 +550,13 @@ openrac_missile read_missile(const json::Value& from) {
     out.glow = number(from, "glow");
     out.glow_colour = colour(from["light"].string());
     out.behind = number(from, "behind");
+    out.drops_from = number(drops, "from");
+    out.drops_after = std::clamp(number(drops, "after", 2.0f), 0.1f, 10.0f);
+    out.drops_ahead = number(drops, "ahead");
+    out.drops_marks = std::clamp(number(drops, "marks", 1.0f), 0.1f, 10.0f);
+    out.drops_size = number(drops, "mark", 0.8f);
+    out.drops_strays = number(drops, "strays");
+    out.drops_straight = std::clamp(number(drops, "straight"), 0.0f, 1.0f);
     return out;
 }
 

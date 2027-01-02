@@ -83,6 +83,7 @@ void rac4_mounted_hit(gaddr moby, gaddr whom);
  * which way, and the kind of its hits. */
 struct openrac_creature_attack;
 #define RAC4_MISSILE_UPDATE 0x0FF20060u
+#define RAC4_MARK_DRAW 0x0FF200B0u
 typedef struct rac4_missile_launch {
     const struct openrac_creature_attack* attack;
     gaddr by, after;
@@ -93,6 +94,9 @@ typedef struct rac4_missile_launch {
 } rac4_missile_launch;
 void rac4_mounted_launch(const rac4_missile_launch* launch);
 void rac4_mounted_missile_update(gaddr moby);
+/* The mark where it is to come down, and whether what `by` fires with `attack` comes down from above. */
+void rac4_mounted_mark_draw(gaddr moby);
+int rac4_mounted_drops(gaddr by, const struct openrac_creature_attack* attack);
 /* Drops of a colour that fly off from `at`, `far` far; `room` is for a velocity. */
 void rac4_mounted_splash(gaddr at, gaddr room, float far, uint32_t colour);
 
@@ -114,6 +118,8 @@ void rac4_mounted_bolt_update(gaddr moby);
 void rac4_mounted_bolt_draw(gaddr moby);
 void rac4_mounted_blades_draw(gaddr moby);
 void rac4_mounted_puff_update(gaddr particle);
+/* In a draw callback: an effect picture that lies level about the point at `at`. */
+void rac4_mounted_square(gaddr at, float half, float turn, int picture, uint32_t colour);
 
 /* A glow of a colour at `at` for a moment. */
 void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour);

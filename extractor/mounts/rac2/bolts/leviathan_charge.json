@@ -1,0 +1,17 @@
+{
+  "speeds": [{"head": 0, "tail": 0}],
+  "tail": "joint",
+  "through": true,
+  "life": 0.18,
+  "swells": {"step": 0.02, "sizes": [0.12, 0.24, 0.36, 0.48, 0.6, 0.72, 0.84, 0.96]},
+  "layers": [
+    {"shape": "ball", "picture": 42, "colour": "80808060", "size": 28.5, "at": "tail", "toward": 0.08},
+    {"shape": "ball", "picture": 42, "colour": "204080ff", "size": 34.2, "at": "tail", "toward": 0.08}
+  ],
+  "charges": 0.87,
+  "charge": [
+    {"picture": "35.0", "rate": 60, "colour": "20408060", "colour_end": "20408060", "life": 0.03, "size": 3.96},
+    {"picture": "35.0", "rate": 60, "colour": "80808080", "colour_end": "80808080", "life": 0.03, "size": 2.97},
+    {"picture": "61.5", "rate": 50, "count": 8, "colour": "20408008", "colour_end": "2040807f", "life": 0.5, "size": [0.2, 0.5], "size_end": 0.6, "gathers": [2.5, 3]}
+  ]
+}

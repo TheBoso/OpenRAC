@@ -58,6 +58,7 @@
 #include "common/stats.h"
 #include "common/system_info.h"
 #include "mods.h"
+#include "mounts.h"
 #include "openrac/ee.h"
 #include "openrac/elf.h"
 #include "openrac/game_host.h"
@@ -642,6 +643,7 @@ void load_mods() {
     host.mod_data = g_options.mod_data;
     host.data = g_options.data;
     host.games_root = g_options.games_root;
+    mounts::mount_all(host.data, host.games_root);
     // Mods ask for the active destination's mods folder, which changes with the destination.
     host.pack_folder = [] {
         return openrac_game_mods_dir;

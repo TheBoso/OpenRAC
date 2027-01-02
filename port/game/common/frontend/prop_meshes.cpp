@@ -16,6 +16,7 @@
 #include "frontend.h"
 #include "game/common/frontend/state.h"
 #include "game/common/mods.h"
+#include "game/common/mounts.h"
 #include "polaris/core/renderer.h"
 #include "polaris/enhanced/renderer/atmosphere.h"
 #include "polaris/features/scene/level.h"
@@ -151,10 +152,10 @@ namespace {
 constexpr int kBangleClasses = 100000;
 constexpr int kBanglesPerClass = 16;
 
-// Reads model `number` of level folder `from` into the level when it has none of that number.
-// Returns whether it did: false too for a number with no file (a controller, a trigger, a class
-// with fewer bangles), or a level that was not extracted.
-bool read_imported_model(const std::filesystem::path& from, int number) {
+// Reads model `named` of level folder `from` into the level as `number` when it has none of that
+// number. Returns whether it did: false too for a number with no file (a controller, a trigger, a
+// class with fewer bangles), or a level that was not extracted.
+bool read_imported_model(const std::filesystem::path& from, int named, int number) {
     scene::LevelData& level = g->render.level;
     const auto found = level.moby_classes.find(number);
 
@@ -163,7 +164,7 @@ bool read_imported_model(const std::filesystem::path& from, int number) {
         return false;
     }
 
-    const auto mesh = from / std::format("mobys/moby_{}.glb", number);
+    const auto mesh = from / std::format("mobys/moby_{}.glb", named);
 
     // No such model.
     if (!std::filesystem::is_regular_file(mesh)) {
@@ -203,11 +204,18 @@ std::vector<int> read_imported_classes() {
 
     // Each class and its level.
     for (const auto& [oclass, from] : mods::imported_classes()) {
-        const auto folder = g->levels / std::format("level_{:02d}", from);
+        // One of a mounted game is in that game's levels, by its own number there.
+        const mounts::Mount* mount = mounts::of_level(from);
+        const mounts::Class* mounted =
+            mount != nullptr ? mounts::find_class(*mount, oclass) : nullptr;
+        const int named = mounted != nullptr ? mounted->oclass : oclass;
+        const auto folder =
+            (mounted != nullptr ? mount->levels : g->levels)
+            / std::format("level_{:02d}", mounted != nullptr ? mounted->level : from);
         const std::size_t before = read.size();
 
         // Its body.
-        if (read_imported_model(folder, oclass)) {
+        if (read_imported_model(folder, named, oclass)) {
             read.push_back(oclass);
         }
 
@@ -215,9 +223,16 @@ std::vector<int> read_imported_classes() {
         for (int bangle = 0; bangle < kBanglesPerClass; ++bangle) {
             const int number = kBangleClasses + oclass * kBanglesPerClass + bangle;
 
-            if (read_imported_model(folder, number)) {
+            if (read_imported_model(
+                    folder, kBangleClasses + named * kBanglesPerClass + bangle, number
+                )) {
                 read.push_back(number);
             }
+        }
+
+        // Its level lists the palettes by the other game's numbers.
+        if (mounted != nullptr) {
+            continue;
         }
 
         const std::vector<int> parts(

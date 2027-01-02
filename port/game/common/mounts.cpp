@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+
+#include "mounts.h"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <fstream>
+#include <map>
+#include <numbers>
+
+#include "common/json.h"
+#include "common/log.h"
+
+namespace fs = std::filesystem;
+
+namespace openrac::mounts {
+
+namespace {
+
+// What mount.py writes, and the class numbers and sizes the game has room for.
+constexpr int kFormat = 1;
+constexpr int kClassNumbers = 0x2800;
+constexpr std::uint32_t kLeastClass = 0x48;
+constexpr std::uint32_t kMostClass = 4u << 20;
+
+// The games that can be mounted, by their number.
+constexpr std::array kGames = {"rac1", "rac2", "rac3"};
+
+std::vector<Mount> g_mounts;
+// The data of the classes used so far, by number: the numbers of two games are never the same.
+std::map<int, std::vector<std::uint8_t>> g_data;
+
+// Returns a member that is a number, `fallback` for one that is not there or not finite.
+float number(const json::Value& of, std::string_view key, float fallback = 0.0f) {
+    const auto value = static_cast<float>(of[key].number(fallback));
+
+    return std::isfinite(value) ? value : fallback;
+}
+
+int whole(const json::Value& of, std::string_view key, int fallback = 0) {
+    const double value = of[key].number(fallback);
+
+    return value >= -1e9 && value <= 1e9 ? static_cast<int>(value) : fallback;
+}
+
+float radians(float degrees) { return degrees * std::numbers::pi_v<float> / 180.0f; }
+
+// Reads an attack. False for a kind this version does not know.
+bool read_attack(const json::Value& from, openrac_creature_attack& out) {
+    if (from["kind"].string() != "melee") {
+        return false;
+    }
+
+    out.kind = OPENRAC_ATTACK_MELEE;
+    out.action = whole(from, "action");
+    out.then = whole(from, "then");
+    out.joint = whole(from, "joint");
+    out.reach = number(from, "reach", 1.0f);
+    out.angle = radians(number(from, "angle", 30.0f));
+    out.from = number(from, "from");
+    out.to = number(from, "to");
+    out.radius = number(from, "radius", 0.5f);
+    out.damage = number(from, "damage", 1.0f);
+    out.push = number(from, "push");
+    out.back = number(from, "back");
+    return out.action > 0;
+}
+
+openrac_creature read_creature(const json::Value& from) {
+    openrac_creature out{};
+    const json::Value& body = from["body"];
+    const json::Value& move = from["move"];
+    const json::Value& sight = from["sight"];
+    const json::Value& scale = from["scale"];
+
+    out.scale[0] = static_cast<float>(scale[std::size_t{0}].number(1.0));
+    out.scale[1] = static_cast<float>(scale[std::size_t{1}].number(out.scale[0]));
+    out.health = std::max(1.0f, number(from, "health", 1.0f));
+    out.radius = number(body, "radius", 0.5f);
+    out.height = number(body, "height", 1.0f);
+    out.step = number(body, "step", 0.5f);
+    out.drop = number(body, "drop", 1.0f);
+    out.speed = number(move, "speed", 3.0f);
+    out.acceleration = number(move, "acceleration", 16.0f);
+    out.turn = number(move, "turn", 6.28f);
+    out.turn_acceleration = number(move, "turn_acceleration", 31.4f);
+    out.sight = number(sight, "range", 20.0f);
+    out.sight_height = number(sight, "height", 10.0f);
+
+    for (const json::Value& action : from["fidgets"].items()) {
+        if (out.fidget_count < OPENRAC_CREATURE_FIDGETS) {
+            out.fidgets[out.fidget_count++] = static_cast<int>(action.number());
+        }
+    }
+
+    for (const json::Value& attack : from["attacks"].items()) {
+        if (out.attack_count < OPENRAC_CREATURE_ATTACKS
+            && read_attack(attack, out.attacks[out.attack_count])) {
+            ++out.attack_count;
+        }
+    }
+
+    return out;
+}
+
+// Reads a class of the list. False for one that does not fit in the `bytes` of classes.bin.
+bool read_class(const json::Value& from, std::uintmax_t bytes, Class& out) {
+    out.oclass = whole(from, "class", -1);
+    out.number = whole(from, "number", -1);
+    out.level = whole(from, "level", -1);
+    const int at = whole(from, "at", -1), size = whole(from, "size", -1);
+
+    out.joints = whole(from, "joints");
+    out.sequences = whole(from, "sequences");
+    out.kind = from["kind"].string();
+    out.name = from["name"].string();
+
+    if (out.oclass < 0 || out.number <= 0 || out.number >= kClassNumbers || out.level < 0 || at < 0
+        || size < static_cast<int>(kLeastClass) || size > static_cast<int>(kMostClass)
+        || static_cast<std::uintmax_t>(at) + static_cast<std::uintmax_t>(size) > bytes) {
+        return false;
+    }
+
+    out.at = static_cast<std::uint32_t>(at);
+    out.size = static_cast<std::uint32_t>(size);
+
+    if (from["mind"].is_object()) {
+        out.creature = read_creature(from["mind"]);
+    }
+
+    return true;
+}
+
+// Returns the data of `of`, read when it is first asked for; empty when it cannot be.
+const std::vector<std::uint8_t>& class_data(const Mount& mount, const Class& of) {
+    const auto found = g_data.find(of.number);
+
+    if (found != g_data.end()) {
+        return found->second;
+    }
+
+    std::vector<std::uint8_t> bytes(of.size);
+    std::ifstream file(mount.folder / "classes.bin", std::ios::binary);
+
+    file.seekg(of.at);
+    file.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+
+    if (!file) {
+        log::warn("class {} of the mounted {} cannot be read", of.oclass, mount.game);
+        bytes.clear();
+    }
+
+    return g_data.emplace(of.number, std::move(bytes)).first->second;
+}
+
+}  // namespace
+
+bool read(const fs::path& folder, const fs::path& games_root, Mount& out, std::string& error) {
+    json::Value root;
+
+    if (!json::parse_file((folder / "mount.json").string(), root, error)) {
+        return false;
+    }
+
+    out = {};
+    out.game = root["game"].string();
+    const auto game = std::find(kGames.begin(), kGames.end(), out.game);
+
+    if (whole(root, "format") != kFormat || game == kGames.end()) {
+        error = "made by another version of mount.py";
+        return false;
+    }
+
+    std::error_code none;
+    const std::uintmax_t bytes = fs::file_size(folder / "classes.bin", none);
+
+    if (none) {
+        error = "classes.bin is missing";
+        return false;
+    }
+
+    out.title = root["title"].string();
+    out.version = root["version"].string();
+    out.level = OPENRAC_MOUNT_LEVEL + 1 + static_cast<int>(game - kGames.begin());
+    out.folder = folder;
+    const std::string& named = root["levels"].string();
+    out.levels = !named.empty()
+                     ? fs::path(std::u8string(named.begin(), named.end()))
+                     : games_root / out.game / "data" / "port" / out.version;
+
+    for (const json::Value& entry : root["classes"].items()) {
+        Class of;
+
+        if (!read_class(entry, bytes, of)) {
+            error = "a class is not in classes.bin";
+            return false;
+        }
+
+        out.classes.push_back(std::move(of));
+    }
+
+    std::ranges::sort(out.classes, {}, &Class::number);
+
+    if (std::ranges::adjacent_find(out.classes, {}, &Class::number) != out.classes.end()) {
+        error = "two classes have one number";
+        return false;
+    }
+
+    return true;
+}
+
+void mount_all(const fs::path& data, const fs::path& games_root) {
+    g_mounts.clear();
+    g_data.clear();
+
+    for (const char* game : kGames) {
+        const fs::path folder = data / "mounts" / game;
+        std::error_code none;
+
+        if (data.empty() || !fs::is_regular_file(folder / "mount.json", none)) {
+            continue;
+        }
+
+        Mount mount;
+        std::string why;
+
+        if (!read(folder, games_root, mount, why)) {
+            log::warn("{} is not mounted: {}", game, why);
+        } else if (!fs::is_directory(mount.levels, none)) {
+            log::warn("{} is not mounted: its levels are not in {}", game, mount.levels.string());
+        } else {
+            log::info("{} is mounted: {} classes", mount.title, mount.classes.size());
+            g_mounts.push_back(std::move(mount));
+        }
+    }
+}
+
+const std::vector<Mount>& all() { return g_mounts; }
+
+const Mount* of_level(int level) {
+    const auto found = std::ranges::find(g_mounts, level, &Mount::level);
+
+    return found != g_mounts.end() ? &*found : nullptr;
+}
+
+const Class* find_class(const Mount& mount, int number) {
+    const auto found = std::ranges::lower_bound(mount.classes, number, {}, &Class::number);
+
+    return found != mount.classes.end() && found->number == number ? &*found : nullptr;
+}
+
+}  // namespace openrac::mounts
+
+extern "C" int openrac_game_mounted_class(int oclass, int level, openrac_mounted_class* out) {
+    using namespace openrac::mounts;
+    const Mount* mount = of_level(level);
+    const Class* of = mount != nullptr ? find_class(*mount, oclass) : nullptr;
+
+    if (of == nullptr) {
+        return 0;
+    }
+
+    const std::vector<std::uint8_t>& data = class_data(*mount, *of);
+
+    if (data.empty()) {
+        return 0;
+    }
+
+    out->data = data.data();
+    out->data_size = static_cast<std::uint32_t>(data.size());
+    out->creature = of->creature ? &*of->creature : nullptr;
+    return 1;
+}

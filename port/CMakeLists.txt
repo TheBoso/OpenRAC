@@ -485,6 +485,7 @@ add_library(openrac_mods STATIC
   game/common/mod_scripts.cpp
   game/common/mod_touch.cpp
   game/common/mods.cpp
+  game/common/mounts.cpp
 )
 target_include_directories(openrac_mods PUBLIC game/common game/common/include "${PROJECT_SOURCE_DIR}/../sdk/include")
 target_link_libraries(openrac_mods PUBLIC openrac_runtime ${CMAKE_DL_LIBS}
@@ -492,6 +493,8 @@ target_link_libraries(openrac_mods PUBLIC openrac_runtime ${CMAKE_DL_LIBS}
 openrac_warnings(openrac_mods)
 
 openrac_add_test(mod_manifest LIBS openrac_mods)
+# The other games Deadlocked's sandbox mounts (mounts.h).
+openrac_add_test(mounts LIBS openrac_mods)
 # What the mods ask of the on-screen pad's buttons (mod_touch.h).
 openrac_add_test(mod_touch LIBS openrac_mods)
 # The pad's buttons as the player's device has them (button_labels.h): the mods' labels and tokens.

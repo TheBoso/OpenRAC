@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenRAC contributors
+//
+// The mounts of other games (game/common/mounts.h; docs/port/DMOD.md): what is read of one, and what
+// keeps one out.
+
+#include "mounts.h"
+
+#include <filesystem>
+#include <fstream>
+#include <string>
+
+#include "check.h"
+
+namespace fs = std::filesystem;
+using namespace openrac;
+
+namespace {
+
+constexpr const char* kClasses = R"([
+  {"class": 5821, "number": 5481, "level": 1, "at": 96, "size": 80, "kind": "enemy", "name": "Noid",
+   "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
+   "move": {"speed": 4}, "attacks": [{"kind": "melee", "action": 5, "angle": 90, "damage": 5},
+   {"kind": "song", "action": 6}]}},
+  {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate"}])";
+
+// A folder of the test's own, gone at the end.
+struct Folder {
+    fs::path path = fs::temp_directory_path() / "openrac_mounts_test";
+
+    Folder() { fs::remove_all(path); }
+
+    ~Folder() {
+        std::error_code none;
+        fs::remove_all(path, none);
+    }
+};
+
+// Writes a mount of `game` into <data>/mounts and makes the folder of its levels.
+void write_mount(const fs::path& data, const std::string& game, const std::string& classes) {
+    const fs::path folder = data / "mounts" / game;
+
+    fs::create_directories(folder);
+    fs::create_directories(data / "levels");
+    std::ofstream(folder / "mount.json", std::ios::binary)
+        << R"({"format": 1, "game": ")" << game << R"(", "version": "pal", "title": "Third", "levels": ")"
+        << (data / "levels").generic_string() << R"(", "classes": )" << classes << "}";
+    std::ofstream(folder / "classes.bin", std::ios::binary)
+        << std::string(96, 'a') << std::string(80, 'b');
+}
+
+void test_a_mount() {
+    const Folder folder;
+
+    write_mount(folder.path, "rac3", kClasses);
+    mounts::mount_all(folder.path, {});
+    CHECK(mounts::all().size() == 1);
+    const mounts::Mount* mount = mounts::of_level(203);
+
+    CHECK(mount != nullptr);
+
+    if (mount == nullptr) {
+        return;
+    }
+
+    const mounts::Class* crate = mounts::find_class(*mount, 5228);
+    const mounts::Class* noid = mounts::find_class(*mount, 5481);
+
+    CHECK(mounts::find_class(*mount, 500) == nullptr);
+    CHECK(crate != nullptr && crate->oclass == 500 && crate->level == 2 && !crate->creature);
+    CHECK(noid != nullptr && noid->creature && noid->creature->health == 30.0f);
+    CHECK(noid != nullptr && noid->creature->fidget_count == 2 && noid->creature->fidgets[1] == 4);
+    // An attack of a kind this version does not know is left out.
+    CHECK(noid != nullptr && noid->creature->attack_count == 1);
+
+    openrac_mounted_class of{};
+
+    CHECK(openrac_game_mounted_class(5481, 203, &of) == 1);
+    CHECK(of.data_size == 80 && of.data[0] == 'b' && of.data[79] == 'b' && of.creature != nullptr);
+    CHECK(openrac_game_mounted_class(5228, 203, &of) == 1);
+    CHECK(of.data_size == 96 && of.data[0] == 'a' && of.creature == nullptr);
+    CHECK(openrac_game_mounted_class(5228, 202, &of) == 0);
+    CHECK(openrac_game_mounted_class(500, 203, &of) == 0);
+}
+
+void test_what_does_not_fit_is_left_out() {
+    const Folder folder;
+
+    // A class past the end of the data.
+    write_mount(
+        folder.path,
+        "rac3",
+        R"([{"class": 1, "number": 5000, "level": 1, "at": 96, "size": 96}])"
+    );
+    mounts::mount_all(folder.path, {});
+    CHECK(mounts::all().empty());
+
+    // Two classes of one number.
+    write_mount(
+        folder.path,
+        "rac3",
+        R"([{"class": 1, "number": 5000, "level": 1, "at": 0, "size": 80},
+            {"class": 2, "number": 5000, "level": 1, "at": 0, "size": 80}])"
+    );
+    mounts::mount_all(folder.path, {});
+    CHECK(mounts::all().empty());
+
+    // One whose levels are gone, as when the other game was removed.
+    write_mount(folder.path, "rac3", kClasses);
+    fs::remove_all(folder.path / "levels");
+    mounts::mount_all(folder.path, {});
+    CHECK(mounts::all().empty());
+
+    mounts::mount_all({}, {});
+    CHECK(mounts::all().empty());
+}
+
+}  // namespace
+
+int main() {
+    test_a_mount();
+    test_what_does_not_fit_is_left_out();
+    return test::result();
+}

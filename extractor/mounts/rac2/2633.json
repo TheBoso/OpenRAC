@@ -1,0 +1,23 @@
+{
+  "class": 2633,
+  "scale": [1.25, 1.25],
+  "health": 1,
+  "flies": {"height": 2.2, "over": -0.2, "rises": 6.4},
+  "body": {"radius": 0.4, "height": 0.6, "step": 0.5},
+  "move": {"speed": 3.5, "roams": 6.4, "acceleration": 32.0, "turn": 4.71, "turn_acceleration": 4.54, "keeps": 0.5},
+  "sight": {"range": 25, "height": 10},
+  "sequences": {
+    "3": {"for": "stand"},
+    "1": {"for": "act", "action": 4},
+    "4": {"for": "act", "action": 3},
+    "7": {"for": "die", "speed": 5.5, "rise": 6.7, "highest": 31, "lands": 35, "ends": 38}
+  },
+  "fidgets": [],
+  "blades": [{"bolt": "firefly_glow", "from": 1, "to": 1, "length": 1.1}],
+  "attacks": [
+    {"kind": "melee", "action": 3, "reach": 1.0, "angle": 180, "from": 19.5, "to": 29, "rest": [0, 0],
+     "radius": 0.4, "joint": 1, "damage": 2, "push": 1.0},
+    {"kind": "shot", "follows": true, "action": 4, "repeats": 2, "reach": 12, "angle": 180, "shots": [], "joint": 1, "speed": 10,
+     "rest": [0, 0]}
+  ]
+}

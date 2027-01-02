@@ -1,0 +1,22 @@
+{
+  "class": 4095,
+  "scale": [0.5, 0.5],
+  "health": 1,
+  "dies": "explodes",
+  "flies": {"height": 2.2, "over": -0.2},
+  "body": {"radius": 0.4, "height": 0.6, "step": 0.5},
+  "move": {"speed": 8.0, "roams": 8.0, "acceleration": 32.0, "turn": 4.71, "turn_acceleration": 4.54, "keeps": 0.5},
+  "sight": {"range": 25, "height": 10},
+  "sequences": {
+    "1": {"for": "stand"},
+    "3": {"for": "walk", "speed": 16.0},
+    "4": {"for": "act", "action": 3},
+    "5": {"for": "die", "speed": 11.5, "rise": 10.3, "highest": 2, "lands": 4.5, "ends": 5,
+          "spins": {"joint": 0, "axis": "y", "turns": 2}}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "melee", "action": 3, "reach": 1.5, "angle": 180, "from": 19.5, "to": 29, "rest": [60, 60],
+     "radius": 0.5, "joint": 1, "damage": 1, "push": 1.0}
+  ]
+}

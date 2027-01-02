@@ -1,0 +1,35 @@
+{
+  "class": 3318,
+  "scale": [1.0, 1.0],
+  "health": 6,
+  "parts": [0, 1, 2, 3],
+  "sheds": {"0": 0.8, "1": 0.6, "2": 0.3, "3": 0.1},
+  "body": {"radius": 0.75, "height": 1.8, "step": 0.6},
+  "move": {"speed": 7.0, "roams": 2.75, "acceleration": 14.0, "turn": 17.8, "turn_acceleration": 13.6, "keeps": 14},
+  "sight": {"range": 24, "height": 14},
+  "holds": {"class": 4089, "joint": 2, "turned": "y", "also": [{"class": 2476, "joint": 3}]},
+  "sequences": {
+    "0": {"for": "stand"},
+    "4": {"for": "walk", "speed": 2.75},
+    "3": {"for": "walk", "speed": 7.0},
+    "18": {"for": "act", "action": 3},
+    "19": {"for": "act", "action": 4},
+    "20": {"for": "act", "action": 5},
+    "5": {"for": "act", "action": 6},
+    "17": {"for": "act", "action": 7},
+    "9": {"for": "act", "action": 8},
+    "10": {"for": "act", "action": 9},
+    "1": {"for": "act", "action": 10},
+    "2": {"for": "act", "action": 11},
+    "6": {"for": "flinch", "strength": 2, "speed": 6, "rise": 3.75, "ends": 11},
+    "7": {"for": "flinch", "strength": 4, "speed": 9, "rise": 5.6, "ends": 50},
+    "8": {"for": "die", "speed": 12, "rise": 7.5, "highest": 2, "lands": 7, "ends": 30}
+  },
+  "fidgets": [8, 9, 10, 11],
+  "attacks": [
+    {"kind": "shot", "before": 3, "action": 4, "then": 5, "near": 3.5, "reach": 24, "angle": 45, "shots": [1, 7, 14], "held": true,
+     "joint": 0, "damage": 3, "speed": 60, "bolt": "tribesman_beam", "rest": [0, 0]},
+    {"kind": "shot", "action": 6, "then": 7, "reach": 3.5, "angle": 45, "shots": [11], "held": true,
+     "joint": 0, "damage": 3, "speed": 60, "bolt": "tribesman_beam", "rest": [0, 0]}
+  ]
+}

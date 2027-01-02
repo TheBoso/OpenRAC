@@ -1,0 +1,34 @@
+{
+  "class": 4088,
+  "scale": [1.0, 1.0],
+  "health": 4,
+  "body": {"radius": 0.75, "height": 1.9, "step": 0.4},
+  "move": {"speed": 7.0, "roams": 3.0, "acceleration": 14.0, "turn": 25.1, "turn_acceleration": 25.1, "keeps": 2.0},
+  "sight": {"range": 24, "height": 14},
+  "holds": {"class": 2476, "joint": 3},
+  "sequences": {
+    "20": {"for": "stand"},
+    "13": {"for": "walk", "speed": 3.0},
+    "12": {"for": "walk", "speed": 7.0},
+    "22": {"for": "act", "action": 3},
+    "14": {"for": "act", "action": 4, "rate": 0.65},
+    "114": {"for": "act", "action": 5, "plays": 14},
+    "31": {"for": "act", "action": 6},
+    "24": {"for": "act", "action": 7},
+    "25": {"for": "act", "action": 8},
+    "17": {"for": "act", "action": 9},
+    "30": {"for": "act", "action": 10},
+    "21": {"for": "flinch", "strength": 2, "speed": 6, "rise": 3.75, "ends": 20},
+    "16": {"for": "flinch", "strength": 4, "speed": 9, "rise": 5.6, "ends": 50},
+    "18": {"for": "die", "speed": 12, "rise": 7.5, "highest": 2, "lands": 7, "ends": 31}
+  },
+  "fidgets": [7, 8, 9, 10],
+  "notices": {"action": 6, "often": 1},
+  "attacks": [
+    {"kind": "shot", "action": 3, "near": 2.5, "reach": 5.0, "angle": 60, "shots": [], "joint": 0, "speed": 10, "rest": [0, 0],
+     "dash": {"speed": 1, "acceleration": 2, "from": 0, "to": 27, "follows": true}},
+    {"kind": "shot", "action": 4, "ends": 10, "reach": 2.5, "angle": 20, "shots": [], "joint": 0, "speed": 10, "rest": [0, 0]},
+    {"kind": "melee", "follows": true, "action": 5, "start": 10, "then": 6, "reach": 2.5, "angle": 20, "from": 10, "to": 15,
+     "radius": 1.4, "joint": 2, "damage": 1, "push": 1.0, "rest": [0, 0]}
+  ]
+}

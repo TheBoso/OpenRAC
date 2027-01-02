@@ -1,0 +1,19 @@
+{
+  "class": 2648,
+  "scale": [1.0, 1.0],
+  "health": 1,
+  "dies": "explodes",
+  "body": {"radius": 1.0, "height": 1.53, "step": 0.5},
+  "move": {"speed": 0, "roams": 0, "acceleration": 6.0, "turn": 0, "turn_acceleration": 0, "keeps": 29},
+  "sight": {"range": 30, "height": 15},
+  "sequences": {
+    "0": {"for": "stand"},
+    "1": {"for": "act", "action": 3},
+    "3": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "action": 3, "reach": 30, "angle": 180, "shots": [0, 15], "rest": [12, 12],
+     "joint": 0, "brings": {"classes": [4022], "most": 7, "speed": 12, "up": 73}}
+  ]
+}

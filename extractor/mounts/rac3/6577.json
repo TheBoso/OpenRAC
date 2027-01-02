@@ -1,0 +1,26 @@
+{
+  "class": 6577,
+  "scale": [1.0, 1.0],
+  "health": 25,
+  "dies": "explodes",
+  "parts": [0, 1, 2, 3, 4],
+  "flies": {"height": 3.4, "leans": 10},
+  "body": {"radius": 0.9, "height": 1.43, "step": 0.5},
+  "move": {"speed": 10.0, "roams": 4.0, "acceleration": 20.0, "turn": 3.0, "turn_acceleration": 10.0, "keeps": 14},
+  "sight": {"range": 32, "height": 16},
+  "holds": {"class": 5860, "joint": 1, "plays": {"0": 5, "1": 5, "2": 5}},
+  "sequences": {
+    "1": {"for": "stand"},
+    "0": {"for": "act", "action": 3},
+    "2": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "action": 3, "repeats": 20, "step_in": {"speed": 3, "from": 0, "to": 60}, "near": 10, "reach": 32, "angle": 20,
+     "shots": [0, 3.33, 6.67], "rest": [14, 14], "joint": 11, "damage": 1, "speed": 35, "spread": 8, "bolt": "gunship_bolt"},
+    {"kind": "shot", "action": 3, "repeats": 20, "step_in": {"speed": -3, "from": 0, "to": 60}, "near": 10, "reach": 32, "angle": 20,
+     "shots": [0, 3.33, 6.67], "rest": [14, 14], "joint": 11, "damage": 1, "speed": 35, "spread": 8, "bolt": "gunship_bolt"},
+    {"kind": "shot", "action": 3, "repeats": 4, "reach": 10, "angle": 20,
+     "shots": [0, 3.33, 6.67], "rest": [14, 14], "joint": 11, "damage": 1, "speed": 35, "spread": 1, "bolt": "gunship_bolt"}
+  ]
+}

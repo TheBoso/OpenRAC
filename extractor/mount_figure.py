@@ -34,7 +34,7 @@ class Sequence:
     closes: bool = True     # whether the last frame is beside the first
 
     def looks_like(self) -> str:
-        """A guess at its use, as mounts/GAME.json names them."""
+        """A guess at its use, as mounts/GAME/CLASS.json names them."""
         if self.ends < 0.65:
             return "die"
         if self.closes and self.speed > 0.6 and self.change > 0.05:

@@ -11,7 +11,7 @@ ISO is your own disc, LEVELS its levels extracted for the port (extract.py port)
     README.md     the creatures, those with the least missing first, and what the port lacks for them
 
 The stub decides nothing. Who takes one reads the code it points to, fills in the definition and adds
-it to mounts/GAME.json (docs/port/DMOD.md, "Making a creature"). The pictures are of the game's
+it as mounts/GAME/CLASS.json (docs/port/DMOD.md, "Making a creature"). The pictures are of the game's
 models: never commit or share OUT (LEGAL.md). Only Up Your Arsenal's decomp has the lists this reads.
 """
 
@@ -38,7 +38,8 @@ import wads  # noqa: E402
 ROOT = HERE.parent
 # A word in what the decomp says of a creature -> what the port may not have for it yet.
 LACKS = (
-    ("shots", r"\b(shoots?|shots?|fires?|projectiles?|bullets?|missiles?|lobs?|throws?|beams?|lasers?|zaps?|grenades?)\b"),
+    ("lobbed shots", r"\b(missiles?|lobs?|throws?|grenades?|mortars?)\b"),
+    ("beams", r"\b(beams?|lasers?|zaps?|flamethrowers?)\b"),
     ("flying", r"\b(fl(y|ies|ying)|hovers?|jetpack|flyer|saucer|airborne)\b"),
     ("water", r"\b(swims?|water|underwater)\b"),
     ("leaps", r"\b(leaps?|jumps?|pounces?)\b"),
@@ -49,6 +50,7 @@ ANIM_CALL = re.compile(r"\b\w*(?:anim|seq)\w*\(\s*moby\s*,\s*(0x[0-9A-Fa-f]+|\d+
 FRAME_CALL = re.compile(r"^(?!extern).*\b(?:anim_frame_reached|moby_anim_frame|moby_anim_frame_number)\w*\(.*$", re.M)
 CALL = re.compile(r"\b([A-Za-z_]\w+)\s*\(")
 DEFINITION = re.compile(r"^[A-Za-z_][\w \*]*?\b(\w+)\([^;{]*\)\s*\{", re.M)
+STATE_TABLE = re.compile(r"\bstate_table|_state_table\b")
 MOST_FUNCTIONS = 60
 
 
@@ -170,7 +172,8 @@ class Code:
 
     def own(self, update: str) -> list[str]:
         """UPDATE and the functions that belong to it alone: of those it calls, and they call, the
-        ones that share its name's stem."""
+        ones that share its name's stem. Where its states are run from a table in the game's data,
+        which is not in the code, every function with the stem is one of them."""
         if update not in self.functions:
             return []
         stem = re.sub(r"(_update|_00[0-9A-Fa-f]{6}|_l\d\d)+$", "", update)
@@ -181,6 +184,8 @@ class Code:
                 order.append(name)
                 todo += [c for c in dict.fromkeys(CALL.findall(self.functions[name].body))
                          if c in self.functions and c.startswith(stem)]
+                if STATE_TABLE.search(self.functions[name].body):
+                    todo += [c for c in self.functions if c.startswith(stem + "_")]
         return order
 
     def calls(self, update: str) -> set[str]:
@@ -250,7 +255,7 @@ def header_sequences(data: bytes) -> list[Sequence]:
 
 
 def definition(stub: Stub, played: dict[int, list[str]]) -> dict:
-    """The entry for mounts/GAME.json with null for what somebody must decide. Only the sequences
+    """What mounts/GAME/CLASS.json is to say, with null for what somebody must decide. Only the sequences
     the code plays are in it, or all when none is known."""
     def entry(each: Sequence) -> dict:
         use = each.looks_like()
@@ -269,7 +274,7 @@ def definition(stub: Stub, played: dict[int, list[str]]) -> dict:
 
 
 def definition_text(entry: dict) -> str:
-    """ENTRY as mounts/GAME.json has them: a part on each line, and a sequence on each."""
+    """ENTRY as mounts/GAME/CLASS.json has it: a part on each line, and a sequence on each."""
     parts = []
     for key, value in entry.items():
         if key == "sequences":
@@ -302,11 +307,12 @@ def to_do(stub: Stub, in_c: bool) -> list[str]:
     todo = ["Read its code: which states it has, which sequence each plays, when it attacks and how far it sees."
             if in_c else "Its code is not in C. Find it in the level's listing, or go by the picture and say so in the commit.",
             "Look at the picture and give each sequence its use; leave out those nothing plays.",
-            "Fill in the blanks. Speeds, distances and frames are the game's; health and damage are in Deadlocked's scale."]
+            "Fill in the blanks. Speeds and distances are the game's (its code counts 50 ticks a second on a PAL disc); "
+            "health and damage are in Deadlocked's scale."]
     todo += [f"Does it need {what}? If a definition cannot say that yet, make it for all creatures first." for what in stub.lacks]
     if stub.same:
         todo.append("Do the classes with the same code together.")
-    return todo + ["Add it to the mount's list, make the mount, and try it on the flat map: it stands, walks without "
+    return todo + ["Write it in extractor/mounts, make the mount, and try it on the flat map: it stands, walks without "
                    "sliding, attacks, is hit, dies, and fights on both sides.", "Say in the commit what it does not do yet."]
 
 
@@ -320,7 +326,8 @@ def page(stub: Stub, code: Code, picture: bool, made: bool) -> str:
     lines += [stub.known.text or "The decomp's pages say nothing of it.", "", *facts(stub, code), "", "## Sequences", ""]
     if picture:
         lines += [f"![every sequence, from its first frame to its last]({stub.oclass}.png)", ""]
-    lines += ["\"Looks like\" is measured and may be wrong: the picture and the code decide.", "",
+    lines += ["\"Looks like\" is measured and may be wrong: the picture and the code decide. A frame in the code and in a "
+              "definition is 2 ticks, and not one of this table's.", "",
               "| Sequence | Frames | Ticks | Looks like | Feet, a second | Off the ground | Height at the end | Sounds | Played at |",
               "|---:|---:|---:|---|---:|---:|---:|---|---|"]
     for each in stub.sequences:

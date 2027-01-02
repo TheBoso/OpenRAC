@@ -73,8 +73,8 @@ class StubTests(unittest.TestCase):
         self.assertEqual((known[5001].placed, known[5001].text), (2, "More."))
         self.assertEqual(known[5002].placed, 0)
         self.assertEqual(lacks(known[5000]), ["leaps"])
-        self.assertEqual(lacks(known[5002]), ["shots"])
-        self.assertEqual(lacks(Known("a_update"), {"a_fire", "walker_jump_step"}), ["shots"])
+        self.assertEqual(lacks(known[5002]), [])
+        self.assertEqual(lacks(Known("a_update"), {"a_lob_grenade", "walker_jump_step"}), ["lobbed shots"])
 
     def test_code(self):
         code = Code(self.root)
@@ -86,6 +86,12 @@ class StubTests(unittest.TestCase):
         self.assertIn("biter.c:4: `if (moby_anim_frame_number(moby) > 4) hurt(moby);`", waits[0])
         self.assertEqual(code.own("not_there"), [])
         self.assertIn("other_thing", code.calls("biter_update"))
+
+    def test_states_in_a_table(self):
+        (self.root / "src/levels/shared/gunner.c").write_text(
+            "void gunner_update(struct Moby *moby) {\n    moby_state_table_run(moby, gunner_state_table);\n}\n"
+            "void gunner_volley(struct Moby *moby) {\n    moby_anim_blend(moby, 6, 0, 8);\n}\n", encoding="utf-8")
+        self.assertEqual(Code(self.root).own("gunner_update"), ["gunner_update", "gunner_volley"])
 
     def test_strengths(self):
         gameplay = bytearray(0x400)

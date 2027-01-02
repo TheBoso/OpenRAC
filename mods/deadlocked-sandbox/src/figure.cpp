@@ -386,10 +386,8 @@ Picture figure_portrait(const std::filesystem::path& levels, int oclass, int lev
 }
 
 Picture mounted_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height) {
-    char name[48];
-    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, oclass);
     try {
-        const auto mesh = stand(levels / name, {});
+        const auto mesh = stand(levels, level, oclass, 0, {});
         return mesh ? portrait_of(*mesh, width, height, 2.6f) : Picture{};
     } catch (const Broken&) {
     } catch (const json::Error&) {

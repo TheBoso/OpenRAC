@@ -2,6 +2,7 @@
   "class": 4255,
   "scale": [1.0, 1.0],
   "health": 16,
+  "palette": [1, 0],
   "body": {"radius": 0.7, "height": 2.2, "step": 1.0, "drop": 2.0},
   "move": {"speed": 5.5, "acceleration": 16.0, "turn": 9.4, "turn_acceleration": 25.1, "keeps": 10},
   "sight": {"range": 30, "height": 14},
@@ -21,6 +22,6 @@
   "fidgets": [4, 5, 6],
   "attacks": [
     {"kind": "shot", "action": 3, "reach": 18, "angle": 25, "shots": [1], "rest": [4, 12],
-     "held": true, "joint": 1, "damage": 1, "speed": 30, "spread": 2, "colour": 0, "flash": 0.65, "light": "4090ff"}
+     "held": true, "joint": 1, "damage": 1, "speed": 30, "spread": 2, "colour": [1, 0], "flash": 0.65, "light": ["ff4030", "4090ff"]}
   ]
 }

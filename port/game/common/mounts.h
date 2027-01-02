@@ -50,6 +50,8 @@ struct Map {
     int nodes = 0;
     std::vector<openrac_map_moby> mobys;
     std::vector<openrac_map_word> words;
+    std::vector<openrac_siege_node> stations;  // of its siege
+    std::vector<openrac_siege_unit> units;
 };
 
 // A mounted game.

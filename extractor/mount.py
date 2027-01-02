@@ -35,6 +35,7 @@ from formats import FormatError, check  # noqa: E402
 from level import load_level, load_wad_level  # noqa: E402
 from mount_class import HEADER, Spin, Throw, Traits, convert_class, with_body, with_joints  # noqa: E402
 from mount_map import map_of, maps  # noqa: E402
+from mount_siege import siege_of, with_numbers  # noqa: E402
 import wads  # noqa: E402
 
 FORMAT = 1
@@ -405,11 +406,13 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
     def chart(level) -> None:
         if str(level.id) in atlas.get("maps", ()):
             entry, parts = map_of(level, atlas)
-            charted.append(entry | {"at": len(grounds)})
+            charted.append(entry | {"at": len(grounds), "siege": siege_of(level, atlas)})
             grounds.extend(b"".join(parts))
 
     found = collect(disc, say, chart)
     given = given_numbers(game, names, found)
+    for entry in charted:
+        with_numbers(entry["siege"], given)
     sequences = {oclass: data[0xC] for oclass, (_, data) in found.items()}
     for oclass, (level, data) in sorted(found.items()):
         number, mind, missile = given.get(oclass), minds.get(oclass), flying.get(oclass)

@@ -2,7 +2,7 @@
   "class": 4255,
   "scale": [1.0, 1.0],
   "health": 16,
-  "palette": [1, 0],
+  "palette": [1, 0, 2],
   "body": {"radius": 0.7, "height": 2.2, "step": 1.0, "drop": 2.0},
   "move": {"speed": 6.0, "roams": 2.5, "acceleration": 9.0, "turn": 25.1, "turn_acceleration": 34.9,
            "circles": {"near": 5, "far": 13, "waits": [0, 30]}},

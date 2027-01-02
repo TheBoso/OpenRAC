@@ -2637,6 +2637,7 @@ static void join_leader(rac4_noted_moby* noted, gaddr leader) {
         noted->side = of->side;
         noted->no_hero = of->no_hero;
         noted->fight_all = of->fight_all;
+        noted->team = of->team;
     }
 }
 

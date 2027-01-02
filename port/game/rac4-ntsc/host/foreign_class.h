@@ -41,6 +41,9 @@ typedef struct {
     uint8_t squad;     /* a combat bot: 1 + its place in the squad */
     uint8_t brought;   /* a creature that its maker let out (rac4_bring) */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
+    uint8_t team;      /* 1 + whose it is in a siege (SIEGE_*), 0 outside of one */
+    uint8_t unit;      /* and 1 + which of its units it is, 0 for none */
+    uint8_t sent;      /* it goes where it is sent (rac4_mounted_send) and nowhere else */
     uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;
@@ -82,6 +85,8 @@ struct openrac_creature;
 void rac4_mounted_start(gaddr moby, const struct openrac_creature* creature);
 void rac4_mounted_update(gaddr moby);
 int rac4_mounted_act(gaddr moby, int told);
+/* Has it go to `at` from now on, and stand there, whether it fights or not. */
+void rac4_mounted_send(gaddr moby, const float at[3]);
 /* Something `moby` did hurts `whom`: its swing, its shot or its missile. */
 void rac4_mounted_hit(gaddr moby, gaddr whom);
 /* openrac_game_play's moby_play_as: a player goes about as the creature in `slot`. */

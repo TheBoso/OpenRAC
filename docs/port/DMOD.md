@@ -131,8 +131,8 @@ us from what the game does, and holds no game data.
 | `attacks` | each attack: its kind, its actions, from how far, at which joint, how hard. There may be none |
 | `tints` | its bolts in other colours than their files say (`{"ff2020": "20ff20"}`), a variant's for the most; or a list, of which each creature has one at random |
 
-A `palette`, and a shot's `colour` and `light`, may be a list of two: a foe's, and that of one on the hero's
-side.
+A `palette`, and a shot's `colour` and `light`, may be a list: a foe's, and that of one on the hero's side. In a
+siege these are red's and blue's, and a third is nobody's.
 
 A creature of two models, legs and an upper half, is the legs, and `holds` the other with `plays`: the upper
 half stands upright at that joint and moves as the legs do, with the sequence of the same number, or the one
@@ -342,6 +342,30 @@ coloured as the disc's are (`mounted_plan.c`). What is of a surface in `match.un
 
 A map goes by its mount's level times 100 and its own number: R&C 3's level 40 is 20340. `play_travel` takes
 that number, and a mod gets the list from `mount_map`. In the sandbox they are in **Planets**.
+
+### Siege
+
+**Siege (UYA)** is a sixth mode of Local Play, for the six maps that have it. To the game it is a Conquest without
+points, upgrades and node turrets (`siege_menu.c`), so nodes, cranks, orbs, weapons and the map are Deadlocked's own.
+`siege.c` adds the rest, of what `mount_siege.py` reads from the other game's level: its **units**. Each is a mounted
+creature on a side: blue, red, or nobody's, who fights both.
+
+| Part | What it does |
+|---|---|
+| node | four turns of the crank (or the orb, by **Node Type**); it stays as it is left. Its turrets and Rangers fight for who takes it, and fallen ones are back then |
+| Rangers | walk along their paths, and while they fight stay at the point nearest to whom they fight. Those of a base are back after 58 s |
+| base turrets | all down, they are back after 30 s, then 40, and so on |
+| Gatling turrets | take hits only while they have a target. When both are down the base is open |
+| teleporter | triangle; enemies only when the base is open |
+| power core | its end is the match's |
+| a dead hero | comes back at his base or at the node he chose on the map, after 1.5 s; 3.5 with his base open or its turrets down three times, 7.5 with both |
+
+The two numbers of the HUD are the bases' health, of 100. `siege` in `maps.json` says which classes are what, and where
+each has its words. `strength` is how much more health the units have and how much harder they hit: a hero has 15
+health there and 50 here, and the first gun does 2 there and 3 here.
+
+Not there yet: Attrition, the squads of drones, vehicles of the nodes, the health and ammo pads that fail with the base,
+and bots, and online rooms do not have the mode.
 
 ### The playground
 

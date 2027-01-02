@@ -91,8 +91,8 @@ void rac4_mounted_send(gaddr moby, const float at[3]);
 void rac4_mounted_hit(gaddr moby, gaddr whom);
 /* openrac_game_play's moby_play_as: a player goes about as the creature in `slot`. */
 int32_t rac4_mounted_drive(
-    int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, int32_t* attack_count,
-    float* height
+    int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, float climb, int32_t* attack_count,
+    int32_t* flies, float size[2]
 );
 
 /* mounted_missile.c: what a creature fires. Who does and whom after (0 for nobody), from where, to where and

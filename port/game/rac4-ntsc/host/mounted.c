@@ -266,12 +266,16 @@ static float way_to(gaddr moby, gaddr to, float* far) {
 #define DRIVE_AIMS 0.9f     /* how far from where the player looks it finds whom to attack, in radians */
 #define DRIVE_JUMPS 2.5f    /* how high, and for how many frames */
 #define DRIVE_JUMP_LASTS 22.0f
+#define DRIVE_LOWEST 0.5f   /* how near the ground one that flies goes */
+#define DRIVE_GAIN 12.0f    /* how fast it gets its speed up or down, a second */
 
 static struct {
     gaddr moby;
-    float walk[2], yaw;
+    float walk[2], yaw, climb;
     int attack, jumps; /* what it is to start: -1 for no attack */
     int holds, jump;
+    int kept;          /* whether it keeps to a height of the player's: `high` */
+    float high, rises;
 } s_driven;
 
 static int driven(gaddr moby) { return s_driven.holds > 0 && s_driven.moby == moby; }
@@ -439,6 +443,10 @@ static float height_for(gaddr moby, const openrac_creature* c, float far, float 
     ahead.at[1] += sinf(yaw) * fminf(far, FLIES_AHEAD);
     const float there = func_00473FE8(ahead.all, 0, moby, c->hover + 1.0f, LOOKS_DOWN);
     const float ground = fmaxf(here, there);
+
+    if (driven(moby) && s_driven.kept) {
+        return fmaxf(s_driven.high, ground > 0.0f ? ground + fminf(c->hover, DRIVE_LOWEST) : s_driven.high);
+    }
 
     /* Nothing is under it. */
     if (ground <= 0.0f) {
@@ -1659,8 +1667,8 @@ static void roam(gaddr moby, gaddr settings, const openrac_creature* c) {
 /* ---- One that a player goes about as ---- */
 
 int32_t rac4_mounted_drive(
-    int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, int32_t* attack_count,
-    float* height
+    int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, float climb, int32_t* attack_count,
+    int32_t* flies, float size[2]
 ) {
     const gaddr moby = slot >= 0 && rac4_in_level() ? rac4_moby_in(slot) : 0;
     const openrac_creature* c =
@@ -1672,10 +1680,14 @@ int32_t rac4_mounted_drive(
 
     if (!driven(moby)) {
         s_driven.jump = 0;
+        s_driven.rises = 0.0f;
+        s_driven.kept = 0;
     }
 
     *attack_count = 0;
-    *height = c->height;
+    *flies = c->flies;
+    size[0] = c->height * GREF(float, GREF(gaddr, moby + MOBY_SETTINGS) + OWN_SIZE);
+    size[1] = c->radius * GREF(float, GREF(gaddr, moby + MOBY_SETTINGS) + OWN_SIZE);
 
     for (int k = 0; k < c->attack_count; ++k) {
         *attack_count += !c->attacks[k].follows;
@@ -1685,6 +1697,7 @@ int32_t rac4_mounted_drive(
     s_driven.walk[0] = walk[0];
     s_driven.walk[1] = walk[1];
     s_driven.yaw = yaw;
+    s_driven.climb = fmaxf(-1.0f, fminf(climb, 1.0f));
     s_driven.attack = attack;
     s_driven.jumps = jumps;
     s_driven.holds = DRIVE_HOLDS;
@@ -1702,6 +1715,33 @@ static int driven_attack(gaddr moby, gaddr settings, const openrac_creature* c) 
     }
 
     return 0;
+}
+
+/* Takes one that flies up or down, also in an attack; where the player lets go it stays. Its own way through the
+ * air goes ahead more than up. */
+static void climb(gaddr moby, gaddr settings, const openrac_creature* c) {
+    const gaddr pos = moby + MOBY_POS, over = settings + OWN_VELOCITY;
+    const float more = s_driven.climb * top_speed(c) - s_driven.rises, gain = DRIVE_GAIN / TICKS;
+
+    s_driven.rises += fmaxf(-gain, fminf(more, gain));
+
+    if (!c->flies || s_driven.rises == 0.0f) {
+        return;
+    }
+
+    GREF(__int128, over) = GREF(__int128, pos);
+    GREF(float, over + 8u) += c->height + DRIVE_LOWEST;
+
+    if (s_driven.rises > 0.0f && !sees_point(moby, settings, c, over)) {
+        s_driven.rises = 0.0f;
+    }
+
+    const float ground = func_00473FE8(GREF(__int128, pos), 0, moby, 1.0f, LOOKS_DOWN);
+
+    s_driven.kept = 1;
+    s_driven.high = GREF(float, pos + 8u) + s_driven.rises / TICKS;
+    s_driven.high = ground > 0.0f ? fmaxf(s_driven.high, ground + fminf(c->hover, DRIVE_LOWEST)) : s_driven.high;
+    GREF(float, pos + 8u) = s_driven.high;
 }
 
 /* Does what the player says: what it would do by itself in a fight. */
@@ -1724,6 +1764,8 @@ static void drive(gaddr moby, gaddr settings, const openrac_creature* c) {
         GREF(float, at + 4u) += sinf(aim) * DRIVE_AHEAD;
         GREF(float, at + 8u) += c->height * 0.5f;
     }
+
+    climb(moby, settings, c);
 
     if (action_of(settings) != 0 && s_driven.jump == 0) {
         return;

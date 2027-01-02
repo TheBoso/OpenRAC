@@ -1106,6 +1106,11 @@ typedef struct openrac_play_as {
     /* Set by the port: how many attacks it can start, and how tall it is. */
     int32_t attack_count;
     float height;
+    /* Of one that flies: 1 goes up as fast as it can, -1 down, 0 keeps its height. */
+    float climb;
+    /* Set by the port: whether it flies, and how far it reaches around its middle. */
+    int32_t flies;
+    float radius;
 } openrac_play_as;
 
 /* hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. */

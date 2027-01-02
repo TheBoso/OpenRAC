@@ -1079,8 +1079,9 @@ into the port: nothing of it crosses the boundary.
   level's own enemies, or one made by `moby_spawn_from`, fights whoever is nearest, the hero or another,
   whatever side either is on.
 - `mod.moby_play_as(slot, drive)` (1.44, Deadlocked NTSC-U): a creature of a mounted game does what a player says and
-  nothing by itself: the way it goes, where it looks, which of its attacks it starts, and whether it jumps. Say it
-  each tick; a few ticks without, and it has its own mind again. It tells how many attacks it has and how tall it is.
+  nothing by itself: the way it goes, where it looks, which of its attacks it starts, and whether it jumps, and up or down for one
+  that flies. Say it each tick; a few ticks without, and it has its own mind again. It tells how many attacks it has,
+  whether it flies, and how tall and wide it is.
 - `mod.has_picture_fill()` (1.43) and `mod.picture_fill(on)`: the picture is as wide as the window,
   whatever shape the player set for it, for a mod that has tools of its own over it. Give it back
   when they close; the level's end does too.

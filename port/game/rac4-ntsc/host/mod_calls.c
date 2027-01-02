@@ -66,9 +66,8 @@ enum {
 /* A short above 0 while nothing hurts him; it counts down. */
 #define HERO_SAFE 0x420u
 
-/* The world's camera: its place and its forward, left and up rows. */
+/* The place of the world's camera. */
 #define CAMERA_EYE 0x00229BC0u
-#define CAMERA_ROWS 0x00229BE0u
 /* A shake's record in the hero's camera (+0x2EFC): its strength, its count of ticks and the length
  * the game works out from that. */
 #define HERO_CAMERA 0x2EFCu
@@ -441,23 +440,6 @@ int rac4_mod_camera_position(float out[3]) {
     memcpy(out, G(OPENRAC_DATA(CAMERA_EYE)), 12);
 
     return 1;
-}
-
-int rac4_mod_camera_view(float eye[3], float rows[9]) {
-    /* As its place; before the level's first view its rows are 0. */
-    if (!rac4_mod_camera_position(eye)) {
-        return 0;
-    }
-
-    float seen = 0.0f;
-
-    /* The forward, left and up rows, three floats each of sixteen bytes. */
-    for (unsigned i = 0; i < 3; ++i) {
-        memcpy(rows + 3 * i, G(OPENRAC_DATA(CAMERA_ROWS) + 16u * i), 12);
-        seen += fabsf(rows[3 * i]) + fabsf(rows[3 * i + 1]) + fabsf(rows[3 * i + 2]);
-    }
-
-    return seen > 0.0f;
 }
 
 int rac4_mod_camera_shake(int channel, float amplitude, int frames) {

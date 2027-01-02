@@ -999,6 +999,9 @@ What a player has a creature do (openrac_api.moby_play_as). Since 1.44.
 | `int32_t jumps` | Not 0: it jumps, if it is on its feet. |
 | `int32_t attack_count` | Set by the port: how many attacks it can start, and how tall it is. |
 | `float height` |  |
+| `float climb` | Of one that flies: 1 goes up as fast as it can, -1 down, 0 keeps its height. |
+| `int32_t flies` | Set by the port: whether it flies, and how far it reaches around its middle. |
+| `float radius` |  |
 
 ## `openrac_held_piece`
 

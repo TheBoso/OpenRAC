@@ -384,14 +384,21 @@ void test_moby_play_as(openrac_game_play& play) {
     // A game without it.
     CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_UNKNOWN);
     play.moby_play_as = [](std::int32_t slot, const float*, float, std::int32_t attack, std::int32_t,
-                           std::int32_t* attack_count, float* height) {
+                           float climb, std::int32_t* attack_count, std::int32_t* flies, float* size) {
         asked = attack;
         *attack_count = 4;
-        *height = 1.5f;
+        *flies = climb > 0.0f;
+        size[0] = 1.5f;
+        size[1] = 0.5f;
         return static_cast<std::int32_t>(slot == 9 ? -1 : 0);
     };
     CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_OK && asked == 2);
-    CHECK(drive.attack_count == 4 && drive.height == 1.5f);
+    CHECK(drive.attack_count == 4 && drive.height == 1.5f && drive.radius == 0.5f && drive.flies == 0);
+    drive.climb = 1.0f;
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_OK && drive.flies == 1);
+    drive.climb = std::numeric_limits<float>::infinity();
+    CHECK(api_moby_play_as(&mod, 3, &drive) == OPENRAC_HOOK_UNKNOWN);
+    drive.climb = 0.0f;
     CHECK(api_moby_play_as(&mod, 9, &drive) == OPENRAC_HOOK_UNKNOWN);
     asked = -1;
     CHECK(api_moby_play_as(nullptr, 3, &drive) == OPENRAC_HOOK_UNKNOWN);

@@ -2108,8 +2108,9 @@ static void drop_beams(void) {
 static void free_from_level(gaddr moby);
 
 /* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
- * for. Where the level places one with just those it is that one, with its size and health (the King
- * Leviathan); else it is the usual one with them. KIT_NONE stands for no ability, in a class whose usual one
+ * for. Where the level places one with just those at another size it is that one, with its health (the King
+ * Leviathan); else it is the usual one with them, which keeps to no place of its level's (a Ghost Striker with
+ * a rifle has a perch). KIT_NONE stands for no ability, in a class whose usual one
  * has some. */
 static void give_kit(gaddr moby, gaddr record) {
     const rac4_noted_moby* noted = rac4_noted(moby);
@@ -2132,12 +2133,11 @@ static void give_kit(gaddr moby, gaddr record) {
         memcpy(&usual, f->is.placed + RAC4_PLACED_SCALE * 4, 4);
         memcpy(&scale, is.placed + RAC4_PLACED_SCALE * 4, 4);
 
-        if (usual > 0.0f) {
+        if (usual > 0.0f && scale != usual) {
             GREF(float, moby + MOBY_SCALE) *= scale / usual;
+            write_settings(&is, settings);
+            free_from_level(moby);
         }
-
-        write_settings(&is, settings);
-        free_from_level(moby);
     }
 
     memcpy(G(settings + at), kit, KIT_SIZE);

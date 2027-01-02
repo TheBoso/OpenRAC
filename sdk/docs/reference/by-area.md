@@ -300,7 +300,7 @@ The members of `openrac_api` ([c-api.md](c-api.md)) grouped by what they do. The
 |---|---|---|---|---|---|---|
 | `camera_position` | 1.9 | stable | yes | yes | no | yes |
 | `camera_view` | 1.12 | stable | yes | yes | yes | yes |
-| `camera_set` | 1.12 | stable | yes | yes | yes | part |
+| `camera_set` | 1.12 | stable | yes | yes | yes | yes |
 | `on_camera_script` | 1.14 | stable | yes | no | no | no |
 | `camera_script_play` | 1.14 | stable | yes | no | no | no |
 | `camera_script_view` | 1.14 | stable | yes | no | no | no |

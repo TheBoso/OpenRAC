@@ -33,6 +33,7 @@ public:
 private:
     std::string button(std::uint32_t which, const char* name) const;
     void show_hero(bool shown) const;
+    void look(const openrac_play_as& who);
 
     openrac::Mod& mod_;
     Toybox& box_;
@@ -40,6 +41,9 @@ private:
     Side side_ = Side::Enemy;    // the one it was on before
     int deaf_ = 0;              // ticks without an answer: one that has just been made has none yet
     bool told_ = false;
+    bool flies_ = false;
+    bool away_ = false;         // the camera is the mod's: farther from it than from the hero
+    Vec seen_;                  // where it was when the game's camera looked at it last
 };
 
 // Whether one can be played as: a creature of another game.

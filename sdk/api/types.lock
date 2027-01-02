@@ -311,7 +311,7 @@ openrac_particle_texture	(size)	2052	-
 openrac_particle_texture	size	0	uint32_t
 openrac_particle_texture	indices	4	uint8_t[1024]
 openrac_particle_texture	clut	1028	uint8_t[1024]
-openrac_play_as	(size)	32	-
+openrac_play_as	(size)	44	-
 openrac_play_as	size	0	uint32_t
 openrac_play_as	walk	4	float[2]
 openrac_play_as	yaw	12	float
@@ -319,6 +319,9 @@ openrac_play_as	attack	16	int32_t
 openrac_play_as	jumps	20	int32_t
 openrac_play_as	attack_count	24	int32_t
 openrac_play_as	height	28	float
+openrac_play_as	climb	32	float
+openrac_play_as	flies	36	int32_t
+openrac_play_as	radius	40	float
 openrac_play_query	(size)	32	-
 openrac_play_query	size	0	uint32_t
 openrac_play_query	kind	4	uint32_t

@@ -741,16 +741,23 @@ int api_moby_fight_all(openrac_mod* mod, int slot, int enabled) {
 int api_moby_play_as(openrac_mod* mod, int slot, openrac_play_as* drive) {
     if (mod == nullptr || slot < 0 || drive == nullptr || drive->size < sizeof *drive
         || !std::isfinite(drive->walk[0]) || !std::isfinite(drive->walk[1])
-        || !std::isfinite(drive->yaw) || g_play == nullptr || g_play->moby_play_as == nullptr) {
+        || !std::isfinite(drive->yaw) || !std::isfinite(drive->climb) || g_play == nullptr || g_play->moby_play_as == nullptr) {
         return OPENRAC_HOOK_UNKNOWN;
     }
 
-    return g_play->moby_play_as(
-               slot, drive->walk, drive->yaw, drive->attack, drive->jumps, &drive->attack_count,
-               &drive->height
-           ) == 0
-               ? OPENRAC_HOOK_OK
-               : OPENRAC_HOOK_UNKNOWN;
+    float size[2] = {};
+
+    if (g_play->moby_play_as(
+            slot, drive->walk, drive->yaw, drive->attack, drive->jumps, drive->climb, &drive->attack_count,
+            &drive->flies, size
+        )
+        != 0) {
+        return OPENRAC_HOOK_UNKNOWN;
+    }
+
+    drive->height = size[0];
+    drive->radius = size[1];
+    return OPENRAC_HOOK_OK;
 }
 
 }  // namespace openrac::mods::detail

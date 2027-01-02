@@ -1415,12 +1415,13 @@ typedef struct openrac_game_play {
      * (openrac_api.moby_fight_all): 0 when it does, -1 for no such moby. NULL for a game without it. */
     int32_t (*moby_fight_all)(int32_t slot, int32_t enabled);
     /* The creature of a mounted game in `slot` does for a few ticks what a player says: how it goes,
-     * where it looks, the attack it starts (-1 none) and whether it jumps (openrac_api.moby_play_as). Returns
-     * 0 and sets how many attacks it has and how tall it is, -1 for no such one. NULL for a game without
+     * where it looks, the attack it starts (-1 none), whether it jumps, and up or down for one that flies
+     * (openrac_api.moby_play_as). Returns 0 and sets how many attacks it has, whether it flies, and how tall
+     * and how wide it is (`size`), -1 for no such one. NULL for a game without
      * it. */
     int32_t (*moby_play_as)(
-        int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps,
-        int32_t* attack_count, float* height
+        int32_t slot, const float walk[2], float yaw, int32_t attack, int32_t jumps, float climb,
+        int32_t* attack_count, int32_t* flies, float size[2]
     );
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */

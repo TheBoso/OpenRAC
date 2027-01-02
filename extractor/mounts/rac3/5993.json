@@ -1,5 +1,8 @@
 {
   "class": 5993,
+  "variants": [
+    {"class": 7563, "health": 12, "hurts": 2}
+  ],
   "scale": [1.0, 1.0],
   "health": 6,
   "dies": "explodes",

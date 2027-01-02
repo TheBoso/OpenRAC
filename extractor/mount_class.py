@@ -284,23 +284,26 @@ def collision_block(data: bytes, at: int) -> bytes:
     return span(data, at, 16 + shapes + faces + points)
 
 
-def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0) -> bytes:
+def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: float = 0.0,
+                  moves: bytes | None = None) -> bytes:
     """Class DATA of one of the first three games as Deadlocked reads it. TRAITS: by sequence. FACES
-    is where its front is, in degrees from the x axis, which is where a creature goes."""
-    traits = traits or {}
-    joints, count, sounds = data[8], data[0xC], data[0xD]
-    check(len(data) >= HEADER + 4 * count, "a moby class cut short")
+    is where its front is, in degrees from the x axis, which is where a creature goes. MOVES: the
+    class whose sequences it has, when they are not its own."""
+    traits, moves = traits or {}, moves or data
+    joints, count, sounds = data[8], moves[0xC], data[0xD]
+    check(moves[8] == joints, "it is to move as a class with other joints")
+    check(min(len(data), len(moves) - 4 * count) >= HEADER, "a moby class cut short")
     check(max(traits, default=0) < max(count, 1), "its definition gives a use to a sequence it does not have")
     collision, _, _, lists = unpack("<4i", data, 0x10)
     rows, = unpack("<i", data, 0x28)
-    offsets = unpack(f"<{count}i", data, HEADER) if joints else ()
+    offsets = unpack(f"<{count}i", moves, HEADER) if joints else ()
     inherited: set[int] = set()
     if joints:
         _, parents, rest = skeleton(data, joints, inherited)
         roots = {j for j in range(joints) if unpack("<I", parents, 16 * j + 12)[0] & NO_PARENT == NO_PARENT}
         # The game looks at every sequence of a class: one that is not there is its first once more.
         first = next((at for at in offsets if at > 0), 0)
-        made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces)
+        made = [sequence(moves, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces)
                 for i, at in enumerate(offsets) if first > 0]
     else:
         made = []

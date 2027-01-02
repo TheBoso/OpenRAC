@@ -70,15 +70,23 @@ def given_numbers(game: str, listed, found) -> dict[int, int]:
 
 
 def creatures(game: str) -> dict[int, dict]:
-    """Class number -> how it behaves (mounts/GAME/CLASS.json). Those it names in "also" behave so too."""
+    """Class number -> how it behaves (mounts/GAME/CLASS.json), its variants after it."""
     found = {}
     for path in sorted((HERE / "mounts" / game).glob("*.json")):
         creature = json.loads(path.read_text(encoding="utf-8"))
-        for oclass in (creature["class"], *creature.get("also", ())):
-            if oclass in found:
-                raise FormatError(f"{path.name}: class {oclass} has a definition already")
-            found[oclass] = creature
+        for each in (creature, *(variant_of(creature, own) for own in creature.get("variants", ()))):
+            if each["class"] in found:
+                raise FormatError(f"{path.name}: class {each['class']} has a definition already")
+            found[each["class"]] = each
     return found
+
+
+def variant_of(creature: dict, own: dict) -> dict:
+    """CREATURE in another skin: what OWN says is its own, and its attacks hurt so many times as much. Its
+    sequences are those of CREATURE's class."""
+    made = creature | {k: v for k, v in own.items() if k != "hurts"} | {"moves": creature["class"]}
+    made["attacks"] = [attack | {"damage": attack["damage"] * own.get("hurts", 1)} for attack in creature["attacks"]]
+    return made
 
 
 def missiles(game: str) -> dict[int, dict]:
@@ -146,7 +154,7 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
 def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
     class has."""
-    mind = {k: v for k, v in creature.items() if k not in ("class", "also", "faces", "sequences")}
+    mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "sequences")}
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
@@ -165,7 +173,8 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
         if "parts" in held:
             mind["holds"]["parts"] = held["parts"]
         if "plays" in held:
-            mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature["class"]], sequences[held["class"]])
+            mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature.get("moves", creature["class"])],
+                                                sequences[held["class"]])
     for attack in mind.get("attacks", ()):
         if "above" in attack:
             has = sequences[creature["holds"]["class"]] if "plays" in creature.get("holds", ()) else 0
@@ -215,7 +224,8 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
             left_out.append({"class": oclass, "why": "no number is left for it"})
             continue
         try:
-            made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0))
+            moves = found[mind["moves"]][1] if mind and "moves" in mind else None
+            made = convert_class(data, traits(mind) if mind else None, (mind or missile or {}).get("faces", 0.0), moves)
         except (FormatError, struct.error) as why:
             left_out.append({"class": oclass, "why": str(why)})
             continue

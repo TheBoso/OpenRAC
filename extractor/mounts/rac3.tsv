@@ -675,9 +675,9 @@
 7067	effect	Round Bomb (Museum)
 7069	prop	Grey Cylinder
 7070	prop	Grey Beam
-7072	look	Robot One-Eyed Tyhrranoid
-7074	look	Robot Three-Eyed Tyhrranoid
-7075	look	Robot Four-Eyed Tyhrranoid
+7072	enemy	Robot One-Eyed Tyhrranoid
+7074	enemy	Robot Three-Eyed Tyhrranoid
+7075	enemy	Robot Four-Eyed Tyhrranoid
 7077	pickup	Large Bolt and Nut
 7078	prop	Swing Gate (Left)
 7079	prop	Swing Gate (Right)
@@ -926,11 +926,11 @@
 7557	effect	Homing Missile (Final)
 7558	pickup	Torn Cargo Box
 7559	enemy	Asteroid Belt Turret
-7560	look	Blue Hover Drone
-7561	look	Dark Bashbot
+7560	enemy	Blue Hover Drone
+7561	enemy	Dark Bashbot
 7562	look	Purple Laserbot
-7563	look	Black Arena Ninjabot
-7564	look	Green Gladiator
+7563	enemy	Black Arena Ninjabot
+7564	enemy	Green Gladiator
 7565	effect	Lava Orb
 7566	effect	Bubble
 7567	prop	Phoenix Monitor
@@ -1089,9 +1089,9 @@
 7893	prop	Obani Lamp (Broken)
 7894	prop	Obani Claw Lamp
 7895	prop	Obani Claw Lamp (Broken)
-7896	look	Tiger One-Eyed Tyhrranoid
-7897	look	Tiger Mecha-Tyhrranoid
-7898	look	Tiger Tyhrranoid Saucer
+7896	enemy	Tiger One-Eyed Tyhrranoid
+7897	enemy	Tiger Mecha-Tyhrranoid
+7898	enemy	Tiger Tyhrranoid Saucer
 7899	prop	Mylon Bowl (Broken)
 7900	prop	Obani Bollard
 7901	prop	Obani Bollard (Broken)
@@ -1117,12 +1117,12 @@
 7932	prop	Kerwan Glass Bowl
 7933	prop	Kerwan Light Rods
 7934	prop	Red Security Camera
-7938	look	Green Mecha-Tyhrranoid
-7939	look	Robot Mecha-Tyhrranoid
-7940	look	Tiger Three-Eyed Tyhrranoid
-7941	look	Dark Robot Three-Eyed Tyhrranoid
-7943	look	Dark Robot Four-Eyed Tyhrranoid
-7944	look	Robot Tyhrranoid Saucer
+7938	enemy	Green Mecha-Tyhrranoid
+7939	enemy	Robot Mecha-Tyhrranoid
+7940	enemy	Tiger Three-Eyed Tyhrranoid
+7941	enemy	Dark Robot Three-Eyed Tyhrranoid
+7943	enemy	Dark Robot Four-Eyed Tyhrranoid
+7944	enemy	Robot Tyhrranoid Saucer
 7945	prop	Blue Mascot (Museum)
 7946	prop	White Rhino (Museum)
 7947	prop	Robo-Dog (Museum)

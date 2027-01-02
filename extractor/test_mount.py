@@ -6,7 +6,8 @@ import struct
 import unittest
 
 from formats import FormatError
-from mount import FREE, GAMES, class_names, creatures, given_numbers, mind_of, missiles, numbers, traits
+from mount import (FREE, GAMES, class_names, creatures, given_numbers, mind_of, missiles, numbers, traits,
+                   variant_of)
 from mount_class import Throw, Traits, convert_class
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -79,6 +80,15 @@ class ConvertTests(unittest.TestCase):
         struct.pack_into("<i", data, 0x4C, 0)
         first, second = struct.unpack_from("<2i", convert_class(bytes(data)), 0x48)
         self.assertTrue(first > 0 and second > first)
+
+    def test_moves_as_another(self):
+        """A skin with a sequence of its own, or none, has those of the other class."""
+        bare = bytearray(fixture())
+        bare[0xC] = 1
+        self.assertEqual(convert_class(bytes(bare), moves=fixture()), convert_class(fixture()))
+        bare[8] = 1
+        with self.assertRaises(FormatError):
+            convert_class(bytes(bare), moves=fixture())
 
     def test_a_front_elsewhere(self):
         """One that faces y is turned a quarter back: what was at y is at x."""
@@ -174,10 +184,16 @@ class CreatureTests(unittest.TestCase):
                          [{"action": 3, "from": 8, "to": 12, "rest": [5, 9]}, {"action": 2, "shots": [1]}])
 
     def test_what_it_holds_has_a_number(self):
-        creature = {"class": 1, "also": [2], "health": 5, "sequences": {}, "holds": {"class": 7, "joint": 3}}
+        creature = {"class": 1, "variants": [{"class": 2}], "health": 5, "sequences": {}, "holds": {"class": 7, "joint": 3}}
         self.assertEqual(mind_of(creature, {7: 5001}), {"health": 5, "holds": {"number": 5001, "joint": 3}})
         with self.assertRaises(FormatError):
             mind_of(creature, {})
+
+    def test_variant(self):
+        creature = {"class": 1, "health": 5, "scale": [1, 1], "attacks": [{"action": 3, "damage": 2}], "sequences": {}}
+        made = variant_of(creature, {"class": 2, "health": 9, "hurts": 1.5})
+        self.assertEqual(mind_of(made, {}), {"health": 9, "scale": [1, 1], "attacks": [{"action": 3, "damage": 3}]})
+        self.assertEqual((made["class"], made["moves"], creature["attacks"][0]["damage"]), (2, 1, 2))
 
     def test_what_it_fires_has_a_number(self):
         creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "shots": [1], "missile": 7}]}

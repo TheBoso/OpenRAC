@@ -1,5 +1,10 @@
 {
   "class": 6306,
+  "variants": [
+    {"class": 7938},
+    {"class": 7897, "health": 37, "hurts": 1.5},
+    {"class": 7939, "health": 69, "hurts": 2.5}
+  ],
   "scale": [1.0, 1.0],
   "health": 20,
   "parts": [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10],

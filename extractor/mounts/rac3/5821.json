@@ -1,5 +1,9 @@
 {
   "class": 5821,
+  "variants": [
+    {"class": 7896, "hurts": 1.5},
+    {"class": 7072, "health": 6, "hurts": 2.5}
+  ],
   "scale": [1.25, 1.5],
   "health": 1,
   "body": {"radius": 0.4, "height": 1.0, "step": 0.5},

@@ -117,7 +117,7 @@ us from what the game does, and holds no game data.
 | `palette` | which of its class's palettes it is drawn with |
 | `parts` | the numbers of the parts of its model that are drawn beside its mesh (a helmet, a shoulder plate), as its code turns them on; `holds` may have it too |
 | `dies` | `explodes` for one that blows up where it is; `splashes` for one that bursts, `splash` far and in the colour `splash_light`; else it fades |
-| `also` | other classes that behave so |
+| `variants` | the same creature in another skin: its `class`, and what is its own: its `health`, how many times as much it `hurts`, or any other part. It moves with the sequences of the first |
 | `flies` | for one that flies: how high over the ground (`height`), how high over the middle of whom it fights when it goes after them up and down (`over`), and how many degrees it `leans` at its full speed |
 | `move` | its speed, how fast it speeds up and turns, how near it `keeps` to whom it fights, how fast it `roams` when nothing is about (half its speed, when that is not said), how far it `retreats` after an attack until the next; or it `circles`: it runs from place to place, `near` to `far` from whom it fights, and `waits` at each so many frames, at the least and at the most. One that stands still to shoot does that at each before it goes on |
 | `sight` | how far and how high it sees |

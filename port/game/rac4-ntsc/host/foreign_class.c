@@ -166,7 +166,10 @@ enum { HEADER_TARGET = 0x0C, HEADER_MOTION = 0x10 };
 enum {
     RECORD_OWN = 0x20,
     RECORD_AT_START = 0x21,
+    RECORD_PATH = 0x24,
     RECORD_ZONES = 0x28,
+    RECORD_PLACE = 0x30,
+    RECORD_PLACES = 0x34,
     RECORD_KIT = 0x44,
     RECORD_SENT = 0x4C
 };
@@ -2162,6 +2165,10 @@ static void ready_call(gaddr moby) {
         GREF(uint8_t, record + RECORD_AT_START) = 1;
         GREF(int32_t, record + RECORD_ZONES) = -1;
         GREF(int32_t, record + RECORD_ZONES + 4u) = -1;
+        /* And goes to no place: what its settings name is its own level's. */
+        GREF(int32_t, record + RECORD_PATH) = -1;
+        GREF(int32_t, record + RECORD_PLACE) = -1;
+        GREF(int32_t, record + RECORD_PLACES) = -1;
     }
 }
 

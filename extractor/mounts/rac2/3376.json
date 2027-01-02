@@ -1,0 +1,20 @@
+{
+  "class": 3376,
+  "scale": [1.0, 1.0],
+  "health": 15,
+  "dies": "explodes",
+  "flies": {"height": 4.0, "rises": 2},
+  "body": {"radius": 1.8, "height": 1.24, "step": 0.5},
+  "move": {"speed": 3.0, "roams": 3.0, "acceleration": 6.0, "turn": 6.28, "turn_acceleration": 12.0, "keeps": 7, "retreats": 11},
+  "sight": {"range": 20, "height": 14},
+  "sequences": {
+    "0": {"for": "stand"},
+    "3": {"for": "act", "action": 3, "plays": 0, "rate": 0.2},
+    "2": {"for": "die", "plays": 0, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "action": 3, "repeats": 7, "reach": 14, "angle": 20, "shots": [0], "rest": [45, 45],
+     "joint": 4, "other": 5, "barrel": "x", "damage": 1, "speed": 20, "spread": 5, "bolt": "flat_shot"}
+  ]
+}

@@ -1,0 +1,25 @@
+{
+  "life": 4.8,
+  "layers": [
+    {"shape": "strip", "picture": 53, "colour": "ffffffff", "colour_behind": "80402080", "width": 0.2, "from": -10, "repeats": -1, "scroll": -10, "times": 2},
+    {"shape": "strip", "picture": 53, "colour": "80402080", "colour_behind": "10108000", "width": 0.2, "from": -20, "to": -10, "repeats": -1, "scroll": -10, "times": 2},
+    {"shape": "strip", "picture": 56, "colour": "8080805a", "colour_behind": "80808000", "width": 0.2, "from": -8, "turns": 1000, "times": 2},
+    {"shape": "strip", "picture": 56, "colour": "8080805a", "colour_behind": "80808000", "width": 0.1, "from": -7.25, "to": 0.75, "turns": 1000, "times": 2},
+    {"shape": "strip", "picture": 56, "colour": "8080803c", "colour_behind": "80808000", "width": 0.4, "from": -7.25, "to": 0.75, "turns": 1000, "times": 2},
+    {"shape": "strip", "picture": 56, "colour": "ffffff64", "colour_behind": "80808000", "width": 0.2, "from": -1.2, "turns": 1000, "times": 2},
+    {"shape": "ball", "picture": 49, "colour": "80402020", "size": 0.75, "turns": "any", "toward": 0.08, "times": 2},
+    {"shape": "ball", "picture": 49, "colour": "80808080", "size": 0.3, "turns": "any", "toward": 0.08, "times": 2}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 50, "colour": "80301080", "life": 0.33, "quick": 0.1, "size": [2, 3], "size_end": [0.6, 0.9], "spin": 1}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "80301080", "life": 0.24, "quick": 0.1, "size": [8, 10], "size_end": 2.7, "spin": 1.95},
+    {"picture": "35.0", "colour": "ffffffff", "life": 0.24, "quick": 0.1, "size": 3.6, "size_end": 0.36, "spin": -1.95}
+  ],
+  "impact": [
+    {"picture": "5A.0", "count": 3, "colour": "ffffff7f", "life": [0.33, 0.58], "quick": 0.25, "size": 0.05, "ray": 0.9, "ray_behind": 2, "speed": [11, 15], "within": 80, "up": [0, 12], "gravity": 14.6},
+    {"picture": "17.0", "count": 3, "colour": "ffa06040", "colour_end": "ffa06000", "life": [0.67, 1.17], "size": 1.1, "size_end": 1.7, "strays": 0.3, "speed": [0.3, 0.6]}
+  ],
+  "explosion": {"scale": 0.75, "counts": [3, 3, 3], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

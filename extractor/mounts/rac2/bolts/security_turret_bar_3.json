@@ -1,0 +1,21 @@
+{
+  "speeds": [{"until": 4.5, "head": 0, "tail": 0}, {"head": 3.2, "tail": 3.2}],
+  "life": 13.9,
+  "through": true,
+  "level": 0.8,
+  "fades": 0.4,
+  "across": {"from": 0.4, "speed": 0.45, "to": 3},
+  "path": {"points": 6, "strays": 0.1, "holds": 0.04},
+  "layers": [
+    {"shape": "arc", "picture": "9/64", "colour": "10afff20", "width": 0.4, "repeats": 1},
+    {"shape": "arc", "picture": "9/65", "colour": "403f7f80", "width": 0.2, "repeats": 1, "scroll": 10},
+    {"shape": "arc", "picture": "9/64", "colour": "10afff08", "width": 0.4, "repeats": 1, "strays": 0.2},
+    {"shape": "arc", "picture": "9/65", "colour": "403f7f30", "width": 0.2, "repeats": 1, "strays": 0.2, "scroll": 10}
+  ],
+  "leaves": [
+    {"picture": "5C.0", "rate": 50, "colour": "10afff60", "life": 0.04, "size": 1.3, "at": "ends", "count": 2},
+    {"picture": "5C.0", "rate": 50, "colour": "ffffff7f", "life": 0.04, "size": 0.44, "at": "ends", "count": 2},
+    {"picture": "1D.0", "rate": 16, "colour": "203f7f7f", "colour_end": "203f7f00", "life": [0.17, 0.5], "size": 0.5, "size_end": 0.1, "at": "ends", "count": 2, "speed": [0.6, 2], "within": 180, "up": [-1, 1]},
+    {"picture": "1D.0", "rate": 16, "colour": "ffffff7f", "colour_end": "ffffff00", "life": [0.17, 0.5], "size": 0.1, "size_end": 0.02, "at": "ends", "count": 2, "speed": [0.6, 2], "within": 180, "up": [-1, 1]}
+  ]
+}

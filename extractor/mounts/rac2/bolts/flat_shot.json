@@ -1,0 +1,16 @@
+{
+  "life": 1.5,
+  "size": 0.2,
+  "layers": [
+    {"shape": "ball", "picture": 16, "colour": "4018087f", "size": 0.35, "turns": 900},
+    {"shape": "ball", "picture": 16, "colour": "1f0b031f", "size": 0.7, "turns": 900},
+    {"shape": "ball", "picture": 16, "colour": "7f7f7f7f", "size": 0.23, "turns": 900},
+    {"shape": "ball", "picture": 11, "colour": "80301028", "size": 0.4, "turns": "any"}
+  ],
+  "leaves": [
+    {"picture": "5C.0", "rate": 50, "colour": "8030105f", "life": 0.04, "size": 0.14, "strays": 0.1},
+    {"picture": "5C.0", "rate": 50, "colour": "7f7f7f5f", "life": 0.04, "size": 0.07, "strays": 0.1},
+    {"picture": "5A.0", "rate": 50, "colour": "7f7f7f7f", "life": 0.04, "quick": 0.02, "size": 0.05, "ray": 0.45, "speed": 1, "within": 180, "up": [-1, 1]}
+  ],
+  "explosion": {"scale": 0.15, "counts": [2, 2, 5], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

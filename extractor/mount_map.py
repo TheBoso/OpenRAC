@@ -114,6 +114,7 @@ def match_of(level, says: dict) -> tuple[dict, bytes, bytes, list[float]]:
     same layout in both games, and the square it is played in. A moby gets all it does not say here from the host level's first of its class."""
     match, every = says["match"], mobys(level)
     placed, own, nodes = [], [], []
+    links, now = [], {}  # words that name other mobys, by their place in this level, and where those are then
 
     def add(oclass: int, moby: dict, says_words: dict[int, int] | None = None, scale: float | None = None) -> None:
         own.extend([len(placed), at, value] for at, value in (says_words or {}).items())
@@ -122,16 +123,22 @@ def match_of(level, says: dict) -> tuple[dict, bytes, bytes, list[float]]:
                        moby["light"] if moby["light"] < LIGHTS else 0, moby["r"], moby["g"], moby["b"]])
 
     cranks = [m for m in every if m["class_id"] == match["node"]["crank"]]
-    for moby in every:
+    for index, moby in enumerate(every):
         number = moby["class_id"]
+        now[index] = len(placed)
         if number == match["node"]["class"]:
             # Deadlocked's node makes its crank where it is; the other game's stands beside its crank.
             nodes.append(len(placed))
             add(match["node"]["as"], min(cranks, key=lambda c: math.dist(there(c), there(moby)), default=moby), scale=1.0)
         elif one := match["classes"].get(str(number)):
-            given = words(level, says, moby) if "copies" in one else ()
-            add(one["as"], moby, {int(k): v for k, v in one.get("words", {}).items()}
-                | {k: given[k // 4] for k in one.get("copies", ())})
+            given = words(level, says, moby) if "links" in one else ()
+            links.extend((len(placed), k, given[k // 4]) for k in one.get("links", ()))
+            add(one["as"], moby, {int(k): v for k, v in one.get("words", {}).items()})
+        else:
+            del now[index]
+
+    # One that names a moby which is not taken over names none.
+    own.extend([moby, at, now.get(index, -1)] for moby, at, index in links)
 
     # Both games' word lists are those of their own code: three places to begin at for each of Deadlocked's two
     # teams, the nodes' eight, the teams' home nodes, and the 64 places for who plays for nobody.

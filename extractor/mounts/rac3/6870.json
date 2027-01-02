@@ -1,0 +1,26 @@
+{
+  "class": 6870,
+  "scale": [1.0, 1.0],
+  "faces": 90,
+  "health": 150,
+  "dies": "explodes",
+  "flies": {"height": 2.1, "rises": 8},
+  "body": {"radius": 2.1, "height": 2.0, "step": 0.5},
+  "move": {"speed": 0, "roams": 0, "acceleration": 6.0, "turn": 3.0, "turn_acceleration": 3.6, "keeps": 31},
+  "sight": {"range": 32, "height": 20},
+  "sequences": {
+    "1": {"for": "stand"},
+    "2": {"for": "act", "action": 3, "spins": {"joint": 3, "axis": "y", "turns": 0.3333333}},
+    "3": {"for": "act", "action": 4, "rate": 0.087, "spins": {"joint": 3, "axis": "y", "turns": 1.1666667}},
+    "4": {"for": "act", "action": 5, "plays": 3, "rate": 0.133333, "spins": {"joint": 3, "axis": "y", "turns": 1}},
+    "5": {"for": "act", "action": 6, "plays": 1, "rate": 0.1, "spins": {"joint": 3, "axis": "y", "turns": 0.5}},
+    "0": {"for": "die", "plays": 2, "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "before": 3, "action": 4, "reach": 32, "angle": 30, "shots": [], "rest": [0, 0],
+     "joint": 3, "damage": 1, "speed": 96},
+    {"kind": "shot", "follows": true, "action": 5, "repeats": 8, "reach": 32, "angle": 30, "shots": [0, 0.4, 0.8, 1.2, 1.6], "rest": [0, 0],
+     "joint": 3, "damage": 1, "speed": 96, "spread": 1, "barrel": "y", "bolt": "siege_gatling_bolt", "then": 6}
+  ]
+}

@@ -610,4 +610,5 @@ func_L00_005A7230	collision	CollSphereMobys	wrap	the same in a level's program (
 func_L01_004A1F90	bots	SquadBotInit	wrap	a combat bot joins the squad: in a place that is free, as a mod makes more than the game's two and deletes them again (host/foreign_side.c)	int (unsigned int)
 func_L01_005A5A08	bots	SquadUpdate	wrap	the squad's frame: a place whose bot is gone is another's or nobody's (host/foreign_side.c)	void (void)
 func_L01_005A5538	bots	SquadSetMemberGoal	wrap	a combat bot's place to stand: none for one that is gone (host/foreign_side.c)	void (int, __int128, int, int)
+func_004844E0	anim	MotionSetAnimSets	wrap	a creature's animations sorted by what they are for: another level's in tables of their own (host/foreign_anims.c)	void (unsigned int, unsigned int, unsigned int)
 func_0047F8A0	mobys	MobyMoverUpdate	wrap	a moby's step: one that follows the hero goes to the hero (host/foreign_side.c)	int (unsigned int, __int128, int, float, float)

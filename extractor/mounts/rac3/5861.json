@@ -8,7 +8,8 @@
   "scale": [1.0, 1.0],
   "health": 16,
   "body": {"radius": 0.7, "height": 2.2, "step": 1.0, "drop": 2.0},
-  "move": {"speed": 6.0, "roams": 2.0, "acceleration": 16.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 12},
+  "move": {"speed": 6.0, "roams": 2.0, "acceleration": 16.0, "turn": 12.57, "turn_acceleration": 25.1, "keeps": 12,
+           "circles": {"near": 6, "far": 14, "waits": [0, 10]}},
   "sight": {"range": 25, "height": 14},
   "holds": {"class": 6478, "joint": 0},
   "sequences": {
@@ -19,6 +20,12 @@
     "4": {"for": "act", "action": 4},
     "5": {"for": "act", "action": 5},
     "6": {"for": "act", "action": 6},
+    "7": {"for": "act", "action": 9},
+    "9": {"for": "act", "action": 10},
+    "10": {"for": "act", "action": 11},
+    "11": {"for": "act", "action": 12},
+    "13": {"for": "act", "action": 13},
+    "14": {"for": "act", "action": 14},
     "19": {"for": "act", "action": 7, "rate": 1.2},
     "22": {"for": "act", "action": 8},
     "16": {"for": "flinch", "strength": 2, "speed": 4, "rise": 1, "ends": 27},
@@ -29,9 +36,15 @@
   "attacks": [
     {"kind": "melee", "action": 8, "reach": 2.5, "angle": 30, "from": 14, "to": 19,
      "radius": 1.4, "held": true, "joint": 0, "damage": 2, "push": 1.0},
-    {"kind": "shot", "before": 4, "action": 5, "near": 2.5, "reach": 15, "angle": 30, "shots": [3, 7, 11, 15],
+    {"kind": "shot", "often": 18, "before": 4, "action": 5, "near": 2.5, "reach": 15, "angle": 30, "shots": [3, 7, 11, 15],
      "held": true, "joint": 0, "damage": 1, "speed": 22, "spread": 5, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff"},
-    {"kind": "shot", "before": 4, "action": 6, "near": 2.5, "reach": 15, "angle": 30, "shots": [1, 5, 9, 13],
-     "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff", "then": 7}
+    {"kind": "shot", "follows": true, "action": 6, "near": 2.5, "reach": 15, "angle": 30, "shots": [1, 5, 9, 13],
+     "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff", "then": 7},
+    {"kind": "shot", "before": 9, "step": {"speed": 5, "from": 3, "to": 12}, "action": 10, "near": 2.5, "reach": 15, "angle": 30,
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff",
+     "then": 11, "step_after": {"speed": -8, "from": 12, "to": 19}},
+    {"kind": "shot", "before": 12, "step": {"speed": -5, "from": 3, "to": 12}, "action": 13, "near": 2.5, "reach": 15, "angle": 30,
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff",
+     "then": 14, "step_after": {"speed": 8, "from": 12, "to": 19}}
   ]
 }

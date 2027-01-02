@@ -34,6 +34,13 @@ std::vector<Mount> g_mounts;
 std::map<int, std::vector<std::uint8_t>> g_data;
 
 // Returns a member that is a number, `fallback` for one that is not there or not finite.
+// "x", "-y": 1 to 3, less than 0 for against the axis. Without one it is x.
+int axis_of(std::string_view name) {
+    const int axis = name.ends_with('y') ? 2 : name.ends_with('z') ? 3 : 1;
+
+    return name.starts_with('-') ? -axis : axis;
+}
+
 float number(const json::Value& of, std::string_view key, float fallback = 0.0f) {
     const auto value = static_cast<float>(of[key].number(fallback));
 
@@ -88,7 +95,7 @@ void read_shots(const json::Value& from, openrac_creature_attack& out) {
     out.speed = std::max(1.0f, number(from, "speed", 20.0f));
     out.spread = radians(number(from, "spread"));
     out.strays = std::clamp(number(from, "strays"), 0.0f, 1.0f);
-    out.barrel = from["barrel"].string() == "y" ? 1 : from["barrel"].string() == "z" ? 2 : 0;
+    out.barrel = axis_of(from["barrel"].string());
     out.missile = whole(from, "missile");
     out.look = whole(from, "look");
     out.flash = number(from, "flash");

@@ -656,7 +656,8 @@ static void fire(
     }
 
     for (int axis = 0; axis < 3; ++axis) {
-        muzzle[axis] = GREF(float, joint + (uint32_t)attack->barrel * 0x10u + axis * 4u);
+        muzzle[axis] = GREF(float, joint + (uint32_t)(abs(attack->barrel) - 1) * 0x10u + axis * 4u)
+                       * (attack->barrel < 0 ? -1.0f : 1.0f);
         to[axis] = GREF(float, at + axis * 4u) - GREF(float, joint + 0x30u + axis * 4u);
     }
 

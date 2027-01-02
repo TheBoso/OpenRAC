@@ -162,7 +162,7 @@ another, with a `step_after` in `then`, and with a `step_in` in the attack itsel
 | Kind | Does | Has |
 |---|---|---|
 | `melee` | hurts who is near the joint | the frames `from` and `to`, `radius`, `push`; a `zap` for a spark to its target, its `length` and `light`, which glows at the joints until then |
-| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
+| `shot` | fires Deadlocked's shots from the joint when nothing is in the way | the frames of its `shots` (16 at the most; none for one that only aims or waits before what `follows`), `speed`, `spread`, how much the last `strays` to where the muzzle points (along the joint's x axis, or the one `barrel` names: `y`, `-y`), `look`, `colour`, a `flash` with its `light`; or a `missile` in place of `look` and `colour` |
 
 A `missile` is a class of the same game that flies: its rocket, its fireball. It has a file of its own,
 `mounts/<game>/missiles/<class>.json`, as several creatures may fire it. The attack gives its `speed`,

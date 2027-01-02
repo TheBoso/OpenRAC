@@ -531,7 +531,7 @@
 6750	prop	Sliding Door (Aquatos)
 6751	prop	Glass Door (Aquatos)
 6752	prop	Sliding Shelf
-6755	-	-
+6755	enemy	Siege Node Turret
 6756	effect	White Flash
 6758	prop	Collapsing Tile (Arena)
 6762	prop	Tyhrranoid Hatch A

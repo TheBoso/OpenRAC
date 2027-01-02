@@ -38,6 +38,9 @@ void func_L01_005A5538(int member, __int128 goal, int a2, int keep_off);
 void func_L01_005A5538__game(int member, __int128 goal, int a2, int keep_off);
 int func_L01_004A4C48(gaddr moby);
 int func_L01_004A4C48__game(gaddr moby);
+int func_004A9DE8__game(int mark);
+int func_004A9DE8(int mark);
+int func_00498918(int row, int column); /* ui_palette_get_color */
 
 enum {
     MOBY_POS = 0x10,
@@ -55,6 +58,12 @@ enum {
 #define MODE_HEADER 0x20u
 #define MODE_HIDDEN 0x1u
 #define HEADER_TARGET 0x0Cu
+/* The marks of the radar and the map (map_marks), what each kind looks like, and the rows of the HUD's colours
+ * that friends and enemies have there. */
+#define MAP_MARKS 0x00308460u
+#define MAP_MARK_KINDS 0x003D1848u
+enum { MAP_MARK_TEAM = 0x04, MAP_MARK_MOBY = 0x14, MAP_MARK_SIZE = 0x1C, MAP_ROW_ENEMY = 1, MAP_ROW_FRIEND = 2 };
+
 /* In the combat bots' squad: how many places are taken, who is near them, and the places. */
 #define SQUAD_COUNT 0x08u
 #define SQUAD_MEMBERS 0x1D0u
@@ -545,6 +554,20 @@ int func_L01_004A4C48(gaddr moby) {
 /* ---- openrac_game_play's calls ---- */
 
 /* Returns what is noted of the live moby in `slot`, NULL for none, and the moby to `moby`. */
+/* map_mark_get_color: a mark on the radar and the map has its kind's colour, red for every enemy and green for
+ * every combat bot, whoever they fight for. A mod's has its side's. */
+int func_004A9DE8(int mark) {
+    const gaddr at = OPENRAC_DATA(MAP_MARKS) + (gaddr)mark * MAP_MARK_SIZE;
+    const gaddr moby = GREF(gaddr, at + MAP_MARK_MOBY);
+    const rac4_noted_moby* noted = moby != 0 ? rac4_noted(moby) : NULL;
+
+    if (noted == NULL || noted->side == RAC4_SIDE_OWN || GREF(int32_t, at + MAP_MARK_TEAM) >= 0) {
+        return func_004A9DE8__game(mark);
+    }
+    return func_00498918(noted->side == RAC4_SIDE_HEROS ? MAP_ROW_FRIEND : MAP_ROW_ENEMY,
+                         GREF(uint8_t, OPENRAC_DATA(MAP_MARK_KINDS) + (gaddr)GREF(int16_t, at) * 16 + 5));
+}
+
 static rac4_noted_moby* live_noted(int32_t slot, gaddr* moby) {
     if (slot < 0 || !rac4_in_level()) {
         return NULL;

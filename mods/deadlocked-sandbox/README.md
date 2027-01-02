@@ -129,7 +129,7 @@ Right click for the options: delete, disable AI, duplicate, change faction, brin
 - There are three Landstalkers: the **Landstalker** under Enemies walks and fights, the **Landstalker Turret** is its
   gun on a base, and the **Landstalker (Vehicle)** is empty until you drive it.
 - The Pincer Ray cannot be seen, and the cameras do not attack.
-- Allies are red on the game's radar, as enemies are.
+- On the game's radar allies are green and enemies red, Combat Bots too.
 - A Combat Bot shows the game's squad orders while it is near.
 - Everything you spawned is removed when you leave the planet, except followers. When you die it stays. Save it as a
   scene to keep it.

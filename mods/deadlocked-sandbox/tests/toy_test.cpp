@@ -38,6 +38,11 @@ void codes() {
     }
     for (const char* code : {"", "one", "one:", "one8496", "one8496:99", "one99999:1", "obj8496:2", "blk0", "scn1:1:9", "scn1:60:0", "obj-1:1", "what1:2", "one8496:2x"}) CHECK(!toy_of(code));
     CHECK(striker().lives() && !usual_ally(striker()) && !rides(striker()));
+    // The Dropship fights; an older scene has it as an object, which stands still.
+    CHECK(toy_of_class(8284, 4).lives() && !toy_of_class(8346, 10).lives() && !toy_of_class(8330, 4).lives());
+    CHECK(toy_of("one8284:4") && toy_of("obj8284:4") && *toy_of("obj8284:4") == *toy_of("one8284:4") && !toy_of("obj8284:4x"));
+    const Scene older = read_scene("{\"deadlocked_sandbox\": 1, \"level\": 4, \"things\": [{\"what\": \"obj8284:4\", \"at\": [1, 2, 3]}, {\"what\": \"one8284:4\", \"at\": [1, 2, 3]}]}");
+    CHECK(older.things.size() == 2 && older.things[0].how.still && !older.things[1].how.still);
 }
 
 void scenes() {
@@ -212,10 +217,10 @@ void vehicles() {
         CHECK(each.kind == Kind::Vehicle && rides(toy_of_class(each.number, 0)) && !toy_of_class(each.number, 0).lives());
         int levels = 0;
         for (const int level : story_levels()) levels += drives_on(each.number, level);
-        CHECK(levels > 0 && levels < static_cast<int>(story_levels().size()));
+        CHECK((levels > 0) == (each.number != 4290) && levels < static_cast<int>(story_levels().size()));   // the Manned Turret is only the maps'
         for (const int map : maps()) CHECK(drives_on(each.number, map) == (each.number != 9790));   // no map has the Hover Turret's code
     }
-    CHECK(found == 5 && story_levels().size() == 12);
+    CHECK(found == 6 && story_levels().size() == 12);
 }
 
 // The flat map: its ground is up and its walls are seen from within; and the game's collision of it.

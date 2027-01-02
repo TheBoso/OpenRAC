@@ -14,6 +14,12 @@
 /* As many mobys as are noted by their place in the moby table. */
 #define RAC4_MOBYS_NOTED 4096
 
+/* The level whose program is swapped in, -1 for none. */
+int rac4_foreign_running(void);
+/* `size` bytes of the port's memory for what is copied of another level, until the next program is loaded; 0
+ * for no room. */
+gaddr rac4_foreign_room(uint32_t size);
+
 enum { RAC4_SIDE_OWN, RAC4_SIDE_ENEMIES, RAC4_SIDE_HEROS };
 
 /* What is known of a moby a mod made, or that one of those made, by its place in the table. */
@@ -21,6 +27,7 @@ typedef struct {
     gaddr maker;       /* the moby whose update made it, 0 for a mod or the level */
     float damage;      /* how many times its own damage its hits do, 0 for as they are */
     int16_t oclass;    /* its class: a moby of another class in its place is another moby */
+    int16_t runs;      /* the class it was made of, when it has another's model since; 0 for its own */
     uint8_t level;     /* 1 + the level its class is of, 0 for the loaded one's own */
     uint8_t side;      /* RAC4_SIDE_* */
     uint8_t no_hero;   /* the hero is nobody to it */
@@ -33,6 +40,7 @@ typedef struct {
     uint8_t solid;     /* a part of one that appears: 1 + its opacity when it does not (FADE_*) */
     uint8_t squad;     /* a combat bot: 1 + its place in the squad */
     uint8_t there;     /* its level's program runs it, though the loaded one has its class too */
+    uint16_t kit;      /* the abilities it was asked for, four bits each (OPENRAC_SPAWN_FROM_KIT) */
     int16_t own_flags; /* its target flags, its team and those it looks for before fight_all */
     int16_t own_team;
     int16_t own_kinds;

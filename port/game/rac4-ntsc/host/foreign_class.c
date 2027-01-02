@@ -33,13 +33,17 @@
 
 #include "foreign_arena.h"
 #include "foreign_helpers.h"
+#include "foreign_effects.h"
 #include "foreign_level.h"
+#include "foreign_ship.h"
+#include "foreign_walker.h"
 #include "mp_net.h"
 #include "openrac/foreign.h"
 #include "openrac/mounts.h"
 #include "openrac/sound_engine.h"
 #include "rac4_game.h"
 #include "rac4_version.h"
+#include "render.h"
 
 /* moby_init (libraries.tsv, wrap): every moby is made by it, in every level. */
 void func_0046BA60(gaddr moby, int oclass, int is_new);
@@ -56,6 +60,8 @@ gaddr func_00490968__game(int type);
 /* moby_change_class, the levels' own (libraries.tsv, wrap). */
 int func_L01_005926C8(gaddr moby, int oclass, int sequences_of);
 int func_L01_005926C8__game(gaddr moby, int oclass, int sequences_of);
+int func_00473DE0(gaddr moby, int oclass);
+int func_00473DE0__game(gaddr moby, int oclass);
 gaddr func_L01_00588BC0(int oclass);
 gaddr func_L01_00588BC0__game(int oclass);
 
@@ -69,6 +75,7 @@ int func_0045CEC8(int id); /* text_id_remap: and a class's other look to the cla
 int func_0045CEC8__game(int id);
 void func_004706F0(gaddr moby);
 void func_004723E0(gaddr moby);
+void func_00490AC8(gaddr particle); /* particle_free */
 
 int32_t rac4_slot_of(gaddr moby);
 
@@ -166,7 +173,20 @@ enum { HEADER_TARGET = 0x0C, HEADER_MOTION = 0x10 };
 #define INTERFACE_WAVE 0xD
 #define INTERFACE_WAVE_SIZE 4
 
-enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SENT = 0x4C };
+enum {
+    RECORD_OWN = 0x20,
+    RECORD_AT_START = 0x21,
+    RECORD_PATH = 0x24,
+    RECORD_ZONES = 0x28,
+    RECORD_PLACE = 0x30,
+    RECORD_PLACES = 0x34,
+    RECORD_KIT = 0x44,
+    RECORD_SENT = 0x4C
+};
+/* The abilities of one, a byte each: what each number is, its class says. */
+#define KIT_SIZE 6u
+#define KIT_SHIFT 16
+#define KIT_NONE 15u
 
 /* The engine's tables, at the main program's addresses (OPENRAC_DATA). */
 #define CLASS_DATA 0x00242C00u       /* by slot: the class's data */
@@ -212,6 +232,19 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define PARTICLE_TABLE 0x34u
 #define PARTICLE_TABLE_FUNCTION 0x14u
 #define PARTICLE_TABLE_SIZE 0x20u
+/* The same with the word elsewhere (particle_update_custom). */
+#define PARTICLE_CUSTOM 0x24u
+/* One that changes by keys (particle_update_path_keys): this word names {its colours, a word each, its sizes
+ * and its times, two bytes each, the last key but one, its life, its drag}. */
+#define PARTICLE_KEYS 0x30u
+#define KEYS_SIZES 0x04u
+#define KEYS_TIMES 0x08u
+#define KEYS_LAST 0x0Cu
+#define KEYS_SIZE 0x18u
+#define KEYS_MOST 64
+/* And one that moves by rules (particle_update_configured): this word names them. */
+#define PARTICLE_RULES 0x2Cu
+#define PARTICLE_RULES_SIZE 0x80u
 #define LAYERS 0x00266B00u /* the layers of the mobys' animation */
 #define LAYERS_USED 0x00266F00u
 #define LAYER_COUNT 32u
@@ -244,6 +277,9 @@ enum { RECORD_OWN = 0x20, RECORD_AT_START = 0x21, RECORD_ZONES = 0x28, RECORD_SE
 #define PARTICLE_KINDS 150u
 #define PARTICLE_TEXTURES 0x00270B70u
 #define PARTICLE_TEXTURES_SIZE 0x100u
+/* The effect textures (texture_cache_entries), by number: where each is in the GS memory this frame. */
+#define EFFECT_TEXTURES 0x00237D40u
+#define EFFECT_TEXTURES_SIZE 0x800u
 #define FRAME_COUNT 0x0021DDB8u
 #define PROGRAM_LOW 0x0021E180u
 #define PROGRAM_HIGH 0x00780000u
@@ -305,11 +341,11 @@ static int s_running = -1; /* the level whose program is swapped in, -1 for none
 static gaddr s_made[256];
 static int s_made_count;
 /* What a type of particle calls. */
-enum { CALLS_NONE, CALLS_TABLE, CALLS_HANDLER };
+enum { CALLS_NONE, CALLS_TABLE, CALLS_HANDLER, CALLS_CUSTOM, CALLS_KEYS, CALLS_RULES };
 
 static gaddr s_particles[PARTICLES_MAX];
 static int s_particle_count;
-static uint8_t s_calls[PARTICLE_TYPES]; /* by type: what function of its own it calls */
+static uint8_t s_calls[PARTICLE_TYPES]; /* by type: what of its own it calls or reads */
 
 static struct {
     gaddr list, function, argument;
@@ -329,12 +365,13 @@ static int s_batch_count;
 static Call s_batch_calls[BATCH_CALLS];
 static int s_batch_call_count;
 static uint32_t s_batch_frame;
+static int s_drawing; /* one of them runs */
 
-/* The tables of functions that particles call, each copied once from its level's program. */
+/* What particles name of their level's program, each with one place for its copy. */
 static struct {
     int level;
     gaddr from, copy;
-} s_tables[32];
+} s_tables[128];
 
 static int s_table_count;
 
@@ -400,6 +437,21 @@ gaddr rac4_moby_in(int32_t slot) {
 
 gaddr rac4_updating(void) {
     return s_updating;
+}
+
+int rac4_foreign_running(void) {
+    return s_running;
+}
+
+gaddr rac4_foreign_room(uint32_t size) {
+    const gaddr at = s_blobs_end;
+
+    if (size > BLOBS + BLOBS_SIZE - at) {
+        return 0;
+    }
+
+    s_blobs_end = (at + size + 63u) & ~63u;
+    return at;
 }
 
 /* ---- The programs' class tables ---- */
@@ -642,45 +694,113 @@ static void leave_update(gaddr moby) {
     GREF(gaddr, moby + MOBY_UPDATE) = callable(update);
 }
 
-/* Returns a copy of the table of functions at `from` of the program running, whose function is one
- * the loaded program can call; 0 for no room. */
+static int in_program(gaddr at) { return at >= PROGRAM_LOW && at < PROGRAM_HIGH; }
+
+/* Returns a copy of the `size` bytes at `from` of the program running, as they are now, in the place that is
+ * theirs; 0 for no room. */
+static gaddr copied(gaddr from, uint32_t size) {
+    int k = 0;
+
+    while (k < s_table_count && (s_tables[k].level != s_running || s_tables[k].from != from)) {
+        ++k;
+    }
+
+    if (k == s_table_count) {
+        const gaddr copy =
+            k < (int)(sizeof s_tables / sizeof s_tables[0]) ? rac4_foreign_room(size) : 0;
+
+        if (copy == 0) {
+            return 0;
+        }
+
+        s_tables[k].level = s_running;
+        s_tables[k].from = from;
+        s_tables[k].copy = copy;
+        ++s_table_count;
+    }
+
+    memcpy(G(s_tables[k].copy), G(from), size);
+    return s_tables[k].copy;
+}
+
+/* The same of a table of functions, whose function is one the loaded program can call. */
 static gaddr copied_table(gaddr from) {
-    for (int k = 0; k < s_table_count; ++k) {
-        if (s_tables[k].level == s_running && s_tables[k].from == from) {
-            return s_tables[k].copy;
+    const gaddr copy = copied(from, PARTICLE_TABLE_SIZE);
+
+    if (copy != 0) {
+        GREF(gaddr, copy + PARTICLE_TABLE_FUNCTION) =
+            callable(GREF(gaddr, from + PARTICLE_TABLE_FUNCTION));
+    }
+
+    return copy;
+}
+
+/* The same of a particle's keys, and the three lists they name. */
+static gaddr copied_keys(gaddr from) {
+    const int last = GREF(int16_t, from + KEYS_LAST);
+    const gaddr copy = last >= 0 && last < KEYS_MOST ? copied(from, KEYS_SIZE) : 0;
+
+    for (uint32_t at = 0; copy != 0 && at <= KEYS_TIMES; at += 4u) {
+        const gaddr list = GREF(gaddr, from + at);
+
+        if (in_program(list)) {
+            const gaddr own = copied(list, (uint32_t)(last + 2) * (at == 0 ? 4u : 2u));
+
+            if (own == 0) {
+                return 0;
+            }
+
+            GREF(gaddr, copy + at) = own;
         }
     }
 
-    if (s_table_count == (int)(sizeof s_tables / sizeof s_tables[0])) {
-        return 0;
-    }
-
-    const gaddr copy = openrac_guest_static(PARTICLE_TABLE_SIZE);
-    const gaddr function = GREF(gaddr, from + PARTICLE_TABLE_FUNCTION);
-
-    memcpy(G(copy), G(from), PARTICLE_TABLE_SIZE);
-    GREF(gaddr, copy + PARTICLE_TABLE_FUNCTION) = callable(function);
-    s_tables[s_table_count].level = s_running;
-    s_tables[s_table_count].from = from;
-    s_tables[s_table_count++].copy = copy;
     return copy;
 }
 
 /* Before the foreign program leaves: a particle it made that calls a function of its own, or one of a
- * table of its own, calls what the loaded program can. Its update would run in that, at the foreign
- * program's address. */
+ * table of its own, calls what the loaded program can, and one that reads something of its own reads a copy.
+ * Its update would run in that, at the foreign program's address. */
 static void leave_particles(void) {
+    static const uint8_t k_at[] = {
+        [CALLS_TABLE] = PARTICLE_TABLE,
+        [CALLS_HANDLER] = PARTICLE_HANDLER,
+        [CALLS_CUSTOM] = PARTICLE_CUSTOM,
+        [CALLS_KEYS] = PARTICLE_KEYS,
+        [CALLS_RULES] = PARTICLE_RULES,
+    };
+
     for (int k = 0; k < s_particle_count; ++k) {
         const gaddr particle = s_particles[k];
-        const gaddr handler = particle + PARTICLE_HANDLER, at = particle + PARTICLE_TABLE;
         const uint8_t calls = s_calls[GREF(uint8_t, particle) % PARTICLE_TYPES];
+        const gaddr at = particle + k_at[calls];
+
+        /* One that was freed since, and may be another's. */
+        if (calls == CALLS_NONE || (GREF(uint8_t, particle + 1u) & 0x80u) != 0) {
+            continue;
+        }
+
+        const gaddr names = GREF(gaddr, at);
 
         if (calls == CALLS_HANDLER) {
-            GREF(gaddr, handler) = callable(GREF(gaddr, handler));
-        } else if (calls == CALLS_TABLE && GREF(gaddr, at) >= PROGRAM_LOW
-                   && GREF(gaddr, at) < PROGRAM_HIGH) {
-            GREF(gaddr, at) = copied_table(GREF(gaddr, at));
+            GREF(gaddr, at) = callable(names);
+            continue;
         }
+
+        if (!in_program(names)) {
+            continue;
+        }
+
+        const gaddr copy = calls == CALLS_KEYS    ? copied_keys(names)
+                           : calls == CALLS_RULES ? copied(names, PARTICLE_RULES_SIZE)
+                                                  : copied_table(names);
+
+        /* No room: it would read what the loaded program has there. */
+        if (copy == 0) {
+            func_00490AC8(particle);
+            continue;
+        }
+
+        GREF(gaddr, at) = copy;
     }
 }
 
@@ -720,8 +840,9 @@ static void leave_callbacks(uint32_t before) {
 static void leave_draws(int level) {
     const uint32_t frame = GREF(uint32_t, FRAME_COUNT);
 
-    /* The last frame's are drawn. */
-    if (s_batch_frame != frame) {
+    /* The last frame's are drawn. The count has gone on by the time the lists run, and a list that runs
+     * must not drop the batches of those after it. */
+    if (!s_drawing && s_batch_frame != frame) {
         s_batch_frame = frame;
         s_batch_count = 0;
         s_batch_call_count = 0;
@@ -1001,6 +1122,7 @@ static void carry_tables(void) {
         {0x002702C0u, 0x400u},  /* particle_texture_coords */
         {PARTICLE_LISTS, PARTICLE_KINDS * 4u},
         {PARTICLE_TEXTURES, PARTICLE_TEXTURES_SIZE},
+        {EFFECT_TEXTURES, EFFECT_TEXTURES_SIZE},
         {0x00237540u, 0x400u},  /* shadow_blobs */
         {0x0023F480u, 0x400u},  /* level_directional_lights */
         {0x0023F880u, 0x280u},  /* point_lights and their slots */
@@ -1045,6 +1167,11 @@ static void run_call(const Call* call) {
     s_particle_count = 0;
 
     if (!call->moby) {
+        /* A draw callback's quads and strips are its own, as when the game runs it. */
+        if (s_drawing && !rac4_draw_begins(call->function, call->a0)) {
+            return;
+        }
+
         call2(call->function, call->a0, call->a1);
         leave_particles();
         return;
@@ -1059,9 +1186,12 @@ static void run_call(const Call* call) {
     s_updating = call->a0;
     rac4_enter_arena(call->a0, s_running);
     rac4_helper_before(call->a0);
+    rac4_walker_before(call->a0);
     openrac_guest_call_a0(call->function, call->a0);
+    rac4_walker_after(call->a0);
     rac4_helper_after(call->a0);
     rac4_leave_arena();
+    rac4_ship_leave(call->a0);
     s_updating = 0;
     leave_particles();
     leave_update(call->a0);
@@ -1115,13 +1245,18 @@ static int run_foreign(int level, const Call* calls, int count) {
     /* Which particles call a function of their own: those the loaded level updates so
      * (particle_update_callback, particle_call_own_handler). */
     const gaddr by_table = OPENRAC_LCODE(0, 0x0061AAA0u), by_word = OPENRAC_LCODE(0, 0x00607B58u);
+    const gaddr custom = OPENRAC_LCODE(0, 0x0061A5B0u), by_keys = OPENRAC_LCODE(0, 0x00616158u);
+    const gaddr by_rules = OPENRAC_LCODE(0, 0x006099C8u);
 
     for (uint32_t type = 0; type < PARTICLE_TYPES; ++type) {
         const gaddr update = GREF(gaddr, OPENRAC_DATA(PARTICLE_UPDATES) + type * 4u);
 
-        s_calls[type] = update == by_table  ? CALLS_TABLE
-                        : update == by_word ? CALLS_HANDLER
-                                            : CALLS_NONE;
+        s_calls[type] = update == by_table   ? CALLS_TABLE
+                        : update == by_word  ? CALLS_HANDLER
+                        : update == custom   ? CALLS_CUSTOM
+                        : update == by_keys  ? CALLS_KEYS
+                        : update == by_rules ? CALLS_RULES
+                                             : CALLS_NONE;
     }
 
     const gaddr hero = rac4_hero();
@@ -1202,9 +1337,11 @@ static void run_later(int k, gaddr a0, gaddr a1) {
 /* The draw callbacks that a run left in a list. */
 static void draw_batch(gaddr batch) {
     if (batch < (gaddr)s_batch_count && s_loads == rac4_program_loads()) {
+        s_drawing = 1;
         run_foreign(
             s_batches[batch].level, s_batch_calls + s_batches[batch].first, s_batches[batch].count
         );
+        s_drawing = 0;
     }
 }
 
@@ -1346,6 +1483,7 @@ static void forget_old_program(void) {
     s_updating = 0;
     memset(s_settings_moby, 0, sizeof s_settings_moby);
     memset(s_sounds, 0, sizeof s_sounds);
+    rac4_forget_effects();
     unload_banks();
     openrac_guest_forget_foreign();
     register_stand_ins();
@@ -1363,10 +1501,12 @@ static Foreign* find_class(int oclass, int level) {
     return NULL;
 }
 
-/* Returns the imported class of `moby`, of the level it came from, or NULL. */
+/* Returns the imported class of `moby`, of the level it came from, or NULL: the one it was made of, where
+ * it was given another's model since. */
 static Foreign* moby_class(gaddr moby) {
-    const int oclass = GREF(int16_t, moby + MOBY_OCLASS);
     const rac4_noted_moby* noted = rac4_noted(moby);
+    const int oclass = noted != NULL && noted->runs != 0 ? noted->runs
+                                                         : GREF(int16_t, moby + MOBY_OCLASS);
     Foreign* f = noted != NULL && noted->level != 0 ? find_class(oclass, noted->level - 1) : NULL;
 
     return f != NULL ? f : find_class(oclass, -1);
@@ -1579,6 +1719,7 @@ static Foreign* note_class(int oclass, int level) {
     }
 
     import_sounds(level);
+    rac4_import_sprites(level);
     s_foreign[s_foreign_count] = made;
     return &s_foreign[s_foreign_count++];
 }
@@ -1701,8 +1842,16 @@ static int take_due(gaddr moby) {
 }
 
 /* Some of the game's enemies with nobody to fight do nothing while out of sight (bot_update), and a level
- * places them where the hero comes by. One made here is to fight and follow behind the hero too. */
-static void stay_awake(gaddr moby) { GREF(uint8_t, moby + MOBY_IN_VIEW) = 1; }
+ * places them where the hero comes by. One made here is to fight and follow behind the hero too. What one of
+ * those made and hid is left alone: a charge of Ace Hardlight's that is spent lies there unseen for a
+ * while, and would go on burning. */
+static void stay_awake(gaddr moby) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+
+    if (noted == NULL || noted->maker == 0 || (GREF(uint16_t, moby + MOBY_MODE) & MODE_HIDDEN) == 0) {
+        GREF(uint8_t, moby + MOBY_IN_VIEW) = 1;
+    }
+}
 
 /* Adds `moby`'s update to `calls`, and its setup when that is due: the game sends out mobys that have
  * run once (moby_list_take_stored). Returns how many calls there are. */
@@ -1752,9 +1901,12 @@ static void run_native(const Foreign* f, gaddr moby) {
     rac4_move_arena(moby);
     rac4_enter_arena(moby, s_loaded);
     rac4_helper_before(moby);
+    rac4_walker_before(moby);
     openrac_guest_call_a0(f->update, moby);
+    rac4_walker_after(moby);
     rac4_helper_after(moby);
     rac4_leave_arena();
+    rac4_ship_leave(moby);
 
     if (take_due(moby) && GREF(uint8_t, moby + MOBY_STATE) < STATE_DEAD) {
         setup_call(moby);
@@ -1985,6 +2137,39 @@ int func_L01_005926C8(gaddr moby, int oclass, int sequences_of) {
     return func_L01_005926C8__game(moby, oclass, sequences_of);
 }
 
+/* moby_change_class of the game's program: the bolts that fly from what is destroyed are a moby of one
+ * class with another's model. A match has no bolts, so the model comes from a level whose creature is
+ * here. Of a class in no table the game makes a moby that it puts in a list past the last one
+ * (moby_update_list_build), and the next frame ends in a crash: a moby keeps its own class then. */
+int func_00473DE0(gaddr moby, int oclass) {
+    rac4_noted_moby* noted = rac4_noted(moby);
+    const int was = GREF(int16_t, moby + MOBY_OCLASS);
+    int modelless = 0;
+
+    if (s_foreign_count != 0 && s_loads == rac4_program_loads() && (unsigned)oclass < CLASS_NUMBERS
+        && slot_of_class(oclass, &modelless) == NO_SLOT) {
+        int found = s_updating != 0 && import_class(oclass, s_updating_level) != NULL;
+
+        /* The list grows as a class is imported. */
+        for (int k = 0, count = s_foreign_count; !found && k < count; ++k) {
+            found = import_class(oclass, s_foreign[k].level) != NULL;
+        }
+
+        if (!found) {
+            return 0;
+        }
+    }
+
+    const int changed = func_00473DE0__game(moby, oclass);
+
+    if (changed && noted != NULL && noted->runs == 0
+        && GREF(gaddr, moby + MOBY_UPDATE) == SPAWNED_UPDATE) {
+        noted->runs = (int16_t)was;
+    }
+
+    return changed;
+}
+
 /* callback_list_append: what the foreign program adds is kept for leave_draws. */
 void func_004493E8(gaddr list, gaddr function, gaddr argument) {
     if (s_running < 0) {
@@ -2028,6 +2213,28 @@ gaddr func_00490968(int type) {
 
 /* ---- Making a moby ---- */
 
+/* Writes the settings of the moby placed as `is` at `at`. */
+static void write_settings(const rac4_level_class* is, gaddr at) {
+    memcpy(G(at), is->settings, is->settings_size);
+
+    /* The pointers in them are offsets from their start. */
+    for (size_t pair = 0; pair + 8 <= is->pointers_size; pair += 8) {
+        int32_t number;
+        uint32_t offset;
+
+        memcpy(&number, is->pointers + pair, 4);
+        memcpy(&offset, is->pointers + pair + 4, 4);
+
+        if (number < 0) {
+            break;
+        }
+
+        if (number == is->settings_number && offset + 4u <= is->settings_size) {
+            GREF(gaddr, at + offset) += at;
+        }
+    }
+}
+
 /* Writes class `f`'s settings for `moby` into the port's memory and returns their address, 0 for no
  * room. */
 static gaddr make_settings(const Foreign* f, gaddr moby) {
@@ -2056,27 +2263,8 @@ static gaddr make_settings(const Foreign* f, gaddr moby) {
     s_settings_moby[place] = moby;
 
     /* A class placed nowhere (its level's code makes it, and fills its settings) has them empty. */
-    if (f->is.settings == NULL) {
-        return at;
-    }
-
-    memcpy(G(at), f->is.settings, f->is.settings_size);
-
-    /* The pointers in them are offsets from their start. */
-    for (size_t pair = 0; pair + 8 <= f->is.pointers_size; pair += 8) {
-        int32_t number;
-        uint32_t offset;
-
-        memcpy(&number, f->is.pointers + pair, 4);
-        memcpy(&offset, f->is.pointers + pair + 4, 4);
-
-        if (number < 0) {
-            break;
-        }
-
-        if (number == f->is.settings_number && offset + 4u <= f->is.settings_size) {
-            GREF(gaddr, at + offset) += at;
-        }
+    if (f->is.settings != NULL) {
+        write_settings(&f->is, at);
     }
 
     return at;
@@ -2117,10 +2305,53 @@ static void drop_beams(void) {
     }
 }
 
+static void free_from_level(gaddr moby);
+
+/* In the program that has its code: gives `moby`, with the spawn record `record`, the abilities it was asked
+ * for. Where the level places one with just those at another size it is that one, with its health (the King
+ * Leviathan); else it is the usual one with them, which keeps to no place of its level's (a Ghost Striker with
+ * a rifle has a perch). KIT_NONE stands for no ability, in a class whose usual one
+ * has some. */
+static void give_kit(gaddr moby, gaddr record) {
+    const rac4_noted_moby* noted = rac4_noted(moby);
+    const gaddr settings = GREF(gaddr, moby + MOBY_SETTINGS);
+    const uint32_t at = record + RECORD_KIT - settings;
+    uint8_t kit[KIT_SIZE] = {0};
+    const Foreign* f = moby_class(moby);
+    rac4_level_class is;
+
+    for (uint32_t k = 0; k < 3u; ++k) {
+        kit[k] = (uint8_t)(noted->kit >> (4u * k) & 15u);
+        kit[k] = kit[k] == KIT_NONE ? 0 : kit[k];
+    }
+
+    if (f != NULL && f->is.placed != NULL
+        && rac4_find_level_placed(f->level, f->oclass, at, kit, KIT_SIZE, &is)
+        && is.settings_size == f->is.settings_size) {
+        float usual, scale;
+
+        memcpy(&usual, f->is.placed + RAC4_PLACED_SCALE * 4, 4);
+        memcpy(&scale, is.placed + RAC4_PLACED_SCALE * 4, 4);
+
+        if (usual > 0.0f && scale != usual) {
+            GREF(float, moby + MOBY_SCALE) *= scale / usual;
+            write_settings(&is, settings);
+            free_from_level(moby);
+        }
+    }
+
+    memcpy(G(settings + at), kit, KIT_SIZE);
+}
+
 /* Before its first update: `moby` is of no encounter, and is to be up from the start. */
 static void ready_call(gaddr moby) {
     gaddr table;
-    const gaddr record = spawn_record(moby, &table);
+    gaddr record = spawn_record(moby, &table);
+
+    if (record != 0 && rac4_noted(moby) != NULL && rac4_noted(moby)->kit != 0) {
+        give_kit(moby, record);
+        record = spawn_record(moby, &table);
+    }
 
     if (GREF(int16_t, moby + MOBY_OCLASS) == PACK_LEADER) {
         drop_beams();
@@ -2131,6 +2362,10 @@ static void ready_call(gaddr moby) {
         GREF(uint8_t, record + RECORD_AT_START) = 1;
         GREF(int32_t, record + RECORD_ZONES) = -1;
         GREF(int32_t, record + RECORD_ZONES + 4u) = -1;
+        /* And goes to no place: what its settings name is its own level's. */
+        GREF(int32_t, record + RECORD_PATH) = -1;
+        GREF(int32_t, record + RECORD_PLACE) = -1;
+        GREF(int32_t, record + RECORD_PLACES) = -1;
     }
 }
 
@@ -2415,6 +2650,12 @@ gaddr func_L01_00588BC0(int oclass) {
         return func_L01_00588BC0__game(oclass);
     }
 
+    const gaddr ship = rac4_ship_board(s_updating, oclass);
+
+    if (ship != 0) {
+        return ship;
+    }
+
     if (oclass == PACK_MEMBER) {
         import_class(oclass, s_updating_level);
     }
@@ -2435,6 +2676,66 @@ gaddr func_L01_00588BC0(int oclass) {
 
     join_leader(moby != 0 ? rac4_noted(moby) : NULL, s_updating);
     return moby;
+}
+
+/* `ship`, of class `f`, which `spawn` put on a side, is to fly and fight, with a pilot of its level. Returns 0
+ * when it cannot. */
+static int make_fly(const Foreign* f, gaddr ship, const openrac_game_spawn_from* spawn) {
+    const Foreign* of = import_class(RAC4_PILOT, f->level);
+    const gaddr pilot = of != NULL && of->update != 0 ? func_0046B930(RAC4_PILOT, 0) : 0;
+    const gaddr settings = pilot != 0 ? make_settings(of, pilot) : 0;
+    rac4_noted_moby* noted = pilot != 0 ? rac4_noted(pilot) : NULL;
+
+    if (settings != 0 && noted != NULL) {
+        noted->level = (uint8_t)(of->level + 1);
+        join_leader(noted, ship);
+        GREF(gaddr, pilot + MOBY_SETTINGS) = settings;
+        GREF(gaddr, pilot + MOBY_UPDATE) = SPAWNED_UPDATE;
+        place_moby(of, pilot, spawn);
+        free_from_level(pilot);
+
+        if (rac4_ship_make(ship, pilot)) {
+            /* Its pilot sends it out. */
+            rac4_noted(ship)->due = 0;
+            rac4_noted(ship)->arrives = 0;
+            return 1;
+        }
+    }
+
+    if (pilot != 0) {
+        func_0046BDD0(pilot);
+    }
+
+    return 0;
+}
+
+/* `gun`, of class `f`, which `spawn` put on a side, is to go and fight, with a gunner of its level. Returns 0
+ * when it cannot. */
+static int make_walk(const Foreign* f, gaddr gun, const openrac_game_spawn_from* spawn) {
+    const Foreign* of = import_class(RAC4_GUNNER, f->level);
+    const gaddr gunner = of != NULL && of->update != 0 ? func_0046B930(RAC4_GUNNER, 0) : 0;
+    const gaddr settings = gunner != 0 ? make_settings(of, gunner) : 0;
+    rac4_noted_moby* noted = gunner != 0 ? rac4_noted(gunner) : NULL;
+
+    if (settings != 0 && noted != NULL) {
+        noted->level = (uint8_t)(of->level + 1);
+        noted->maker = gun;
+        /* A match's program has the gunner and no gun: the two are to be in one. */
+        noted->there = of->native && !f->native && of->there != 0;
+        GREF(gaddr, gunner + MOBY_SETTINGS) = settings;
+        GREF(gaddr, gunner + MOBY_UPDATE) = SPAWNED_UPDATE;
+        place_moby(of, gunner, spawn);
+
+        if (rac4_walker_make(gun, gunner)) {
+            return 1;
+        }
+    }
+
+    if (gunner != 0) {
+        func_0046BDD0(gunner);
+    }
+
+    return 0;
 }
 
 int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
@@ -2491,6 +2792,7 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
                       : hostile                                             ? RAC4_SIDE_ENEMIES
                                                                             : RAC4_SIDE_OWN;
         noted->no_hero = (spawn->flags & OPENRAC_GAME_SPAWN_FROM_NO_HERO) != 0;
+        noted->kit = (uint16_t)((spawn->flags & OPENRAC_GAME_SPAWN_FROM_KIT) >> KIT_SHIFT);
         noted->due = f->update != 0;
 
         /* Nobody sees it before the effect does its part. */
@@ -2516,6 +2818,16 @@ int32_t rac4_moby_spawn_from(const openrac_game_spawn_from* spawn) {
     }
 
     rac4_make_arena(moby, of);
+
+    if (rac4_ship_fights(f->oclass, spawn->flags) && !make_fly(f, moby, spawn)) {
+        func_0046BDD0(moby);
+        return -1;
+    }
+
+    if (rac4_walker_fights(f->oclass, spawn->flags) && !make_walk(f, moby, spawn)) {
+        func_0046BDD0(moby);
+        return -1;
+    }
 
     if (of != spawn->oclass) {
         wear(moby, spawn->oclass);
@@ -2554,6 +2866,8 @@ void rac4_delete_parts(gaddr moby) {
     const gaddr end = GREF(gaddr, OPENRAC_DATA(MOBYS_END));
 
     rac4_end_arena(moby);
+    rac4_ship_end(moby);
+    rac4_walker_end(moby);
 
     /* A part has no settings and no update: its maker moves it. A pack's member out of the store has
      * both, and only its leader moves it; so has a drone of a ring. */

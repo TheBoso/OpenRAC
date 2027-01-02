@@ -18,6 +18,7 @@
 #include "../../common/lib/effect_texture.h"
 #include "../../common/lib/strip_state.h"
 #include "draw_state.h"
+#include "foreign_effects.h"
 #include "openrac/game_host.h"
 
 /* The effect textures: 16-byte records by number (handle, picture and palette offsets in 64 bytes,
@@ -210,6 +211,16 @@ int rac4_texture_haze_mask(uint64_t texture) {
 
 /* 0x00448F98: an effect texture's handle by its number. A negative one is a buffer of the frame's. */
 unsigned long long func_00448F98(int number) {
+    uint64_t handle;
+    gaddr pixels, own_palette;
+
+    /* One that only the level of an imported moby has. */
+    if (rac4_foreign_effect(number, &handle, &pixels, &own_palette)) {
+        rac4_texture_place_tiled(picture_place(handle), pixels);
+        rac4_texture_place(palette_place(handle), own_palette);
+        return handle;
+    }
+
     const unsigned long long texture = func_00448F98__game(number);
 
     if (number >= 0) {

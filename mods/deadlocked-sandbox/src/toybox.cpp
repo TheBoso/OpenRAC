@@ -14,9 +14,10 @@ namespace {
 using namespace rac4;
 
 constexpr float kReach = 24.0f;
-constexpr int kWakeTicks = 3, kStillTicks = 20, kSleepsMost = 120;
+constexpr int kWakeTicks = 3, kStillTicks = 20, kStillShip = 75, kSleepsMost = 120;
 constexpr int kGlow = 7721;
 constexpr float kApart = 2.2f, kTurnApart = 2.4f;     // of several at once: a spiral
+constexpr float kWalkersApart = 9.0f;                 // the Landstalkers' legs reach far
 constexpr float kFallen = 90.0f;                      // under its place, for one that is lost
 constexpr float kSkyAbove = 150.0f, kSkyBelow = 150.0f; // how far from where it stands a Hovership of another planet goes
 constexpr int kEach = 3;                              // a tick, of a scene
@@ -51,6 +52,10 @@ constexpr Garage kGarages[] = {
     {9790, 0x14C, 0, {0xCB, 0x272, 0x273}, 0, 0, 0},               // Hover Turret (turret_setup)
 };
 
+// A Landstalker's gun with no legs, and the byte that says whether it has them (gun_turret_reset).
+constexpr int kWalkingGun = 10018, kStandingGun = kWalkingGun + kOtherForm;
+constexpr gaddr kGunLegs = 0x224;
+
 constexpr int kLegs = 8507, kGhostLegs = 9329, kLegsAway = 3;     // the lower half of a trooper, and its state when it is put away
 
 SceneryKey key_of(const Toy& toy) { return {toy.level, toy.sort, toy.oclass}; }
@@ -70,7 +75,7 @@ bool Toybox::gone(const Thing& thing) const {
     // A spawner goes on without its pad.
     if (thing.stood.spawns) return false;
     if (thing.stood.toy.scenery()) return !stage_.has(thing.scene);
-    if (dead(thing.slot) || class_in(thing.slot) != thing.stood.toy.oclass) return true;
+    if (dead(thing.slot) || class_in(thing.slot) != moby_class(thing.stood.toy.oclass)) return true;
     // A pair of legs that is shot is put away unseen, for the next trooper that comes apart (home_wanderer_die).
     return (thing.stood.toy.oclass == kLegs || thing.stood.toy.oclass == kGhostLegs) && mod_.memory().read<std::uint8_t>(moby(thing.slot) + kState) == kLegsAway;
 }
@@ -80,7 +85,7 @@ bool Toybox::gone(const Thing& thing) const {
 std::string Toybox::put(const Toy& toy, const How& how, const Vec& at, float yaw) {
     const int group = ++last_group_;
     for (int i = 0; i < std::max(1, how.count); ++i) {
-        const float n = static_cast<float>(i), out = i == 0 ? 0.0f : kApart * std::max(1.0f, how.scale) * std::sqrt(n);
+        const float n = static_cast<float>(i), out = i == 0 ? 0.0f : (toy.oclass == kWalkingGun ? kWalkersApart : kApart) * std::max(1.0f, how.scale) * std::sqrt(n);
         Stood one{toy, how, {at.x + std::cos(n * kTurnApart) * out, at.y + std::sin(n * kTurnApart) * out, at.z}, yaw, {}};
         one.how.count = 1;
         if (i > 0)
@@ -93,7 +98,7 @@ std::string Toybox::put(const Toy& toy, const How& how, const Vec& at, float yaw
 // Once the menu is closed, for the player to see them appear.
 std::string Toybox::make_later(const Stood& stood, int group) {
     if (count() >= kThingsMost) return "Object limit reached: remove something first.";
-    if (!mod_.moby_prepare_from(stood.toy.oclass, stood.toy.level)) return "This level has no room for " + class_name(stood.toy.oclass) + ".";
+    if (!mod_.moby_prepare_from(moby_class(stood.toy.oclass), stood.toy.level)) return "This level has no room for " + class_name(stood.toy.oclass) + ".";
     later_.emplace_back(stood, group);
     return "";
 }
@@ -122,7 +127,7 @@ std::string Toybox::make(const Stood& stood, int group, bool shown) {
 // A moby of any level's class: its slot, below 0 when there is no room.
 int Toybox::send(const Stood& stood, int oclass, int level, std::uint32_t flags, float reach) {
     openrac_spawn_from from{};
-    from.oclass = oclass;
+    from.oclass = moby_class(oclass);
     from.level = level;
     const float at[3] = {stood.at.x, stood.at.y, stood.at.z};
     std::copy(at, at + 3, from.position);
@@ -130,7 +135,7 @@ int Toybox::send(const Stood& stood, int oclass, int level, std::uint32_t flags,
     std::fill(from.extent, from.extent + 3, reach);
     from.yaw = stood.yaw;
     from.scale = stood.how.scale == 1.0f ? 0.0f : stood.how.scale;
-    from.flags = flags;
+    from.flags = flags | kit_of(oclass);
     const int slot = mod_.moby_spawn_from(from);
     if (slot < 0) return -1;
     // A slot that comes round again is a new moby's.
@@ -168,6 +173,8 @@ std::string Toybox::live(Thing& thing, bool shown) {
         for (gaddr i = 0; i < static_cast<gaddr>(each.linked); ++i) mod_.memory().write<std::int32_t>(vars + each.links + i * 4, -1);
         if (each.oclass == kShip && toy.level != mod_.loaded_level()) let_fly(vars, thing.stood.at.z);
     }
+    // It asks for its legs as it sets itself up, or stands on a base.
+    if (const gaddr vars = toy.oclass == kStandingGun ? word(mod_, moby(thing.slot) + kVars) : 0) mod_.memory().write<std::uint8_t>(vars + kGunLegs, 0);
     if (toy.lives()) thing.wake_in = kWakeTicks;
     else if (!how.runs) stand(thing.slot);
     return "";
@@ -236,7 +243,7 @@ void Toybox::kill_moby(int slot) {
 
 void Toybox::kill(Thing& thing) {
     if (thing.scene >= 0) stage_.drop(thing.scene);
-    else if (!dead(thing.slot) && class_in(thing.slot) == thing.stood.toy.oclass) kill_moby(thing.slot);
+    else if (!dead(thing.slot) && class_in(thing.slot) == moby_class(thing.stood.toy.oclass)) kill_moby(thing.slot);
 }
 
 void Toybox::drop(std::size_t index) {
@@ -758,7 +765,8 @@ void Toybox::wake(Thing& thing) {
         }
     if (how.damage != 1.0f) mod_.moby_damage_set(thing.slot, how.damage);
     if (follows(thing)) mod_.moby_follow(thing.slot, true);
-    if (how.still) thing.wake_in = -kStillTicks;
+    // A Dropship comes down first.
+    if (how.still) thing.wake_in = thing.stood.toy.oclass == kDropship ? -kStillShip : -kStillTicks;
 }
 
 void Toybox::tick() {

@@ -19,6 +19,10 @@ extern gaddr rac4_draw_owner;
 extern gaddr rac4_draw_callback;
 extern unsigned rac4_draw_ordinal;
 
+/* The draw callback `function` of `argument` is about to run: what it draws is the argument's. Returns 0 when
+ * that is a moby freed since, which draws nothing. */
+int rac4_draw_begins(gaddr function, gaddr argument);
+
 /* How many times func_0044DB58 is running: its strip is the quad itself, already recorded. */
 extern int rac4_in_world_quad;
 

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <filesystem>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -41,6 +42,13 @@ const Mounted* find_mounted(int number, const Mount*& game);
 // The first of the multiplayer's maps: whose program all of them run, and what only they have is taken from.
 inline constexpr int kArenaMap = 41;
 
+// A class that comes in two forms has a second number, so much higher (tools/names.txt).
+inline constexpr int kOtherForm = 0x10000;
+constexpr int moby_class(int number) { return number % kOtherForm; }
+// Of an enemy that the game's encounters give abilities the second number is those, four bits each (a jetpack, a
+// rifle, armour): what the port is asked for (OPENRAC_SPAWN_FROM_KIT). 0 for one that has none to be given.
+std::uint32_t kit_of(int number);
+
 const std::vector<Class>& classes();
 const Class* find_class(int number);
 std::string class_name(int number);      // "" for one that the mod does not know
@@ -58,8 +66,9 @@ const std::vector<int>& maps();
 // Those that have a class of their own to take: the story's, and the first map.
 const std::vector<int>& source_levels();
 
-// Somebody with a mind of its own, who can be on a side.
+// Somebody with a mind of its own, who can be on a side: the Dropship too, which the port gives a pilot.
 bool has_mind(const Class& known);
+inline constexpr int kDropship = 8284;
 // What the hero can drive, and how: nullptr for what he cannot.
 const char* how_to_drive(int number);
 // Whether a level has the code of its seat, camera and gauges: no other level's can stand in for it.

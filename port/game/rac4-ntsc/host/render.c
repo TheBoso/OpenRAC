@@ -19,6 +19,7 @@
 
 #include "../../common/lib/strip_state.h"
 #include "../../common/lib/ui_state.h"
+#include "foreign_effects.h"
 #include "openrac/frame.h"
 #include "openrac/game_host.h"
 #include "openrac/guest.h"
@@ -417,6 +418,17 @@ void func_00490C50(void) {
 
         /* A free slot. */
         if ((r[1] & 0x80) != 0) {
+            continue;
+        }
+
+        uint32_t own_pixels, own_palette;
+        int side;
+
+        /* A sprite of another level's, for the particles of a moby from there. */
+        if (rac4_foreign_sprite(r[2], &own_pixels, &own_palette, &side)) {
+            openrac_game_particle(
+                r, own_pixels, own_palette, side, 0x80000000u | ((at >> 6) & 0x7FFFFu) << 8 | r[0]
+            );
             continue;
         }
 

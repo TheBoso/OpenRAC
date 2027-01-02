@@ -5038,6 +5038,31 @@ bool other_function(const RunContext& c, gaddr at, gaddr there) {
     return same == c.back.code.end() || same->second != mine;
 }
 
+// Returns which of the pieces of level `level`'s program has `address`, -1 for none.
+int piece_of(int level, gaddr address) {
+    const auto& pieces = level_program(level);
+
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        if (address >= pieces[i].base && address < pieces[i].base + pieces[i].bytes.size()) {
+            return static_cast<int>(i);
+        }
+    }
+
+    return -1;
+}
+
+// Returns true when the paired words at `at` and `there` are in different pieces of two programs made of
+// the same ones: a global of the engine's is in the same one in each. Two functions that do no more than
+// return an address look alike (the settings of Deadlocked's Dropship, and a list of the network's menus
+// in a match's map).
+bool other_piece(const RunContext& c, gaddr at, gaddr there) {
+    const int mine = piece_of(c.from, at);
+    const int theirs = piece_of(c.loaded, there);
+
+    return mine >= 0 && theirs >= 0 && mine != theirs
+           && level_program(c.from).size() == level_program(c.loaded).size();
+}
+
 // Returns true when `word`, of the run that starts at the paired word `at` and moves to `there`,
 // is carried. A word after the paired one whose value on the disc is not the loaded program's there
 // (moved to this one's places) is a datum of this level's own that only lies there, not the
@@ -5093,6 +5118,10 @@ void add_run(
     // of this one's own is of two functions that only look alike (Deadlocked's level 15 had a word of
     // its boss's in place of the save screen's state).
     if (there < c.loaded_low) {
+        return;
+    }
+
+    if (other_piece(c, at, there)) {
         return;
     }
 

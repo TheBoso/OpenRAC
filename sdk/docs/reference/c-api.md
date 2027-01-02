@@ -182,12 +182,13 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_SHOT_END_EXPIRED` | `2` |  |
 | `OPENRAC_SHOT_END_LEVEL` | `3` |  |
 | `OPENRAC_SPAWN_LIVE_DETONATE` | `0x1u` | openrac_spawn_live.flags: the shot goes off where it is made, on its first update (a blast of the class's own, where the class has one). Since 1.29. |
-| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do; an enemy fights the other enemies here, as one the Infector has turned does, for good; an enemy that is not on the hero's side fights those who are and never the hero, for a fight the hero only watches; one of Annihilation Nation's own needs no challenge there to send it out, as it needs none elsewhere (without this the mod runs it there); and it appears with the game's own effect, as those the game sends out do (Deadlocked's blue glow as it fades in; a game without one makes it as it is). Since 1.43. |
+| `OPENRAC_SPAWN_FROM_PREPARE` | `0x1u` | openrac_spawn_from.flags: read the class in and make no moby (a challenge about to start reads in all it will use); a class that fights beside the hero at home (a Galactic Ranger's turret) looks for the hero here, as enemies do; an enemy fights the other enemies here, as one the Infector has turned does, for good; an enemy that is not on the hero's side fights those who are and never the hero, for a fight the hero only watches; one of Annihilation Nation's own needs no challenge there to send it out, as it needs none elsewhere (without this the mod runs it there); it appears with the game's own effect, as those the game sends out do (Deadlocked's blue glow as it fades in; a game without one makes it as it is); and the bits of up to three abilities, four bits each, that the game's encounters give some of a class (Deadlocked's flying troopers and its Leviathans with armour; no other game has them), 15 for none where a class has some by itself. Since 1.43. |
 | `OPENRAC_SPAWN_FROM_HOSTILE` | `0x2u` |  |
 | `OPENRAC_SPAWN_FROM_FRIENDLY` | `0x4u` |  |
 | `OPENRAC_SPAWN_FROM_NO_HERO` | `0x8u` |  |
 | `OPENRAC_SPAWN_FROM_ALONE` | `0x10u` |  |
 | `OPENRAC_SPAWN_FROM_ARRIVE` | `0x20u` |  |
+| `OPENRAC_SPAWN_FROM_KIT` | `0x0FFF0000u` |  |
 | `OPENRAC_MOUNT_CLASS_LIVES` | `0x1u` | openrac_mount_class.flags: it has a mind of its own: it walks about, and fights who is no friend. Without it one only stands there. Since 1.44. |
 | `OPENRAC_HERO_BODY_OWN` | `0` | hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. |
 | `OPENRAC_HERO_BODY_CLANK` | `1` |  |

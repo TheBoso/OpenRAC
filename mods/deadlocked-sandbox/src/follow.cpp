@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "catalogue.hpp"
 #include "rac4.hpp"
 #include "toybox.hpp"
 
@@ -13,6 +14,7 @@ using namespace rac4;
 
 // From the hero, in units (about a metre each).
 constexpr float kNear = 9.0f, kTooFar = 32.0f, kGivesUp = 13.0f;
+constexpr float kShipTooFar = 90.0f;           // one that flies comes along by itself, and is never stuck
 constexpr int kLookEvery = 60;                 // ticks: whether it gets on
 constexpr float kGetsOn = 1.5f;
 constexpr int kStuckLooks = 3, kAgain = 20, kOneFade = 5;
@@ -74,7 +76,9 @@ void Toybox::walk(Thing& thing, const openrac_pose& hero) {
         thing.was = at;
         thing.since = 0;
     }
-    const bool lost = far > kTooFar + room || (thing.stuck >= kStuckLooks && far > kGivesUp + room);
+    const bool flies = thing.stood.toy.oclass == kDropship;
+    if (flies) thing.stuck = 0;
+    const bool lost = far > (flies ? kShipTooFar : kTooFar) + room || (thing.stuck >= kStuckLooks && far > kGivesUp + room);
     if (lost && ticks_ % kOneFade == 0 && std::none_of(things_.begin(), things_.end(), [](const Thing& t) { return t.fetched > 0 && t.fetched < kOneFade; })) fetch(thing, hero);
 }
 

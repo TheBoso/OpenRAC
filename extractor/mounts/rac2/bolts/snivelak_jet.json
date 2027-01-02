@@ -1,0 +1,8 @@
+{
+  "layers": [],
+  "charge": [
+    {"picture": "61.2", "rate": 50, "count": 3, "colour": "ff2000cf", "colour_end": "ff200000", "life": [0.36, 0.5], "size": [1.2, 2.0], "size_end": 2.4, "up": [-20, -15], "speed": [0, 1.5], "within": 180, "strays": 0.4},
+    {"picture": "61.2", "rate": 50, "count": 2, "colour": "ffc00080", "colour_end": "ffa00000", "life": [0.2, 0.36], "size": [0.8, 1.4], "size_end": 1.2, "up": [-20, -15], "strays": 0.3},
+    {"picture": "61.2", "rate": 50, "colour": "4f7fffef", "colour_end": "4f7fff00", "life": 0.14, "size": 1.2, "size_end": 0.6, "up": [-20, -15], "strays": 0.1}
+  ]
+}

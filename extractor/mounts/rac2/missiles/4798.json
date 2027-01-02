@@ -1,0 +1,15 @@
+{
+  "class": 4798,
+  "scale": 0.2,
+  "size": 0.5,
+  "blast": 2.0,
+  "life": 6,
+  "gravity": 10,
+  "tumbles": 180,
+  "trail": "flame",
+  "trail_size": 0.6,
+  "trail_light": "ff6020",
+  "burst": 0.75,
+  "splash": 2.5,
+  "splash_light": "ff6000"
+}

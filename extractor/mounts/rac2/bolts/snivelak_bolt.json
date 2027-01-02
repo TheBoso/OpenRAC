@@ -1,0 +1,14 @@
+{
+  "life": 4.0,
+  "ends": true,
+  "size": 0.5,
+  "layers": [
+    {"shape": "strip", "picture": 47, "colour": "ffffffff", "colour_behind": "ffffff40", "width": 0.1, "from": -4, "repeats": -1, "scroll": -5, "times": 2},
+    {"shape": "strip", "picture": 47, "colour": "ffffff40", "colour_behind": "10108000", "width": 0.1, "from": -8, "to": -4, "repeats": -1, "scroll": -5, "times": 2},
+    {"shape": "strip", "picture": 41, "colour": "0a209640", "colour_behind": "0a209600", "width": 0.2, "from": -8, "times": 2},
+    {"shape": "strip", "picture": 41, "colour": "0a209640", "colour_behind": "0a209600", "width": 0.4, "from": -8, "times": 4},
+    {"shape": "strip", "picture": 41, "colour": "ffffff40", "colour_behind": "0a209600", "width": 0.2, "from": -8, "times": 2},
+    {"shape": "ball", "picture": 19, "colour": "20408060", "turns": "any", "size": 0.6, "times": 2}
+  ],
+  "explosion": {"scale": 0.25, "counts": [3, 3, 3], "flames": ["3060ff", "103080"], "sparks": ["60a0ff", "2040ff", "4080ff", "a0c0ff"]}
+}

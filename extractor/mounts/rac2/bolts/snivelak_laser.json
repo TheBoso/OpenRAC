@@ -1,0 +1,16 @@
+{
+  "speeds": [{"until": 0.15, "head": 600, "tail": 0}, {"head": 60, "tail": 0}],
+  "tail": "joint",
+  "stays": true,
+  "life": 1.3,
+  "layers": [
+    {"shape": "strip", "picture": 11, "colour": "40000080", "width": 1.0},
+    {"shape": "strip", "picture": 11, "colour": "800000ff", "width": 0.4}
+  ],
+  "leaves": [
+    {"picture": "15.0", "rate": 50, "count": 4, "at": "way", "colour": "8040007f", "colour_end": "80400000", "life": [0.3, 0.6], "size": [0.2, 0.5], "size_end": 0.05, "ahead": [8, 16]}
+  ],
+  "touch": [
+    {"picture": "15.0", "rate": 50, "count": 4, "colour": "ff80007f", "colour_end": "80400000", "life": [0.2, 0.5], "size": [0.2, 0.5], "size_end": 0.05, "speed": [3, 12], "within": 180, "up": [3, 12], "gravity": 14}
+  ]
+}

@@ -263,6 +263,7 @@ def traits(creature: dict) -> dict[int, Traits]:
     repeated = {attack.get("action") for attack in creature.get("attacks", ()) if attack.get("repeats", 1) > 1}
     for number, what in creature["sequences"].items():
         use = what["for"]
+        check("rate" not in what or use == "act", "a rate for a sequence that is no act")
         if use == "stand":
             made = Traits()
         elif use == "walk":
@@ -324,7 +325,7 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
     class has. LOOKS: the bolts there are, which get those in colours of its own."""
     mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "joints", "sequences")}
-    rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
+    rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if s["for"] == "act" and "rate" in s}
     if "attacks" in mind:
         mind["attacks"] = [timed(attack, rates) for attack in mind["attacks"]]
         for attack in mind["attacks"]:

@@ -47,7 +47,7 @@ bool rides(const Toy& toy) { return toy.form == Toy::Form::Object && how_to_driv
 Toy toy_of_class(int oclass, int level) {
     const Class* const known = find_class(oclass);
     Toy toy;
-    toy.form = known && has_mind(known->kind) ? Toy::Form::Living : Toy::Form::Object;
+    toy.form = known && has_mind(*known) ? Toy::Form::Living : Toy::Form::Object;
     toy.oclass = oclass;
     toy.level = level;
     return toy;

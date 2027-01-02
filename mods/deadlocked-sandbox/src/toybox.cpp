@@ -650,7 +650,7 @@ void Toybox::freeze(const Pick& pick, bool on) {
 // Whether there is anything in one of the level's own that could be called so.
 bool Toybox::thinks(int slot) const {
     const Class* const known = find_class(class_in(slot));
-    return known && (has_mind(known->kind) || known->kind == Kind::Character) && !heros(slot);
+    return known && (has_mind(*known) || known->kind == Kind::Character) && !heros(slot);
 }
 
 // A hit waits for it, or its last one has it die: that is no thought.

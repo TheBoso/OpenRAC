@@ -1,6 +1,7 @@
 // Deadlocked's levels, and everybody and everything in them by name, kind and level. No game in here.
 #pragma once
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -13,7 +14,29 @@ struct Class {
     Kind kind = Kind::Prop;
     const char* name = "";
     unsigned long long levels = 0;   // a bit for each that has it
+    int mount = 0;                   // of a mounted game: its Mount's level
+    bool lives = false;              // and whether it has a mind there
 };
+
+// Another of the player's games that Deadlocked has mounted (docs/port/DMOD.md), and who and what is in it. Theirs are
+// among classes() then, with its level for the one they are from.
+struct Mounted {
+    int number = 0;                  // here
+    int own = 0, own_level = 0;      // in its game, where its model is
+    std::string kind, name;          // as the port calls them
+    bool lives = false;
+};
+struct Mount {
+    int level = 0;
+    std::string title;
+    std::filesystem::path folder;    // of its levels
+    std::vector<Mounted> classes;
+};
+// Once, before anything else is asked for.
+void set_mounts(std::vector<Mount> mounts);
+const std::vector<Mount>& mounts();
+// Who `number` is in its own game; nullptr for one of Deadlocked's.
+const Mounted* find_mounted(int number, const Mount*& game);
 
 // The first of the multiplayer's maps: whose program all of them run, and what only they have is taken from.
 inline constexpr int kArenaMap = 41;
@@ -28,13 +51,15 @@ std::vector<int> levels_with(int number);
 
 // The story's levels and the multiplayer's maps, in the game's order; "" for none of them.
 std::string level_name(int level);
+// The same, and the title of a mounted game for its level.
+std::string source_name(int level);
 const std::vector<int>& story_levels();
 const std::vector<int>& maps();
 // Those that have a class of their own to take: the story's, and the first map.
 const std::vector<int>& source_levels();
 
 // Somebody with a mind of its own, who can be on a side.
-bool has_mind(Kind kind);
+bool has_mind(const Class& known);
 // What the hero can drive, and how: nullptr for what he cannot.
 const char* how_to_drive(int number);
 // Whether a level has the code of its seat, camera and gauges: no other level's can stand in for it.

@@ -136,8 +136,11 @@ Deadlocked it calls are those of the loaded level's program, which every level h
 ### The spawn menu
 
 The sandbox has headings in **Creatures** and **Objects**, and a list by planet. It gets a heading **By
-game**, with an entry for each mounted game, and under each of these the same kinds as for Deadlocked. The
-search finds them all. Without a mount the heading is not there.
+game**, with an entry for Deadlocked and one for each mounted game. The search finds them all. The pages by
+kind have a mounted creature once it has a definition; the others only stand there, and are in their game's
+page. Without a mount the heading is not there.
+
+A mod gets the list from `mount_info` and `mount_class`, and the folder of the models from `mount_folder`.
 
 ### The playground
 
@@ -155,7 +158,7 @@ program.
 | Its model from the other game's folder, drawn under its new number | `prop_meshes.cpp` |
 | Settings for a creature with none on the disc | new `mounted.c` |
 | The creature's update | new `mounted.c` |
-| The list for mods | two calls at the end of `openrac_api` |
+| The list for mods | three calls at the end of `openrac_api` |
 
 ## The steps
 

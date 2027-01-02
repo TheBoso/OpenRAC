@@ -21,5 +21,7 @@ Stance rest_of(int oclass);
 // of it. `palette`: which of its class's palettes it is in, 0 for its own.
 std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, int level, int palette = 0, const Stance& stance = {});
 Picture figure_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height, int palette = 0);
+// The same of moby `oclass` of another game's level, by the numbers it has there.
+Picture mounted_portrait(const std::filesystem::path& levels, int oclass, int level, int width, int height);
 
 }  // namespace sandbox

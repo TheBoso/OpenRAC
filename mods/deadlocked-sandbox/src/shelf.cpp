@@ -28,7 +28,7 @@ bool creature(Kind kind) {
 
 std::string where(const std::vector<int>& levels) {
     std::string text;
-    for (std::size_t i = 0; i < std::min(levels.size(), kNamed); ++i) text += (i ? ", " : "") + level_name(levels[i]);
+    for (std::size_t i = 0; i < std::min(levels.size(), kNamed); ++i) text += (i ? ", " : "") + source_name(levels[i]);
     if (levels.size() > kNamed) text += " and " + std::to_string(levels.size() - kNamed) + " more";
     return text;
 }
@@ -40,6 +40,10 @@ std::string roads(int number) {
         if (drives_on(number, level)) levels.push_back(level);
     return where(levels) + (drives_on(number, kArenaMap) ? ", and every multiplayer map" : "");
 }
+
+// Whether somebody or something of a mounted game does all that one of its kind is looked for to do. The others are
+// with their game, and found by name.
+bool whole(const Class& known) { return !known.mount || known.lives || known.kind == Kind::Prop || known.kind == Kind::Character; }
 
 Item item_of(const Toy& toy, std::string note) {
     Item item;
@@ -55,7 +59,7 @@ void add_class(std::vector<Item>& to, const Class& known, int level) {
     const std::vector<int> levels = levels_with(known.number);
     if (levels.empty() || (level && !has_class(known.number, level))) return;
     const char* const how = how_to_drive(known.number);
-    to.push_back(item_of(toy_of_class(known.number, level ? level : levels.front()), how ? std::string(how) + ". Drives on " + roads(known.number) : std::string(kind_name(known.kind)) + ". " + where(levels)));
+    to.push_back(item_of(toy_of_class(known.number, level ? level : levels.front()), how ? std::string(how) + ". Drives on " + roads(known.number) : std::string(kind_name(known.kind)) + ". " + where(levels) + (whole(known) ? "" : ". Only stands here")));
 }
 
 std::string small(std::string text) {
@@ -107,6 +111,11 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
         default: break;
     }
     if (tab == Tab::Creatures || tab == Tab::Objects || tab == Tab::Scenery) {
+        if (tab != Tab::Scenery && !mounts().empty()) {
+            list.push_back({"By game", Sort::Heading, 0});
+            list.push_back({"Deadlocked", Sort::Game, 0});
+            for (const Mount& each : mounts()) list.push_back({each.title, Sort::Game, each.level});
+        }
         list.push_back({"By planet", Sort::Heading, 0});
         for (const int level : tab == Tab::Scenery ? story_levels() : source_levels()) list.push_back({level_name(level), Sort::Planet, level});
         if (tab == Tab::Scenery)
@@ -197,7 +206,7 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     if (tab == Tab::Utility) {
         if (static_cast<Tool>(category.which) == Tool::Vehicles)
             for (const Class& each : classes())
-                if (each.kind == Kind::Vehicle) add_class(list, each, 0);
+                if (each.kind == Kind::Vehicle && whole(each)) add_class(list, each, 0);
         return list;
     }
     if (category.sort == Sort::All) return everything(tab);
@@ -215,7 +224,7 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
             if (!toy || (tab != Tab::Creatures && tab != Tab::Objects)) continue;
             const Kind kind = find_class(toy->oclass)->kind;
             if (creature(kind) != (tab == Tab::Creatures)) continue;
-            if (std::none_of(list.begin(), list.end(), [&code](const Item& item) { return item.code == code; })) list.push_back(item_of(*toy, std::string(kind_name(kind)) + ". " + level_name(toy->level)));
+            if (std::none_of(list.begin(), list.end(), [&code](const Item& item) { return item.code == code; })) list.push_back(item_of(*toy, std::string(kind_name(kind)) + ". " + source_name(toy->level)));
         }
         return list;
     }
@@ -234,6 +243,11 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
             for (const SceneryItem& one : *from) list.push_back(item_of(scenery_toy(one.key.sort, one.key.number, one.key.level), size_note(one)));
         return list;
     }
+    if (category.sort == Sort::Game) {
+        for (const Item& item : everything(tab))
+            if (find_class(item.toy.oclass)->mount == category.which) list.push_back(item);
+        return list;
+    }
     if (category.sort == Sort::Planet) {
         for (const Class& each : classes())
             if (creature(each.kind) == (tab == Tab::Creatures)) add_class(list, each, category.which);
@@ -241,7 +255,7 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
     }
     const Kind kind = tab == Tab::Creatures ? kCreatures[category.which].kind : kObjects[category.which].kind;
     for (const Class& each : classes())
-        if (each.kind == kind) add_class(list, each, 0);
+        if (each.kind == kind && whole(each)) add_class(list, each, 0);
     return list;
 }
 
@@ -264,7 +278,7 @@ const std::vector<Item>& Shelf::stock(Stock stock) {
     if (!all.empty()) return all;
     const auto add = [&](Kind kind) {
         for (const Class& each : classes())
-            if (each.kind == kind) add_class(all, each, 0);
+            if (each.kind == kind && whole(each)) add_class(all, each, 0);
     };
     switch (stock) {
         case Stock::Enemies: add(Kind::Enemy); break;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <utility>
 
 namespace sandbox {
 namespace {
@@ -64,16 +65,62 @@ constexpr WeaponMod kMods[] = {
 
 constexpr int kFirstMap = kArenaMap;
 
-}  // namespace
+struct Sorted {
+    const char* name;
+    Kind kind;
+};
+// What the port calls the kinds of a mounted game. What is no thing of its own (effects, looks, what is not to be
+// seen) and what nobody has named is not in the menu.
+constexpr Sorted kSorts[] = {
+    {"enemy", Kind::Enemy}, {"boss", Kind::Boss}, {"character", Kind::Character}, {"vehicle", Kind::Vehicle},
+    {"prop", Kind::Prop}, {"gear", Kind::Prop}, {"pickup", Kind::Pickup}, {"crate", Kind::Crate},
+};
 
-const std::vector<Class>& classes() {
-    static const std::vector<Class> all(std::begin(kClasses), std::end(kClasses));
+std::vector<Mount>& mounted() {
+    static std::vector<Mount> all;
     return all;
 }
 
+std::vector<Class>& known_classes() {
+    static std::vector<Class> all(std::begin(kClasses), std::end(kClasses));
+    return all;
+}
+
+}  // namespace
+
+void set_mounts(std::vector<Mount> mounts) {
+    // The names stay where they are from here on: the classes have pointers to them.
+    mounted() = std::move(mounts);
+    std::vector<Class>& all = known_classes();
+    all.assign(std::begin(kClasses), std::end(kClasses));
+    for (Mount& game : mounted()) {
+        std::sort(game.classes.begin(), game.classes.end(), [](const Mounted& a, const Mounted& b) { return a.number < b.number; });
+        for (const Mounted& each : game.classes) {
+            const auto sort = std::find_if(std::begin(kSorts), std::end(kSorts), [&each](const Sorted& one) { return each.kind == one.name; });
+            if (sort == std::end(kSorts) || each.name.empty()) continue;
+            all.push_back({each.number, sort->kind, each.name.c_str(), 0, game.level, each.lives});
+        }
+    }
+}
+
+const std::vector<Mount>& mounts() { return mounted(); }
+
+const Mounted* find_mounted(int number, const Mount*& game) {
+    for (const Mount& each : mounted()) {
+        const auto at = std::lower_bound(each.classes.begin(), each.classes.end(), number, [](const Mounted& one, int than) { return one.number < than; });
+        if (at == each.classes.end() || at->number != number) continue;
+        game = &each;
+        return &*at;
+    }
+    return nullptr;
+}
+
+const std::vector<Class>& classes() { return known_classes(); }
+
 const Class* find_class(int number) {
-    const auto at = std::find_if(std::begin(kClasses), std::end(kClasses), [number](const Class& each) { return each.number == number; });
-    return at == std::end(kClasses) ? nullptr : at;
+    const std::vector<Class>& all = classes();
+    const auto at = std::find_if(all.begin(), all.end(), [number](const Class& each) { return each.number == number; });
+    return at == all.end() ? nullptr : &*at;
 }
 
 std::string class_name(int number) {
@@ -88,11 +135,13 @@ const char* kind_name(Kind kind) {
 
 bool has_class(int number, int level) {
     const Class* const known = find_class(number);
+    if (known && known->mount) return level == known->mount;
     return known && level > 0 && level < 64 && (known->levels >> level & 1u);
 }
 
 std::vector<int> levels_with(int number) {
     std::vector<int> list;
+    if (const Class* const known = find_class(number); known && known->mount) return {known->mount};
     for (const int level : source_levels())
         if (has_class(number, level)) list.push_back(level);
     return list;
@@ -101,6 +150,12 @@ std::vector<int> levels_with(int number) {
 std::string level_name(int level) {
     const auto at = std::find_if(std::begin(kLevels), std::end(kLevels), [level](const Level& each) { return each.number == level; });
     return at == std::end(kLevels) ? "" : at->name;
+}
+
+std::string source_name(int level) {
+    for (const Mount& each : mounted())
+        if (each.level == level) return each.title;
+    return level_name(level);
 }
 
 const std::vector<int>& story_levels() {
@@ -132,7 +187,13 @@ const std::vector<int>& source_levels() {
     return all;
 }
 
-bool has_mind(Kind kind) { return kind == Kind::Enemy || kind == Kind::Ghost || kind == Kind::Boss || kind == Kind::Turret || kind == Kind::Ally; }
+bool has_mind(const Class& known) {
+    if (known.mount) return known.lives;
+    switch (known.kind) {
+        case Kind::Enemy: case Kind::Ghost: case Kind::Boss: case Kind::Turret: case Kind::Ally: return true;
+        default: return false;
+    }
+}
 
 const char* how_to_drive(int number) {
     const auto at = std::find_if(std::begin(kDrives), std::end(kDrives), [number](const Drive& each) { return each.number == number; });

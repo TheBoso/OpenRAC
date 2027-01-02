@@ -628,6 +628,19 @@ std::uint32_t button_named(const std::string& name) {
     return 0;
 }
 
+// The player's other games, which the port has mounted.
+void find_mounts(const openrac::Mod& mod) {
+    std::vector<Mount> games;
+    openrac_mount game;
+    for (int i = 0; mod.mount_info(i, game); ++i) {
+        Mount mount{game.level, game.title, std::filesystem::u8path(mod.mount_folder(i)), {}};
+        openrac_mount_class one;
+        for (int k = 0; mod.mount_class(i, k, one); ++k) mount.classes.push_back({one.oclass, one.own_oclass, one.own_level, one.kind, one.name, (one.flags & OPENRAC_MOUNT_CLASS_LIVES) != 0});
+        games.push_back(std::move(mount));
+    }
+    set_mounts(std::move(games));
+}
+
 void load(openrac::Mod& mod) {
     if (mod.game() != "rac4" || mod.version() != "ntsc") throw openrac::Error("this mod is for the NTSC disc of Ratchet: Deadlocked");
     state.mod = &mod;
@@ -646,6 +659,7 @@ void load(openrac::Mod& mod) {
     state.hand_name = name("grab_key");
     state.menu_pad = button_named(mod.setting<std::string>("menu_pad"));
     const auto levels = std::filesystem::u8path(mod.levels_folder()), own = std::filesystem::u8path(mod.data_dir());
+    find_mounts(mod);
     state.brush = std::make_unique<Brush>(mod);
     if (!state.brush->works()) throw openrac::Error("this OpenRAC cannot show the menu");
     state.scenery = std::make_unique<Scenery>(levels, own);

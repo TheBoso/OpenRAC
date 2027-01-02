@@ -37,10 +37,10 @@ struct Item {
 bool can_spawn(const Item& item);
 
 struct Category {
-    enum class Sort { All, Favourites, Kind, Planet, Heading };
+    enum class Sort { All, Favourites, Kind, Game, Planet, Heading };
     std::string name;
     Sort sort = Sort::All;
-    int which = 0;             // the kind or the planet
+    int which = 0;             // the kind, the planet, or the level of a mounted game (0: Deadlocked itself)
 };
 
 // A scene in the player's folder.

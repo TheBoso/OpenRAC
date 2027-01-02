@@ -1,5 +1,6 @@
 // The spawn menu by its mouse, keys and pad: what is clicked, dragged, searched for and set, and what comes of it.
 // Random input must never leave it with something that is not there.
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 #include <initializer_list>
@@ -433,6 +434,65 @@ void anything() {
     }
 }
 
+// The player's other games, once the port has mounted one: a category each, and theirs by name.
+void games() {
+    const auto names = [](const std::vector<Item>& items) {
+        std::vector<std::string> all;
+        for (const Item& item : items) all.push_back(item.name);
+        return all;
+    };
+    const auto category = [](Desk& desk, Tab tab, const std::string& name) {
+        const std::vector<Category>& all = desk.shelf.categories(tab);
+        std::size_t at = 0;
+        while (at < all.size() && all[at].name != name) ++at;
+        return at;
+    };
+    {
+        Desk desk;
+        CHECK(category(desk, Tab::Creatures, "By game") == desk.shelf.categories(Tab::Creatures).size());
+    }
+    const std::size_t own = classes().size();
+    set_mounts({{203, "Up Your Arsenal", "D:/rac3", {
+        {5002, 500, 1, "crate", "Mounted Crate", false}, {5001, 5821, 2, "enemy", "Mounted Fighter", true},
+        {5003, 77, 1, "boss", "Mounted Statue", false}, {5004, 78, 1, "prop", "Mounted Lamp", false},
+        {5005, 79, 1, "effect", "Mounted Flash", false}, {5006, 80, 1, "", "", false}}}});
+    CHECK(classes().size() == own + 4 && find_class(8496) && find_class(5001) && !find_class(5005) && !find_class(5006));
+    CHECK(has_class(5001, 203) && !has_class(5001, 2) && levels_with(5001) == std::vector<int>{203} && source_name(203) == "Up Your Arsenal" && level_name(203).empty());
+    const Mount* game = nullptr;
+    const Mounted* const known = find_mounted(5001, game);
+    CHECK(known && known->own == 5821 && known->own_level == 2 && game->level == 203 && !find_mounted(8496, game));
+    const Toy fighter = toy_of_class(5001, 203);
+    CHECK(fighter.lives() && !toy_of_class(5003, 203).lives() && toy_of("one5001:203") && !toy_of("one5001:2") && !toy_of("obj5001:203") && !toy_of("scn1:203:0"));
+
+    Desk desk;
+    CHECK(names(desk.shelf.items(Tab::Creatures, category(desk, Tab::Creatures, "Up Your Arsenal"))) == (std::vector<std::string>{"Mounted Fighter", "Mounted Statue"}));
+    CHECK(names(desk.shelf.items(Tab::Objects, category(desk, Tab::Objects, "Up Your Arsenal"))) == (std::vector<std::string>{"Mounted Crate", "Mounted Lamp"}));
+    for (const Tab tab : {Tab::Creatures, Tab::Objects}) {
+        const std::vector<Item>& all = desk.shelf.items(tab, category(desk, tab, "Deadlocked"));
+        CHECK(all.size() + 2 == desk.shelf.items(tab, 0).size());
+        for (const Item& item : all) CHECK(!find_class(item.toy.oclass)->mount);
+    }
+    const auto in = [&](Tab tab, const char* page, const char* name) {
+        const std::vector<std::string> all = names(desk.shelf.items(tab, category(desk, tab, page)));
+        return std::find(all.begin(), all.end(), name) != all.end();
+    };
+    // Among the others of their kind is only who is one like them.
+    CHECK(in(Tab::Creatures, "Enemies", "Mounted Fighter") && !in(Tab::Creatures, "Bosses", "Mounted Statue"));
+    CHECK(in(Tab::Objects, "Props", "Mounted Lamp") && !in(Tab::Objects, "Crates", "Mounted Crate"));
+    const auto found = desk.shelf.find("mounted statue");
+    CHECK(found.size() == 1 && found[0].note == "Boss. Up Your Arsenal. Only stands here");
+    desk.click("Creatures");
+    desk.menu.set_category(category(desk, Tab::Creatures, "Up Your Arsenal"));
+    desk.to_tile();
+    desk.tick();
+    const auto orders = desk.press();
+    CHECK(orders.size() == 1 && orders[0].what == Do::Put && orders[0].item.toy == fighter);
+    pages();
+    anything();
+    set_mounts({});
+    CHECK(classes().size() == own);
+}
+
 }  // namespace
 
 int main() {
@@ -446,5 +506,6 @@ int main() {
     warfare();
     switches();
     anything();
+    games();
     return result("menu_test");
 }

@@ -15,7 +15,7 @@ if(NOT OpenRACMod_DIR)
   endif()
   set(OpenRACMod_DIR "${OPENRAC_SDK}/cmake")
 endif()
-find_package(OpenRACMod 1.43 REQUIRED)
+find_package(OpenRACMod 1.44 REQUIRED)
 
 # What needs neither the game nor the SDK.
 set(model src/area.cpp src/catalogue.cpp src/figure.cpp src/folder.cpp src/json.cpp src/letters.cpp

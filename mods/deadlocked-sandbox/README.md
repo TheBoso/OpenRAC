@@ -10,6 +10,8 @@ spawn anything from any planet. A mod for OpenRAC. Up Your Arsenal has [one of i
 - **Vehicles**: the Puma, the Hoverbike, the Landstalker and the Hovership to drive, and the
   Hover Turret to fire.
 - **Objects**: characters, machines, ships, crates and pickups from every planet.
+- **Other games**: with a game of yours mounted, its creatures and things, under **By game**. So far Up Your Arsenal;
+  most of its creatures only stand there.
 - **Scenery**: buildings, rocks and plants from every planet, with collision, to build with.
 - **Weapons**: any weapon at any level, and every Alpha and Omega mod.
 - **Planets**: travel to any of them, or go there and choose a mission.
@@ -21,7 +23,7 @@ spawn anything from any planet. A mod for OpenRAC. Up Your Arsenal has [one of i
 
 ## Install
 
-It needs an OpenRAC with mod interface **1.43** whose Deadlocked answers `moby_spawn_from`, and your own NTSC-U disc.
+It needs an OpenRAC with mod interface **1.44** whose Deadlocked answers `moby_spawn_from`, and your own NTSC-U disc.
 Add the mod's `.zip` on the launcher's Mods page (or drop it there) and turn **Mods** on.
 
 ## Campaign and multiplayer

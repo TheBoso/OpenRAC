@@ -120,6 +120,8 @@ Picture Portraits::draw(const std::string& of) {
         oclass = toy->oclass;
         level = toy->level;
     }
+    const Mount* game = nullptr;
+    if (const Mounted* const known = find_mounted(oclass, game)) return mounted_portrait(game->folder, known->own, known->own_level, kWide, kHigh);
     return oclass ? figure_portrait(levels_, oclass, level, kWide, kHigh) : Picture{};
 }
 

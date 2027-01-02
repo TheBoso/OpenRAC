@@ -1,0 +1,18 @@
+{
+  "life": 4.0,
+  "ends": true,
+  "size": 0.3,
+  "layers": [
+    {"shape": "strip", "picture": 43, "colour": "808020f0", "colour_behind": "60000000", "width": [0.075, 0.01], "from": -1.5, "flickers": [0, 0.025]}
+  ],
+  "leaves": [
+    {"picture": "2C.0", "rate": 50, "colour": "b0b0b07f", "life": 0.12, "size": 0.19, "size_end": 0.22, "spin": 0.6, "ahead": [2, 9.9]},
+    {"picture": "15.0", "rate": 25, "colour": "ff7f004f", "colour_end": "ffffff1f", "life": 0.22, "size": 0.119, "size_end": 0, "speed": 0.5, "within": 180},
+    {"picture": "15.0", "rate": 50, "colour": "ff7f004f", "colour_end": "ffffff1f", "life": [0.25, 0.33], "size": 0.06, "size_end": 0, "speed": 0.5, "within": 180}
+  ],
+  "impact": [
+    {"picture": "0B.0", "count": 2, "colour": ["ff8f004f", "ff7f004f", "ff6f004f"], "colour_end": ["7f5f002f", "7f4f002f", "7f3f002f"], "life": [0.28, 0.38], "size": 1.1, "bursts": [5, 6], "within": 180},
+    {"picture": "0B.0", "count": 2, "colour": "ffffff2f", "colour_end": "ffffff00", "life": [0.08, 0.16], "size": 1.1, "bursts": [2.5, 3], "within": 180},
+    {"picture": "08.0", "count": 9, "colour": ["ff8f004f", "ff7f004f", "ff6f004f"], "colour_end": ["4f00002f", "0000002f", "0000003f"], "life": [0.5, 0.74], "size": 0, "size_end": 0.95, "bursts": [0, 1.8], "within": 180}
+  ]
+}

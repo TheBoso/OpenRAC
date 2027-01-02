@@ -24,7 +24,7 @@
   "attacks": [
     {"kind": "shot", "before": 5, "action": 6, "then": 7, "near": 3, "reach": 18, "angle": 25, "shots": [2],
      "joint": 0, "damage": 2, "speed": 10, "bolt": "notak_ball", "rest": [0, 0]},
-    {"kind": "melee", "before": 5, "action": 8, "then": 9, "reach": 3, "angle": 25, "from": 17, "to": 25, "radius": 1.0,
+    {"kind": "melee", "before": 5, "action": 8, "start": 10, "then": 9, "reach": 3, "angle": 25, "from": 17, "to": 25, "radius": 1.0,
      "joint": 0, "damage": 2, "push": 1.5, "rest": [0, 0]}
   ]
 }

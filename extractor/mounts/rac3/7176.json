@@ -18,8 +18,8 @@
   },
   "attacks": [
     {"kind": "shot", "before": 3, "action": 4, "reach": 20, "rest": [0, 5], "angle": 30, "shots": [2, 6, 10, 14, 18, 22, 26],
-     "joint": 2, "damage": 1, "speed": 30, "spread": 1, "look": 3, "colour": 1, "flash": 0.9, "light": "ff4010", "then": 5},
+     "joint": 2, "damage": 1, "speed": 30, "spread": 1, "bolt": "gunner_bolt", "then": 5},
     {"kind": "shot", "before": 3, "action": 4, "reach": 20, "rest": [0, 5], "angle": 30, "shots": [4, 8, 12, 16, 20, 24, 28],
-     "joint": 3, "damage": 1, "speed": 30, "spread": 1, "look": 3, "colour": 1, "flash": 0.9, "light": "ff4010", "then": 5}
+     "joint": 3, "damage": 1, "speed": 30, "spread": 1, "bolt": "gunner_bolt", "then": 5}
   ]
 }

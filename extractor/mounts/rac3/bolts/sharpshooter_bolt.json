@@ -1,0 +1,21 @@
+{
+  "speeds": [
+    {"until": 0.08, "head": 40, "tail": 0},
+    {"head": 140, "tail": 100}
+  ],
+  "life": 1.2,
+  "ends": true,
+  "layers": [
+    {"shape": "strip", "picture": 14, "colour": "20800040", "width": 0.3},
+    {"shape": "strip", "picture": 19, "colour": "ffffaa60", "width": 0.3},
+    {"shape": "strip", "picture": 23, "colour": "ffffaa60", "width": 0.3}
+  ],
+  "leaves": [
+    {"picture": "2D.0", "rate": 50, "colour": "60ff6015", "life": 1.68, "size": [0.1, 0.5], "size_end": [0.5, 0.9], "spin": 0.2, "speed": [0.075, 0.125]}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "20df40af", "life": 0.5, "quick": 0.1, "size": [8, 10], "size_end": [2.4, 3], "spin": 2},
+    {"picture": "35.0", "colour": "ffffff20", "life": 0.5, "quick": 0.1, "size": [3.2, 4], "size_end": [0.32, 0.4], "spin": -2}
+  ],
+  "explosion": {"scale": 0.45, "counts": [5, 5, 5], "flames": ["24d038", "24d038"], "sparks": ["24d038", "24d038", "24d038", "24d038"], "dome": "24d03828"}
+}

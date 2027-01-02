@@ -15,6 +15,6 @@
   "attacks": [
     {"kind": "shot", "above": {"plays": 11, "then": 17}, "repeats": 13, "reach": 30, "angle": 15, "shots": [0, 2, 4, 6],
      "rest": [0, 0], "held": true, "joint": 2, "other": 3, "damage": 1, "push": 1, "speed": 35, "spread": 5,
-     "colour": 2, "flash": 0.5, "light": "40ff20"}
+     "bolt": "megabot_bolt"}
   ]
 }

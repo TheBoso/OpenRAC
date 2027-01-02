@@ -20,6 +20,6 @@
   "fidgets": [5],
   "attacks": [
     {"kind": "shot", "action": 3, "repeats": 4, "reach": 12, "rest": [23, 38], "angle": 30, "shots": [1],
-     "joint": 1, "other": 0, "damage": 1, "speed": 15, "colour": 3, "flash": 0.6, "light": "ffa040"}
+     "joint": 1, "other": 0, "damage": 1, "speed": 15, "bolt": "saucer_bolt"}
   ]
 }

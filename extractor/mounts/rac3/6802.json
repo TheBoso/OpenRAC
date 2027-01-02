@@ -22,10 +22,10 @@
   "fidgets": [3, 4, 5],
   "attacks": [
     {"kind": "shot", "action": 6, "reach": 18, "angle": 20, "shots": [0.5], "rest": [0, 8],
-     "held": true, "joint": 0, "damage": 1, "speed": 30, "spread": 2, "colour": 0, "flash": 0.6, "light": "4040dd"},
+     "held": true, "joint": 0, "damage": 1, "speed": 40, "spread": 2, "bolt": "ranger"},
     {"kind": "shot", "action": 6, "reach": 18, "angle": 20, "shots": [0.5], "rest": [0, 8],
-     "held": true, "joint": 0, "damage": 1, "speed": 30, "spread": 2, "colour": 0, "flash": 0.6, "light": "4040dd"},
+     "held": true, "joint": 0, "damage": 1, "speed": 40, "spread": 2, "bolt": "ranger"},
     {"kind": "shot", "before": 8, "action": 6, "then": 7, "reach": 18, "angle": 20, "shots": [0.5], "rest": [0, 8],
-     "held": true, "joint": 0, "damage": 1, "speed": 30, "spread": 1, "colour": 0, "flash": 0.6, "light": "4040dd"}
+     "held": true, "joint": 0, "damage": 1, "speed": 40, "spread": 1, "bolt": "ranger"}
   ]
 }

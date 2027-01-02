@@ -1,0 +1,31 @@
+{
+  "life": 0.34,
+  "ends": true,
+  "tail": "joint",
+  "fades": 0.34,
+  "path": {"points": 12, "sways": [4, 6], "swings": [1500, 3000]},
+  "layers": [
+    {"shape": "arc", "picture": 43, "colour": "00600080", "width": 0.14, "flickers": [0, 0.07], "blend": "full", "repeats": 0.333, "strays": 0.08, "shines": [0.2, 1]},
+    {"shape": "arc", "picture": 43, "colour": "30804080", "width": 0.035, "flickers": [0, 0.015], "blend": "full", "strays": 0.08, "shines": [0.2, 1]},
+    {"shape": "ball", "picture": 41, "colour": "00800040", "size": 0.2, "turns": "any"},
+    {"shape": "ball", "picture": 49, "colour": "60806080", "size": 0.2, "turns": "any", "blend": "normal"},
+    {"shape": "ball", "picture": 47, "colour": "40802070", "size": 0.16, "turns": "any"}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "408000b6", "life": 0.24, "quick": 0.1, "size": 2, "size_end": 3},
+    {"picture": "35.0", "colour": "000406b4", "life": 0.24, "quick": 0.1, "size": 0.5, "size_end": 1},
+    {"picture": "35.0", "colour": "ffff40c0", "life": 0.24, "quick": 0.1, "size": 0.1, "size_end": 2.5},
+    {"picture": "35.0", "colour": "ffff20b0", "life": 0.24, "quick": 0.1, "size": 1.5, "size_end": 1},
+    {"picture": "5C.2", "colour": "80802060", "life": 0.34, "quick": 0.12, "size": 1},
+    {"picture": "5C.2", "colour": "80800060", "life": 0.34, "quick": 0.12, "size": 1, "size_end": 2},
+    {"picture": "5C.2", "colour": "80800040", "life": 0.34, "quick": 0.12, "size": 1, "size_end": 0.5}
+  ],
+  "impact": [
+    {"picture": "35.0", "on": "somebody", "count": 5, "colour": "00aa00aa", "life": 1, "quick": 0.1, "size": 0.8, "size_end": [0.4, 0.8], "speed": [2, 8], "within": 60, "up": [6, 10], "gravity": 28.8},
+    {"picture": "35.0", "count": 5, "colour": "00aa00aa", "life": 1, "quick": 0.1, "size": 0.8, "size_end": [0.4, 0.8], "speed": [2, 8], "within": 60, "up": [6, 10], "gravity": 28.8},
+    {"picture": "17.0", "blend": "normal", "count": 20, "colour": "20202030", "life": 1.5, "size": [0.5, 1], "size_end": [1, 2.1], "up": [0.1, 1.5]},
+    {"picture": "17.0", "blend": "normal", "count": 10, "colour": "20202030", "life": 1.5, "size": [0.5, 1], "size_end": [1, 2.1], "up": [0.1, 1.5], "on": "somebody"},
+    {"picture": "5B.1", "on": "somebody", "count": 2, "colour": "60aa00aa", "colour_end": "00800040", "life": [0.16, 0.34], "size": [0.38, 1.43], "up": [0.2, 0.8]},
+    {"picture": "5B.1", "on": "wall", "count": 2, "colour": "60aa00aa", "colour_end": "00800040", "life": [0.42, 1], "size": [0.38, 1.43], "up": [0.2, 0.8]}
+  ]
+}

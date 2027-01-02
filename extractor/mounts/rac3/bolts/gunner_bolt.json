@@ -1,0 +1,16 @@
+{
+  "life": 3.6,
+  "ends": true,
+  "layers": [
+    {"shape": "strip", "picture": 62, "colour": "80604060", "width": 0.5, "from": -8, "flickers": [0.1, 0.2]},
+    {"shape": "strip", "picture": 63, "colour": "dddddd60", "width": 0.25, "from": -8, "flickers": [0.05, 0.15]}
+  ],
+  "leaves": [
+    {"picture": "2C.0", "rate": 50, "colour": "80604060", "life": 0.06, "size": 0.8, "near": 16}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "ff40107f", "life": 0.06, "size": 10, "size_end": 3, "along": 1},
+    {"picture": "35.0", "colour": "5f5f5f5f", "life": 0.06, "size": 7, "size_end": 1, "along": 1}
+  ],
+  "explosion": {"scale": 0.3, "counts": [5, 5, 5], "flames": ["f78e38", "f76300"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

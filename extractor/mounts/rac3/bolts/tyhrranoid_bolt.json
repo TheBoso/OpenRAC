@@ -1,0 +1,11 @@
+{
+  "life": 4.8,
+  "flash": {"bolt": "muzzle_flash", "size": 0.65},
+  "layers": [
+    {"shape": "strip", "picture": 19, "colour": "606080ff", "width": 0.4, "from": -4, "colour_behind": "40608000", "scroll": 7.5},
+    {"shape": "strip", "picture": 36, "colour": "101080ff", "width": 0.4, "from": -4, "colour_behind": "20407000", "scroll": -7.5},
+    {"shape": "ball", "picture": 19, "colour": "000080af", "size": 0.8, "turns": "any", "toward": 0.08},
+    {"shape": "ball", "picture": 19, "colour": "80808080", "size": 0.4, "turns": "any", "toward": 0.08}
+  ],
+  "explosion": {"scale": 0.25, "counts": [10, 10, 10], "flames": ["388ef7", "0063f7"], "sparks": ["407fff", "0020ff", "008fff", "3064ff"], "dome": "0000ff28"}
+}

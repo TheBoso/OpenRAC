@@ -2931,6 +2931,10 @@ static void register_stand_ins(void) {
         {ARRIVE_CALL, arrive_call, "foreign_class_arrive"},
         {MOUNTED_UPDATE, rac4_mounted_update, "mounted_update"},
         {RAC4_MISSILE_UPDATE, rac4_mounted_missile_update, "mounted_missile_update"},
+        {RAC4_BOLT_UPDATE, rac4_mounted_bolt_update, "mounted_bolt_update"},
+        {RAC4_BOLT_DRAW, rac4_mounted_bolt_draw, "mounted_bolt_draw"},
+        {RAC4_BLADES_DRAW, rac4_mounted_blades_draw, "mounted_blades_draw"},
+        {RAC4_PUFF_UPDATE, rac4_mounted_puff_update, "mounted_puff_update"},
     };
     openrac_fn_entry entries[LATER_MAX + sizeof k_own / sizeof k_own[0] + 1];
     size_t n = 0;

@@ -164,6 +164,7 @@ bool read_attack(const json::Value& from, openrac_creature_attack& out) {
     out.dash_to = number(dash, "to");
     out.dash_follows = dash["follows"].boolean(false) ? 1 : 0;
     out.repeats = std::max(1, whole(from, "repeats", 1));
+    out.bolt = whole(from, "bolt", whole(from["zap"], "bolt", -1));
     out.zap = number(from["zap"], "length");
     out.zap_colour = colour(from["zap"]["light"].string());
     // Written in frames, of two ticks each, as all that is in a definition.
@@ -254,6 +255,248 @@ openrac_creature read_creature(const json::Value& from) {
             && read_attack(attack, out.attacks[out.attack_count])) {
             ++out.attack_count;
         }
+    }
+
+    for (const json::Value& blade : from["blades"].items()) {
+        if (out.blade_count < OPENRAC_CREATURE_BLADES) {
+            out.blades[out.blade_count++] = {
+                whole(blade, "bolt", -1), whole(blade, "from"), whole(blade, "to")
+            };
+        }
+    }
+
+    return out;
+}
+
+// Reads a colour written as "rrggbbaa" into the game's order, 80 for all of its alpha.
+std::uint32_t clear_colour(const std::string& text, std::uint32_t fallback) {
+    std::uint32_t rgba = 0;
+
+    if (text.size() != 8
+        || std::from_chars(text.data(), text.data() + text.size(), rgba, 16).ptr
+               != text.data() + text.size()) {
+        return fallback;
+    }
+
+    return rgba << 24 | (rgba & 0xFF00u) << 8 | (rgba >> 8 & 0xFF00u) | rgba >> 24;
+}
+
+// Reads two values: a list of them, or the one that both are.
+void both(const json::Value& from, std::string_view key, float (&out)[2], float fallback = 0.0f) {
+    const json::Value& of = from[key];
+
+    for (std::size_t k = 0; k < 2; ++k) {
+        const auto value =
+            static_cast<float>((of.items().empty() ? of : of[k]).number(fallback));
+
+        out[k] = std::isfinite(value) ? value : fallback;
+    }
+}
+
+// Reads the colours of both sides, the first and the last; the last is the first's without the alpha
+// when `vanishes` and it is not said, and otherwise the same.
+void two_colours(
+    const json::Value& from, std::string_view last, bool vanishes, std::uint32_t (&out)[2][2]
+) {
+    for (int side = 0; side < OPENRAC_SIDES; ++side) {
+        out[side][0] = clear_colour(of_side(from["colour"], side).string(), 0x80808080u);
+        out[side][1] = clear_colour(
+            of_side(from[last], side).string(), vanishes ? out[side][0] & 0xFFFFFFu : out[side][0]
+        );
+    }
+}
+
+int blend_of(const json::Value& from) {
+    const std::string& blend = from["blend"].string();
+
+    return blend == "normal"   ? OPENRAC_MIX_NORMAL
+           : blend == "full"   ? OPENRAC_MIX_FULL
+           : blend == "either" ? OPENRAC_MIX_EITHER
+                               : OPENRAC_MIX_ADD;
+}
+
+openrac_bolt_layer read_layer(const json::Value& from) {
+    openrac_bolt_layer out{};
+    const std::string& shape = from["shape"].string();
+
+    out.shape = shape == "ball"    ? OPENRAC_LAYER_BALL
+                : shape == "plane" ? OPENRAC_LAYER_PLANE
+                : shape == "arc"   ? OPENRAC_LAYER_ARC
+                : shape == "trail" ? OPENRAC_LAYER_TRAIL
+                                   : OPENRAC_LAYER_STRIP;
+    out.picture = std::clamp(whole(from, "picture"), 0, 255);
+    out.blend = blend_of(from);
+    out.turned = from["turned"].boolean(false) ? 1 : 0;
+    out.from = number(from, "from");
+    out.to = number(from, "to", number(from, "at"));
+    out.whole = from["at"].string() == "tail" || !from["from"].is_number() ? 1 : 0;
+
+    // A ball is at its head, unless it is at its tail.
+    if (out.shape == OPENRAC_LAYER_BALL) {
+        out.whole = from["at"].string() == "tail" ? 1 : 0;
+    }
+
+    both(from, out.shape == OPENRAC_LAYER_BALL ? "size" : "width", out.width, 0.5f);
+    both(from, "flickers", out.flickers);
+    out.as_one = from["as_one"].boolean(false) ? 1 : 0;
+    both(from, "shines", out.shines, 1.0f);
+    two_colours(from, "colour_behind", false, out.colour);
+    out.scroll = number(from, "scroll");
+    out.repeats = number(from, "repeats", 1.0f);
+    out.turns_any = from["turns"].string() == "any" ? 1 : 0;
+    out.turns = radians(number(from, "turns"));
+    out.toward = number(from, "toward");
+    out.times = std::clamp(whole(from, "times", 1), 1, 4);
+
+    for (std::size_t corner = 0; corner < 4; ++corner) {
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            out.corners[corner][axis] =
+                static_cast<float>(from["corners"][corner][axis].number(0.0));
+        }
+    }
+
+    out.strays = number(from, "strays");
+    out.copies = std::clamp(whole(from, "copies", 1), 1, 4);
+    out.tapers = from["tapers"].boolean(false) ? 1 : 0;
+    out.branches = std::clamp(whole(from, "branches"), 0, 8);
+    out.overlaps = number(from, "overlaps");
+    out.places = std::clamp(whole(from, "places", 10), 2, OPENRAC_BOLT_PLACES);
+    both(from, "edges", out.edges);
+    out.swings = from["swings"].boolean(false) ? 1 : 0;
+    return out;
+}
+
+openrac_bolt_puff read_puff(const json::Value& from) {
+    openrac_bolt_puff out{};
+    const std::string& at = from["at"].string();
+    const std::string& on = from["on"].string();
+    float count[2];
+
+    out.list = std::clamp(static_cast<int>(from["picture"][std::size_t{0}].number(0.0)), 0, 149);
+    out.entry = std::clamp(static_cast<int>(from["picture"][std::size_t{1}].number(0.0)), 0, 31);
+    out.among = std::clamp(whole(from, "among", 1), 1, 16);
+    out.blend = blend_of(from);
+    both(from, "count", count, 1.0f);
+    out.count[0] = static_cast<int>(std::clamp(count[0], 0.0f, 200.0f));
+    out.count[1] = static_cast<int>(std::clamp(count[1], count[0], 200.0f));
+    out.rate = std::max(0.0f, number(from, "rate"));
+    out.on = on == "wall"       ? OPENRAC_PUFF_ON_WALL
+             : on == "somebody" ? OPENRAC_PUFF_ON_SOMEBODY
+                                : OPENRAC_PUFF_ALWAYS;
+    out.at = at == "tail"   ? OPENRAC_PUFF_TAIL
+             : at == "ends" ? OPENRAC_PUFF_ENDS
+             : at == "ring" ? OPENRAC_PUFF_RING
+             : at == "way"  ? OPENRAC_PUFF_WAY
+                            : OPENRAC_PUFF_HEAD;
+    both(from, "along", out.along);
+    out.ring = number(from, "ring");
+    out.ring_turns = number(from, "ring_turns") * 2.0f * std::numbers::pi_v<float>;
+    out.strays = number(from, "strays");
+    two_colours(from, "colour_end", true, out.colour);
+    both(from, "life", out.life, 0.2f);
+    out.quick = number(from, "quick");
+    both(from, "size", out.size, 0.5f);
+
+    if (from["size_end"].is_number() || !from["size_end"].items().empty()) {
+        both(from, "size_end", out.size_end);
+    } else {
+        std::copy(std::begin(out.size), std::end(out.size), std::begin(out.size_end));
+    }
+
+    out.spin = number(from, "spin") * 2.0f * std::numbers::pi_v<float>;
+    both(from, "speed", out.speed);
+    out.within = radians(number(from, "within", 180.0f));
+    both(from, "up", out.up);
+    both(from, "ahead", out.ahead);
+    out.gravity = number(from, "gravity");
+    out.near = number(from, "near");
+    return out;
+}
+
+void read_puffs(const json::Value& from, openrac_bolt_puffs& out) {
+    for (const json::Value& puff : from.items()) {
+        if (out.count < OPENRAC_BOLT_PUFFS) {
+            out.puffs[out.count++] = read_puff(puff);
+        }
+    }
+}
+
+openrac_bolt read_bolt(const json::Value& from) {
+    openrac_bolt out{};
+    const json::Value& across = from["across"];
+    const json::Value& path = from["path"];
+    const json::Value& dome = from["dome"];
+
+    for (const json::Value& speed : from["speeds"].items()) {
+        if (out.speed_count < OPENRAC_BOLT_SPEEDS) {
+            out.speeds[out.speed_count++] = {
+                number(speed, "until"), number(speed, "head"), number(speed, "tail")
+            };
+        }
+    }
+
+    out.at_joint = from["tail"].string() == "joint" ? 1 : 0;
+    out.life = std::clamp(number(from, "life"), 0.0f, 60.0f);
+    out.ends = from["ends"].boolean(false) ? 1 : 0;
+    out.size = number(from, "size");
+    out.stays = from["stays"].boolean(false) ? 1 : 0;
+    out.least = number(from, "least");
+    out.through = from["through"].boolean(false) ? 1 : 0;
+    out.level = number(from, "level");
+    out.across = across.is_object() ? 1 : 0;
+    out.across_from = number(across, "from");
+    out.across_speed = number(across, "speed");
+    out.across_to = number(across, "to");
+    out.grows_from = number(from["grows"], "from", 1.0f);
+    out.grows_speed = number(from["grows"], "speed");
+    out.narrows_after = number(from["narrows"], "after");
+    out.narrows_speed = number(from["narrows"], "speed");
+    out.narrows_least = number(from["narrows"], "least");
+    out.near_within = number(from["shrinks_near"], "within");
+    out.near_to = number(from["shrinks_near"], "to", 1.0f);
+    out.fades = number(from, "fades");
+    const json::Value& swells = from["swells"];
+
+    out.swell_step = std::max(0.0f, number(swells, "step"));
+
+    for (const json::Value& size : swells["sizes"].items()) {
+        if (out.swell_count < OPENRAC_BOLT_SWELLS) {
+            out.swell_alphas[out.swell_count] = static_cast<float>(
+                swells["alphas"][static_cast<std::size_t>(out.swell_count)].number(1.0)
+            );
+            out.swells[out.swell_count++] = static_cast<float>(size.number(1.0));
+        }
+    }
+
+    out.charges = number(from, "charges");
+    out.points = std::clamp(whole(path, "points", 8), 2, OPENRAC_BOLT_POINTS);
+    out.bow = number(path, "bow");
+    out.bow_turns = radians(number(path, "bow_turns"));
+    out.far = number(path, "far");
+    both(path, "sways", out.sways);
+    both(path, "swings", out.swings);
+    out.swings[0] = radians(out.swings[0]);
+    out.swings[1] = radians(out.swings[1]);
+    out.path_strays = number(path, "strays");
+    out.holds = number(path, "holds");
+
+    for (const json::Value& layer : from["layers"].items()) {
+        if (out.layer_count < OPENRAC_BOLT_LAYERS) {
+            out.layers[out.layer_count++] = read_layer(layer);
+        }
+    }
+
+    read_puffs(from["leaves"], out.leaves);
+    read_puffs(from["charge"], out.charge);
+    read_puffs(from["muzzle"], out.muzzle);
+    read_puffs(from["impact"], out.impact);
+    read_puffs(from["touch"], out.touch);
+    out.flash = whole(from["flash"], "bolt", -1);
+    out.flash_size = number(from["flash"], "size", 1.0f);
+    out.dome = number(dome, "size");
+
+    for (int side = 0; side < OPENRAC_SIDES; ++side) {
+        out.dome_colour[side] = clear_colour(of_side(dome["colour"], side).string(), 0x28808080u);
     }
 
     return out;
@@ -399,6 +642,10 @@ bool read(const fs::path& folder, const fs::path& games_root, Mount& out, std::s
         out.classes.push_back(std::move(of));
     }
 
+    for (const json::Value& bolt : root["bolts"].items()) {
+        out.bolts.push_back(read_bolt(bolt));
+    }
+
     std::ranges::sort(out.classes, {}, &Class::number);
 
     if (std::ranges::adjacent_find(out.classes, {}, &Class::number) != out.classes.end()) {
@@ -471,4 +718,12 @@ extern "C" int openrac_game_mounted_class(int oclass, int level, openrac_mounted
     out->creature = of->creature ? &*of->creature : nullptr;
     out->missile = of->missile ? &*of->missile : nullptr;
     return 1;
+}
+
+extern "C" const openrac_bolt* openrac_game_bolt(int level, int index) {
+    const openrac::mounts::Mount* mount = openrac::mounts::of_level(level);
+
+    return mount != nullptr && index >= 0 && static_cast<std::size_t>(index) < mount->bolts.size()
+               ? &mount->bolts[static_cast<std::size_t>(index)]
+               : nullptr;
 }

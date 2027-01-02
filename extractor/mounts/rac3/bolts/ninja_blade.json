@@ -1,0 +1,6 @@
+{
+  "layers": [
+    {"shape": "strip", "picture": 14, "colour": ["ff10107f", "1010ff7f"], "width": [0.06, 0.08], "scroll": -5},
+    {"shape": "strip", "picture": 14, "colour": "ffffff6f", "width": [0.026, 0.035], "scroll": -5}
+  ]
+}

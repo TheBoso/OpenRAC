@@ -1,0 +1,20 @@
+{
+  "life": 3.34,
+  "through": true,
+  "level": 0.75,
+  "across": {"from": 0, "speed": 2, "to": 1.5},
+  "charges": 1,
+  "path": {"points": 32, "strays": 0.15, "holds": 0.06},
+  "layers": [
+    {"shape": "arc", "picture": 14, "colour": "2020fc50", "width": 0.1, "repeats": 0.25, "tapers": true, "shines": [0.5, 1], "branches": 4}
+  ],
+  "leaves": [
+    {"picture": "5C.1", "rate": 25, "colour": "20409006", "life": 0.12, "size": [1.8, 2.7], "at": "ends", "count": 2},
+    {"picture": "5C.0", "rate": 25, "colour": "2040806f", "life": 0.12, "size": [1.44, 2.16], "at": "ends", "count": 2, "strays": 0.04, "blend": "either"},
+    {"picture": "5C.0", "rate": 25, "colour": "8020806f", "life": 0.12, "size": [0.75, 1.12], "at": "ends", "count": 2, "strays": 0.04, "blend": "either"}
+  ],
+  "charge": [
+    {"picture": "5C.1", "rate": 25, "colour": "20409006", "life": 0.24, "size": 2.25},
+    {"picture": "5C.0", "rate": 25, "colour": "2040805f", "life": 0.12, "size": 1.8, "blend": "either"}
+  ]
+}

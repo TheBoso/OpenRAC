@@ -124,7 +124,7 @@ enum {
  * shots. The rest is room for what the game takes by address: a joint's matrix, a shot's velocity, a
  * colour, a line, where the joint that hurts was the tick before, and how many times its action has played.
  * Then: what its upper half does by itself (ABOVE_*), where that looks, whether it runs to its goal, whether it is
- * in a leap, and how high that began. */
+ * in a leap, how high that began, and for how many ticks it has loaded what it attacks with. */
 enum {
     OWN_HOME = AT_OWN,
     OWN_GOAL = AT_OWN + 0x10,
@@ -148,6 +148,7 @@ enum {
     OWN_RUNS = AT_OWN + 0xDC,
     OWN_LEAPS = AT_OWN + 0xE0,
     OWN_LEAPT_FROM = AT_OWN + 0xE4,
+    OWN_LOADS = AT_OWN + 0xE8,
     OWN_LEAP_SPEED = AT_OWN + 0xEC
 };
 
@@ -518,10 +519,19 @@ static void zap(
 ) {
     const gaddr at = settings + OWN_JOINT, still = settings + OWN_VELOCITY;
     const gaddr target = settings + AT_TARGET + TARGET_AT;
+    const gaddr of = joint_of(moby, settings, attack);
     float from[3], to[3];
 
-    func_0046C978(moby, from_joint, at);
+    if (of == 0) {
+        return;
+    }
+
+    func_0046C978(of, from_joint, at);
     GREF(__int128, still) = 0;
+
+    if (share < 1.0f && attack->bolt >= 0) {
+        return; /* load() has it */
+    }
 
     if (share < 1.0f) {
         rac4_mounted_glow(at, still, share * 0.4f, attack->zap_colour);
@@ -539,7 +549,15 @@ static void zap(
         to[axis] = from[axis] + to[axis] * (far > attack->zap ? attack->zap / far : 1.0f);
     }
 
-    for (int k = 0; k < ZAP_SPARKS; ++k) {
+    if (attack->bolt >= 0) {
+        rac4_mounted_bolt_spark(
+            moby, of, from_joint, from, to, attack->bolt, side_of(settings),
+            !(GREF(int32_t, settings + OWN_FIRED) & (from_joint == attack->joint ? 1 : 2))
+        );
+        GREF(int32_t, settings + OWN_FIRED) |= from_joint == attack->joint ? 1 : 2;
+    }
+
+    for (int k = 0; k < ZAP_SPARKS && attack->bolt < 0; ++k) {
         const float along = ((float)k + func_004725D8(0.0f, 1.0f)) / (float)ZAP_SPARKS;
         const float off = k == 0 ? 0.0f : ZAP_STRAYS;
 
@@ -676,6 +694,13 @@ static void fire(
         func_L01_00428BE0(shot, attack->colour[side_of(settings)]);
         func_L01_00428BF0(shot, (short)(attack->reach * 2.0f / attack->speed * TICKS));
         func_L01_00428C00(shot, hit_kind(settings));
+    }
+
+    const int from = second ? attack->other : attack->joint;
+
+    if (attack->bolt >= 0 &&
+        rac4_mounted_bolt(shot, moby, of, from, attack->bolt, side_of(settings))) {
+        return;
     }
 
     if (attack->flash > 0.0f) {
@@ -864,12 +889,32 @@ static int leaps(
     return 1;
 }
 
+/* What is at its joints while it loads what it attacks with. */
+static void load(gaddr moby, gaddr settings, const openrac_creature_attack* attack) {
+    const gaddr of = joint_of(moby, settings, attack);
+    const int ticks = GREF(int32_t, settings + OWN_LOADS)++;
+
+    if (of == 0 || attack->bolt < 0 || GREF(int32_t, settings + OWN_REPEATED) > 0) {
+        return;
+    }
+
+    rac4_mounted_bolt_charge(moby, of, attack->joint, attack->bolt, side_of(settings), ticks);
+
+    if (attack->other >= 0) {
+        rac4_mounted_bolt_charge(moby, of, attack->other, attack->bolt, side_of(settings), ticks);
+    }
+}
+
 /* Does what the attack does `time` frames from its start. */
 static void hurt(
     gaddr moby, gaddr settings, const openrac_creature* c, const openrac_creature_attack* attack,
     float time
 ) {
     const int fired = GREF(int32_t, settings + OWN_FIRED);
+
+    if (attack->kind == OPENRAC_ATTACK_SHOT ? fired == 0 && time < attack->shots[0] : time < attack->from) {
+        load(moby, settings, attack);
+    }
 
     if (attack->zap > 0.0f) {
         if (time <= attack->to) {
@@ -983,6 +1028,7 @@ static int start_attack(gaddr moby, gaddr settings, const openrac_creature* c, i
     GREF(int32_t, settings + OWN_HIT) = 0;
     GREF(int32_t, settings + OWN_FIRED) = 0;
     GREF(int32_t, settings + OWN_REPEATED) = 0;
+    GREF(int32_t, settings + OWN_LOADS) = 0;
     GREF(float, settings + OWN_SWING + 12u) = 0.0f;
     GREF(int32_t, settings + OWN_REST) = func_00472590(attack->rest_least, attack->rest_most);
 
@@ -1053,6 +1099,8 @@ int rac4_mounted_act(gaddr moby, int told) {
 
         if (phase == PHASE_ATTACK) {
             hurt(moby, settings, c, attack, time);
+        } else if (phase == PHASE_BEFORE) {
+            load(moby, settings, attack);
         }
     } else if (told == TOLD_AGAIN) {
         GREF(int32_t, settings + OWN_FIRED) = 0;
@@ -1372,4 +1420,5 @@ void rac4_mounted_update(gaddr moby) {
     );
     wear(moby, c->palette[side_of(settings)]);
     hold(moby, settings, c);
+    rac4_mounted_blades(moby, c, side_of(settings), action_of(settings) != 0);
 }

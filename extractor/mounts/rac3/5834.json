@@ -16,6 +16,6 @@
   "fidgets": [5],
   "attacks": [
     {"kind": "shot", "action": 3, "then": 4, "reach": 10, "rest": [20, 30], "angle": 20, "shots": [1],
-     "joint": 0, "damage": 1, "speed": 15, "colour": 1, "flash": 0.6, "light": "ff4010"}
+     "joint": 0, "damage": 1, "speed": 15, "bolt": "drone_streak"}
   ]
 }

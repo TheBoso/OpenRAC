@@ -20,11 +20,24 @@ namespace {
 constexpr const char* kClasses = R"([
   {"class": 5821, "number": 5481, "level": 1, "at": 96, "size": 80, "kind": "enemy", "name": "Noid",
    "joints": 2, "sequences": 3, "mind": {"scale": [1.25, 1.5], "health": 30, "fidgets": [3, 4],
-   "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30]},
+   "move": {"speed": 4, "circles": {"near": 5, "far": 12, "waits": [0, 20]}}, "dies": "explodes", "parts": [0, 3, 40], "flies": {"height": 2.5, "over": 0}, "attacks": [{"kind": "melee", "action": 5, "often": 4, "dash": {"speed": 9, "from": 1, "to": 4}, "leap_after": {"speed": -4, "aside": 2, "near": 1.5, "rise": 1, "from": 2, "highest": 12, "lands": 18}, "taunt": 6, "angle": 90, "damage": 5, "rest": [20, 30], "zap": {"length": 2, "bolt": 1}},
    {"kind": "song", "action": 6}, {"kind": "shot", "above": {"plays": 4}}, {"kind": "shot", "before": 7, "step": {"speed": -5, "from": 3, "to": 12}, "action": 8, "follows": true, "held": true, "shots": [1, 5.5],
-    "speed": 22, "strays": 2, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1]}}},
+    "speed": 22, "strays": 2, "bolt": 0, "missile": 5228, "colour": [1, 0], "light": "4090ff"}], "palette": [1, 0], "holds": {"number": 5228, "joint": 1, "parts": [1], "plays": [2, -1]},
+   "blades": [{"bolt": 1, "from": 2, "to": 3}]}},
   {"class": 500, "number": 5228, "level": 2, "at": 0, "size": 96, "kind": "crate", "name": "Crate",
    "missile": {"size": 0.5, "blast": 4, "trail": "smoke", "homes": {"turn": 180, "dives": {"within": 5}}}}])";
+
+// What is drawn of what they fire.
+constexpr const char* kBolts = R"([
+  {"speeds": [{"until": 0.3, "head": 35, "tail": 0}, {"head": 105, "tail": 70}], "life": 0.76, "tail": "joint",
+   "layers": [{"shape": "strip", "picture": 62, "colour": ["30101030", "1010ff60"], "width": [0.5, 0.25], "scroll": -5},
+    {"shape": "strip", "picture": 63, "from": -4, "colour": "606080ff", "colour_behind": "40608000", "blend": "full"},
+    {"shape": "ball", "picture": 19, "colour": "80808080", "size": 0.8, "turns": "any"},
+    {"shape": "ball", "picture": 49, "at": "tail", "size": 0.4, "turns": 180}],
+   "leaves": [{"picture": [44, 0], "rate": 50, "colour": "1010ff60", "size": 1.25, "life": 0.06}],
+   "impact": [{"picture": [97, 5], "count": [3, 5], "size": [0.6, 1], "size_end": 0.01, "on": "wall", "within": 90}],
+   "flash": {"bolt": 1, "size": 0.65}, "dome": {"size": 0.875, "colour": "0000ff28"}},
+  {"layers": []}])";
 
 // A folder of the test's own, gone at the end.
 struct Folder {
@@ -46,7 +59,8 @@ void write_mount(const fs::path& data, const std::string& game, const std::strin
     fs::create_directories(data / "levels");
     std::ofstream(folder / "mount.json", std::ios::binary)
         << R"({"format": 1, "game": ")" << game << R"(", "version": "pal", "title": "Third", "levels": ")"
-        << (data / "levels").generic_string() << R"(", "classes": )" << classes << "}";
+        << (data / "levels").generic_string() << R"(", "bolts": )" << kBolts << R"(, "classes": )" << classes
+        << "}";
     std::ofstream(folder / "classes.bin", std::ios::binary)
         << std::string(96, 'a') << std::string(80, 'b');
 }
@@ -133,6 +147,52 @@ void test_a_mount() {
     CHECK(openrac_game_mounted_class(500, 203, &of) == 0);
 }
 
+void test_bolts() {
+    const Folder folder;
+
+    write_mount(folder.path, "rac3", kClasses);
+    mounts::mount_all(folder.path, {});
+    const openrac_bolt* bolt = openrac_game_bolt(203, 0);
+    const openrac_bolt* spark = openrac_game_bolt(203, 1);
+
+    CHECK(openrac_game_bolt(203, 2) == nullptr && openrac_game_bolt(203, -1) == nullptr);
+    CHECK(openrac_game_bolt(202, 0) == nullptr);
+    CHECK(bolt != nullptr && spark != nullptr);
+
+    if (bolt == nullptr || spark == nullptr) {
+        return;
+    }
+
+    CHECK(bolt->speed_count == 2 && bolt->speeds[1].until == 0.0f && bolt->speeds[1].tail == 70.0f);
+    CHECK(bolt->at_joint == 1 && bolt->life == 0.76f && bolt->layer_count == 4);
+    // A strip goes from its tail when it does not say from where, and a ball is at its head.
+    CHECK(bolt->layers[0].whole == 1 && bolt->layers[1].whole == 0 && bolt->layers[1].from == -4.0f);
+    CHECK(bolt->layers[2].whole == 0 && bolt->layers[3].whole == 1);
+    CHECK(bolt->layers[0].width[0] == 0.5f && bolt->layers[0].width[1] == 0.25f);
+    // The colours in the game's order, each side's own or the one of both.
+    CHECK(bolt->layers[0].colour[OPENRAC_SIDE_FOE][0] == 0x30101030u);
+    CHECK(bolt->layers[0].colour[OPENRAC_SIDE_FRIEND][1] == 0x60FF1010u);
+    CHECK(bolt->layers[1].colour[OPENRAC_SIDE_FRIEND][0] == 0xFF806060u);
+    CHECK(bolt->layers[1].colour[OPENRAC_SIDE_FOE][1] == 0x00806040u);
+    CHECK(bolt->layers[1].blend == OPENRAC_MIX_FULL && bolt->layers[0].blend == OPENRAC_MIX_ADD);
+    CHECK(bolt->layers[2].turns_any == 1 && bolt->layers[2].width[1] == 0.8f);
+    CHECK(bolt->layers[3].turns_any == 0 && bolt->layers[3].turns > 3.14f);
+    // A particle fades away unless it says what it ends in.
+    CHECK(bolt->leaves.count == 1 && bolt->leaves.puffs[0].colour[0][1] == 0x00FF1010u);
+    CHECK(bolt->leaves.puffs[0].list == 0x2C && bolt->leaves.puffs[0].size_end[0] == 1.25f);
+    CHECK(bolt->impact.puffs[0].count[0] == 3 && bolt->impact.puffs[0].count[1] == 5);
+    CHECK(bolt->impact.puffs[0].on == OPENRAC_PUFF_ON_WALL && bolt->impact.puffs[0].size_end[1] == 0.01f);
+    CHECK(bolt->flash == 1 && bolt->flash_size == 0.65f && bolt->dome_colour[1] == 0x28FF0000u);
+    CHECK(spark->flash == -1 && spark->dome == 0.0f && spark->layer_count == 0);
+
+    openrac_mounted_class of{};
+
+    CHECK(openrac_game_mounted_class(5481, 203, &of) == 1);
+    CHECK(of.creature->attacks[0].bolt == 1 && of.creature->attacks[1].bolt == -1);
+    CHECK(of.creature->attacks[2].bolt == 0);
+    CHECK(of.creature->blade_count == 1 && of.creature->blades[0].to == 3);
+}
+
 void test_what_does_not_fit_is_left_out() {
     const Folder folder;
 
@@ -169,6 +229,7 @@ void test_what_does_not_fit_is_left_out() {
 
 int main() {
     test_a_mount();
+    test_bolts();
     test_what_does_not_fit_is_left_out();
     return test::result();
 }

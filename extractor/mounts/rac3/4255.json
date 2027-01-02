@@ -22,6 +22,6 @@
   "fidgets": [4, 5, 6],
   "attacks": [
     {"kind": "shot", "above": {"plays": 4, "then": 5}, "repeats": 2, "reach": 18, "angle": 20, "shots": [1], "rest": [0, 0],
-     "held": true, "joint": 1, "damage": 1, "speed": 30, "spread": 2, "colour": [1, 0], "flash": 0.65, "light": ["ff4030", "4090ff"]}
+     "held": true, "joint": 1, "damage": 1, "speed": 35, "spread": 2, "bolt": "ranger_online"}
   ]
 }

@@ -41,6 +41,7 @@ struct Mount {
     std::filesystem::path folder;  // its own, with classes.bin
     std::filesystem::path levels;  // its game's extracted levels, with the models
     std::vector<Class> classes;    // by number
+    std::vector<openrac_bolt> bolts;  // how what its creatures fire looks, as they name them
 };
 
 // Reads the mount in `folder`, whose game's levels are in `games_root` when it names no folder of its

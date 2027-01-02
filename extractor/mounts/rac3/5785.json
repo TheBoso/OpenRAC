@@ -23,7 +23,7 @@
   "attacks": [
     {"kind": "shot", "above": {"plays": 11}, "repeats": 5, "reach": 30, "angle": 15, "shots": [1, 2],
      "rest": [54, 72], "held": true, "joint": 7, "other": 8, "damage": 1, "push": 1, "speed": 35, "spread": 3.5,
-     "colour": 2, "flash": 0.9, "light": "40ff20"},
+     "bolt": "megabot_bolt"},
     {"kind": "shot", "before": 5, "action": 6, "then": 7, "repeats": 8, "near": 15, "reach": 40, "angle": 180, "shots": [6],
      "rest": [10, 30], "held": true, "joint": 0, "other": 1, "damage": 2, "push": 2, "speed": 10, "spread": 6,
      "missile": 5959, "flash": 0.9, "light": "ff8020"}

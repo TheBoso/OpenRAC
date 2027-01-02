@@ -17,6 +17,6 @@
   "fidgets": [5],
   "attacks": [
     {"kind": "melee", "action": 3, "reach": 1.8, "rest": [30, 45], "angle": 45, "from": 8, "to": 11,
-     "joint": 3, "other": 4, "radius": 0.3, "damage": 1, "push": 3, "zap": {"length": 2.75, "light": "700808"}}
+     "joint": 3, "other": 4, "radius": 0.3, "damage": 1, "push": 3, "zap": {"length": 2.75, "bolt": "zap"}}
   ]
 }

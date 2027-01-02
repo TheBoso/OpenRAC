@@ -37,14 +37,14 @@
     {"kind": "melee", "action": 8, "reach": 2.5, "angle": 30, "from": 14, "to": 19,
      "radius": 1.4, "held": true, "joint": 0, "damage": 2, "push": 1.0},
     {"kind": "shot", "often": 18, "before": 4, "action": 5, "near": 2.5, "reach": 15, "angle": 30, "shots": [3, 7, 11, 15],
-     "held": true, "joint": 0, "damage": 1, "speed": 22, "spread": 5, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff"},
+     "held": true, "joint": 0, "damage": 1, "speed": 22, "spread": 5, "strays": 0.75, "bolt": "tyhrranoid_bolt"},
     {"kind": "shot", "follows": true, "action": 6, "near": 2.5, "reach": 15, "angle": 30, "shots": [1, 5, 9, 13],
-     "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff", "then": 7},
+     "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt", "then": 7},
     {"kind": "shot", "before": 9, "step": {"speed": 5, "from": 3, "to": 12}, "action": 10, "near": 2.5, "reach": 15, "angle": 30,
-     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff",
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
      "then": 11, "step_after": {"speed": -8, "from": 12, "to": 19}},
     {"kind": "shot", "before": 12, "step": {"speed": -5, "from": 3, "to": 12}, "action": 13, "near": 2.5, "reach": 15, "angle": 30,
-     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "colour": 0, "flash": 0.65, "light": "4090ff",
+     "shots": [3, 7, 11, 15, 19, 23], "held": true, "joint": 0, "damage": 1, "speed": 22, "strays": 0.75, "bolt": "tyhrranoid_bolt",
      "then": 14, "step_after": {"speed": 8, "from": 12, "to": 19}}
   ]
 }

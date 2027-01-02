@@ -1,0 +1,8 @@
+{
+  "life": 0.1,
+  "layers": [],
+  "leaves": [
+    {"picture": "5B.1", "rate": 50, "count": 8, "at": "way", "along": [0, 1], "strays": 0.1, "colour": "4040ff7f", "colour_end": "4040ff7f", "life": [0.08, 0.12], "size": [0.6, 2], "size_end": 0.05, "up": [10, 16], "spin": 0.6},
+    {"picture": "19.0", "rate": 2.5, "at": "way", "along": [0, 1], "colour": "2020a080", "colour_end": "80808020", "life": [0.66, 1], "size": [0.1, 0.3], "ahead": [3, 8], "up": [0, 2], "gravity": 10}
+  ]
+}

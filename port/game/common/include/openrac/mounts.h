@@ -20,6 +20,7 @@ extern "C" {
 #define OPENRAC_CREATURE_FIDGETS 4
 #define OPENRAC_ATTACK_SHOTS 8
 #define OPENRAC_CREATURE_SEQUENCES 128
+#define OPENRAC_CREATURE_BLADES 4
 
 /* What differs between one that fights the hero and one on the hero's side. */
 enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDES = 2 };
@@ -93,7 +94,15 @@ typedef struct openrac_creature_attack {
     int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
     float flash;     /* how big the flash at the muzzle is, 0 for none, */
     uint32_t light[OPENRAC_SIDES]; /* and its colour */
+    int32_t bolt; /* how what it fires, or its spark, is drawn: openrac_game_bolt's number, -1 for
+                   * as above */
 } openrac_creature_attack;
+
+/* A blade of light between two of its joints, drawn all the time: openrac_game_bolt's number. */
+typedef struct openrac_creature_blade {
+    int32_t bolt;
+    int32_t from, to;
+} openrac_creature_blade;
 
 /* How a creature behaves. Speeds are for a second. */
 typedef struct openrac_creature {
@@ -127,6 +136,8 @@ typedef struct openrac_creature {
     int32_t fidget_count, attack_count;
     int32_t fidgets[OPENRAC_CREATURE_FIDGETS]; /* the actions it does when nothing is about */
     openrac_creature_attack attacks[OPENRAC_CREATURE_ATTACKS];
+    int32_t blade_count;
+    openrac_creature_blade blades[OPENRAC_CREATURE_BLADES];
 } openrac_creature;
 
 /* What a missile leaves behind. */
@@ -158,6 +169,128 @@ typedef struct openrac_missile {
     uint32_t glow_colour;
     float behind; /* and how far behind its middle that is, and its trail begins */
 } openrac_missile;
+
+/* ---- Bolts: how what a creature fires is drawn, and how it flies ---- */
+
+#define OPENRAC_BOLT_LAYERS 12
+#define OPENRAC_BOLT_PUFFS 12
+#define OPENRAC_BOLT_SPEEDS 3
+#define OPENRAC_BOLT_SWELLS 8
+#define OPENRAC_BOLT_POINTS 32 /* of an arc */
+#define OPENRAC_BOLT_PLACES 16 /* of a trail */
+
+enum { OPENRAC_MIX_ADD = 0, OPENRAC_MIX_NORMAL = 1, OPENRAC_MIX_FULL = 2, OPENRAC_MIX_EITHER = 3 };
+
+/* A strip along its way that faces the camera, a square that does, four corners fixed to its way, a
+ * jagged line, and a ribbon through where a blade was. */
+enum {
+    OPENRAC_LAYER_STRIP = 0, OPENRAC_LAYER_BALL = 1, OPENRAC_LAYER_PLANE = 2, OPENRAC_LAYER_ARC = 3,
+    OPENRAC_LAYER_TRAIL = 4
+};
+
+/* Colours are in the game's order with their own alpha, 0x80 for all of it. Two are the front's and
+ * the back's. Widths are half widths, and two are so too. */
+typedef struct openrac_bolt_layer {
+    int32_t shape, picture, blend; /* OPENRAC_LAYER_*, an effect picture, OPENRAC_MIX_* */
+    int32_t turned;      /* what goes along the picture is across it */
+    int32_t whole;       /* it begins where the bolt does, and not `from` of its head */
+    float from, to;      /* of a ball: to is where it is */
+    float width[2], flickers[2]; /* and how much wider or thinner it is at random each time */
+    int32_t as_one;      /* both ends alike */
+    float shines[2];     /* and how bright, of 1 */
+    uint32_t colour[2][2]; /* of a side, at the front and behind */
+    float scroll;        /* the picture's way along it a second */
+    float repeats;       /* how often it is on it, or on a piece of an arc; 0: a trail's middle */
+    float turns;         /* radians a second */
+    int32_t turns_any;   /* or another way each time */
+    float toward;        /* how far it is moved to the camera */
+    int32_t times;       /* drawn so many times over */
+    float corners[4][3]; /* ahead, left and up, for the picture's (0,0), (0,1), (1,0) and (1,1) */
+    float strays;        /* how far each point of an arc is off, each time */
+    int32_t copies, tapers, branches;
+    float overlaps;      /* each piece by itself, this much longer at both ends */
+    int32_t places;      /* of a trail: how many it remembers, */
+    float edges[2];      /* from where to where on the joint's axis; both 0: the whole blade */
+    int32_t swings;      /* only in an action */
+} openrac_bolt_layer;
+
+enum {
+    OPENRAC_PUFF_HEAD = 0,
+    OPENRAC_PUFF_TAIL = 1,
+    OPENRAC_PUFF_ENDS = 2,
+    OPENRAC_PUFF_RING = 3,
+    OPENRAC_PUFF_WAY = 4,
+};
+enum { OPENRAC_PUFF_ALWAYS = 0, OPENRAC_PUFF_ON_WALL = 1, OPENRAC_PUFF_ON_SOMEBODY = 2 };
+
+/* Particles that are made together. Two values are the least and the most. */
+typedef struct openrac_bolt_puff {
+    int32_t list, entry, among; /* their picture: one of so many from `entry` on */
+    int32_t blend;
+    int32_t count[2];
+    float rate;       /* for what goes on: how often a second, 0 for each tick */
+    int32_t on, at;   /* OPENRAC_PUFF_* */
+    float along[2];   /* ahead of there; on the way, as a share from the tail to the head */
+    float ring, ring_turns; /* how far from its way, and radians a second round it */
+    float strays;
+    uint32_t colour[2][2]; /* of a side, first and last */
+    float life[2];
+    float quick;      /* half of its change is done by then, 0 for evenly */
+    float size[2], size_end[2]; /* half their diagonal */
+    float spin;       /* radians a second */
+    float speed[2], within; /* over the ground, so many radians off the way to the camera */
+    float up[2], ahead[2], gravity;
+    float near;       /* only so near the camera, 0 for always */
+} openrac_bolt_puff;
+
+typedef struct openrac_bolt_puffs {
+    int32_t count;
+    openrac_bolt_puff puffs[OPENRAC_BOLT_PUFFS];
+} openrac_bolt_puffs;
+
+typedef struct openrac_bolt_speed {
+    float until, head, tail; /* until: 0 for the last */
+} openrac_bolt_speed;
+
+typedef struct openrac_bolt {
+    int32_t speed_count; /* 0 for the attack's speed, and a tail that stays where it began */
+    openrac_bolt_speed speeds[OPENRAC_BOLT_SPEEDS];
+    int32_t at_joint;    /* its tail stays at the joint */
+    float life;          /* seconds, 0 for as its attack has it */
+    int32_t ends;        /* it ends then as if it hit */
+    float size;          /* how near it has to come to somebody, 0 for a line */
+    int32_t stays;       /* a beam: its head stops at what it meets, and it goes on */
+    float least;         /* and its tail comes up to so near */
+    int32_t through;     /* walls */
+    float level;         /* it flies level, so high over the ground, 0 for not */
+    int32_t across;      /* a bar across its way, half so long, which hurts all along */
+    float across_from, across_speed, across_to;
+    float grows_from, grows_speed; /* its layers' lengths, a share of 1; speed 0: at once */
+    float narrows_after, narrows_speed, narrows_least; /* their widths; speed 0 for not */
+    float near_within, near_to; /* so near the camera it is as small as that */
+    float fades;         /* its last seconds */
+    float swell_step;    /* of a flash: how big and how clear it is, step by step */
+    int32_t swell_count;
+    float swells[OPENRAC_BOLT_SWELLS], swell_alphas[OPENRAC_BOLT_SWELLS];
+    float charges;       /* the seconds until what is there before it is as big as it gets */
+    int32_t points;      /* the way of its arcs: how many, */
+    float bow, bow_turns, far; /* how it leaves the tail (up, turned at random) and comes in, */
+    float sways[2], swings[2]; /* how far that goes to and fro, and how many radians a second, */
+    float path_strays, holds;  /* how far its points are off, and for how long it keeps them */
+    int32_t layer_count;
+    openrac_bolt_layer layers[OPENRAC_BOLT_LAYERS];
+    /* What it leaves each tick, what is there while it is loaded, at the muzzle, where it ends, and
+     * where a beam touches, each tick. */
+    openrac_bolt_puffs leaves, charge, muzzle, impact, touch;
+    int32_t flash;       /* the bolt that is its flash, -1 for none, */
+    float flash_size;
+    float dome;          /* how big the dome of where it ends is, 0 for none */
+    uint32_t dome_colour[2];
+} openrac_bolt;
+
+/* Returns the bolt of number `index` in the mount of level `level`, NULL for none. It stays for as
+ * long as the program runs. */
+const openrac_bolt* openrac_game_bolt(int level, int index);
 
 /* A mounted class. Its data and its creature stay for as long as the program runs. */
 typedef struct openrac_mounted_class {

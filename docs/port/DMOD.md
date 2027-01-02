@@ -186,6 +186,45 @@ gives the creature its `taunt`.
 With `"missile": "deadlocked"` an attack fires what Deadlocked's own turrets do. That goes after its target by
 itself and needs no file.
 
+#### How a shot is drawn
+
+With a `bolt` a shot is drawn as its own game does, and not as Deadlocked's. It is the name of a file in
+`mounts/<game>/bolts`, which several creatures may share. A `zap` may have a `bolt` too: the arc from its joint.
+A creature's `blades` are bolts that are always there, each `from` a joint `to` another.
+
+Times are in seconds, speeds for a second, angles in degrees, `spin` and `ring_turns` in turns. Widths are half
+widths, the `size` of a ball is half its side and that of a particle half its diagonal. A colour is `rrggbbaa`,
+where 80 is all of it: a texture is multiplied by it. It may be a list of two, a foe's and that of one on the
+hero's side. A value of a particle may be a list of two, the least and the most.
+
+| Part | Says |
+|---|---|
+| `layers` | what is drawn, one over the other (below) |
+| `speeds` | how fast its `head` and its `tail` go, each `until` a time; without them the head has the attack's speed |
+| `tail` | `joint`: its tail stays at the joint. Else it stays where it began, or goes as `speeds` says |
+| `life`, `ends` | how long it is there, and whether it then ends as if it hit |
+| `size` | how near it has to come to somebody; without it only its line hits |
+| `stays`, `least` | a beam: it stops at what it meets and goes on, its tail comes up to `least` from there |
+| `across`, `through`, `level` | a bar across its way that gets wider and hurts all along; it goes through walls; so high over the ground |
+| `grows`, `narrows`, `fades`, `shrinks_near`, `swells` | how its length, its width and its alpha change with its age, or near the camera |
+| `path` | the way of its arcs: `points`, `bow` and `far` at its two ends, `sways` and `swings` to and fro, `strays`, and how long it `holds` |
+| `leaves`, `charge`, `muzzle`, `impact`, `touch` | particles: each tick, while it is loaded, as it is fired, where it ends, and while a beam touches something |
+| `flash` | another `bolt` that stands at the muzzle, and its `size` |
+| `explosion` | the one nearly every shot of R&C 3 ends in: its `scale`, the `counts` of three kinds of sparks, and its colours |
+
+A layer is a `strip` along its way that faces the camera (the whole of it, or `from` so far behind its head), a
+`ball` at its head, a `plane` whose four `corners` are fixed to its way, an `arc`, or the `trail` of a blade.
+`colour` is at the front and `colour_behind` at the back. `flickers` and `shines` are new at random each time,
+`scroll` is how often its picture goes by in a second, and `blend` is `normal` or `full` in place of added light.
+The picture of a `trail` goes along it once, the newest end last; with `repeats` 0 it is only the picture's middle.
+
+A layer's `picture` is the number of R&C 3's effect picture. `pictures.tsv` says which of Deadlocked's that is:
+most are the same picture, some only the nearest. Once its own pictures are mounted only that table changes. A
+particle's picture is the list it is in and its place there (`5C.1`): in all lists that are used both games have
+the same ones. Words that mean nothing here are refused by `mount.py`.
+
+`mounted_bolt.c` draws and flies it. It hits as Deadlocked's own shots do.
+
 `health` and `damage` are in Deadlocked's scale. A creature that has 1 health in its own game, in all of its
 levels but for a few, has 1 here: one hit ends it.
 
@@ -253,6 +292,7 @@ as Deadlocked needs one of its levels loaded for its program.
 | Its model from the other game's folder, drawn under its new number | `prop_meshes.cpp` |
 | Settings for a creature with none on the disc | new `mounted.c` |
 | What it fires, a moby of its own | new `mounted_missile.c` |
+| How its shots, arcs and blades are drawn | new `mounted_bolt.c` |
 | The creature's update | new `mounted.c` |
 | The list for mods | three calls at the end of `openrac_api` |
 

@@ -96,6 +96,112 @@ def missiles(game: str) -> dict[int, dict]:
     return {missile["class"]: missile for missile in found}
 
 
+# What a bolt may say, and each of its layers and puffs: a word written wrong is told, and not left out in silence.
+BOLT = {"speeds", "tail", "life", "ends", "size", "stays", "least", "through", "level", "across", "grows", "narrows",
+        "shrinks_near", "fades", "swells", "charges", "path", "layers", "leaves", "charge", "muzzle", "impact", "touch",
+        "flash", "explosion"}
+LAYER = {"shape", "picture", "blend", "from", "to", "at", "width", "size", "flickers", "as_one", "shines", "colour",
+         "colour_behind", "scroll", "repeats", "turns", "toward", "times", "corners", "strays", "copies", "tapers",
+         "overlaps", "branches", "places", "edges", "swings"}
+PUFF = {"picture", "among", "blend", "count", "rate", "on", "at", "along", "ring", "ring_turns", "strays", "colour",
+        "colour_end", "life", "quick", "size", "size_end", "spin", "speed", "within", "up", "ahead", "gravity", "near"}
+SHAPES = ("strip", "ball", "plane", "arc", "trail")
+PUFFS = ("leaves", "charge", "muzzle", "impact", "touch")
+
+
+def pictures(game: str) -> dict[str, tuple[int, str]]:
+    """Effect picture of GAME, as a definition names it -> Deadlocked's number for it, and how near that is
+    (mounts/GAME/pictures.tsv)."""
+    path = HERE / "mounts" / game / "pictures.tsv"
+    found = {}
+    for line in path.read_text(encoding="utf-8").splitlines() if path.is_file() else ():
+        if line and line[0] != "#":
+            named, number, how, _ = line.split("\t")
+            level, at, last = named.rpartition("/")
+            first, _, end = last.partition("-")
+            for k in range(int(end or first) - int(first) + 1):
+                found[f"{level}{at}{int(first) + k}"] = (int(number) + k, how)
+    return found
+
+
+def explosion(says: dict) -> list[dict]:
+    """The particles of the explosion that nearly every shot of Up Your Arsenal ends in (explosion_spawn)."""
+    scale, (pairs, comets, rocks) = says["scale"], says["counts"]
+    flame, other = says["flames"]
+    sparks = says["sparks"]
+
+    def tinted(colour, alpha):
+        return [one + alpha for one in colour] if isinstance(colour, list) else colour + alpha
+
+    def burst(picture, count, colour, alpha):
+        return {"picture": picture, "count": count, "colour": tinted(colour, alpha), "life": 0.5,
+                "size": 3 * scale, "size_end": 4.5 * scale}
+
+    def thrown(picture, count, colour, alpha, least, most, end):
+        made = {"picture": picture, "count": count, "colour": tinted(colour, alpha), "colour_end": tinted(colour, alpha),
+                "life": [0.5, 0.84], "size": [least * scale, most * scale], "size_end": end * scale, "strays": 0.1 * scale,
+                "speed": [9 * scale, 12 * scale], "within": 80, "up": [0, 12 * scale], "gravity": 14.6}
+        return made | ({"near": says["near"]} if "near" in says else {})
+
+    made = [burst("5C.0", 1, flame, "64"), burst("5C.0", 1, other, "64"),
+            burst("5C.5", 2, flame, "7f"), burst("5C.6", 2, flame, "7f"),
+            thrown("61.1", pairs, sparks[0], "7f", 0.6, 1, 0.01), thrown("35.0", pairs, sparks[1], "30", 3.6, 6, 0.02),
+            thrown("61.5", comets, sparks[2], "7f", 0.75, 1.5, 0.01), thrown("61.3", rocks, sparks[3], "7f", 0.6, 1, 0.01)]
+    return [puff for puff in made if puff["count"]]
+
+
+def bolt_of(bolt: dict, names: list[str], known: dict[str, tuple[int, str]]) -> dict:
+    """What the port reads of a bolt: its pictures by Deadlocked's numbers, its explosion as particles, and the
+    bolt that is its flash by its place in NAMES."""
+    def words(says, allowed):
+        if set(says) - allowed:
+            raise FormatError(f"a bolt says {sorted(set(says) - allowed)}, which is nothing")
+
+    words(bolt, BOLT)
+    made = {k: v for k, v in bolt.items() if k != "explosion"}
+    made["layers"] = []
+    for layer in bolt["layers"]:
+        words(layer, LAYER)
+        number, how = known.get(str(layer["picture"]), (None, None))
+        if number is None:
+            raise FormatError(f"picture {layer['picture']} is not in pictures.tsv")
+        check(layer["shape"] in SHAPES, f"a layer is a {layer['shape']}, which is nothing")
+        made["layers"].append(layer | {"picture": number} | ({"turned": True} if how == "turned" else {}))
+    if "explosion" in bolt:
+        made["impact"] = explosion(bolt["explosion"]) + bolt.get("impact", [])
+        if "dome" in bolt["explosion"]:
+            made["dome"] = {"size": 3.5 * bolt["explosion"]["scale"], "colour": bolt["explosion"]["dome"]}
+    for which in PUFFS:
+        puffs = []
+        for puff in made.get(which, ()):
+            words(puff, PUFF)
+            # A particle's picture is LIST.PLACE, as both games have them.
+            row, _, place = puff["picture"].partition(".")
+            puffs.append(puff | {"picture": [int(row, 16), int(place)]})
+        if puffs:
+            made[which] = puffs
+    if "flash" in bolt:
+        made["flash"] = {"bolt": names.index(bolt["flash"]["bolt"]), "size": bolt["flash"].get("size", 1)}
+    return made
+
+
+def bolts(game: str) -> dict[str, dict]:
+    """Name -> how what a creature fires is drawn and flies (mounts/GAME/bolts/NAME.json), in order."""
+    found = {path.stem: json.loads(path.read_text(encoding="utf-8"))
+             for path in sorted((HERE / "mounts" / game / "bolts").glob("*.json"))}
+    known = pictures(game)
+    return {name: bolt_of(bolt, list(found), known) for name, bolt in found.items()}
+
+
+def bolts_by_place(mind: dict, names: list[str]) -> None:
+    """Puts the place in NAMES for the name of each bolt a creature's attacks and blades have."""
+    for says in (*mind.get("attacks", ()), *(a["zap"] for a in mind.get("attacks", ()) if "zap" in a), *mind.get("blades", ())):
+        if "bolt" in says:
+            if says["bolt"] not in names:
+                raise FormatError(f"there is no bolt {says['bolt']!r}")
+            says["bolt"] = names.index(says["bolt"])
+
+
 OWN_MISSILE = 0x1B1E  # What Deadlocked's turrets fire, for a creature whose missile is "deadlocked".
 
 
@@ -151,9 +257,9 @@ def timed(attack: dict, rates: dict[int, float]) -> dict:
     return attack | moved
 
 
-def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None) -> dict:
+def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | None = None, looks: list[str] = ()) -> dict:
     """What the port reads of a creature: what it holds goes by its number here. SEQUENCES: how many each
-    class has."""
+    class has. LOOKS: the names of the bolts there are."""
     mind = {k: v for k, v in creature.items() if k not in ("class", "variants", "moves", "faces", "sequences")}
     rates = {s["action"]: s["rate"] for s in creature["sequences"].values() if "rate" in s}
     if "attacks" in mind:
@@ -175,6 +281,12 @@ def mind_of(creature: dict, given: dict[int, int], sequences: dict[int, int] | N
         if "plays" in held:
             mind["holds"]["plays"] = upper_plays(held["plays"], sequences[creature.get("moves", creature["class"])],
                                                 sequences[held["class"]])
+    if "blades" in mind:
+        mind["blades"] = [dict(blade) for blade in mind["blades"]]
+    for attack in mind.get("attacks", ()):
+        if "zap" in attack:
+            attack["zap"] = dict(attack["zap"])
+    bolts_by_place(mind, list(looks))
     for attack in mind.get("attacks", ()):
         if "above" in attack:
             has = sequences[creature["holds"]["class"]] if "plays" in creature.get("holds", ()) else 0
@@ -213,7 +325,7 @@ def collect(disc: Disc, say) -> dict[int, tuple[int, bytes]]:
 
 def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | None, say=lambda text: None) -> dict:
     """Writes the mount of DISC in OUT and returns what mount.json says."""
-    names, minds, flying = class_names(game), creatures(game), missiles(game)
+    names, minds, flying, looks = class_names(game), creatures(game), missiles(game), bolts(game)
     classes, left_out, blob = [], [], bytearray()
     found = collect(disc, say)
     given = given_numbers(game, names, found)
@@ -233,7 +345,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
         entry = {"class": oclass, "number": number, "level": level, "at": len(blob), "size": len(made),
                  "kind": kind, "name": name, "joints": data[8], "sequences": made[0xC]}
         if mind:
-            entry["mind"] = mind_of(mind, given, sequences)
+            entry["mind"] = mind_of(mind, given, sequences, list(looks))
         if missile:
             entry["missile"] = {k: v for k, v in missile.items() if k not in ("class", "faces")}
         classes.append(entry)
@@ -242,7 +354,7 @@ def build(disc: Disc, game: str, version: str, out: Path, found_levels: str | No
     result = {"format": FORMAT, "game": game, "version": version, "title": TITLES[game]}
     if found_levels:
         result["levels"] = found_levels
-    result |= {"classes": classes, "left_out": left_out}
+    result |= {"classes": classes, "left_out": left_out, "bolts": list(looks.values())}
     (out / "classes.bin").write_bytes(blob)
     (out / "mount.json").write_text(json.dumps(result, separators=(",", ":")), encoding="utf-8")
     return result

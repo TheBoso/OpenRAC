@@ -6,8 +6,8 @@ import struct
 import unittest
 
 from formats import FormatError
-from mount import (FREE, GAMES, class_names, creatures, given_numbers, mind_of, missiles, numbers, traits,
-                   variant_of)
+from mount import (FREE, GAMES, PUFFS, bolt_of, bolts, bolts_by_place, class_names, creatures, given_numbers, mind_of,
+                   missiles, numbers, pictures, traits, variant_of)
 from mount_class import Throw, Traits, convert_class
 from moby_anim import bind_pose, class_sequences, keys, packed_keys
 from test_moby_anim import fixture
@@ -213,6 +213,59 @@ class CreatureTests(unittest.TestCase):
                     self.assertGreater(missile["life"], 0)
                     self.assertIn(missile.get("trail", "smoke"), ("smoke", "flame", "glow"))
                     self.assertNotIn(oclass, creatures(game))
+
+    def test_bolts(self):
+        """Each is made of what the port knows, and each that is named is there."""
+        for game in GAMES:
+            looks = bolts(game)
+            for name, bolt in looks.items():
+                with self.subTest(game=game, bolt=name):
+                    self.assertLessEqual(len(bolt["layers"]), 12)
+                    for which in PUFFS:
+                        self.assertLessEqual(len(bolt.get(which, ())), 12)
+                    for layer in bolt["layers"]:
+                        self.assertEqual(layer["shape"] == "plane", "corners" in layer)
+                        self.assertTrue(layer["shape"] != "arc" or "path" in bolt)
+                    if "flash" in bolt:
+                        self.assertNotIn("flash", list(looks.values())[bolt["flash"]["bolt"]])
+            for creature in creatures(game).values():
+                bolts_by_place({"attacks": [dict(a) | ({"zap": dict(a["zap"])} if "zap" in a else {})
+                                            for a in creature["attacks"]],
+                                "blades": [dict(b) for b in creature.get("blades", ())]}, list(looks))
+
+    def test_what_a_bolt_says(self):
+        known = {"63": (63, "same"), "6/104": (62, "turned")}
+        bolt = {"layers": [{"shape": "strip", "picture": 63}, {"shape": "plane", "picture": "6/104"}],
+                "leaves": [{"picture": "5C.1"}], "flash": {"bolt": "b"},
+                "explosion": {"scale": 0.5, "counts": [5, 0, 5], "flames": [["301010", "10107f"]] * 2, "sparks": ["ff7f40"] * 4,
+                              "dome": "0000ff28"}}
+        made = bolt_of(bolt, ["a", "b"], known)
+        self.assertEqual([(k["picture"], k.get("turned")) for k in made["layers"]], [(63, None), (62, True)])
+        self.assertEqual((made["leaves"][0]["picture"], made["flash"]), ([0x5C, 1], {"bolt": 1, "size": 1}))
+        # Its flames, and the two of its three kinds of sparks that there are, one of them a pair.
+        self.assertEqual([p["picture"] for p in made["impact"]],
+                         [[0x5C, 0], [0x5C, 0], [0x5C, 5], [0x5C, 6], [0x61, 1], [0x35, 0], [0x61, 3]])
+        self.assertEqual(made["impact"][0]["colour"], ["30101064", "10107f64"])
+        self.assertEqual(made["dome"], {"size": 1.75, "colour": "0000ff28"})
+        for wrong in ({"layers": [{"shape": "strip", "picture": 64}]}, {"layers": [{"shape": "strip", "picture": 63, "widht": 1}]},
+                      {"layers": [], "leafs": []}, {"layers": [{"shape": "cube", "picture": 63}]}):
+            with self.assertRaises(FormatError):
+                bolt_of(wrong, [], known)
+
+    def test_a_bolt_by_its_place(self):
+        creature = {"class": 1, "sequences": {}, "attacks": [{"action": 3, "bolt": "b"}, {"action": 3, "zap": {"bolt": "a"}}],
+                    "blades": [{"bolt": "b", "from": 0, "to": 1}]}
+        mind = mind_of(creature, {}, None, ["a", "b"])
+        self.assertEqual((mind["attacks"][0]["bolt"], mind["attacks"][1]["zap"]["bolt"], mind["blades"][0]["bolt"]), (1, 0, 1))
+        self.assertEqual((creature["attacks"][1]["zap"], creature["blades"][0]["bolt"]), ({"bolt": "a"}, "b"))
+        with self.assertRaises(FormatError):
+            mind_of(creature, {}, None, ["a"])
+
+    def test_pictures(self):
+        known = pictures("rac3")
+        self.assertEqual((known["19"], known["29"][0], known["8"][0]), ((19, "same"), 29, 17))
+        self.assertEqual(known["6/105"], (62, "turned"))
+        self.assertTrue(all(how in ("same", "near", "turned") and 0 <= number < 256 for number, how in known.values()))
 
     def test_an_upper_half_plays_along(self):
         creature = {"class": 4, "holds": {"class": 7, "joint": 0, "plays": {"1": 4}}, "sequences": {}}

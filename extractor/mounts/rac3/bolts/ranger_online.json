@@ -1,0 +1,16 @@
+{
+  "speeds": [
+    {"until": 0.3, "head": 35, "tail": 0},
+    {"head": 105, "tail": 70}
+  ],
+  "life": 0.76,
+  "narrows": {"after": 0.64, "speed": 8.33},
+  "layers": [
+    {"shape": "strip", "picture": 62, "colour": ["30101030", "1010ff60"], "width": 0.528, "flickers": [0.08, 0.24]},
+    {"shape": "strip", "picture": 63, "colour": "dddddd60", "width": 0.264, "flickers": [0.04, 0.12]}
+  ],
+  "leaves": [
+    {"picture": "2C.0", "rate": 50, "colour": ["30101060", "1010ff60"], "life": 0.06, "size": 1.25, "near": 16}
+  ],
+  "explosion": {"scale": 0.5, "counts": [5, 0, 5], "flames": [["301010", "10107f"], ["301010", "10107f"]], "sparks": [["301010", "10107f"], ["301010", "10107f"], ["301010", "10107f"], ["301010", "10107f"]], "near": 8}
+}

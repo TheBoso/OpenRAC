@@ -1,0 +1,27 @@
+{
+  "speeds": [
+    {"head": 50, "tail": 0}
+  ],
+  "stays": true,
+  "life": 1.14,
+  "narrows": {"after": 0.6, "speed": 1.875},
+  "flash": {"bolt": "muzzle_flash", "size": 1},
+  "layers": [
+    {"shape": "strip", "picture": 5, "colour": "ff20205f", "width": 0.4, "scroll": 2},
+    {"shape": "strip", "picture": 5, "colour": "ff80205f", "width": 0.2, "scroll": -2},
+    {"shape": "ball", "picture": 49, "colour": "ff20207f", "size": 1.6, "turns": 300, "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 49, "colour": "ff20207f", "size": 1.6, "turns": -300, "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 44, "colour": "ff20205f", "size": 0.4, "turns": "any", "at": "tail", "toward": 0.35},
+    {"shape": "ball", "picture": 57, "colour": "ff2030ff", "size": 0.6, "turns": "any", "toward": 0.08},
+    {"shape": "ball", "picture": 57, "colour": "ff20304f", "size": 0.8, "turns": "any", "toward": 0.08},
+    {"shape": "ball", "picture": 49, "colour": "ff406060", "size": 1, "turns": "any", "toward": 0.08}
+  ],
+  "leaves": [
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "8020207f", "colour_end": "8020207f", "life": 0.16, "size": [0.6, 1], "size_end": 0.01, "speed": [0, 5], "up": [5, 13], "gravity": 14.6},
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "dd402030", "colour_end": "dd402030", "life": 0.16, "size": [1.8, 3], "size_end": 0.02, "speed": [0, 5], "up": [5, 13], "gravity": 14.6}
+  ],
+  "charge": [
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "8020207f", "colour_end": "8020207f", "life": 0.16, "size": [0.75, 1.25], "size_end": 0.01, "speed": [0, 3], "up": [3, 7], "gravity": 14.6},
+    {"picture": "35.0", "rate": 50, "count": 2, "colour": "dd402030", "colour_end": "dd402030", "life": 0.16, "size": [2.25, 3.75], "size_end": 0.02, "speed": [0, 3], "up": [3, 7], "gravity": 14.6}
+  ]
+}

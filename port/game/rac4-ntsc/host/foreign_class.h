@@ -96,6 +96,25 @@ void rac4_mounted_missile_update(gaddr moby);
 /* Drops of a colour that fly off from `at`, `far` far; `room` is for a velocity. */
 void rac4_mounted_splash(gaddr at, gaddr room, float far, uint32_t colour);
 
+/* mounted_bolt.c: a shot drawn as its own game does (openrac_bolt). Makes `shot`, just fired by `by`
+ * from the joint of `of`, into the bolt `index` of its mount; a spark from a joint to a place, which
+ * is there when `first`, and what it sheds each tick; what is at a joint while it is loaded, `ticks`
+ * after it began; and the blades of a creature, each tick. Returns whether there is such a bolt. */
+#define RAC4_BOLT_UPDATE 0x0FF20070u
+#define RAC4_BOLT_DRAW 0x0FF20080u
+#define RAC4_BLADES_DRAW 0x0FF20090u
+#define RAC4_PUFF_UPDATE 0x0FF200A0u
+int rac4_mounted_bolt(gaddr shot, gaddr by, gaddr of, int joint, int index, int side);
+void rac4_mounted_bolt_spark(
+    gaddr by, gaddr of, int joint, const float from[3], const float to[3], int index, int side, int first
+);
+void rac4_mounted_bolt_charge(gaddr by, gaddr of, int joint, int index, int side, int ticks);
+void rac4_mounted_blades(gaddr moby, const struct openrac_creature* creature, int side, int swings);
+void rac4_mounted_bolt_update(gaddr moby);
+void rac4_mounted_bolt_draw(gaddr moby);
+void rac4_mounted_blades_draw(gaddr moby);
+void rac4_mounted_puff_update(gaddr particle);
+
 /* A glow of a colour at `at` for a moment. */
 void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour);
 

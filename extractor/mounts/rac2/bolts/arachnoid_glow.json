@@ -1,0 +1,6 @@
+{
+  "layers": [
+    {"shape": "strip", "picture": 49, "colour": "70708028", "width": 0.5},
+    {"shape": "strip", "picture": 11, "colour": "20208010", "width": 0.7}
+  ]
+}

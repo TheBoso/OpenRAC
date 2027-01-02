@@ -1,0 +1,6 @@
+{
+  "layers": [
+    {"shape": "strip", "picture": 43, "colour": "0000ff30", "width": 0.2, "flickers": [0, 0.2], "shines": [0.375, 1], "repeats": 0.33},
+    {"shape": "strip", "picture": 43, "colour": "ffffff60", "width": 0.05, "flickers": [0, 0.05], "shines": [0.375, 1]}
+  ]
+}

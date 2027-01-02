@@ -90,6 +90,7 @@ typedef struct openrac_creature_attack {
     float speed;                       /* how fast they fly, a second */
     float spread;                      /* how far off they go at random, */
     float strays;    /* and how much the last goes where the muzzle points, 0 to 1 */
+    int32_t barrel;  /* along which axis of the joint that is, 0 to 2 */
     int32_t missile; /* the class that flies, as it goes by here, or OPENRAC_MISSILE_OWN; 0 for a shot: */
     int32_t look;    /* its kind, 0 to 6 */
     int32_t colour[OPENRAC_SIDES]; /* the team whose colour they have, -1 for their kind's own */
@@ -128,6 +129,7 @@ typedef struct openrac_creature {
     int32_t waits_least, waits_most; /* and stays at each for so many ticks, or until it has shot there when none
                                       * of its attacks is its upper half's */
     int32_t flies;
+    float rises;  /* its speed up and down where it stands */
     float hover;  /* how high over the ground it flies, */
     float over;   /* and, when it fights, over the middle of whom it fights: with follows_up */
     int32_t follows_up;

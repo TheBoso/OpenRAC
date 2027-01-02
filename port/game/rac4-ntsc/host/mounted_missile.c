@@ -60,6 +60,8 @@ enum {
     MOBY_STATE = 0x20,
     MOBY_GENERATION = 0x2D,
     MOBY_UPDATE_DISTANCE = 0x30,
+    MOBY_IN_VIEW = 0x31,
+    MOBY_DRAW_DISTANCE = 0x32,
     MOBY_MODE = 0x34,
     MOBY_SCALE = 0x70,
     MOBY_COLLISION = 0x98,
@@ -72,6 +74,7 @@ enum {
 #define MODE_MATRIX 0x100u /* its matrix is what is written in it */
 #define STATE_DEAD 0x80u
 #define UPDATE_ALWAYS 0xFFu
+#define DRAW_FAR 0xFF /* a spawned moby has 0, and is not drawn */
 #define LINE_GROUND 2
 
 /* Its settings: who fired it and who it is after, each with the count of its slot (a moby that is gone
@@ -189,6 +192,16 @@ static void head_on(gaddr own) {
     GREF(float, own + OWN_VELOCITY + 12u) = 0.0f;
 }
 
+/* Which way it flies: its matrix turns with it as it tumbles. */
+static void way_of(gaddr own, float way[3]) {
+    const float* v = (const float*)G(own + OWN_VELOCITY);
+    const float fast = fmaxf(sqrtf(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]), 1e-6f);
+
+    for (int k = 0; k < 3; ++k) {
+        way[k] = v[k] / fast;
+    }
+}
+
 /* Turns it after its target. */
 static void home(gaddr moby, gaddr own, const openrac_missile* m) {
     const gaddr after = still_there(own + OWN_AFTER);
@@ -203,12 +216,12 @@ static void home(gaddr moby, gaddr own, const openrac_missile* m) {
     const float up = GREF(float, after + MOBY_POS + 8u) + GREF(float, own + OWN_AFTER_UP)
                      - GREF(float, moby + MOBY_POS + 8u);
     const float far = sqrtf(x * x + y * y);
+    float way[3];
+
+    way_of(own, way);
 
     /* It has missed: it flies on for a moment. */
-    if (stage == STAGE_FLIES
-        && x * GREF(float, moby + MOBY_MATRIX) + y * GREF(float, moby + MOBY_MATRIX + 4u)
-                   + up * GREF(float, moby + MOBY_MATRIX + 8u)
-               < 0.0f) {
+    if (stage == STAGE_FLIES && x * way[0] + y * way[1] + up * way[2] < 0.0f) {
         GREF(gaddr, own + OWN_AFTER) = 0;
         GREF(int32_t, own + OWN_LIFE) =
             (int32_t)fminf((float)GREF(int32_t, own + OWN_LIFE), func_004725D8(20.0f, 40.0f));
@@ -263,10 +276,13 @@ void rac4_mounted_glow(gaddr at, gaddr still, float size, uint32_t colour) {
 static void leave_trail(gaddr moby, gaddr own, const openrac_missile* m) {
     const gaddr at = own + OWN_TRAIL, drift = own + OWN_DRIFT, velocity = own + OWN_VELOCITY;
     const float size = m->trail_size * PARTICLE;
+    float way[3];
+
+    way_of(own, way);
 
     for (uint32_t k = 0; k < 3u; ++k) {
         GREF(float, at + k * 4u) =
-            GREF(float, moby + MOBY_POS + k * 4u) - GREF(float, moby + MOBY_MATRIX + k * 4u) * m->behind;
+            GREF(float, moby + MOBY_POS + k * 4u) - way[k] * m->behind;
     }
 
     GREF(float, at + 12u) = 0.0f;
@@ -382,10 +398,12 @@ static void burst(gaddr moby, gaddr own, const openrac_missile* m, gaddr at) {
 static int meets(gaddr moby, gaddr own, const openrac_missile* m) {
     const gaddr by = still_there(own + OWN_BY), ahead = own + OWN_AHEAD, next = own + OWN_NEXT;
     const int steps = 1 + (int)fminf(GREF(float, own + OWN_SPEED) / fmaxf(m->size, 0.1f), STEPS - 1.0f);
+    float way[3];
+
+    way_of(own, way);
 
     for (uint32_t k = 0; k < 3u; ++k) {
-        GREF(float, ahead + k * 4u) = GREF(float, next + k * 4u)
-                                      + GREF(float, moby + MOBY_MATRIX + k * 4u) * m->size;
+        GREF(float, ahead + k * 4u) = GREF(float, next + k * 4u) + way[k] * m->size;
     }
 
     if (func_00441088(moby + MOBY_POS, ahead, LINE_GROUND, by, 0)) {
@@ -492,6 +510,8 @@ void rac4_mounted_launch(const rac4_missile_launch* launch) {
     GREF(gaddr, moby + MOBY_UPDATE) = RAC4_MISSILE_UPDATE;
     GREF(uint16_t, moby + MOBY_MODE) &= (uint16_t)~MODE_NO_UPDATE;
     GREF(uint8_t, moby + MOBY_UPDATE_DISTANCE) = UPDATE_ALWAYS;
+    GREF(int16_t, moby + MOBY_DRAW_DISTANCE) = DRAW_FAR;
+    GREF(uint8_t, moby + MOBY_IN_VIEW) = 1;
     GREF(gaddr, moby + MOBY_COLLISION) = 0;
     GREF(float, moby + MOBY_SCALE) *= m->scale;
     GREF(__int128, moby + MOBY_POS) = GREF(__int128, launch->at);

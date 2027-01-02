@@ -1,0 +1,15 @@
+{
+  "class": 6878,
+  "scale": [1.05, 1.25],
+  "health": 10,
+  "dies": "explodes",
+  "body": {"radius": 0.85, "height": 1.0, "step": 0.5},
+  "move": {"speed": 0, "roams": 0, "turn": 0, "turn_acceleration": 0},
+  "sight": {"range": 20, "height": 14},
+  "sequences": {
+    "0": {"for": "stand", "frames": 10},
+    "1": {"for": "die", "speed": 0, "rise": 0, "ends": 1, "frames": 10}
+  },
+  "fidgets": [],
+  "attacks": []
+}

@@ -1,5 +1,7 @@
 #include "hand.hpp"
 
+#include "guise.hpp"
+
 #include "look.hpp"
 
 #include <algorithm>
@@ -116,6 +118,7 @@ void Hand::ask(const Hands& hands, const Vec& hero) {
                          box_.remove(pick);
                      }});
     if (one && one->spawns) return ask_spawner(hands, hero, *one);
+    if (one && has_guise(one->toy)) lines.push_back({"Play as moby", [this, pick] { guise_ = pick; }});
     lines.push_back({box_.frozen(pick) ? "Unfreeze" : "Freeze", [this, pick] { box_.freeze(pick, !box_.frozen(pick)); }});
     if (one) {
         lines.push_back({"Duplicate", [this, one, hero] {

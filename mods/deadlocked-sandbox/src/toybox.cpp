@@ -480,6 +480,11 @@ std::vector<int> Toybox::slots(const Pick& pick) const {
     return list;
 }
 
+int Toybox::slot(const Pick& pick) const {
+    const Thing* const thing = pick.id >= 0 ? find(pick.id) : nullptr;
+    return pick.id < 0 ? pick.slot : thing && thing->scene < 0 && !thing->stood.spawns ? thing->slot : -1;
+}
+
 std::string Toybox::name(const Pick& pick) const {
     if (const Thing* thing = pick.id >= 0 ? find(pick.id) : nullptr) return name_of(thing->stood);
     return pick.slot >= 0 ? class_name(class_in(pick.slot)) : "";

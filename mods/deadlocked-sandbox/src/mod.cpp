@@ -22,6 +22,7 @@
 #include "flat.hpp"
 #include "clipboard.hpp"
 #include "folder.hpp"
+#include "guise.hpp"
 #include "hand.hpp"
 #include "portraits.hpp"
 #include "rac4.hpp"
@@ -75,6 +76,7 @@ struct State {
     bool flat_first = false;            // that one begins on the flat map
     std::unique_ptr<SpawnMenu> menu;
     std::unique_ptr<Hand> hand;
+    std::unique_ptr<Guise> guise;
     Slate slate;
 
     Mode mode = Mode::None;
@@ -87,6 +89,8 @@ struct State {
     std::uint32_t held = 0, pressed = 0;      // and since the last tick
     int held_for = 0;
     float stick_x = 0, stick_y = 0;
+    float walk_x = 0, walk_y = 0;             // the left one
+    std::uint32_t guise_pressed = 0;
     float x = 640, y = 360;                   // its pointer
     bool pad = false;                         // who has it
     int quiet = 0;                            // ticks since the keyboard and mouse did something
@@ -335,6 +339,14 @@ char letter(int usage, bool shift) {
     }
 }
 
+// The game has only the camera's stick of it, and its own menu.
+void clear_for_guise(std::uint8_t* report, int size) {
+    constexpr std::uint32_t kept = OPENRAC_PAD_START | OPENRAC_PAD_SELECT;
+    report[0] |= static_cast<std::uint8_t>(~kept & 0xFF);
+    report[1] = 0xFF;
+    for (int i = 4; i < size; ++i) report[i] = i < 6 ? 0x80 : 0;
+}
+
 void clear(std::uint8_t* report, int size, bool walks) {
     report[0] = report[1] = 0xFF;
     for (int i = 2; i < size; ++i)
@@ -359,11 +371,16 @@ void on_pad(int port, std::uint8_t* report, int size) {
         };
         state.stick_x = way(report[2]);
         state.stick_y = way(report[3]);
+        state.walk_x = size >= 6 ? way(report[4]) : 0.0f;
+        state.walk_y = size >= 6 ? way(report[5]) : 0.0f;
     }
+    state.guise_pressed |= pressed;
     const bool ours = state.mode != Mode::None;
     if (ours || state.swallow || state.keep_from_game) {
         if (!ours && !state.keep_from_game && down == 0) state.swallow = false;
-        clear(report, size, !(ours && state.menu->typing()));
+        clear(report, size, !(ours && state.menu->typing()) && !state.guise->on());
+    } else if (state.guise->on()) {
+        clear_for_guise(report, size);
     }
 }
 
@@ -502,6 +519,7 @@ void arrive() {
     set_mode(Mode::None);
     const auto& levels = story_levels();
     using To = Toybox::To;
+    state.guise->forget();
     state.flat->forget();
     state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
     state.shelf->set_level(play.level);
@@ -556,6 +574,14 @@ void draw_pointer() {
         const std::uint32_t colour = shadow ? 0x000000C0 : 0xFFFFFFFF;
         state.slate.quad(x + off, y + off, x + off, y + off, x + off, y + 22 + off, x + 16 + off, y + 15 + off, colour);
     }
+}
+
+// Whoever the player is now has the pad, while nothing of the mod's is over the game.
+void play_guise() {
+    Guise::Pad pad;
+    if (state.mode == Mode::None && !state.swallow) pad = {state.walk_x, -state.walk_y, state.held, state.guise_pressed};
+    state.guise_pressed = 0;
+    say(state.guise->tick(pad, eye().yaw));
 }
 
 void frame() {
@@ -618,8 +644,13 @@ void frame() {
                 set_mode(Mode::Menu);
                 state.menu->edit(id, *spawner);
             }
+        if (const auto who = state.hand->take_guise()) {
+            set_mode(Mode::None);
+            say(state.guise->begin(who));
+        }
         if (hands.escape && !busy) set_mode(Mode::None);
     }
+    play_guise();
     play_noise(state.menu->take_noise());
     if (state.mode != Mode::None && state.pad) draw_pointer();
     draw_notice();
@@ -702,15 +733,23 @@ void load(openrac::Mod& mod) {
     state.direct = direct && *direct == '1';
     state.flat_first = state.direct && mod.setting<bool>("start_flat");
     state.hand = std::make_unique<Hand>(*state.box, state.brush->letters());
+    state.guise = std::make_unique<Guise>(mod, *state.box);
     // Over the scenes too: a planet's title is there while its own begins.
     if (!mod.on_overlay_phases(&draw, nullptr, OPENRAC_OVERLAY_PLAYING | OPENRAC_OVERLAY_SCENE)) mod.on_overlay(&draw);
     mod.on_pad(&on_pad);
     // All of this machine's heroes: who is hurt by nothing, and whose shots cost nothing.
     mod.hook<openrac::rac4::Hero_TakeDamage>([](auto original, auto hero, auto damage) {
-        if (!state.unhurt) original(hero, damage);
+        if (!state.unhurt && !state.guise->on()) original(hero, damage);
     });
     mod.hook<openrac::rac4::Weapon_TakeAmmo>([](auto original, auto inventory, auto item, auto amount) {
         if (!state.endless) original(inventory, item, amount);
+    });
+    // The hero is carried along by whom the player is.
+    mod.hook<openrac::rac4::Hero_Update>([](auto original, auto hero) {
+        state.guise->hold_hero();
+        original(hero);
+        state.guise->hold_hero();
+        state.guise->hide_hero();
     });
     mod.on_tick_boundary([](auto) { frame(); });
     mod.info("scenes are in " + mod.data_dir());
@@ -721,6 +760,7 @@ void load(openrac::Mod& mod) {
 OPENRAC_MOD_CPP("deadlocked-sandbox", "0.1.0", load)
 
 extern "C" OPENRAC_MOD_EXPORT void openrac_mod_unload(void) {
+    if (state.guise) state.guise->end();
     if (state.box) state.box->remove(sandbox::Toybox::Which::All);
     if (state.flat) state.flat->leave();
     state.portraits.reset();

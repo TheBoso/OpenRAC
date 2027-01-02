@@ -26,6 +26,8 @@ public:
     Noise take_noise() { return std::exchange(noise_, Noise::None); }
     // The spawner whose settings are asked for, below 0: none.
     int take_edit() { return std::exchange(edit_, -1); }
+    // Who the player asks to be.
+    Toybox::Pick take_guise() { return std::exchange(guise_, {}); }
 
 private:
     void begin(const Ray& ray);
@@ -44,6 +46,7 @@ private:
     std::vector<Lines::Zone> zones_;
     std::string note_;
     int edit_ = -1;
+    Toybox::Pick guise_;
     Noise noise_ = Noise::None;
 };
 

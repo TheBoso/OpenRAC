@@ -42,6 +42,8 @@ inline constexpr gaddr kCameraBlend = 0x002211D0;        // the camera's weight 
 // A hero's.
 inline constexpr gaddr kHeroState = 0x25CC, kHeroLocal = 0x266D, kHeroInventory = 0x26E4, kHeroHealth = 0x2E20, kHeroMoby = 0x2EF0, kHeroVehicle = 0x2EF4,
                        kHeroMaxHealth = 0x2F24;
+// What he has in each place of his (a weapon, his boots), its moby first.
+inline constexpr gaddr kHeroHeld = 0x22F0, kHeldSize = 0x50, kHeldPlaces = 6;
 inline constexpr gaddr kVehicleMoby = 0x2B0, kVehicleDriver = 0x2B8;
 // The list of them: the game has room for so many, those of the level among them.
 inline constexpr gaddr kVehicles = 0x00345CC0, kVehicleCount = 0x00220DA0, kVehicleSize = 0x340;

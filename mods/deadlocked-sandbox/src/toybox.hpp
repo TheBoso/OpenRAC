@@ -68,6 +68,7 @@ public:
     // Of the level: no hero's, and nothing that was put in.
     bool theirs(int slot) const;
     std::string name(const Pick& pick) const;
+    int slot(const Pick& pick) const;    // the moby it is now, -1 for none
     // The ball it is in.
     bool ball(const Pick& pick, Vec& middle, float& radius) const;
     Vec place(const Pick& pick) const;

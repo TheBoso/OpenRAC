@@ -9,7 +9,7 @@
   "homepage": "https://github.com/TheBoso/OpenRAC",
   "api": "1.44",
   "games": { "rac4": ["ntsc"] },
-  "hooks": ["rac4.player.take_damage", "rac4.weapon.take_ammo"],
+  "hooks": ["rac4.player.take_damage", "rac4.weapon.take_ammo", "rac4.player.update"],
   "settings": [
     { "key": "menu_key", "name": "Spawn menu", "type": "keybind", "default": "KeyQ", "binds": 1,
       "description": "Hold to show the menu, or tap to keep it open." },

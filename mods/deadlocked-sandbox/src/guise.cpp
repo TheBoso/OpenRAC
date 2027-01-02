@@ -1,0 +1,124 @@
+#include "guise.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+#include <utility>
+
+#include "catalogue.hpp"
+#include "rac4.hpp"
+
+namespace sandbox {
+
+using namespace rac4;
+
+namespace {
+
+constexpr int kAnswersIn = 30;
+constexpr gaddr kHeroPlace = 0xA0, kHeroSpeed = 0x130;      // vectors
+
+// The button of each attack, those the creature has first. Cross jumps and Triangle leaves.
+constexpr std::uint32_t kAttacks[] = {OPENRAC_PAD_SQUARE | OPENRAC_PAD_R1, OPENRAC_PAD_CIRCLE, OPENRAC_PAD_L1, OPENRAC_PAD_R2, OPENRAC_PAD_L2};
+constexpr int kButtons = static_cast<int>(std::size(kAttacks));
+
+}  // namespace
+
+bool has_guise(const Toy& toy) {
+    const Mount* game = nullptr;
+    const Mounted* const one = toy.lives() ? find_mounted(toy.oclass, game) : nullptr;
+    return one && one->lives;
+}
+
+std::string Guise::button(std::uint32_t which, const char* name) const {
+    int kind = OPENRAC_HOOK_UNKNOWN;
+    const std::string label = mod_.button_label(which, &kind);
+    return kind == OPENRAC_BUTTONS_LETTERS || kind == OPENRAC_BUTTONS_KEYS ? label : name;
+}
+
+std::string Guise::begin(const Toybox::Pick& pick) {
+    const auto one = box_.stood(pick);
+    if (!one || !has_guise(one->toy)) return "Only creatures of a mounted game can be played.";
+    end();
+    side_ = one->how.side;
+    if (box_.frozen(pick)) box_.freeze(pick, false);
+    // Those against the hero are who it fights, and they fight it.
+    How how = one->how;
+    how.side = Side::Friend;
+    how.follow = false;
+    pick_ = side_ == Side::Friend && pick.id >= 0 && !one->how.follow ? pick : box_.change(pick, how);
+    deaf_ = 0;
+    told_ = false;
+    return pick_ ? "" : "That did not work here.";
+}
+
+// His body and what he has in each place of his: none of them is in the table moby_hide goes by.
+void Guise::show_hero(bool shown) const {
+    const gaddr who = hero(mod_);
+    const auto show = [&](gaddr moby) {
+        if (!moby || mod_.memory().read<std::uint8_t>(moby + kState) >= kDead) return;
+        const auto mode = mod_.memory().read<std::uint16_t>(moby + kMode);
+        mod_.memory().write<std::uint16_t>(moby + kMode, static_cast<std::uint16_t>(shown ? mode & ~kUnseen : mode | kUnseen));
+    };
+    if (!who) return;
+    show(word(mod_, who + kHeroMoby));
+    for (gaddr i = 0; i < kHeldPlaces; ++i) show(word(mod_, who + kHeroHeld + i * kHeldSize));
+}
+
+void Guise::end() {
+    if (!on()) return;
+    const Toybox::Pick was = std::exchange(pick_, {});
+    show_hero(true);
+    if (!box_.there(was)) return;
+    if (!box_.go_to(was)) hold_hero();
+    if (const auto one = box_.stood(was); one && side_ != Side::Friend) {
+        How how = one->how;
+        how.side = side_;
+        box_.change(was, how);
+    }
+}
+
+void Guise::forget() { pick_ = {}; }
+
+void Guise::hold_hero() const {
+    const gaddr who = hero(mod_), body = word(mod_, who + kHeroMoby);
+    if (!on() || !body || !box_.there(pick_)) return;
+    const Vec at = box_.place(pick_);
+    put_vec(mod_, who + kHeroPlace, at);
+    put_vec(mod_, who + kHeroSpeed, {});
+    put_vec(mod_, body + kPosition, at);
+}
+
+std::string Guise::tick(const Pad& pad, float yaw) {
+    if (!on()) return "";
+    if (!box_.there(pick_)) {
+        end();
+        return "It is dead.";
+    }
+    if (pad.pressed & OPENRAC_PAD_TRIANGLE) {
+        end();
+        return "";
+    }
+    openrac_play_as says{};
+    says.walk[0] = std::cos(yaw) * pad.ahead + std::sin(yaw) * pad.right;
+    says.walk[1] = std::sin(yaw) * pad.ahead - std::cos(yaw) * pad.right;
+    says.yaw = yaw;
+    says.attack = -1;
+    for (int i = kButtons; i-- > 0;)
+        if (pad.held & kAttacks[i]) says.attack = i;
+    says.jumps = (pad.pressed & OPENRAC_PAD_CROSS) != 0;
+    if (!mod_.moby_play_as(box_.slot(pick_), says)) {
+        if (++deaf_ < kAnswersIn) return "";
+        end();
+        return "It cannot be played.";
+    }
+    deaf_ = 0;
+    hide_hero();
+    hold_hero();
+    if (std::exchange(told_, true)) return "";
+    std::string text = button(OPENRAC_PAD_SQUARE, "Square") + ": attack";
+    const char* const names[] = {"", "Circle", "L1", "R2", "L2"};
+    for (int i = 1; i < std::min(says.attack_count, kButtons); ++i) text += (i == 1 ? "    Others: " : ", ") + button(kAttacks[i], names[i]);
+    return text + "    " + button(OPENRAC_PAD_CROSS, "X") + ": jump    " + button(OPENRAC_PAD_TRIANGLE, "Triangle") + ": leave";
+}
+
+}  // namespace sandbox

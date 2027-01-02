@@ -70,6 +70,19 @@ constexpr Topped kTopped[] = {
 #include "topped.inc"
 };
 
+// The Landstalkers, a gun that the game puts on a hull with a leg at each corner. How the two are to the gun is off one
+// that stands: their sizes against its own, how far down the hull is, and the turns of a leg at the hull and at its knee.
+struct Legged {
+    int oclass, hull, leg;
+};
+constexpr Legged kLegged[] = {
+    {8248, 8249, 8286},
+    {10018, 10038, 10039},
+};
+constexpr float kHullSize = 0.502f, kHullUp = -5.6f, kLegSize = 1.867f, kHipOut = 20.824f;
+constexpr float kLegRaised = 0.92f, kKneeBent = 2.16f;
+constexpr std::size_t kKnee = 2;  // the joint that the rest of the leg hangs on
+
 // Parts that a class has more than one set of, in files of their own, and the ones it shows: of class `part`, a bit each.
 // The first row that names it counts: the variant's own first, then its class's.
 struct Shown {
@@ -276,6 +289,56 @@ std::optional<Mesh> stand(const std::filesystem::path& levels, int level, int oc
     return plain;
 }
 
+Matrix turned(int about, float angle) {
+    Joint joint;
+    joint.turn[about] = std::sin(angle / 2);
+    joint.turn[3] = std::cos(angle / 2);
+    return joint.matrix();
+}
+
+void place(Mesh& mesh, const Matrix& how) {
+    for (Vec& at : mesh.corners) at = apply(how, at, 1);
+    for (Vec& way : mesh.ways) {
+        way = apply(how, way, 0);
+        if (const float size = length(way); size > 0) way = way * (1 / size);
+    }
+}
+
+Matrix at_size(float size, const Vec& move) {
+    return {size, 0, 0, 0, 0, size, 0, 0, 0, 0, size, 0, move.x, move.y, move.z, 1};
+}
+
+// The hull and the legs below a Landstalker's gun.
+void add_legs(const std::filesystem::path& levels, int level, const Legged& how, Mesh& mesh) {
+    auto hull = stand(levels, level, how.hull, 0, {});
+    char name[48];
+    std::snprintf(name, sizeof name, "level_%02d/mobys/moby_%d.glb", level, how.leg);
+    const std::filesystem::path file = levels / name;
+    const auto glb = open_glb(file, true);
+    auto leg = glb ? mesh_of(*glb, 0, file.parent_path()) : std::nullopt;
+    if (!hull || !leg) return;
+    place(*hull, at_size(kHullSize, {0, 0, kHullUp}));
+    add(mesh, *hull, 0);
+
+    const json::Value& nodes = sandbox::in(glb->head, "nodes");
+    Vec knee{};
+    for (std::size_t i = 0; i <= kKnee; ++i) {
+        float move[3] = {0, 0, 0};
+        take(sandbox::in(nodes, i), "translation", move, 3);
+        knee = knee + Vec{move[0], move[1], move[2]};
+    }
+    std::vector<Matrix> joints(sandbox::in(sandbox::in(sandbox::in(glb->head, "skins"), std::size_t{0}), "joints").size(), kNone);
+    for (std::size_t i = kKnee; i < joints.size(); ++i) joints[i] = at_size(1, knee) * turned(1, kKneeBent) * at_size(1, knee * -1.0f);
+    bend(*glb, *leg, joints);
+    constexpr float kQuarter = 1.5707963f;
+    for (int corner = 0; corner < 4; ++corner) {
+        const float way = kQuarter * (static_cast<float>(corner) + 0.5f), out = kHipOut * 1.41421356f * kHullSize;
+        Mesh one = *leg;
+        place(one, at_size(kLegSize, {std::cos(way) * out, std::sin(way) * out, kHullUp}) * turned(2, way) * turned(1, -kLegRaised));
+        add(mesh, one, 0);
+    }
+}
+
 // Its pictures in another of its palettes, for those that have one there (the port's extractor names them so).
 void dye(Mesh& mesh, int oclass, int palette) {
     if (palette <= 0) return;
@@ -307,6 +370,8 @@ std::optional<Mesh> figure_of(const std::filesystem::path& levels, int oclass, i
             if (!mesh || each.oclass != base) continue;
             if (const auto top = stand(levels, level, each.top, parts_of(oclass, each.top), rest_of(each.top))) add(*mesh, *top, each.up);
         }
+        for (const Legged& each : kLegged)
+            if (mesh && each.oclass == oclass) add_legs(levels, level, each, *mesh);
         return mesh;
     } catch (const Broken&) {
     } catch (const json::Error&) {

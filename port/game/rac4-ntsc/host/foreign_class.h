@@ -14,6 +14,12 @@
 /* As many mobys as are noted by their place in the moby table. */
 #define RAC4_MOBYS_NOTED 4096
 
+/* The level whose program is swapped in, -1 for none. */
+int rac4_foreign_running(void);
+/* `size` bytes of the port's memory for what is copied of another level, until the next program is loaded; 0
+ * for no room. */
+gaddr rac4_foreign_room(uint32_t size);
+
 enum { RAC4_SIDE_OWN, RAC4_SIDE_ENEMIES, RAC4_SIDE_HEROS };
 
 /* What is known of a moby a mod made, or that one of those made, by its place in the table. */

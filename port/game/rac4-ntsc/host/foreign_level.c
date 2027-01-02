@@ -19,6 +19,16 @@
  * the level's own sounds, and the numbers of the classes' sounds. */
 #define INDEX_MOBYS 0x18u
 #define INDEX_MOBY_ROW 32u
+/* The sprites of its particles and its effect textures: the count and the place of the rows of each, 16 bytes a
+ * row, then where in the core data the pictures of each start; and the lists of sprites by type of particle:
+ * {types, sprites, where the lists start, their size}, then each type's list, 0 for none. */
+#define INDEX_SPRITES 0x50u
+#define INDEX_EFFECTS 0x58u
+#define INDEX_SPRITE_BANK 0x64u
+#define INDEX_EFFECT_BANK 0x68u
+#define INDEX_SPRITE_LISTS 0x6Cu
+#define PICTURE_ROW 16u
+#define PALETTE_SIZE 0x400u
 #define INDEX_SOUNDS 0x70u
 #define INDEX_CLASS_SOUNDS 0xB4u
 
@@ -63,7 +73,7 @@ typedef struct {
 } Mission;
 
 typedef struct {
-    int tried;
+    int tried, tried_index;
     Part index, core, gameplay;
     Mission missions[OPENRAC_LEVEL_MISSIONS];
 } Level;
@@ -106,19 +116,35 @@ static void keep_part(void* user, const uint8_t* bytes, size_t size) {
     }
 }
 
-/* Returns level `number`, its own files read from the disc the first time; NULL when the disc cannot
- * give them. */
-static Level* read_level(int number) {
+/* Returns level `number` with its core index alone, read the first time; NULL when the disc cannot give
+ * it. */
+static Level* read_index(int number) {
     if (number <= 0 || number >= RAC4_FOREIGN_LEVELS) {
         return NULL;
     }
 
     Level* l = &s_levels[number];
 
+    if (!l->tried_index) {
+        l->tried_index = 1;
+        openrac_game_level_part(number, OPENRAC_LEVEL_PART_CORE_INDEX, keep_part, &l->index);
+    }
+
+    return l->index.size > 0 ? l : NULL;
+}
+
+/* Returns level `number`, its own files read from the disc the first time; NULL when the disc cannot
+ * give them. */
+static Level* read_level(int number) {
+    Level* l = read_index(number);
+
+    if (l == NULL) {
+        return NULL;
+    }
+
     /* Tried once: a level that cannot be read is not tried again. */
     if (!l->tried) {
         l->tried = 1;
-        openrac_game_level_part(number, OPENRAC_LEVEL_PART_CORE_INDEX, keep_part, &l->index);
         openrac_game_level_part(number, OPENRAC_LEVEL_PART_CORE_DATA, keep_part, &l->core);
         openrac_game_level_part(number, OPENRAC_LEVEL_PART_GAMEPLAY, keep_part, &l->gameplay);
     }
@@ -469,4 +495,89 @@ int rac4_level_sound_number(int level, int sound) {
     const int at = half_of(&l->index, block + 4u), count = half_of(&l->index, block + 6u);
 
     return sound >= 0 && sound < count ? half_of(&l->index, block + at + (size_t)sound * 4u) : -1;
+}
+
+/* Writes the picture of `width` by `height` at the two places of the core data to `out`. Returns 0 when it is
+ * not there. */
+static int picture_at(
+    const Level* l, uint32_t palette, uint32_t pixels, uint32_t width, uint32_t height, rac4_level_picture* out
+) {
+    const size_t size = l->core.size;
+
+    if (width == 0 || height == 0 || width > 1024u || height > 1024u || size < PALETTE_SIZE
+        || palette > size - PALETTE_SIZE || pixels > size || width * height > size - pixels) {
+        return 0;
+    }
+
+    out->palette = l->core.bytes + palette;
+    out->pixels = l->core.bytes + pixels;
+    out->width = (uint16_t)width;
+    out->height = (uint16_t)height;
+    return 1;
+}
+
+int rac4_level_effect(int level, int number, rac4_level_picture* out) {
+    const Level* l = read_level(level);
+
+    if (l == NULL || number < 0 || (uint32_t)number >= word_of(&l->index, INDEX_EFFECTS)) {
+        return 0;
+    }
+
+    /* {palette, pixels, width, height} */
+    const size_t row = word_of(&l->index, INDEX_EFFECTS + 4u) + (size_t)number * PICTURE_ROW;
+    const uint32_t bank = word_of(&l->index, INDEX_EFFECT_BANK);
+
+    return picture_at(
+        l, bank + word_of(&l->index, row), bank + word_of(&l->index, row + 4u),
+        word_of(&l->index, row + 8u), word_of(&l->index, row + 12u), out
+    );
+}
+
+int rac4_level_sprite(int level, int number, rac4_level_picture* out) {
+    const Level* l = read_level(level);
+
+    if (l == NULL || number < 0 || (uint32_t)number >= word_of(&l->index, INDEX_SPRITES)) {
+        return 0;
+    }
+
+    /* {palette, -, pixels, side} */
+    const size_t row = word_of(&l->index, INDEX_SPRITES + 4u) + (size_t)number * PICTURE_ROW;
+    const uint32_t bank = word_of(&l->index, INDEX_SPRITE_BANK);
+    const uint32_t side = word_of(&l->index, row + 12u);
+
+    return picture_at(
+        l, bank + word_of(&l->index, row), bank + word_of(&l->index, row + 8u), side, side, out
+    );
+}
+
+uint32_t rac4_level_sprites(int level, int type, const uint8_t** list) {
+    const Level* l = read_index(level);
+
+    if (l == NULL) {
+        return 0;
+    }
+
+    const size_t block = word_of(&l->index, INDEX_SPRITE_LISTS);
+    const uint32_t types = word_of(&l->index, block);
+
+    if (block == 0 || type < 0 || (uint32_t)type >= types) {
+        return 0;
+    }
+
+    const uint32_t at = word_of(&l->index, block + 16u + (size_t)type * 4u);
+    uint32_t end = word_of(&l->index, block + 8u) + word_of(&l->index, block + 12u);
+
+    /* Its list ends where the nearest after it starts. */
+    for (uint32_t k = 0; k < types && k < 0x100u; ++k) {
+        const uint32_t other = word_of(&l->index, block + 16u + (size_t)k * 4u);
+
+        end = other > at && other < end ? other : end;
+    }
+
+    if (at == 0 || end <= at || block + end > l->index.size) {
+        return 0;
+    }
+
+    *list = l->index.bytes + block + at;
+    return end - at;
 }

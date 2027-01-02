@@ -30,6 +30,7 @@
 
 #include "foreign_arena.h"
 #include "foreign_helpers.h"
+#include "foreign_effects.h"
 #include "foreign_level.h"
 #include "foreign_ship.h"
 #include "foreign_walker.h"
@@ -68,6 +69,7 @@ int func_0045CEC8(int id); /* text_id_remap: and a class's other look to the cla
 int func_0045CEC8__game(int id);
 void func_004706F0(gaddr moby);
 void func_004723E0(gaddr moby);
+void func_00490AC8(gaddr particle); /* particle_free */
 
 int32_t rac4_slot_of(gaddr moby);
 
@@ -223,6 +225,19 @@ enum {
 #define PARTICLE_TABLE 0x34u
 #define PARTICLE_TABLE_FUNCTION 0x14u
 #define PARTICLE_TABLE_SIZE 0x20u
+/* The same with the word elsewhere (particle_update_custom). */
+#define PARTICLE_CUSTOM 0x24u
+/* One that changes by keys (particle_update_path_keys): this word names {its colours, a word each, its sizes
+ * and its times, two bytes each, the last key but one, its life, its drag}. */
+#define PARTICLE_KEYS 0x30u
+#define KEYS_SIZES 0x04u
+#define KEYS_TIMES 0x08u
+#define KEYS_LAST 0x0Cu
+#define KEYS_SIZE 0x18u
+#define KEYS_MOST 64
+/* And one that moves by rules (particle_update_configured): this word names them. */
+#define PARTICLE_RULES 0x2Cu
+#define PARTICLE_RULES_SIZE 0x80u
 #define LAYERS 0x00266B00u /* the layers of the mobys' animation */
 #define LAYERS_USED 0x00266F00u
 #define LAYER_COUNT 32u
@@ -255,6 +270,9 @@ enum {
 #define PARTICLE_KINDS 150u
 #define PARTICLE_TEXTURES 0x00270B70u
 #define PARTICLE_TEXTURES_SIZE 0x100u
+/* The effect textures (texture_cache_entries), by number: where each is in the GS memory this frame. */
+#define EFFECT_TEXTURES 0x00237D40u
+#define EFFECT_TEXTURES_SIZE 0x800u
 #define FRAME_COUNT 0x0021DDB8u
 #define PROGRAM_LOW 0x0021E180u
 #define PROGRAM_HIGH 0x00780000u
@@ -315,11 +333,11 @@ static int s_running = -1; /* the level whose program is swapped in, -1 for none
 static gaddr s_made[256];
 static int s_made_count;
 /* What a type of particle calls. */
-enum { CALLS_NONE, CALLS_TABLE, CALLS_HANDLER };
+enum { CALLS_NONE, CALLS_TABLE, CALLS_HANDLER, CALLS_CUSTOM, CALLS_KEYS, CALLS_RULES };
 
 static gaddr s_particles[PARTICLES_MAX];
 static int s_particle_count;
-static uint8_t s_calls[PARTICLE_TYPES]; /* by type: what function of its own it calls */
+static uint8_t s_calls[PARTICLE_TYPES]; /* by type: what of its own it calls or reads */
 
 static struct {
     gaddr list, function, argument;
@@ -411,6 +429,21 @@ gaddr rac4_moby_in(int32_t slot) {
 
 gaddr rac4_updating(void) {
     return s_updating;
+}
+
+int rac4_foreign_running(void) {
+    return s_running;
+}
+
+gaddr rac4_foreign_room(uint32_t size) {
+    const gaddr at = s_blobs_end;
+
+    if (size > BLOBS + BLOBS_SIZE - at) {
+        return 0;
+    }
+
+    s_blobs_end = (at + size + 63u) & ~63u;
+    return at;
 }
 
 /* ---- The programs' class tables ---- */
@@ -653,45 +686,113 @@ static void leave_update(gaddr moby) {
     GREF(gaddr, moby + MOBY_UPDATE) = callable(update);
 }
 
-/* Returns a copy of the table of functions at `from` of the program running, whose function is one
- * the loaded program can call; 0 for no room. */
+static int in_program(gaddr at) { return at >= PROGRAM_LOW && at < PROGRAM_HIGH; }
+
+/* Returns a copy of the `size` bytes at `from` of the program running, as they are now, in the place that is
+ * theirs; 0 for no room. */
+static gaddr copied(gaddr from, uint32_t size) {
+    int k = 0;
+
+    while (k < s_table_count && (s_tables[k].level != s_running || s_tables[k].from != from)) {
+        ++k;
+    }
+
+    if (k == s_table_count) {
+        const gaddr copy =
+            k < (int)(sizeof s_tables / sizeof s_tables[0]) ? rac4_foreign_room(size) : 0;
+
+        if (copy == 0) {
+            return 0;
+        }
+
+        s_tables[k].level = s_running;
+        s_tables[k].from = from;
+        s_tables[k].copy = copy;
+        ++s_table_count;
+    }
+
+    memcpy(G(s_tables[k].copy), G(from), size);
+    return s_tables[k].copy;
+}
+
+/* The same of a table of functions, whose function is one the loaded program can call. */
 static gaddr copied_table(gaddr from) {
-    for (int k = 0; k < s_table_count; ++k) {
-        if (s_tables[k].level == s_running && s_tables[k].from == from) {
-            return s_tables[k].copy;
+    const gaddr copy = copied(from, PARTICLE_TABLE_SIZE);
+
+    if (copy != 0) {
+        GREF(gaddr, copy + PARTICLE_TABLE_FUNCTION) =
+            callable(GREF(gaddr, from + PARTICLE_TABLE_FUNCTION));
+    }
+
+    return copy;
+}
+
+/* The same of a particle's keys, and the three lists they name. */
+static gaddr copied_keys(gaddr from) {
+    const int last = GREF(int16_t, from + KEYS_LAST);
+    const gaddr copy = last >= 0 && last < KEYS_MOST ? copied(from, KEYS_SIZE) : 0;
+
+    for (uint32_t at = 0; copy != 0 && at <= KEYS_TIMES; at += 4u) {
+        const gaddr list = GREF(gaddr, from + at);
+
+        if (in_program(list)) {
+            const gaddr own = copied(list, (uint32_t)(last + 2) * (at == 0 ? 4u : 2u));
+
+            if (own == 0) {
+                return 0;
+            }
+
+            GREF(gaddr, copy + at) = own;
         }
     }
 
-    if (s_table_count == (int)(sizeof s_tables / sizeof s_tables[0])) {
-        return 0;
-    }
-
-    const gaddr copy = openrac_guest_static(PARTICLE_TABLE_SIZE);
-    const gaddr function = GREF(gaddr, from + PARTICLE_TABLE_FUNCTION);
-
-    memcpy(G(copy), G(from), PARTICLE_TABLE_SIZE);
-    GREF(gaddr, copy + PARTICLE_TABLE_FUNCTION) = callable(function);
-    s_tables[s_table_count].level = s_running;
-    s_tables[s_table_count].from = from;
-    s_tables[s_table_count++].copy = copy;
     return copy;
 }
 
 /* Before the foreign program leaves: a particle it made that calls a function of its own, or one of a
- * table of its own, calls what the loaded program can. Its update would run in that, at the foreign
- * program's address. */
+ * table of its own, calls what the loaded program can, and one that reads something of its own reads a copy.
+ * Its update would run in that, at the foreign program's address. */
 static void leave_particles(void) {
+    static const uint8_t k_at[] = {
+        [CALLS_TABLE] = PARTICLE_TABLE,
+        [CALLS_HANDLER] = PARTICLE_HANDLER,
+        [CALLS_CUSTOM] = PARTICLE_CUSTOM,
+        [CALLS_KEYS] = PARTICLE_KEYS,
+        [CALLS_RULES] = PARTICLE_RULES,
+    };
+
     for (int k = 0; k < s_particle_count; ++k) {
         const gaddr particle = s_particles[k];
-        const gaddr handler = particle + PARTICLE_HANDLER, at = particle + PARTICLE_TABLE;
         const uint8_t calls = s_calls[GREF(uint8_t, particle) % PARTICLE_TYPES];
+        const gaddr at = particle + k_at[calls];
+
+        /* One that was freed since, and may be another's. */
+        if (calls == CALLS_NONE || (GREF(uint8_t, particle + 1u) & 0x80u) != 0) {
+            continue;
+        }
+
+        const gaddr names = GREF(gaddr, at);
 
         if (calls == CALLS_HANDLER) {
-            GREF(gaddr, handler) = callable(GREF(gaddr, handler));
-        } else if (calls == CALLS_TABLE && GREF(gaddr, at) >= PROGRAM_LOW
-                   && GREF(gaddr, at) < PROGRAM_HIGH) {
-            GREF(gaddr, at) = copied_table(GREF(gaddr, at));
+            GREF(gaddr, at) = callable(names);
+            continue;
         }
+
+        if (!in_program(names)) {
+            continue;
+        }
+
+        const gaddr copy = calls == CALLS_KEYS    ? copied_keys(names)
+                           : calls == CALLS_RULES ? copied(names, PARTICLE_RULES_SIZE)
+                                                  : copied_table(names);
+
+        /* No room: it would read what the loaded program has there. */
+        if (copy == 0) {
+            func_00490AC8(particle);
+            continue;
+        }
+
+        GREF(gaddr, at) = copy;
     }
 }
 
@@ -1013,6 +1114,7 @@ static void carry_tables(void) {
         {0x002702C0u, 0x400u},  /* particle_texture_coords */
         {PARTICLE_LISTS, PARTICLE_KINDS * 4u},
         {PARTICLE_TEXTURES, PARTICLE_TEXTURES_SIZE},
+        {EFFECT_TEXTURES, EFFECT_TEXTURES_SIZE},
         {0x00237540u, 0x400u},  /* shadow_blobs */
         {0x0023F480u, 0x400u},  /* level_directional_lights */
         {0x0023F880u, 0x280u},  /* point_lights and their slots */
@@ -1135,13 +1237,18 @@ static int run_foreign(int level, const Call* calls, int count) {
     /* Which particles call a function of their own: those the loaded level updates so
      * (particle_update_callback, particle_call_own_handler). */
     const gaddr by_table = OPENRAC_LCODE(0, 0x0061AAA0u), by_word = OPENRAC_LCODE(0, 0x00607B58u);
+    const gaddr custom = OPENRAC_LCODE(0, 0x0061A5B0u), by_keys = OPENRAC_LCODE(0, 0x00616158u);
+    const gaddr by_rules = OPENRAC_LCODE(0, 0x006099C8u);
 
     for (uint32_t type = 0; type < PARTICLE_TYPES; ++type) {
         const gaddr update = GREF(gaddr, OPENRAC_DATA(PARTICLE_UPDATES) + type * 4u);
 
-        s_calls[type] = update == by_table  ? CALLS_TABLE
-                        : update == by_word ? CALLS_HANDLER
-                                            : CALLS_NONE;
+        s_calls[type] = update == by_table   ? CALLS_TABLE
+                        : update == by_word  ? CALLS_HANDLER
+                        : update == custom   ? CALLS_CUSTOM
+                        : update == by_keys  ? CALLS_KEYS
+                        : update == by_rules ? CALLS_RULES
+                                             : CALLS_NONE;
     }
 
     const gaddr hero = rac4_hero();
@@ -1364,6 +1471,7 @@ static void forget_old_program(void) {
     s_updating = 0;
     memset(s_settings_moby, 0, sizeof s_settings_moby);
     memset(s_sounds, 0, sizeof s_sounds);
+    rac4_forget_effects();
     unload_banks();
     openrac_guest_forget_foreign();
     register_stand_ins();
@@ -1576,6 +1684,7 @@ static Foreign* note_class(int oclass, int level) {
     }
 
     import_sounds(level);
+    rac4_import_sprites(level);
     s_foreign[s_foreign_count] = made;
     return &s_foreign[s_foreign_count++];
 }

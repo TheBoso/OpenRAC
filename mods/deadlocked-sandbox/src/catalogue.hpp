@@ -27,17 +27,29 @@ struct Mounted {
     std::string kind, name;          // as the port calls them
     bool lives = false;
 };
+// A level of its that can be travelled to.
+struct Map {
+    int number = 0;                  // here, as a level's
+    int own_level = 0;               // in its game, where its models are
+    std::string name;
+};
 struct Mount {
     int level = 0;
     std::string title;
     std::filesystem::path folder;    // of its levels
     std::vector<Mounted> classes;
+    std::vector<Map> maps;
 };
 // Once, before anything else is asked for.
 void set_mounts(std::vector<Mount> mounts);
 const std::vector<Mount>& mounts();
 // Who `number` is in its own game; nullptr for one of Deadlocked's.
 const Mounted* find_mounted(int number, const Mount*& game);
+// The same for one of its maps by its number here.
+const Map* find_map(int number, const Mount*& game);
+
+// A level's number from here on is a mounted game's map.
+inline constexpr int kFirstMounted = 1000;
 
 // The first of the multiplayer's maps: whose program all of them run, and what only they have is taken from.
 inline constexpr int kArenaMap = 41;
@@ -57,7 +69,7 @@ bool has_class(int number, int level);
 // The ones it can be taken from, the story's first.
 std::vector<int> levels_with(int number);
 
-// The story's levels and the multiplayer's maps, in the game's order; "" for none of them.
+// The story's levels, the multiplayer's maps in the game's order, and the mounted games' maps; "" for none of them.
 std::string level_name(int level);
 // The same, and the title of a mounted game for its level.
 std::string source_name(int level);

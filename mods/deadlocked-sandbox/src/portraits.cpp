@@ -109,7 +109,14 @@ Picture Portraits::draw(const std::string& of) {
     // A planet is what the fullest part of it is.
     if (of == "lvl" + std::to_string(kFlatMap)) return portrait_of(field_mesh(), kWide, kHigh);
     if (of.rfind("lvl", 0) == 0) {
-        const auto& areas = scenery_.areas(std::atoi(of.c_str() + 3));
+        const int number = std::atoi(of.c_str() + 3);
+        const Mount* game = nullptr;
+        if (const Map* const map = find_map(number, game)) {
+            Scenery theirs(game->folder, {});
+            const auto& areas = theirs.areas(map->own_level);
+            return areas.empty() ? Picture{} : theirs.portrait(areas.front().key, kWide, kHigh);
+        }
+        const auto& areas = scenery_.areas(number);
         return areas.empty() ? Picture{} : scenery_.portrait(areas.front().key, kWide, kHigh);
     }
     int oclass = 0, level = 0;

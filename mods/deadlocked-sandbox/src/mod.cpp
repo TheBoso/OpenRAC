@@ -490,10 +490,22 @@ void share_mouse(const openrac::Input& input) {
 
 // ---- the frame -------------------------------------------------------------------------------------------------
 
+// The mounted game's map that the level loaded is, 0 for none.
+int map_loaded() {
+    openrac_mount_map map;
+    for (int i = 0, n = static_cast<int>(mounts().size()); i < n; ++i)
+        for (int k = 0; state.mod->mount_map(i, k, map); ++k)
+            if (map.flags & OPENRAC_MOUNT_MAP_LOADED) return map.number;
+    return 0;
+}
+
 // Another level, or the same again.
 void arrive() {
-    const auto play = state.mod->play_status();
-    if (play.loads == state.loads) return;
+    auto play = state.mod->play_status();
+    // Whether it is a map is known only once its files are there.
+    if (play.loads == state.loads && !(state.played == 0 && play.phase == OPENRAC_PLAY_PLAYING)) return;
+    if (const int map = map_loaded()) play.level = map;
+    if (play.loads == state.loads && play.level == state.level) return;
     const bool again = play.level == state.level && !state.travelled;
     state.loads = play.loads;
     state.level = play.level;
@@ -503,7 +515,7 @@ void arrive() {
     const auto& levels = story_levels();
     using To = Toybox::To;
     state.flat->forget();
-    state.box->forget(again ? To::Same : std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
+    state.box->forget(again ? To::Same : play.level >= kFirstMounted || std::find(levels.begin(), levels.end(), play.level) != levels.end() ? To::Other : To::Nowhere);
     state.shelf->set_level(play.level);
     if (play.level > 0 && std::exchange(state.direct, false)) state.roam->go(play.level, false);
 }
@@ -657,9 +669,11 @@ void find_mounts(const openrac::Mod& mod) {
     std::vector<Mount> games;
     openrac_mount game;
     for (int i = 0; mod.mount_info(i, game); ++i) {
-        Mount mount{game.level, game.title, std::filesystem::u8path(mod.mount_folder(i)), {}};
+        Mount mount{game.level, game.title, std::filesystem::u8path(mod.mount_folder(i)), {}, {}};
         openrac_mount_class one;
         for (int k = 0; mod.mount_class(i, k, one); ++k) mount.classes.push_back({one.oclass, one.own_oclass, one.own_level, one.kind, one.name, (one.flags & OPENRAC_MOUNT_CLASS_LIVES) != 0});
+        openrac_mount_map map;
+        for (int k = 0; mod.mount_map(i, k, map); ++k) mount.maps.push_back({map.number, map.own_level, map.name});
         games.push_back(std::move(mount));
     }
     set_mounts(std::move(games));

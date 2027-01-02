@@ -118,6 +118,16 @@ const Mounted* find_mounted(int number, const Mount*& game) {
     return nullptr;
 }
 
+const Map* find_map(int number, const Mount*& game) {
+    for (const Mount& each : mounted())
+        for (const Map& map : each.maps)
+            if (map.number == number) {
+                game = &each;
+                return &map;
+            }
+    return nullptr;
+}
+
 const std::vector<Class>& classes() { return known_classes(); }
 
 const Class* find_class(int number) {
@@ -160,7 +170,10 @@ std::vector<int> levels_with(int number) {
 
 std::string level_name(int level) {
     const auto at = std::find_if(std::begin(kLevels), std::end(kLevels), [level](const Level& each) { return each.number == level; });
-    return at == std::end(kLevels) ? "" : at->name;
+    if (at != std::end(kLevels)) return at->name;
+    const Mount* game = nullptr;
+    const Map* const map = find_map(level, game);
+    return map ? map->name : "";
 }
 
 std::string source_name(int level) {

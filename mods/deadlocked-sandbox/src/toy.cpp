@@ -153,7 +153,7 @@ Scene read_scene(const std::string& text) {
     Scene scene;
     const json::Value *name = all.find("name"), *things = all.find("things");
     scene.name = name && name->is_string() ? name->text() : "";
-    scene.level = static_cast<int>(number(all, "level", 0, 0, 64));
+    scene.level = static_cast<int>(number(all, "level", 0, 0, 100000));
     if (level_name(scene.level).empty()) wrong("the scene has an unknown level");
     if (!things || !things->is_array()) wrong("the scene is empty");
     if (things->size() > kThingsMost) wrong("the scene has too many objects: " + std::to_string(things->size()));

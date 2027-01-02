@@ -47,8 +47,9 @@ float func_00473FE8(__int128 at, int flags, gaddr moby, float above, float below
 /* moby_spawn, moby_attach_to_joint, moby_joint_world_matrix, coll_test_line and shot_path_is_clear (of
  * those on its own side). */
 gaddr func_0046B930(int oclass, int settings_size);
-/* moby_set_anim and moby_recenter_bounds. */
+/* moby_set_anim, moby_step_anim_layers and moby_recenter_bounds. */
 void func_00473868(gaddr moby, int sequence, int blend, float frame);
+void func_0046E470(gaddr moby);
 void func_00470870(gaddr moby);
 void func_00479820(gaddr owner, gaddr held, int joint, int flags);
 void func_0046C880(gaddr moby, int joint, gaddr out);
@@ -516,6 +517,9 @@ static void move_upper(gaddr moby, gaddr upper, const openrac_creature* c) {
     if (GREF(uint8_t, upper + MOBY_PLAYS) != plays) {
         func_00473868(upper, plays, UPPER_BLEND, 0.0f);
     }
+
+    /* The game moves on what it updates itself, and a part is not: without this its blend never ends. */
+    func_0046E470(upper);
 
     const float of = (float)GREF(uint8_t, GREF(gaddr, moby + MOBY_SEQUENCE) + SEQUENCE_FRAMES);
     const float has = (float)GREF(uint8_t, GREF(gaddr, upper + MOBY_SEQUENCE) + SEQUENCE_FRAMES);

@@ -1,0 +1,29 @@
+{
+  "speeds": [{"until": 0.02, "head": 1200, "tail": 0}, {"head": 0, "tail": 0}],
+  "tail": "joint",
+  "stays": true,
+  "life": 0.05,
+  "path": {"points": 12, "sways": [0.3, 1.0], "swings": [300, 900], "strays": 0.2, "holds": 0.017},
+  "layers": [
+    {"shape": "strip", "picture": "8/65", "colour": "ff10ff20", "blend": "full", "width": [0.3, 1.1]},
+    {"shape": "strip", "picture": "8/66", "colour": "7f407f80", "width": [0.25, 0.55], "per": 1, "scroll": -12},
+    {"shape": "arc", "picture": "8/66", "colour": "7f407f30", "width": 0.3, "repeats": 1},
+    {"shape": "ball", "picture": 11, "colour": "ffffff80", "blend": "normal", "size": 0.31, "at": "tail", "toward": 0.1},
+    {"shape": "ball", "picture": 11, "colour": "ff10ff60", "size": 0.94, "at": "tail", "toward": 0.1},
+    {"shape": "ball", "picture": 11, "colour": "ffffff80", "blend": "normal", "size": 0.21, "at": 0, "toward": 0.1},
+    {"shape": "ball", "picture": 11, "colour": "ff10ff60", "size": 0.64, "at": 0, "toward": 0.1}
+  ],
+  "charges": 1.0,
+  "charge": [
+    {"picture": "1D.0", "rate": 60, "colour": "ff10ff60", "colour_end": "ff10ff60", "life": 0.04, "size": 1.3},
+    {"picture": "1D.0", "rate": 60, "colour": "ffffff60", "colour_end": "ffffff60", "life": 0.04, "size": 0.45},
+    {"picture": "35.0", "rate": 30, "colour": "7f7f7f7f", "life": [0.17, 0.5], "size": [0.04, 0.24], "bursts": [1.8, 7], "within": 45}
+  ],
+  "leaves": [
+    {"picture": "35.0", "rate": 30, "at": "tail", "colour": "7f7f7f7f", "life": [0.17, 0.5], "size": [0.04, 0.24], "bursts": [1.8, 7], "within": 45}
+  ],
+  "touch": [
+    {"picture": "35.0", "rate": 30, "colour": "7f7f7f7f", "life": [0.17, 0.5], "size": [0.04, 0.24], "bursts": [0.6, 3]},
+    {"picture": "35.0", "rate": 15, "colour": "ff40ff7f", "life": 0.07, "size": 0.57}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "class": 2502,
+  "scale": [1.7, 1.7],
+  "health": 8,
+  "dies": "splashes",
+  "splash": 1.5,
+  "splash_light": "c0f000",
+  "parts": [0, 1, 2, 3],
+  "sheds": {"0": 0.75, "1": 0.5, "2": 0.37, "3": 0.25},
+  "body": {"radius": 0.7, "height": 1.7, "step": 0.75},
+  "move": {"speed": 4.0, "roams": 2.0, "acceleration": 16.0, "turn": 3.14, "turn_acceleration": 6.28, "retreats": 12},
+  "sight": {"range": 20, "height": 9.6},
+  "sequences": {
+    "0": {"for": "stand"},
+    "9": {"for": "walk", "speed": 1.18},
+    "16": {"for": "walk", "speed": 1.57, "plays": 9},
+    "1": {"for": "act", "action": 3},
+    "3": {"for": "act", "action": 4},
+    "2": {"for": "act", "action": 5},
+    "6": {"for": "act", "action": 6},
+    "7": {"for": "act", "action": 7},
+    "8": {"for": "act", "action": 8},
+    "12": {"for": "flinch", "strength": 2, "speed": 7.5, "rise": 3.5, "ends": 30},
+    "17": {"for": "flinch", "plays": 12, "strength": 4, "speed": 11.25, "rise": 5.25, "ends": 30},
+    "13": {"for": "die", "speed": 15, "rise": 7, "highest": 4, "lands": 14, "ends": 29}
+  },
+  "fidgets": [3, 5],
+  "notices": {"action": 4, "often": 1},
+  "attacks": [
+    {"kind": "melee", "before": 6, "action": 7, "then": 8, "reach": 4.2, "angle": 90, "from": 10, "to": 26, "radius": 0.3,
+     "joint": 1, "damage": 1, "push": 1.0, "zap": {"length": 3.0, "bolt": "crawler_spit"}, "rest": [45, 90]}
+  ]
+}

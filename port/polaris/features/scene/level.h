@@ -575,6 +575,9 @@ struct LevelLoadOptions {
     // Keep what a texture's alpha has above 0x80, for a game that adds a glow by it
     // (docs/port/SCREEN_EFFECTS.md, The marked glow).
     bool glow_marks = false;
+    // When given, the extracted level, of this game or another, whose sky, terrain, ties, shrubs and
+    // light are drawn in place of this level's.
+    std::filesystem::path scenery{};
 };
 
 void load_moby_lods(LevelData& level);

@@ -1,0 +1,8 @@
+{
+  "life": 0.84,
+  "size": 0.5,
+  "layers": [],
+  "muzzle": [
+    {"picture": "5B.0", "count": 10, "after": [0, 0.2], "colour": "8080807f", "life": 0.84, "size": 0.4, "size_end": 2.0, "ahead": 20, "strays": 0.06}
+  ]
+}

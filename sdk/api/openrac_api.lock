@@ -272,4 +272,5 @@
 270	mount_info	2144	int (*)(openrac_mod *, int, openrac_mount *)
 271	mount_class	2152	int (*)(openrac_mod *, int, int, openrac_mount_class *)
 272	mount_folder	2160	int (*)(openrac_mod *, int, char *, uint32_t)
-273	moby_play_as	2168	int (*)(openrac_mod *, int, openrac_play_as *)
+273	mount_map	2168	int (*)(openrac_mod *, int, int, openrac_mount_map *)
+274	moby_play_as	2176	int (*)(openrac_mod *, int, openrac_play_as *)

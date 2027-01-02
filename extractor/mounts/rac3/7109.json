@@ -1,0 +1,42 @@
+{
+  "class": 7109,
+  "scale": [1.0, 1.0],
+  "health": 200,
+  "body": {"radius": 0.5, "height": 2.4, "step": 1.0, "drop": 2.0},
+  "move": {"speed": 9.0, "roams": 3.0, "acceleration": 27.0, "turn": 12.57, "turn_acceleration": 25.1,
+           "circles": {"near": 7, "far": 15, "waits": [0, 10]}},
+  "sight": {"range": 40, "height": 20},
+  "sequences": {
+    "0": {"for": "stand"},
+    "5": {"for": "walk", "speed": 3.0},
+    "6": {"for": "walk", "speed": 9.0},
+    "1": {"for": "act", "action": 3},
+    "2": {"for": "act", "action": 4},
+    "3": {"for": "act", "action": 5},
+    "7": {"for": "act", "action": 6},
+    "8": {"for": "act", "action": 7},
+    "10": {"for": "act", "action": 8},
+    "11": {"for": "act", "action": 9},
+    "20": {"for": "act", "action": 10},
+    "27": {"for": "act", "action": 11},
+    "23": {"for": "flinch", "strength": 4, "speed": 4, "rise": 1, "ends": 31},
+    "24": {"for": "die", "speed": 0, "rise": 0, "ends": 78}
+  },
+  "fidgets": [3, 4],
+  "attacks": [
+    {"kind": "shot", "often": 5, "action": 9, "repeats": 5, "then": 3, "reach": 35, "angle": 20, "shots": [13], "rest": [0, 5],
+     "joint": 3, "damage": 2, "push": 1, "speed": 20, "bolt": "courtney_square"},
+    {"kind": "shot", "often": 4, "action": 8, "repeats": 3, "then": 3, "reach": 35, "angle": 20, "shots": [12], "rest": [0, 5],
+     "joint": 3, "damage": 2, "push": 1, "speed": 20, "bolt": "courtney_bullet"},
+    {"kind": "shot", "often": 4, "action": 11, "repeats": 2, "reach": 22, "angle": 20, "shots": [15], "rest": [0, 0],
+     "joint": 3, "damage": 4, "push": 1, "speed": 10, "bolt": "courtney_wave"},
+    {"kind": "melee", "follows": true, "before": 6, "action": 7, "repeats": 8, "dash": {"speed": 9, "acceleration": 27, "from": 0, "to": 10, "follows": true},
+     "reach": 22, "angle": 180, "from": 0, "to": 10, "rest": [0, 5], "joint": 4, "radius": 0.7, "damage": 3, "push": 3,
+     "then": 10, "leap_after": {"speed": -8, "rise": 0, "from": 9, "highest": 9, "lands": 19}, "taunt": 5},
+    {"kind": "melee", "before": 6, "action": 7, "repeats": 3, "dash": {"speed": 9, "acceleration": 27, "from": 0, "to": 10, "follows": true},
+     "reach": 5, "angle": 45, "from": 0, "to": 10, "rest": [0, 5], "joint": 4, "radius": 0.7, "damage": 3, "push": 3,
+     "then": 10, "leap_after": {"speed": -8, "rise": 0, "from": 9, "highest": 9, "lands": 19}, "taunt": 5},
+    {"kind": "shot", "action": 4, "reach": 35, "angle": 60, "shots": [30, 60, 90], "rest": [0, 5],
+     "joint": 4, "damage": 1, "speed": 20, "brings": {"classes": [7192], "most": 3, "speed": 5, "up": 50}}
+  ]
+}

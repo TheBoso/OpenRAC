@@ -41,6 +41,7 @@ struct LevelLoad {
     )
         : dir(level_dir),
           edited(mod_placements),
+          scenery(level_dir),
           out(level),
           error(why) {}
 
@@ -48,6 +49,15 @@ struct LevelLoad {
     const fs::path& dir;
     // A mod's placements file; empty for none.
     const fs::path& edited;
+    // Where the sky, the terrain, the ties and the shrubs are read from: the level's folder, or
+    // LevelLoadOptions::scenery, whose manifest is then the one below.
+    fs::path scenery;
+    json::Value other_manifest;
+
+    // The manifest of the level the scenery is from.
+    [[nodiscard]] const json::Value& scenery_manifest() const {
+        return other_manifest.is_null() ? manifest : other_manifest;
+    }
     // The level being read.
     LevelData& out;
     // Why the load failed.
@@ -130,8 +140,17 @@ float game_draw_distance(Layer layer, const json::Value& stored, int fade);
 // Reads the level's atmosphere.json, or null when there is none or it is malformed (logged).
 std::shared_ptr<const renderer::AtmosphereSettings> read_atmosphere(const fs::path& path);
 
-// The tie, shrub and moby class tables of `load`, by their key in the manifest's "classes".
-std::array<std::pair<const char*, std::map<int, ClassModel>*>, 3> class_families(LevelLoad& load);
+// A family of classes: its key in the manifest's "classes", its table, and the folder and the
+// manifest it is read from.
+struct ClassFamily {
+    const char* key;
+    std::map<int, ClassModel>* table;
+    const fs::path& dir;
+    const json::Value& manifest;
+};
+
+// The tie, shrub and moby classes of `load`.
+std::array<ClassFamily, 3> class_families(LevelLoad& load);
 
 // Starts `out` afresh for `dir`, with the native mods' folders in `mod_roots` that exist and the
 // folder of a mod's placements file `edited` as the override folder, all as absolute paths.

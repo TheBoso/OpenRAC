@@ -1,0 +1,14 @@
+{
+  "life": 0.7,
+  "tail": "joint",
+  "fades": 0.16,
+  "path": {"points": 20, "bow": 1.5, "bow_turns": 90, "far": 10, "sways": [0.3, 0.8], "swings": [360, 720], "holds": 0.06},
+  "layers": [
+    {"shape": "arc", "picture": 43, "colour": "2020ff60", "width": 0.2, "tapers": true, "overlaps": 0.2},
+    {"shape": "arc", "picture": 43, "colour": "7f7f7f80", "width": 0.05, "tapers": true, "overlaps": 0.1},
+    {"shape": "arc", "picture": 14, "colour": "4060ff70", "width": 0.15, "tapers": true, "repeats": 0.25, "strays": 0.15, "copies": 2}
+  ],
+  "leaves": [
+    {"picture": "19.0", "at": "way", "rate": 50, "count": 3, "colour": "2040ff7f", "colour_end": "2020ff10", "life": 0.08, "size": [0.2, 0.5], "spin": 0.4}
+  ]
+}

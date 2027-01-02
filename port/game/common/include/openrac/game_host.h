@@ -179,6 +179,13 @@ void openrac_game_select_destination(int index);
 extern const char* openrac_game_scene_dir;
 /* Sets that folder to a copy of `dir` (NULL: none). The level is read again only when it changed. */
 void openrac_game_set_scene_dir(const char* dir);
+
+/* The extracted level whose sky, terrain, ties and shrubs are drawn in place of those of the level
+ * loaded, NULL for its own: a map of a mounted game (openrac/mounts.h). */
+extern const char* openrac_game_scenery_dir;
+
+/* Sets it; another folder than before has the level read again. NULL for none. */
+void openrac_game_set_scenery_dir(const char* dir);
 /* The folder destination `index`'s files are read from, or NULL for none. */
 const char* openrac_game_destination_dir(int index);
 
@@ -1418,6 +1425,9 @@ typedef struct openrac_game_play {
     /* Where the level is heard from while a mod's camera is set (openrac_api.camera_ear), NULL for the
      * camera's eye; it goes with the camera. NULL for a game without it. */
     void (*camera_ear)(const float position[3]);
+    /* The mounted game's map that the level loaded is (openrac/mounts.h), 0 for none: `travel` takes the
+     * number of one. NULL for a game that has no mounted maps. */
+    int32_t (*map_now)(void);
 } openrac_game_play;
 
 #define OPENRAC_GAME_CAMERA_END_EASED (-1)

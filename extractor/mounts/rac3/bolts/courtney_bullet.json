@@ -1,0 +1,9 @@
+{
+  "life": 4,
+  "size": 0.5,
+  "layers": [],
+  "leaves": [
+    {"picture": "5B.3", "rate": 50, "colour": "ffffff7f", "colour_end": "ffffff00", "life": [0.4, 0.6], "size": 1.0, "size_end": 0.05, "up": [0, 0.5], "spin": 1}
+  ],
+  "explosion": {"scale": 0.75, "counts": [0, 5, 0], "flames": ["ed5cde", "c81fe0"], "sparks": ["ff7f40", "ff2000", "ff8f00", "ff6430"]}
+}

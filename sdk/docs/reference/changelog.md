@@ -6,7 +6,7 @@ Newest first. A mod built for a minor loads on every port with that minor or a n
 
 ## 1.44
 
-The player's other games that Deadlocked has mounted, and their classes (mount_info, mount_class, mount_folder).
+The player's other games that Deadlocked has mounted, their classes (mount_info, mount_class, mount_folder), and the maps of theirs that can be travelled to (mount_map).
 
 Where a level is heard from while a mod holds the camera, for a camera that stands back from what it shows, on Up Your Arsenal (camera_ear).
 
@@ -46,7 +46,7 @@ A moby of any story level's made in the level loaded, with its own data, code an
 
 A mod's camera in Up Your Arsenal's levels too (camera_set, camera_view), which are heard from there as well.
 
-Members: `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`, `mount_info`, `mount_class`, `mount_folder`, `moby_play_as`.
+Members: `moby_spawn_from`, `hero_body_set`, `moby_damage_set`, `camera_ear`, `levels_folder`, `level_hide`, `level_sky`, `level_block`, `moby_home`, `picture_fill`, `moby_maker`, `moby_follow`, `moby_fight_all`, `mount_info`, `mount_class`, `mount_folder`, `mount_map`, `moby_play_as`.
 
 ## 1.43
 

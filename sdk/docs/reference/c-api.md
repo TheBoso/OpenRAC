@@ -190,6 +190,7 @@ checks api->api_minor before it uses anything newer than the minor it was built 
 | `OPENRAC_SPAWN_FROM_ARRIVE` | `0x20u` |  |
 | `OPENRAC_SPAWN_FROM_KIT` | `0x0FFF0000u` |  |
 | `OPENRAC_MOUNT_CLASS_LIVES` | `0x1u` | openrac_mount_class.flags: it has a mind of its own: it walks about, and fights who is no friend. Without it one only stands there. Since 1.44. |
+| `OPENRAC_MOUNT_MAP_LOADED` | `0x1u` | openrac_mount_map.flags: it is the one loaded. Since 1.44. |
 | `OPENRAC_HERO_BODY_OWN` | `0` | hero_body_set: his own (Ratchet's), Clank's, and giant Clank's. Since 1.43. |
 | `OPENRAC_HERO_BODY_CLANK` | `1` |  |
 | `OPENRAC_HERO_BODY_GIANT_CLANK` | `2` |  |
@@ -968,6 +969,21 @@ Since 1.44.
 | `int32_t animations` |  |
 | `uint32_t flags` |  |
 | `char kind[16]` |  |
+| `char name[64]` |  |
+
+## `openrac_mount_map`
+
+A level of a mounted game that this one can be played on (openrac_api.mount_map): the number it goes by
+here, which play_travel takes for a level, the one it has in its own game (a folder of the mount's
+levels) and its name. While it is loaded the game's own level, as play_status has it, is the one it is
+loaded on. Since 1.44.
+
+| Member | |
+|---|---|
+| `uint32_t size` | sizeof(openrac_mount_map), set by the mod. |
+| `int32_t number` |  |
+| `int32_t own_level` |  |
+| `uint32_t flags` |  |
 | `char name[64]` |  |
 
 ## `openrac_play_as`
@@ -1866,4 +1882,5 @@ which thread, is the provider's to say. Since 1.42.
 | `int (*mount_info)(openrac_mod* mod, int index, openrac_mount* out)` | Writes what is known of mounted game `index` (from 0) to `out`: another game of the player's whose classes moby_spawn_from makes here, by the numbers mount_class gives. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. |
 | `int (*mount_class)(openrac_mod* mod, int mount, int index, openrac_mount_class* out)` | Writes class `index` (from 0) of mounted game `mount` (mount_info's index) to `out`. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. |
 | `int (*mount_folder)(openrac_mod* mod, int mount, char* out, uint32_t size)` | levels_folder for mounted game `mount` (mount_info's index): the folder of that game's extracted levels, whose level_NN/mobys/moby_N.glb has own_level for NN and own_oclass for N (openrac_mount_class). Since 1.44. |
+| `int (*mount_map)(openrac_mod* mod, int mount, int index, openrac_mount_map* out)` | Writes map `index` (from 0) of mounted game `mount` (mount_info's index) to `out`: a level of that game that play_travel goes to by its number. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the last one. Since 1.44. |
 | `int (*moby_play_as)(openrac_mod* mod, int slot, openrac_play_as* drive)` | moby_play_as: the moby in `slot`, a creature of a mounted game, does what `drive` says and nothing by itself: a player's pad. It walks, attacks, is hurt and dies as it does otherwise, and fights those who are against the side it is on. It lasts for a few ticks, so say it in each; then it has its own mind again. Returns OPENRAC_HOOK_OK, or OPENRAC_HOOK_UNKNOWN (a game that cannot, a slot with no such creature). From the mod's tick callbacks. Since 1.44. |

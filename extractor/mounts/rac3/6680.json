@@ -1,0 +1,42 @@
+{
+  "class": 6680,
+  "scale": [1.0, 1.0],
+  "health": 150,
+  "dies": "explodes",
+  "body": {"radius": 3.0, "height": 4.5, "step": 1.5, "drop": 1.5},
+  "move": {"speed": 10.0, "roams": 4.0, "acceleration": 20.0, "turn": 3.14, "turn_acceleration": 6.28,
+           "circles": {"near": 11, "far": 16, "waits": [0, 10]}},
+  "sight": {"range": 45, "height": 20},
+  "sequences": {
+    "1": {"for": "stand"},
+    "3": {"for": "walk", "speed": 10.0},
+    "4": {"for": "act", "action": 3},
+    "6": {"for": "act", "action": 4},
+    "2": {"for": "act", "action": 5},
+    "7": {"for": "act", "action": 6, "plays": 1, "rate": 0.8},
+    "8": {"for": "act", "action": 7, "plays": 3},
+    "0": {"for": "die", "speed": 0, "rise": 0, "ends": 1}
+  },
+  "fidgets": [],
+  "attacks": [
+    {"kind": "shot", "often": 4, "action": 3, "near": 6.5, "reach": 30, "angle": 20, "shots": [15],
+     "joint": 13, "damage": 1, "push": 1, "speed": 30, "missile": 6815, "taunt": 5},
+    {"kind": "shot", "follows": true, "before": 4, "action": 3, "reach": 30, "angle": 20, "shots": [15],
+     "joint": 13, "damage": 1, "push": 1, "speed": 30, "missile": 6815, "taunt": 5},
+    {"kind": "shot", "follows": true, "before": 4, "action": 3, "then": 4, "reach": 30, "angle": 20, "shots": [15], "rest": [0, 5],
+     "joint": 13, "damage": 1, "push": 1, "speed": 30, "missile": 6815, "taunt": 5},
+    {"kind": "shot", "often": 2, "action": 6, "dash": {"speed": 3.5, "acceleration": 20, "from": 0, "to": 60, "follows": true}, "reach": 14, "angle": 30,
+     "shots": [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30, 32.5, 35, 37.5], "joint": 8, "other": 11, "barrel": "y", "strays": 0.7,
+     "damage": 1, "speed": 20, "bolt": "scorpio_flame", "taunt": 5},
+    {"kind": "shot", "follows": true, "action": 7, "dash": {"speed": 3.5, "acceleration": 20, "from": 0, "to": 60, "follows": true}, "reach": 14, "angle": 30,
+     "shots": [0, 1.75, 3.5, 5.25, 7, 8.75, 10.5, 12.25, 14, 15.75, 17.5, 19.25, 21, 22.75, 24.5, 26.25], "joint": 8, "other": 11, "barrel": "-y", "strays": 0.7,
+     "damage": 1, "speed": 20, "bolt": "scorpio_flame", "taunt": 5},
+    {"kind": "shot", "follows": true, "action": 6, "dash": {"speed": 3.5, "acceleration": 20, "from": 0, "to": 60, "follows": true}, "reach": 14, "angle": 30,
+     "shots": [0, 2.5, 5, 7.5, 10, 12.5, 15, 17.5, 20, 22.5, 25, 27.5, 30, 32.5, 35, 37.5], "joint": 8, "other": 11, "barrel": "y", "strays": 0.7,
+     "damage": 1, "speed": 20, "bolt": "scorpio_flame", "taunt": 5, "rest": [0, 5]},
+    {"kind": "melee", "often": 2, "action": 3, "then": 4, "reach": 7.5, "angle": 20, "from": 13, "to": 21, "rest": [0, 5],
+     "joint": 13, "radius": 1.5, "damage": 1, "push": 1.5, "taunt": 5},
+    {"kind": "melee", "action": 7, "dash": {"speed": 10, "acceleration": 20, "from": 0, "to": 60, "follows": true}, "near": 4, "reach": 9, "angle": 30,
+     "from": 0, "to": 60, "rest": [0, 5], "joint": 12, "radius": 3.0, "damage": 1, "push": 1}
+ ]
+}

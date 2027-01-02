@@ -307,7 +307,7 @@ void SpawnMenu::ask_item(const Item& item) {
         lines.push_back({"Fit to current weapon", [this, item] { order(Order::Do::Mod, item, item.number); }});
     } else if (item.what == Item::What::Planet && item.number != kFlatMap) {
         lines.push_back({"Travel", [this, item] { order(Order::Do::Travel, item, item.number); }});
-        lines.push_back({"Travel and choose a mission", [this, item] {
+        if (item.number < kFirstMounted) lines.push_back({"Travel and choose a mission", [this, item] {
                              order(Order::Do::Travel, item, item.number);
                              orders_.back().missions = true;
                          }});

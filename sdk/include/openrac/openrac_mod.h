@@ -1075,6 +1075,22 @@ typedef struct openrac_mount_class {
     char name[64];
 } openrac_mount_class;
 
+/* openrac_mount_map.flags: it is the one loaded. Since 1.44. */
+#define OPENRAC_MOUNT_MAP_LOADED 0x1u
+
+/* A level of a mounted game that this one can be played on (openrac_api.mount_map): the number it goes by
+ * here, which play_travel takes for a level, the one it has in its own game (a folder of the mount's
+ * levels) and its name. While it is loaded the game's own level, as play_status has it, is the one it is
+ * loaded on. Since 1.44. */
+typedef struct openrac_mount_map {
+    /* sizeof(openrac_mount_map), set by the mod. */
+    uint32_t size;
+    int32_t number;
+    int32_t own_level;
+    uint32_t flags;
+    char name[64];
+} openrac_mount_map;
+
 /* What a player has a creature do (openrac_api.moby_play_as). Since 1.44. */
 typedef struct openrac_play_as {
     /* sizeof(openrac_play_as), set by the mod. */
@@ -4153,6 +4169,11 @@ typedef struct openrac_api {
      * levels, whose level_NN/mobys/moby_N.glb has own_level for NN and own_oclass for N
      * (openrac_mount_class). Since 1.44. */
     int (*mount_folder)(openrac_mod* mod, int mount, char* out, uint32_t size);
+
+    /* Writes map `index` (from 0) of mounted game `mount` (mount_info's index) to `out`: a level of that
+     * game that play_travel goes to by its number. Returns OPENRAC_OK, or OPENRAC_E_UNKNOWN past the
+     * last one. Since 1.44. */
+    int (*mount_map)(openrac_mod* mod, int mount, int index, openrac_mount_map* out);
 
     /* moby_play_as: the moby in `slot`, a creature of a mounted game, does what `drive` says and nothing by
      * itself: a player's pad. It walks, attacks, is hurt and dies as it does otherwise, and fights those

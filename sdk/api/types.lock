@@ -258,6 +258,12 @@ openrac_mount_class	animations	20	int32_t
 openrac_mount_class	flags	24	uint32_t
 openrac_mount_class	kind	28	char[16]
 openrac_mount_class	name	44	char[64]
+openrac_mount_map	(size)	80	-
+openrac_mount_map	size	0	uint32_t
+openrac_mount_map	number	4	int32_t
+openrac_mount_map	own_level	8	int32_t
+openrac_mount_map	flags	12	uint32_t
+openrac_mount_map	name	16	char[64]
 openrac_overlay	(size)	96	-
 openrac_overlay	size	0	uint32_t
 openrac_overlay	context	8	void *

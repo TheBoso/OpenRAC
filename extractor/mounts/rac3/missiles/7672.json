@@ -1,0 +1,16 @@
+{
+  "class": 7672,
+  "scale": 0.01,
+  "size": 0.5,
+  "blast": 3.0,
+  "life": 4,
+  "gravity": 35,
+  "tumbles": 200,
+  "trail": "glow",
+  "trail_size": 1.0,
+  "trail_light": "30007c",
+  "glow": 1.6,
+  "light": "5000c0",
+  "splash": 3.0,
+  "splash_light": "30007c"
+}

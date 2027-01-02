@@ -1,0 +1,14 @@
+{
+  "class": 6815,
+  "size": 1.0,
+  "blast": 1.0,
+  "life": 5,
+  "homes": {"turn": 60},
+  "tumbles": -720,
+  "trail": "flame",
+  "trail_size": 1.8,
+  "trail_light": "ff6010",
+  "glow": 1.5,
+  "light": "802000",
+  "burst": 0.5
+}

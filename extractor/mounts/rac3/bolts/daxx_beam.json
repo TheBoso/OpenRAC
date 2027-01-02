@@ -1,0 +1,13 @@
+{
+  "speeds": [
+    {"until": 0.15, "head": 200, "tail": 0},
+    {"head": 0, "tail": 0}
+  ],
+  "tail": "joint",
+  "stays": true,
+  "level": 0.45,
+  "life": 4.0,
+  "layers": [
+    {"shape": "strip", "picture": 14, "colour": "80201080", "colour_behind": "ff904080", "width": 0.1, "flickers": [0, 0.02], "shines": [0.6, 1]}
+  ]
+}

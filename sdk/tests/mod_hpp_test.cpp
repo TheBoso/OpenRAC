@@ -3510,19 +3510,28 @@ int main() {
         api.mount_folder = [](openrac_mod*, int mount, char* out, std::uint32_t size) {
             return mount == 0 ? std::snprintf(out, size, "D:/rac3") : 0;
         };
+        api.mount_map = [](openrac_mod*, int mount, int index, openrac_mount_map* out) {
+            out->number = 20340 + index;
+            return static_cast<int>(
+                mount == 0 && index < 2 && out->size == sizeof *out ? OPENRAC_HOOK_OK
+                                                                    : OPENRAC_HOOK_UNKNOWN
+            );
+        };
         openrac_mount mount{};
         openrac_mount_class of{};
+        openrac_mount_map map{};
         CHECK(mod.mount_info(0, mount) && mount.level == 203 && !mod.mount_info(1, mount));
         CHECK(mod.mount_class(0, 1, of) && of.oclass == 5001 && !mod.mount_class(0, 2, of));
         CHECK(mod.mount_folder(0) == "D:/rac3" && mod.mount_folder(1).empty());
+        CHECK(mod.mount_map(0, 1, map) && map.number == 20341 && !mod.mount_map(0, 2, map));
         for (int older = 0; older < 2; ++older) {
             if (older == 0) {
                 api.api_minor = 43;
             } else {
-                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, mount_folder));
+                api.size = static_cast<std::uint32_t>(offsetof(openrac_api, mount_map));
             }
             CHECK(!mod.has_mounts() && !mod.mount_info(0, mount) && !mod.mount_class(0, 0, of));
-            CHECK(mod.mount_folder(0).empty());
+            CHECK(mod.mount_folder(0).empty() && !mod.mount_map(0, 0, map));
             api.api_minor = OPENRAC_MOD_API_MINOR;
             api.size = sizeof api;
         }

@@ -109,6 +109,13 @@ const std::vector<Category>& Shelf::categories(Tab tab) {
             for (int i = 0; i < static_cast<int>(std::size(kArms)); ++i) list.push_back({kArms[i], Sort::Kind, i});
             break;
         case Tab::Saves: list.push_back({"This planet", Sort::Planet, 0}); break;
+        case Tab::Planets:
+            if (mounts().empty()) break;
+            list.push_back({"By game", Sort::Heading, 0});
+            list.push_back({"Deadlocked", Sort::Game, 0});
+            for (const Mount& each : mounts())
+                if (!each.maps.empty()) list.push_back({each.title, Sort::Game, each.level});
+            break;
         default: break;
     }
     if (tab == Tab::Creatures || tab == Tab::Objects || tab == Tab::Scenery) {
@@ -179,6 +186,16 @@ const std::vector<Item>& Shelf::everything(Tab tab) {
             item.number = level;
             all.push_back(std::move(item));
         }
+        for (const Mount& game : mounts())
+            for (const Map& map : game.maps) {
+                Item item;
+                item.what = Item::What::Planet;
+                item.name = map.name;
+                item.note = game.title + (map.number == level_ ? ". You are here: travel here to reload it" : ". Travel here");
+                item.code = "lvl" + std::to_string(map.number);
+                item.number = map.number;
+                all.push_back(std::move(item));
+            }
     } else if (tab == Tab::Saves) {
         for (std::size_t i = 0; i < scenes_.size(); ++i) {
             Item item;
@@ -252,8 +269,11 @@ std::vector<Item> Shelf::fill(Tab tab, const Category& category) {
         return list;
     }
     if (category.sort == Sort::Game) {
-        for (const Item& item : everything(tab))
-            if (find_class(item.toy.oclass)->mount == category.which) list.push_back(item);
+        for (const Item& item : everything(tab)) {
+            const Mount* game = nullptr;
+            const int from = tab != Tab::Planets ? find_class(item.toy.oclass)->mount : find_map(item.number, game) ? game->level : 0;
+            if (from == category.which) list.push_back(item);
+        }
         return list;
     }
     if (category.sort == Sort::Planet) {

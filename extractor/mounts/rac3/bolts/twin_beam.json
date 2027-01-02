@@ -1,0 +1,21 @@
+{
+  "speeds": [
+    {"head": 80, "tail": 0}
+  ],
+  "stays": true,
+  "life": 0.5,
+  "fades": 0.2,
+  "layers": [
+    {"shape": "strip", "picture": 23, "blend": "normal", "colour": "406080a0", "colour_behind": "03068000", "width": [0.2, 0.05], "scroll": -5},
+    {"shape": "strip", "picture": 43, "colour": "4060a060", "colour_behind": "10204000", "width": [0.4, 0.1]}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "204080bf", "life": 0.14, "quick": 0.1, "size": 3.5, "size_end": 0.1, "spin": 1},
+    {"picture": "35.0", "colour": "2040a0bf", "life": 0.14, "quick": 0.1, "size": 2.5, "size_end": 0.1, "spin": -1},
+    {"picture": "35.0", "colour": "ffffffc0", "life": 0.14, "quick": 0.1, "size": 1.75, "size_end": 0.1, "spin": 1},
+    {"picture": "35.0", "colour": "ffffffb0", "life": 0.14, "quick": 0.1, "size": 1.25, "size_end": 0.1, "spin": -1}
+  ],
+  "touch": [
+    {"picture": "35.0", "rate": 25, "colour": "2040a0a0", "life": 0.16, "quick": 0.1, "size": [1, 1.6], "size_end": 0.2}
+  ]
+}

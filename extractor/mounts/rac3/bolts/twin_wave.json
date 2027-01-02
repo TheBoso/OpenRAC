@@ -1,0 +1,16 @@
+{
+  "life": 2.4,
+  "fades": 0.24,
+  "through": true,
+  "level": 0.5,
+  "across": {"from": 1, "speed": 19, "to": 46},
+  "path": {"points": 32, "strays": 0.12, "holds": 0.06},
+  "layers": [
+    {"shape": "arc", "picture": 21, "colour": "6060a040", "width": 1.2, "repeats": 1},
+    {"shape": "arc", "picture": 14, "colour": "7040c07f", "width": 0.15, "repeats": 0.25, "shines": [0.6, 1], "branches": 4},
+    {"shape": "arc", "picture": 14, "colour": "7040c07f", "width": 0.15, "repeats": 0.25, "strays": 0.35, "copies": 2}
+  ],
+  "muzzle": [
+    {"picture": "35.0", "colour": "ff802080", "life": 0.3, "quick": 0.1, "size": [2, 3], "size_end": 0.5, "count": 4, "strays": 0.8}
+  ]
+}

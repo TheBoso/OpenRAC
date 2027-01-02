@@ -273,6 +273,7 @@ struct LevelSources {
     std::filesystem::path edited;                  // A mod's edited placements; empty for none.
     std::vector<std::filesystem::path> mod_roots;  // The loaded mods' folders for the level.
     std::filesystem::path original_texture_cache;
+    std::filesystem::path scenery;  // Another level whose scenery is drawn in it; empty for none.
     void (*prepare_geometry)(scene::LevelData&) = nullptr;  // The profile's geometry step, or none.
     bool glow_marks = false;  // The game's glow goes by its textures' alpha.
 };
@@ -306,6 +307,13 @@ LevelSources level_sources(int wanted) {
     if (edits != nullptr) {
         sources.edited =
             std::filesystem::path(edits) / std::format("level_{:02d}", wanted) / "placements.json";
+    }
+
+    // A map of a mounted game, which this level only runs.
+    if (openrac_game_scenery_dir != nullptr) {
+        sources.scenery = std::u8string(
+            reinterpret_cast<const char8_t*>(openrac_game_scenery_dir)
+        );
     }
 
     // The loaded mods' assets for this level (MODS.md, section 3), searched before its own files.
@@ -361,7 +369,8 @@ bool read_level(int wanted, const LevelSources& sources, std::string& error) {
          false,
          true,
          sources.original_texture_cache,
-         sources.glow_marks}
+         sources.glow_marks,
+         sources.scenery}
     );
     crash::level_breadcrumb(read ? "level data ready" : "level data failed", wanted);
 
@@ -471,7 +480,8 @@ std::future<BackdropRead> start_backdrop_read(int number) {
         false,
         true,
         sources.original_texture_cache,
-        sources.glow_marks
+        sources.glow_marks,
+        sources.scenery
     };
     return std::async(
         std::launch::async,
@@ -519,7 +529,8 @@ void preload_level(int number) {
              false,
              true,
              sources.original_texture_cache,
-             sources.glow_marks}
+             sources.glow_marks,
+             sources.scenery}
         );
         return read;
     });
@@ -1156,7 +1167,9 @@ void use_level(int number) {
 
         // The sky's textures at pool keys of their own (kSkyTextureKey + number), for its sprites.
         crash::level_breadcrumb("level sky upload", wanted);
-        const auto sky = scene::load_sky_textures(dir, g->render.level.overrides);
+        const auto sky = scene::load_sky_textures(
+            sources.scenery.empty() ? dir : sources.scenery, g->render.level.overrides
+        );
 
         // Each sky texture of the level, at its own key.
         for (std::size_t i = 0; i < sky.size(); ++i) {

@@ -116,11 +116,18 @@ void func_0046CBD8(void) {}
 
 /* ---- The sky ---- */
 
-/* The sky's header, 0 when it is not in the game's memory. */
+/* Whether `size` bytes at `at` are in the game's memory, or in the port's for a level, where a mounted
+ * map's sky is (mounted_map.c). */
+static int sky_in_memory(gaddr at, uint32_t size) {
+    return at <= openrac_guest_ram_size - size
+           || (at >= GUEST_PORT_WORLDS && at <= GUEST_PORT_WORLDS + GUEST_PORT_WORLDS_SIZE - size);
+}
+
+/* The sky's header, 0 when it is not in memory. */
 static gaddr sky_header(void) {
     const gaddr sky = WORD(gaddr, SKY_HEADER);
 
-    return sky < openrac_guest_ram_size - 0x100u ? sky : 0;
+    return sky_in_memory(sky, 0x100u) ? sky : 0;
 }
 
 /* sky_draw_shell (0x004DF098): the shell with the matrix made for it. The sky is the world's first
@@ -155,9 +162,9 @@ void func_004DF468(void) {
     const gaddr stars = GREF(gaddr, sky + 0x1Cu), textures = GREF(gaddr, sky + 0x10u);
     const uint32_t count = GREF(uint16_t, sky + 8u);
 
-    /* Both tables must be in the game's memory; a star's texture is one of 128. */
-    if (stars == 0 || stars > openrac_guest_ram_size - count * 0x20u || textures == 0
-        || textures > openrac_guest_ram_size - 0x80u * 16u) {
+    /* Both tables must be in memory; a star's texture is one of 128. */
+    if (stars == 0 || !sky_in_memory(stars, count * 0x20u) || textures == 0
+        || !sky_in_memory(textures, 0x80u * 16u)) {
         return;
     }
 

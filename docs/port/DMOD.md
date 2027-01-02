@@ -159,7 +159,8 @@ An attack has one to three actions: `before`, `action` and `then`. One that `fol
 before it in the list, and never by itself: a burst that goes on as a volley. That one has no `then`. With a `taunt`, one that hit somebody goes
 on with that action in place of `then`, or after it when it leaps in that. Of the attacks its target is in reach of,
 one is picked at random, each as likely unless one says how many times as `often` it is; `rest` is how many frames go by after it, at the least and at the most. A frame is
-1/30 s, as the games count them. With a `start` the attack's own sequence begins on that frame, when it plays for the first time, and with `ends` it is over on that one. With `held` the joint
+1/30 s, as the games count them. With a `start` the attack's own sequence begins on that one of its key frames (not in 1/30 s: as the games' code
+says it), when it plays for the first time, and with `ends` it is over on that frame. With `held` the joint
 is one of what it holds (or of the thing in `also` whose number it is, from 1; a list of two is for `joint` and `other`), and with `other` there is a second joint: shots take turns with it, and a `melee` hurts all
 along the line between the two. With `walks`, a player who goes about as the creature goes on while it attacks. An action that `repeats` is played so many times. With a
 `dash` it goes on ahead in it, at a `speed` of its own, `from` a frame `to` another, and after its target when it
@@ -308,6 +309,28 @@ fights on the hero's side meanwhile, and is over when it dies. The mod says what
 
 A mod gets the list from `mount_info` and `mount_class`, and the folder of the models from `mount_folder`.
 
+### A map
+
+A level of a mounted game that Deadlocked is played on. Deadlocked needs one of its own levels loaded for its
+program, so a map has a **host**: that level is loaded as ever, and each of its files is changed right after it
+is unpacked, before the game reads it (`mounted_map.c`).
+
+| Of the host's level | On a map |
+|---|---|
+| ground (collision) | the map's: the blocks have the same layout, and some surfaces of R&C 3's get another number (its plain one is 31, and Deadlocked's line test goes through those from 16 on) |
+| sky | the map's, the layout is the same |
+| terrain, ties, shrubs, occlusion | none; the renderer draws those of the map's extracted level (`openrac_game_set_scenery_dir`) |
+| lights, fog, the height a fall ends at | the map's |
+| mobys | only the classes in `keeps`, which the level's program does not run without |
+| sounds of places | none |
+
+`extractor/mounts/<game>/maps/maps.json` says which levels are maps and what their host is, and
+`maps/<level>.json` beside it what one map has for itself (`start`, `host`, `name`). `mount_map.py` makes the
+rest, and the grounds and skies are in the mount's `maps.bin`.
+
+A map goes by its mount's level times 100 and its own number: R&C 3's level 40 is 20340. `play_travel` takes
+that number, and a mod gets the list from `mount_map`. In the sandbox they are in **Planets**.
+
 ### The playground
 
 A flat level to try things in: **Flat map**, first in the sandbox's **Planets**. The loaded level's own
@@ -327,7 +350,8 @@ as Deadlocked needs one of its levels loaded for its program.
 | What it fires, a moby of its own | new `mounted_missile.c` |
 | How its shots, arcs and blades are drawn | new `mounted_bolt.c` |
 | The creature's update | new `mounted.c` |
-| The list for mods | three calls at the end of `openrac_api` |
+| The list for mods | four calls at the end of `openrac_api` |
+| The maps | new `mounted_map.c`, called where a file is unpacked (`wad.c`); the scenery of another level in the renderer (`level_load.h`) |
 
 ## The steps
 

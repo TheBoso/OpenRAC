@@ -76,6 +76,18 @@ static int gone(gaddr argument) {
     return state == OWNER_GONE || state == OWNER_GONE + 1;
 }
 
+int rac4_draw_begins(gaddr function, gaddr argument) {
+    /* What it would draw is gone. */
+    if (gone(argument)) {
+        return 0;
+    }
+
+    rac4_draw_owner = argument;
+    rac4_draw_callback = function;
+    rac4_draw_ordinal = 0;
+    return 1;
+}
+
 /* The list's nodes in turn, as the game's routine: a callback may add nodes at the end. */
 static void run_nodes(void) {
     const gaddr outer = rac4_draw_owner, outer_callback = rac4_draw_callback;
@@ -86,15 +98,9 @@ static void run_nodes(void) {
         const gaddr function = GREF(gaddr, node + NODE_FUNCTION);
         const gaddr argument = GREF(gaddr, node + NODE_ARGUMENT);
 
-        /* What it would draw is gone. */
-        if (gone(argument)) {
-            continue;
+        if (rac4_draw_begins(function, argument)) {
+            GFN(void (*)(int), function)((int)argument);
         }
-
-        rac4_draw_owner = argument;
-        rac4_draw_callback = function;
-        rac4_draw_ordinal = 0;
-        GFN(void (*)(int), function)((int)argument);
     }
 
     rac4_draw_owner = outer;

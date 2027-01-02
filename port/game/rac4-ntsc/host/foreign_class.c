@@ -38,6 +38,7 @@
 #include "openrac/sound_engine.h"
 #include "rac4_game.h"
 #include "rac4_version.h"
+#include "render.h"
 
 /* moby_init (libraries.tsv, wrap): every moby is made by it, in every level. */
 void func_0046BA60(gaddr moby, int oclass, int is_new);
@@ -338,12 +339,13 @@ static int s_batch_count;
 static Call s_batch_calls[BATCH_CALLS];
 static int s_batch_call_count;
 static uint32_t s_batch_frame;
+static int s_drawing; /* one of them runs */
 
-/* The tables of functions that particles call, each copied once from its level's program. */
+/* What particles name of their level's program, each with one place for its copy. */
 static struct {
     int level;
     gaddr from, copy;
-} s_tables[32];
+} s_tables[128];
 
 static int s_table_count;
 
@@ -729,8 +731,9 @@ static void leave_callbacks(uint32_t before) {
 static void leave_draws(int level) {
     const uint32_t frame = GREF(uint32_t, FRAME_COUNT);
 
-    /* The last frame's are drawn. */
-    if (s_batch_frame != frame) {
+    /* The last frame's are drawn. The count has gone on by the time the lists run, and a list that runs
+     * must not drop the batches of those after it. */
+    if (!s_drawing && s_batch_frame != frame) {
         s_batch_frame = frame;
         s_batch_count = 0;
         s_batch_call_count = 0;
@@ -1054,6 +1057,11 @@ static void run_call(const Call* call) {
     s_particle_count = 0;
 
     if (!call->moby) {
+        /* A draw callback's quads and strips are its own, as when the game runs it. */
+        if (s_drawing && !rac4_draw_begins(call->function, call->a0)) {
+            return;
+        }
+
         call2(call->function, call->a0, call->a1);
         leave_particles();
         return;
@@ -1214,9 +1222,11 @@ static void run_later(int k, gaddr a0, gaddr a1) {
 /* The draw callbacks that a run left in a list. */
 static void draw_batch(gaddr batch) {
     if (batch < (gaddr)s_batch_count && s_loads == rac4_program_loads()) {
+        s_drawing = 1;
         run_foreign(
             s_batches[batch].level, s_batch_calls + s_batches[batch].first, s_batches[batch].count
         );
+        s_drawing = 0;
     }
 }
 

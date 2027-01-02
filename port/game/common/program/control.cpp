@@ -1042,6 +1042,18 @@ std::string review_view(const Value& command) {
 #endif
 }
 
+// Gives the run the buttons and sticks of the command.
+void hold_pad(const Value& c, Run& run) {
+    run.buttons = buttons_of(c);
+
+    // Naming either stick holds both; the one not named stays at rest.
+    if (c.has("left") || c.has("right")) {
+        run.sticks = true;
+        stick(c["right"], run.analog[0], run.analog[1]);
+        stick(c["left"], run.analog[2], run.analog[3]);
+    }
+}
+
 // Starts a step or wait with the command's ticks, buttons, sticks and any extra pads.
 // True when it runs ticks; false for a wait already over, which is answered now.
 bool start_run(const Value& c, const Value& id, const std::string& cmd) {
@@ -1058,15 +1070,8 @@ bool start_run(const Value& c, const Value& id, const std::string& cmd) {
     run.left = std::clamp(run.left, 1L, 60L * 60L * 10L);
     run.until = c["until"].str();
     run.level = static_cast<int>(c["level"].num(-1));
-    run.buttons = buttons_of(c);
     run.skip = c["skip"].boolean;
-
-    // Naming either stick holds both; the one not named stays at rest.
-    if (c.has("left") || c.has("right")) {
-        run.sticks = true;
-        stick(c["right"], run.analog[0], run.analog[1]);
-        stick(c["left"], run.analog[2], run.analog[3]);
-    }
+    hold_pad(c, run);
 
     // The other players' pads, in the ports' order.
     const std::vector<Value>& others = c["others"].items;
@@ -1089,7 +1094,8 @@ bool start_run(const Value& c, const Value& id, const std::string& cmd) {
 }
 
 // Starts the run of a `shot`: a picture of the next frame, written by the window's thread as it
-// draws. True when it runs ticks; refused in a program without a window.
+// draws. The command's buttons and sticks are held for it, so that a run of pictures can walk. True when it
+// runs ticks; refused in a program without a window.
 bool start_shot(const Value& c, const Value& id) {
 #ifdef OPENRAC_FRONTEND
     const std::string path = c["path"].str();
@@ -1110,6 +1116,7 @@ bool start_shot(const Value& c, const Value& id) {
     g_control.run.id = id;
     g_control.run.kind = "shot";
     g_control.run.left = 30;  // a frame is drawn within a tick or two
+    hold_pad(c, g_control.run);
     return true;
 #else
     (void)c;
@@ -1455,7 +1462,7 @@ void pad(std::uint16_t& buttons, std::uint8_t analog[4]) {
     }
 
     // Only a step holds buttons and sticks.
-    if (run.kind != "step") {
+    if (run.kind == "wait") {
         return;
     }
 

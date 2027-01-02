@@ -59,6 +59,13 @@ class ConvertTests(unittest.TestCase):
         block = at + struct.unpack_from("<I", plain, at + 0x18)[0]
         self.assertEqual(struct.unpack_from("<2I", plain, block), (0, 0))
 
+
+    def test_scale_of_a_root(self):
+        """It stays with the root where its class does not say that it goes on."""
+        new = convert_class(fixture())
+        common, = struct.unpack_from("<i", new, 0x18)
+        self.assertEqual(new[common + 12], 0x7F)
+
     def test_missing_sequence_is_the_first(self):
         data = bytearray(fixture())
         struct.pack_into("<i", data, 0x4C, 0)

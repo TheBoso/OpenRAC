@@ -26,7 +26,7 @@ from formats import FormatError, check, span, unpack
 from moby_anim import CONSTANT, INHERITED, SCRATCHPAD, WHOLE
 
 HEADER = 0x48
-NO_PARENT = 0xFF
+NO_PARENT = 0x7F
 BIND_ROWS = 48      # bytes of a joint's matrix in Deadlocked
 SEQUENCE = 0x20     # a sequence's header
 SMALLEST_FRAME = 1  # ticks
@@ -250,7 +250,7 @@ def skeleton(data: bytes, joints: int, inherited: set[int]) -> tuple[bytes, byte
         for axis in range(3):
             binds += struct.pack("<4f", *(row[axis] for row in rows))
         x, y, z, word = unpack("<3fI", data, common + 16 * j)
-        parent = NO_PARENT
+        parent = NO_PARENT | (INHERITED if j in inherited else 0)
         if word != 0:
             check(word >= SCRATCHPAD and (word - SCRATCHPAD) // 64 < j, "invalid moby joint parent")
             parent = (word - SCRATCHPAD) // 64 | (INHERITED if j in inherited else 0)
@@ -295,7 +295,7 @@ def convert_class(data: bytes, traits: dict[int, Traits] | None = None, faces: f
     inherited: set[int] = set()
     if joints:
         _, parents, rest = skeleton(data, joints, inherited)
-        roots = {j for j in range(joints) if unpack("<I", parents, 16 * j + 12)[0] == NO_PARENT}
+        roots = {j for j in range(joints) if unpack("<I", parents, 16 * j + 12)[0] & NO_PARENT == NO_PARENT}
         # The game looks at every sequence of a class: one that is not there is its first once more.
         first = next((at for at in offsets if at > 0), 0)
         made = [sequence(data, at if at > 0 else first, joints, rest, inherited, traits.get(i), roots, -faces)

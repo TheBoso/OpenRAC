@@ -67,9 +67,12 @@ std::uint32_t colour(const std::string& text) {
     return 0x84000000u | (rgb & 0xFFu) << 16 | (rgb & 0xFF00u) | (rgb >> 16 & 0xFFu);
 }
 
-// What a side's own value is: one of the list of two, a foe's and a friend's, or the one value both have.
+// What a side's own value is: one of the list, a foe's, a friend's and a neutral one's, or the one value all have.
+// Without its own a neutral one has a foe's.
 const json::Value& of_side(const json::Value& from, int side) {
-    return from.items().empty() ? from : from[static_cast<std::size_t>(side)];
+    const auto at = static_cast<std::size_t>(side);
+
+    return from.items().empty() ? from : from[at < from.items().size() ? at : 0];
 }
 
 // Reads which parts of a model are drawn: a list of their numbers, as a bit for each.
@@ -369,10 +372,10 @@ void both(const json::Value& from, std::string_view key, float (&out)[2], float 
     }
 }
 
-// Reads the colours of both sides, the first and the last; the last is the first's without the alpha
+// Reads the colours of all sides, the first and the last; the last is the first's without the alpha
 // when `vanishes` and it is not said, and otherwise the same.
 void two_colours(
-    const json::Value& from, std::string_view last, bool vanishes, std::uint32_t (&out)[2][2]
+    const json::Value& from, std::string_view last, bool vanishes, std::uint32_t (&out)[OPENRAC_SIDES][2]
 ) {
     for (int side = 0; side < OPENRAC_SIDES; ++side) {
         out[side][0] = clear_colour(of_side(from["colour"], side).string(), 0x80808080u);
@@ -732,6 +735,34 @@ void read_match(const json::Value& from, Map& out) {
     }
 }
 
+// Reads what stands on a map for its siege. One with a unit that leads to none of them has no siege.
+void read_siege(const json::Value& from, Map& out) {
+    for (const json::Value& entry : from["nodes"].items()) {
+        const auto real = [&entry](std::size_t i) { return static_cast<float>(entry[i].number()); };
+
+        out.stations.push_back({{real(0), real(1), real(2)}, real(3), static_cast<std::int32_t>(entry[4].number())});
+    }
+
+    for (const json::Value& entry : from["units"].items()) {
+        const auto real = [&entry](std::size_t i) { return static_cast<float>(entry[i].number()); };
+        const auto number = [&entry](std::size_t i) { return static_cast<std::int32_t>(entry[i].number()); };
+
+        out.units.push_back({number(0), number(1), number(2), number(3), {real(4), real(5), real(6)}, real(7), real(8),
+                             real(9), real(10), real(11), real(12), number(13), number(14)});
+    }
+
+    const auto wrong = [&out](const openrac_siege_unit& unit) {
+        return unit.team < 0 || unit.team > OPENRAC_SIEGE_WAITS
+               || unit.node >= static_cast<std::int32_t>(out.stations.size())
+               || unit.other >= static_cast<std::int32_t>(out.units.size());
+    };
+
+    if (out.stations.empty() || out.units.size() > OPENRAC_SIEGE_UNITS || std::ranges::any_of(out.units, wrong)) {
+        out.stations.clear();
+        out.units.clear();
+    }
+}
+
 // Reads a map of `mount`'s list. False for one whose ground does not fit in the `bytes` of maps.bin.
 bool read_map(const json::Value& from, const Mount& mount, std::uintmax_t bytes, Map& out) {
     out.level = whole(from, "level", -1);
@@ -756,6 +787,7 @@ bool read_map(const json::Value& from, const Mount& mount, std::uintmax_t bytes,
     out.number = mount.level * OPENRAC_MAP_NUMBERS + out.level;
     out.at = static_cast<std::uint32_t>(at);
     read_match(from["match"], out);
+    read_siege(from["siege"], out);
     out.settings = from_hex(from["settings"].string());
     out.lights = from_hex(from["lights"].string());
 
@@ -914,6 +946,21 @@ extern "C" int openrac_game_match_map(int place) {
     }
 
     return 0;
+}
+
+extern "C" const openrac_siege* openrac_game_mounted_siege(int number) {
+    static std::map<int, openrac_siege> known;
+    const openrac::mounts::Map* map = openrac::mounts::find_map(number);
+
+    if (map == nullptr || map->units.empty()) {
+        return nullptr;
+    }
+
+    openrac_siege& siege = known[number];
+
+    siege = {map->stations.data(), static_cast<std::int32_t>(map->stations.size()), map->units.data(),
+             static_cast<std::int32_t>(map->units.size())};
+    return &siege;
 }
 
 extern "C" int openrac_game_mounted_map(int number, openrac_mounted_map* out) {

@@ -26,7 +26,7 @@ extern "C" {
 #define OPENRAC_CREATURE_PARTS 15
 
 /* What differs between one that fights the hero and one on the hero's side. */
-enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDES = 2 };
+enum { OPENRAC_SIDE_FOE = 0, OPENRAC_SIDE_FRIEND = 1, OPENRAC_SIDE_NEUTRAL = 2, OPENRAC_SIDES = 3 };
 
 /* The kinds of attacks. */
 enum { OPENRAC_ATTACK_MELEE = 1, OPENRAC_ATTACK_SHOT = 2 };
@@ -240,7 +240,7 @@ typedef struct openrac_bolt_layer {
     float width[2], flickers[2]; /* and how much wider or thinner it is at random each time */
     int32_t as_one;      /* both ends alike */
     float shines[2];     /* and how bright, of 1 */
-    uint32_t colour[2][2]; /* of a side, at the front and behind */
+    uint32_t colour[OPENRAC_SIDES][2]; /* of a side, at the front and behind */
     float scroll;        /* the picture's way along it a second */
     float repeats;       /* how often it is on it, or on a piece of an arc; 0: a trail's middle */
     float per;           /* of a strip: how often on each unit of its length, 0 for `repeats` */
@@ -277,7 +277,7 @@ typedef struct openrac_bolt_puff {
     float along[2];   /* ahead of there; on the way, as a share from the tail to the head */
     float ring, ring_turns; /* how far from its way, and radians a second round it */
     float strays;
-    uint32_t colour[2][2]; /* of a side, first and last */
+    uint32_t colour[OPENRAC_SIDES][2]; /* of a side, first and last */
     float life[2];
     float quick;      /* half of its change is done by then, 0 for evenly */
     float size[2], size_end[2]; /* half their diagonal */
@@ -333,7 +333,7 @@ typedef struct openrac_bolt {
     int32_t flash;       /* the bolt that is its flash, -1 for none, */
     float flash_size;
     float dome;          /* how big the dome of where it ends is, 0 for none */
-    uint32_t dome_colour[2];
+    uint32_t dome_colour[OPENRAC_SIDES];
 } openrac_bolt;
 
 /* Returns the bolt of number `index` in the mount of level `level`, NULL for none. It stays for as
@@ -414,6 +414,52 @@ typedef struct openrac_mounted_map {
 /* Finds the map of number `number`. Returns 1 and writes it to `out`, or 0: no such map, or a ground
  * that cannot be read. */
 int openrac_game_mounted_map(int number, openrac_mounted_map* out);
+
+/* What stands on a map for its siege: two bases, and what is at the nodes. */
+enum {
+    OPENRAC_SIEGE_COMPUTER,
+    OPENRAC_SIEGE_CORE,
+    OPENRAC_SIEGE_GATLING, /* a base is open when it has none left */
+    OPENRAC_SIEGE_TURRET,
+    OPENRAC_SIEGE_VULCAN,
+    OPENRAC_SIEGE_ENTRANCE, /* the pad that leads to a base's core, and the one that leads out */
+    OPENRAC_SIEGE_EXIT,
+    OPENRAC_SIEGE_DROIDS,
+    OPENRAC_SIEGE_BALLS,
+    OPENRAC_SIEGE_RANGER
+};
+
+/* Whose one is: of one of the two teams, 0 and 1, of nobody, or of whoever takes its node, and not there
+ * before. */
+#define OPENRAC_SIEGE_NOBODYS 2
+#define OPENRAC_SIEGE_WAITS 3
+#define OPENRAC_SIEGE_UNITS 128
+
+typedef struct openrac_siege_unit {
+    int32_t kind, oclass, team; /* OPENRAC_SIEGE_*, the mounted game's class, and whose it is */
+    int32_t node;               /* the node it belongs to, -1 for none */
+    float position[3], yaw, scale;
+    float health, damage, range; /* 0 for its class's own */
+    float vehicles;              /* its range where it is another for vehicles, else 0 */
+    int32_t path;                /* the one it walks along, among the map's, -1 for none */
+    int32_t other;               /* of a pad: the unit it leads to */
+} openrac_siege_unit;
+
+typedef struct openrac_siege_node {
+    float position[3];
+    float turns;    /* how often its crank goes round from one end to the other */
+    int32_t guards; /* how many come for who takes it */
+} openrac_siege_node;
+
+typedef struct openrac_siege {
+    const openrac_siege_node* nodes;
+    int32_t node_count;
+    const openrac_siege_unit* units;
+    int32_t unit_count;
+} openrac_siege;
+
+/* The siege of map `number`, NULL for a map without one. It stays for as long as the program runs. */
+const openrac_siege* openrac_game_mounted_siege(int number);
 
 /* The number of the map at `place` in the list of those a match can be played on, 0 past the last. */
 int openrac_game_match_map(int place);

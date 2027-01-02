@@ -42,8 +42,10 @@ constexpr const char* kBolts = R"([
 
 constexpr const char* kMaps = R"([
   {"level": 40, "name": "Isles", "host": 4, "settings": "0a0b", "lights": "ff", "start": [1, 2, 3, 0.5], "at": 4, "parts": [4, 2, 1, 1], "plan": [5, 6, 7],
-   "match": {"host": 42, "nodes": 1, "mobys": [[8309, 1, 2, 3, 0, 0, 0.5, 1, 7, 10, 20, 30]], "words": [[0, 8, -1], [1, 0, 5], [0, 3, 5]]}},
-  {"level": 7, "name": "Nowhere", "host": 5, "settings": "0", "lights": "xx", "start": [], "at": 0, "parts": [4]}])";
+   "match": {"host": 42, "nodes": 1, "mobys": [[8309, 1, 2, 3, 0, 0, 0.5, 1, 7, 10, 20, 30]], "words": [[0, 8, -1], [1, 0, 5], [0, 3, 5]]},
+   "siege": {"nodes": [[1, 2, 3, 4, 2]], "units": [[1, 7255, 0, -1, 1, 2, 3, 0.5, 1, 150, 0, 0, 0, -1, -1],
+                                                   [9, 4255, 3, 0, 4, 5, 6, 0, 1, 22.5, 3, 15, 0, 20, 0]]}},
+  {"level": 7, "name": "Nowhere", "host": 5, "siege": {"nodes": [[1, 2, 3, 4, 2]], "units": [[1, 7255, 0, 1, 1, 2, 3, 0, 1, 1, 0, 0, 0, -1, -1]]}, "settings": "0", "lights": "xx", "start": [], "at": 0, "parts": [4]}])";
 
 // A folder of the test's own, gone at the end.
 struct Folder {
@@ -193,6 +195,23 @@ void test_maps() {
     CHECK(openrac_game_mounted_map(20308, &map) == 0);
 }
 
+void test_a_siege() {
+    const Folder folder;
+
+    write_mount(folder.path, "rac3", kClasses);
+    mounts::mount_all(folder.path, {});
+
+    const openrac_siege* siege = openrac_game_mounted_siege(20340);
+
+    CHECK(siege != nullptr && siege->node_count == 1 && siege->unit_count == 2);
+    CHECK(siege->nodes[0].position[2] == 3.0f && siege->nodes[0].turns == 4.0f && siege->nodes[0].guards == 2);
+    CHECK(siege->units[0].kind == OPENRAC_SIEGE_CORE && siege->units[0].health == 150.0f && siege->units[0].node == -1);
+    CHECK(siege->units[1].team == OPENRAC_SIEGE_WAITS && siege->units[1].damage == 3.0f && siege->units[1].range == 15.0f);
+    CHECK(siege->units[1].path == 20 && siege->units[1].other == 0);
+    // One of a node that is not there spoils it, and a map that is not there has none.
+    CHECK(openrac_game_mounted_siege(20307) == nullptr && openrac_game_mounted_siege(20341) == nullptr);
+}
+
 void test_bolts() {
     const Folder folder;
 
@@ -281,6 +300,7 @@ void test_what_does_not_fit_is_left_out() {
 int main() {
     test_a_mount();
     test_maps();
+    test_a_siege();
     test_bolts();
     test_what_does_not_fit_is_left_out();
     return test::result();
